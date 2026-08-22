@@ -1,5 +1,5 @@
 import React from "react";
-import { IconShield } from "./icons";
+import { IconTaraMark } from "./icons";
 import { RISK_NAMES, summarizeProject, threatRisk } from "../lib/engine";
 import {
   REPORT_EDITIONS,
@@ -79,7 +79,7 @@ export function ReportDocument({
     <article className="report-document report-print-root" aria-label={`${edition.label} report preview`}>
       <header className="report-cover">
         <div className="report-cover-brand">
-          <span className="report-cover-mark"><IconShield size={18} /></span>
+          <span className="report-cover-mark"><IconTaraMark size={18} /></span>
           <div><b>TARA</b><span>Cybersecurity engineering</span></div>
         </div>
         <div className={`report-document-status status-${studio.status}`}>

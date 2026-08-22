@@ -88,3 +88,24 @@ export const IconRefresh = (p: IconProps) => (
 export const IconFlow = (p: IconProps) => (
   <Icon {...p}><circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="18" r="2.5" /><path d="M8 8l8 8" /><path d="M15 18h3v-3" /></Icon>
 );
+
+/** The Tara brand mark. Not part of the stroke icon set — it is a filled glyph. */
+export function IconTaraMark({ size = 24, className = "" }: { size?: number; className?: string }) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      role="img"
+      aria-label="Tara"
+    >
+      <path
+        fill="currentColor"
+        fillRule="evenodd"
+        d="M4 3h16v9.5L12 21.5 4 12.5V3Zm3.5 4v2.5h3.25v7L12 17.9l1.25-1.4v-7H16.5V7H7.5Z"
+      />
+    </svg>
+  );
+}

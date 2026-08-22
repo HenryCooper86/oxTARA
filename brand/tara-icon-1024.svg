@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="field" x1="0" y1="0" x2="0" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#152A32" />
+      <stop offset="1" stop-color="#0E1A22" />
+    </linearGradient>
+    <linearGradient id="glyph" x1="256" y1="216" x2="768" y2="808" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6FE0D2" />
+      <stop offset="1" stop-color="#2A8C88" />
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="228" fill="url(#field)" />
+  <g transform="translate(128 120) scale(32)">
+    <path
+      fill="url(#glyph)"
+      fill-rule="evenodd"
+      d="M4 3h16v9.5L12 21.5 4 12.5V3Zm3.5 4v2.5h3.25v7L12 17.9l1.25-1.4v-7H16.5V7H7.5Z"
+    />
+  </g>
+</svg>

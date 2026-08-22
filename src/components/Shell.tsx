@@ -6,7 +6,7 @@ import { safetySummary } from "../lib/safety";
 import { activeProvider, providerLabel as protocolLabel } from "../lib/providers";
 import {
   IconArrowLeft, IconBrain, IconCar, IconDashboard, IconFile, IconFlow,
-  IconLibrary, IconSettings, IconShield, IconSparkle, IconWarning,
+  IconLibrary, IconSettings, IconShield, IconSparkle, IconTaraMark, IconWarning,
 } from "./icons";
 
 const NAV: { id: View; label: string; icon: React.ReactNode; projectRequired?: boolean }[] = [
@@ -48,7 +48,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-logo"><IconShield size={19} /></div>
+          <div className="brand-logo"><IconTaraMark size={20} /></div>
           <div>
             <div className="brand-name">TARA</div>
             <div className="brand-sub">Security workbench</div>
