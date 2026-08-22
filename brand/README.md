@@ -23,6 +23,11 @@ An angular shield with a negative-space `T`, drawn on a 24x24 grid.
 | `tara-icon-1024.svg` | The app-icon artwork: glyph on a rounded-rect field. |
 | `tara-icon-1024.png` | Generated from the SVG. The app-icon master — see below. |
 
+`tara-mark.svg`, `tara-lockup.svg` and `tara-lockup-full.svg` use `fill="currentColor"`,
+so they inherit color from their embedding context. Opened directly in a browser with
+no inherited color they render solid black — that is expected, not a defect. Use
+`tara-mark-color.svg` to see the brand gradient standalone.
+
 `tara-icon-1024.svg` and `tara-icon-1024.png` do not exist yet — they are produced by
 Task 11, which builds the app-icon artwork from this mark and generates the platform
 icon set.
@@ -30,7 +35,7 @@ icon set.
 ## Colors
 
 Gradient: `#5FD3C6` to `#2A8C88`, along the mark's diagonal.
-App-icon field: `#0E1A22` to `#152A32`, vertical.
+App-icon field: `#0E1A22` to `#152A32`, vertical (not built yet — Task 11 output).
 
 ## Regenerating the app icons
 
