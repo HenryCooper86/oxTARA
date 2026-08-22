@@ -5,7 +5,7 @@
 }
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent-hover)); border-color: transparent; color: var(--text-on-accent); }
+.btn-primary { background: var(--accent); border-color: transparent; color: var(--text-on-accent); }
 .btn-primary:hover:not(:disabled) { filter: brightness(1.1); }
 .btn-accent { background: var(--accent-subtle); border-color: var(--accent-border); color: var(--accent); }
 .btn-danger { background: var(--status-danger-bg); border-color: var(--status-danger-border); color: var(--status-danger-fg); }

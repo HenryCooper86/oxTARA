@@ -39,16 +39,20 @@ Copied verbatim from the "Migration Map" section of
 
 **The accent handoff — read before Tasks 3-7.** Phase 1 named the new accent
 `--accent-base`, because a bare `--accent` in the token file would have overridden the
-legacy `--accent` that `styles.css` still defines. So during Tasks 3-7 there are two
-accents live at once, and `var(--accent)` resolves to the **legacy** teal `#2dd4bf`.
+legacy `--accent` that `styles.css` still defines. The legacy `:root` block shadows only
+three names — `--accent`, `--accent-2`, `--accent-dim` — so only those three are dual-resolved
+during Tasks 3-7 and currently resolve to the **legacy** teal `#2dd4bf` family. Every other
+accent-family token (`--accent-hover`, `--accent-active`, `--accent-subtle`, `--accent-border`,
+`--accent-text`) has no legacy counterpart and already resolves to its new Phase 2 value —
+Tasks 4-7 should expect that, not treat it as a bug.
 
 Write `var(--accent)` anyway. Task 8 deletes the legacy block and renames
 `--accent-base` → `--accent` in the same commit, at which point every reference you wrote
 silently starts resolving to the new desaturated accent. This is deliberate: it keeps
 Tasks 3-7 free of a temporary name they would all have to revisit.
 
-The visible consequence is that the accent hue changes at Task 8, not before. That is
-expected, not a regression.
+The visible consequence is that the `--accent`/`--accent-2`/`--accent-dim` hues change at
+Task 8, not before. That is expected, not a regression.
 
 **The sidebar inversion, stated explicitly.** Today `--bg-2` (sidebar) is *lighter* than `--bg` (canvas). Mapping it to `--surface-sunken` makes it *darker*. This is intentional: it establishes one coherent elevation model — chrome recedes, the work surface sits at mid, content cards rise. It is the most visible single change in the phase. If it looks wrong in Task 4's capture, report it rather than silently remapping.
 
