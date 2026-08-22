@@ -20,8 +20,8 @@ const STRICT = false; // Phase 2 flips this to true in its final task.
 // runner once STRICT flips to true.
 const TOKENS = join("src", "styles", "tokens.css");
 const COLOR = /#[0-9a-fA-F]{3,8}\b|\brgba?\([^)]*\)|\bhsla?\([^)]*\)/g;
-const FONT_SIZE = /font-size:\s*(?!var\()[^;]+/g;
-const RADIUS = /border-radius:\s*(?!var\()[^;]+/g;
+const FONT_SIZE = /font-size:(?!\s*var\()[^;]+/g;
+const RADIUS = /border-radius:(?!\s*var\()[^;]+/g;
 
 function cssFiles(dir) {
   return readdirSync(dir).flatMap((entry) => {
