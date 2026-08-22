@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  asilOf, asilRank, assetMaxImpact, attackFeasibility, attackPathRisk, clamp, damageAsil, impactValue,
-  isRiskAcceptable, isSafetyRelevant, riskValue, threatAsil, threatRisk,
+  asilOf, asilRank, assetMaxImpact, attackFeasibility, attackPathRisk, clamp, countByStride, damageAsil,
+  impactValue, isRiskAcceptable, isSafetyRelevant, projectReadiness, riskValue, summarizeProject, threatAsil,
+  threatRisk,
 } from "./engine";
-import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeThreat } from "./__fixtures__/project";
+import {
+  FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat,
+} from "./__fixtures__/project";
 
 // Literal duplicate of RISK_MATRIX in engine.ts. Rows = attack feasibility 1..5,
 // columns = impact value 1..5. A change to the source must fail here.
@@ -253,5 +256,137 @@ describe("isSafetyRelevant", () => {
 
   it("is false when the ASIL is undefined", () => {
     expect(isSafetyRelevant(undefined)).toBe(false);
+  });
+});
+
+describe("summarizeProject", () => {
+  it("counts an empty project as all zeroes", () => {
+    const summary = summarizeProject(makeProject({ items: [] }));
+    expect(summary.itemCount).toBe(0);
+    expect(summary.assetCount).toBe(0);
+    expect(summary.threatCount).toBe(0);
+    expect(summary.attackPathCount).toBe(0);
+  });
+
+  it("counts items, assets, threats, paths and mitigations across the tree", () => {
+    const project = makeProject({
+      items: [
+        makeItem({
+          assets: [
+            makeAsset({
+              damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+              threatScenarios: [
+                makeThreat({ attackPaths: [makeAttackPath(), makeAttackPath()], mitigations: ["Sign firmware"] }),
+              ],
+            }),
+            makeAsset(),
+          ],
+        }),
+      ],
+    });
+    const summary = summarizeProject(project);
+    expect(summary.itemCount).toBe(1);
+    expect(summary.assetCount).toBe(2);
+    expect(summary.threatCount).toBe(1);
+    expect(summary.attackPathCount).toBe(2);
+    expect(summary.mitigationCount).toBe(1);
+  });
+
+  it("buckets threats into riskCounts by their computed risk value", () => {
+    const project = makeProject({
+      items: [makeItem({
+        assets: [makeAsset({
+          damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+          threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(5) })] })],
+        })],
+      })],
+    });
+    // AF 5, impact 5 -> risk 5
+    expect(summarizeProject(project).riskCounts[5]).toBe(1);
+  });
+
+  it("surfaces the worst threats with their asset name", () => {
+    const project = makeProject({
+      items: [makeItem({
+        assets: [makeAsset({
+          name: "Central Gateway",
+          damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+          threatScenarios: [makeThreat({
+            title: "Firmware tampering",
+            attackPaths: [makeAttackPath({ feasibility: FEAS(5) })],
+          })],
+        })],
+      })],
+    });
+    const worst = summarizeProject(project).worst;
+    expect(worst.length).toBeGreaterThan(0);
+    expect(worst[0].assetName).toBe("Central Gateway");
+    expect(worst[0].threatTitle).toBe("Firmware tampering");
+    expect(worst[0].risk).toBe(5);
+  });
+});
+
+describe("projectReadiness", () => {
+  it("scores an empty project at zero and reports every step incomplete", () => {
+    const readiness = projectReadiness(makeProject({ items: [] }));
+    expect(readiness.score).toBe(0);
+    // ReadinessStep has `complete`, not `done` — see task-3 brief correction 1.
+    expect(readiness.steps.every((step) => !step.complete)).toBe(true);
+  });
+
+  it("counts unmitigated high and critical threats as open treatment gaps", () => {
+    const project = makeProject({
+      items: [makeItem({
+        assets: [makeAsset({
+          damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+          threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(5) })], mitigations: [] })],
+        })],
+      })],
+    });
+    expect(projectReadiness(project).openTreatmentCount).toBe(1);
+  });
+
+  it("closes the treatment gap once a mitigation exists", () => {
+    const project = makeProject({
+      items: [makeItem({
+        assets: [makeAsset({
+          damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+          threatScenarios: [makeThreat({
+            attackPaths: [makeAttackPath({ feasibility: FEAS(5) })],
+            mitigations: ["Secure boot with rollback protection"],
+          })],
+        })],
+      })],
+    });
+    expect(projectReadiness(project).openTreatmentCount).toBe(0);
+  });
+
+  it("produces a score between 0 and 100", () => {
+    const score = projectReadiness(makeProject()).score;
+    expect(score).toBeGreaterThanOrEqual(0);
+    expect(score).toBeLessThanOrEqual(100);
+  });
+});
+
+describe("countByStride", () => {
+  it("returns a zero count for every STRIDE category on an empty project", () => {
+    const counts = countByStride(makeProject({ items: [] }));
+    expect(Object.values(counts).every((n) => n === 0)).toBe(true);
+  });
+
+  it("counts threats under their declared STRIDE category", () => {
+    const project = makeProject({
+      items: [makeItem({
+        assets: [makeAsset({
+          threatScenarios: [
+            makeThreat({ stride: "spoofing" }), makeThreat({ stride: "spoofing" }), makeThreat({ stride: "tampering" }),
+          ],
+        })],
+      })],
+    });
+    const counts = countByStride(project);
+    expect(counts.spoofing).toBe(2);
+    expect(counts.tampering).toBe(1);
+    expect(counts.repudiation).toBe(0);
   });
 });
