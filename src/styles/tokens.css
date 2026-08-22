@@ -15,6 +15,16 @@
    --accent) solely to avoid that collision; every other name in this file is unique
    against the legacy :root block. */
 
+/* Bundling a face literally named "Inter" also activates the pre-existing
+   `.report-document { font-family: Inter, ... }` rule in src/styles.css:479
+   (rendered by ReportDocument.tsx, mounted from Reports.tsx), which previously
+   fell through to the system sans because no font named "Inter" was installed.
+   This is an accepted, intentional side effect: that rule always asked for Inter,
+   so bundling it fulfils an existing declaration rather than overriding anyone's
+   intent. It is a real, visible typography change on the Report Studio preview
+   screen only. Not scoping the @font-face and not renaming the family are
+   deliberate — Phase 2 restyles the report against these tokens anyway. */
+
 @font-face {
   font-family: "Inter";
   src: url("/fonts/InterVariable.woff2") format("woff2");
