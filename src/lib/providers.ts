@@ -139,11 +139,22 @@ export function normalizeAiSettings(raw: unknown): AiSettings {
     ? requestedActive
     : withoutOffline[0]?.id ?? OFFLINE_PROVIDER_ID;
 
+  // Unknown or absent values come back undefined so the ?? DEFAULT_* fallbacks
+  // in store.tsx still apply — these are appearance preferences, not required state.
+  const theme = value.theme === "dark" || value.theme === "light" || value.theme === "system"
+    ? value.theme
+    : undefined;
+  const density = value.density === "comfortable" || value.density === "compact"
+    ? value.density
+    : undefined;
+
   return {
     activeProviderId,
     routingMode: value.routingMode === "priority" ? "priority" : "manual",
     providers,
     temperature: typeof value.temperature === "number" ? value.temperature : 0.4,
     systemPrompt: String(value.systemPrompt ?? ""),
+    theme,
+    density,
   };
 }
