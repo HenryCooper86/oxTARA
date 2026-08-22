@@ -10,7 +10,8 @@
     "tauri": "tauri",
     "test": "vitest",
     "test:run": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "lint:styles": "node scripts/lint-styles.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

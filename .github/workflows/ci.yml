@@ -26,6 +26,9 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
+      - name: Lint styles
+        run: npm run lint:styles
+
       - name: Test
         run: npm run test:run
 
