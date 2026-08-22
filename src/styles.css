@@ -1,3 +1,5 @@
+@import "./styles/tokens.css";
+
 :root {
   --bg: #070b11;
   --bg-2: #0b1119;

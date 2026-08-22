@@ -1,0 +1,231 @@
+/* Tara design tokens — the single source of truth for color, type, space and motion.
+   Dark is the default and is defined on bare :root. Light overrides appear twice:
+   once for the explicit toggle, once for the OS preference. No color is defined
+   only inside a media query.
+
+   NOTE on --accent-base: the legacy :root block in src/styles.css (kept until Phase 2
+   migrates its consumers) already defines a custom property named --accent. Because
+   the OS-preference block below uses the selector `:root:not([data-theme="dark"])`,
+   which is MORE specific than a bare `:root` (the :not() argument's specificity is
+   added), that block would win over the legacy :root value under a light OS color
+   scheme regardless of source order — even though nothing is supposed to consume the
+   new tokens yet. --accent is used 56+ times across src/styles.css, so this collision
+   would have been a real, visible regression for any user/browser with
+   prefers-color-scheme: light. The token is named --accent-base here (rather than
+   --accent) solely to avoid that collision; every other name in this file is unique
+   against the legacy :root block. */
+
+:root {
+  /* ---- surface ---- */
+  --surface-canvas: #0a0d12;
+  --surface-sunken: #070a0e;
+  --surface-raised: #12171f;
+  --surface-overlay: #1a212b;
+  --surface-inset: #0d1116;
+
+  /* ---- border ---- */
+  --border-subtle: #1a212b;
+  --border-default: #253040;
+  --border-strong: #35435a;
+  --border-focus: #4dbcb2;
+
+  /* ---- text ---- */
+  --text-primary: #e8edf4;
+  --text-secondary: #98a5b8;
+  --text-tertiary: #64748b;
+  --text-inverse: #0a0d12;
+  --text-on-accent: #041518;
+
+  /* ---- accent: the only interactive hue ---- */
+  --accent-base: #3ba9a0;
+  --accent-hover: #4dbcb2;
+  --accent-active: #2f8d85;
+  --accent-subtle: rgba(59, 169, 160, 0.12);
+  --accent-border: rgba(59, 169, 160, 0.32);
+  --accent-text: #6fd0c6;
+
+  /* ---- risk ramp: the only fully saturated color in the product ---- */
+  --risk-none-fg: #8b97a8;
+  --risk-none-bg: rgba(139, 151, 168, 0.1);
+  --risk-none-border: rgba(139, 151, 168, 0.34);
+  --risk-low-fg: #35c281;
+  --risk-low-bg: rgba(53, 194, 129, 0.11);
+  --risk-low-border: rgba(53, 194, 129, 0.36);
+  --risk-medium-fg: #f0bd2e;
+  --risk-medium-bg: rgba(240, 189, 46, 0.11);
+  --risk-medium-border: rgba(240, 189, 46, 0.36);
+  --risk-high-fg: #fa8b34;
+  --risk-high-bg: rgba(250, 139, 52, 0.11);
+  --risk-high-border: rgba(250, 139, 52, 0.36);
+  --risk-critical-fg: #f4595c;
+  --risk-critical-bg: rgba(244, 89, 92, 0.12);
+  --risk-critical-border: rgba(244, 89, 92, 0.38);
+
+  /* ---- status ---- */
+  --status-success-fg: #35c281;
+  --status-success-bg: rgba(53, 194, 129, 0.11);
+  --status-success-border: rgba(53, 194, 129, 0.34);
+  --status-warning-fg: #f0bd2e;
+  --status-warning-bg: rgba(240, 189, 46, 0.11);
+  --status-warning-border: rgba(240, 189, 46, 0.34);
+  --status-danger-fg: #f4595c;
+  --status-danger-bg: rgba(244, 89, 92, 0.12);
+  --status-danger-border: rgba(244, 89, 92, 0.36);
+  --status-info-fg: #55a8dd;
+  --status-info-bg: rgba(85, 168, 221, 0.11);
+  --status-info-border: rgba(85, 168, 221, 0.34);
+
+  /* ---- STRIDE: classification, not severity — deliberately low saturation ---- */
+  --stride-spoofing: #9990d8;
+  --stride-tampering: #c9a35a;
+  --stride-repudiation: #c67da3;
+  --stride-disclosure: #6699c9;
+  --stride-dos: #c98d5c;
+  --stride-elevation: #c97575;
+
+  /* ---- ASIL: classification, not severity ---- */
+  --asil-qm: #8b97a8;
+  --asil-a: #74a9cc;
+  --asil-b: #d3a95c;
+  --asil-c: #dc8a58;
+  --asil-d: #dc686b;
+}
+
+/* Light theme — explicit toggle */
+:root[data-theme="light"] {
+  --surface-canvas: #f7f9fb;
+  --surface-sunken: #eef2f6;
+  --surface-raised: #ffffff;
+  --surface-overlay: #ffffff;
+  --surface-inset: #f2f5f8;
+
+  --border-subtle: #e4e9ef;
+  --border-default: #d0d8e2;
+  --border-strong: #aab7c7;
+  --border-focus: #1a7f77;
+
+  --text-primary: #10161e;
+  --text-secondary: #4a5666;
+  --text-tertiary: #6b7889;
+  --text-inverse: #ffffff;
+  --text-on-accent: #ffffff;
+
+  --accent-base: #1a7f77;
+  --accent-hover: #16706a;
+  --accent-active: #125e59;
+  --accent-subtle: rgba(26, 127, 119, 0.09);
+  --accent-border: rgba(26, 127, 119, 0.28);
+  --accent-text: #14655f;
+
+  --risk-none-fg: #5b6878;
+  --risk-none-bg: rgba(91, 104, 120, 0.08);
+  --risk-none-border: rgba(91, 104, 120, 0.3);
+  --risk-low-fg: #157a4d;
+  --risk-low-bg: rgba(21, 122, 77, 0.08);
+  --risk-low-border: rgba(21, 122, 77, 0.3);
+  --risk-medium-fg: #8a6206;
+  --risk-medium-bg: rgba(138, 98, 6, 0.09);
+  --risk-medium-border: rgba(138, 98, 6, 0.3);
+  --risk-high-fg: #b1500b;
+  --risk-high-bg: rgba(177, 80, 11, 0.09);
+  --risk-high-border: rgba(177, 80, 11, 0.3);
+  --risk-critical-fg: #c02026;
+  --risk-critical-bg: rgba(192, 32, 38, 0.08);
+  --risk-critical-border: rgba(192, 32, 38, 0.3);
+
+  --status-success-fg: #157a4d;
+  --status-success-bg: rgba(21, 122, 77, 0.08);
+  --status-success-border: rgba(21, 122, 77, 0.3);
+  --status-warning-fg: #8a6206;
+  --status-warning-bg: rgba(138, 98, 6, 0.09);
+  --status-warning-border: rgba(138, 98, 6, 0.3);
+  --status-danger-fg: #c02026;
+  --status-danger-bg: rgba(192, 32, 38, 0.08);
+  --status-danger-border: rgba(192, 32, 38, 0.3);
+  --status-info-fg: #1c6ea4;
+  --status-info-bg: rgba(28, 110, 164, 0.08);
+  --status-info-border: rgba(28, 110, 164, 0.3);
+
+  --stride-spoofing: #5b4fa8;
+  --stride-tampering: #8a6206;
+  --stride-repudiation: #96437a;
+  --stride-disclosure: #1c6ea4;
+  --stride-dos: #a25c1e;
+  --stride-elevation: #a63f42;
+
+  --asil-qm: #5b6878;
+  --asil-a: #1c6ea4;
+  --asil-b: #8a6206;
+  --asil-c: #a25c1e;
+  --asil-d: #c02026;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --surface-canvas: #f7f9fb;
+    --surface-sunken: #eef2f6;
+    --surface-raised: #ffffff;
+    --surface-overlay: #ffffff;
+    --surface-inset: #f2f5f8;
+
+    --border-subtle: #e4e9ef;
+    --border-default: #d0d8e2;
+    --border-strong: #aab7c7;
+    --border-focus: #1a7f77;
+
+    --text-primary: #10161e;
+    --text-secondary: #4a5666;
+    --text-tertiary: #6b7889;
+    --text-inverse: #ffffff;
+    --text-on-accent: #ffffff;
+
+    --accent-base: #1a7f77;
+    --accent-hover: #16706a;
+    --accent-active: #125e59;
+    --accent-subtle: rgba(26, 127, 119, 0.09);
+    --accent-border: rgba(26, 127, 119, 0.28);
+    --accent-text: #14655f;
+
+    --risk-none-fg: #5b6878;
+    --risk-none-bg: rgba(91, 104, 120, 0.08);
+    --risk-none-border: rgba(91, 104, 120, 0.3);
+    --risk-low-fg: #157a4d;
+    --risk-low-bg: rgba(21, 122, 77, 0.08);
+    --risk-low-border: rgba(21, 122, 77, 0.3);
+    --risk-medium-fg: #8a6206;
+    --risk-medium-bg: rgba(138, 98, 6, 0.09);
+    --risk-medium-border: rgba(138, 98, 6, 0.3);
+    --risk-high-fg: #b1500b;
+    --risk-high-bg: rgba(177, 80, 11, 0.09);
+    --risk-high-border: rgba(177, 80, 11, 0.3);
+    --risk-critical-fg: #c02026;
+    --risk-critical-bg: rgba(192, 32, 38, 0.08);
+    --risk-critical-border: rgba(192, 32, 38, 0.3);
+
+    --status-success-fg: #157a4d;
+    --status-success-bg: rgba(21, 122, 77, 0.08);
+    --status-success-border: rgba(21, 122, 77, 0.3);
+    --status-warning-fg: #8a6206;
+    --status-warning-bg: rgba(138, 98, 6, 0.09);
+    --status-warning-border: rgba(138, 98, 6, 0.3);
+    --status-danger-fg: #c02026;
+    --status-danger-bg: rgba(192, 32, 38, 0.08);
+    --status-danger-border: rgba(192, 32, 38, 0.3);
+    --status-info-fg: #1c6ea4;
+    --status-info-bg: rgba(28, 110, 164, 0.08);
+    --status-info-border: rgba(28, 110, 164, 0.3);
+
+    --stride-spoofing: #5b4fa8;
+    --stride-tampering: #8a6206;
+    --stride-repudiation: #96437a;
+    --stride-disclosure: #1c6ea4;
+    --stride-dos: #a25c1e;
+    --stride-elevation: #a63f42;
+
+    --asil-qm: #5b6878;
+    --asil-a: #1c6ea4;
+    --asil-b: #8a6206;
+    --asil-c: #a25c1e;
+    --asil-d: #c02026;
+  }
+}
