@@ -8,6 +8,18 @@
     <link rel="alternate icon" href="/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>TARA Agent — AI Cybersecurity TARA for Automotive</title>
+    <script>
+      // Runs before first paint. Mirrors resolveTheme in src/lib/theme.ts.
+      try {
+        var s = JSON.parse(localStorage.getItem("tara-agent.settings.v1") || "{}");
+        if (s.theme === "dark" || s.theme === "light") {
+          document.documentElement.setAttribute("data-theme", s.theme);
+        }
+        if (s.density === "compact") {
+          document.documentElement.setAttribute("data-density", "compact");
+        }
+      } catch (e) { /* first run, or storage unavailable */ }
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -347,6 +347,8 @@ export interface AiSettings {
   providers: AiProviderConfig[];
   temperature: number;
   systemPrompt: string;
+  theme?: "dark" | "light" | "system";
+  density?: "comfortable" | "compact";
 }
 
 export interface ChatMsg {

@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { AiSettings, FeasibilityMethod, Project, ProjectMeta } from "./types";
 import { newProject, projectMeta } from "./engine";
 import { DEFAULT_AI_SETTINGS, normalizeAiSettings } from "./providers";
+import { applyAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference, type ThemePreference } from "./theme";
 
 export type View = "dashboard" | "tara" | "architecture" | "safety" | "library" | "reports" | "settings";
 export type SaveState = "idle" | "saving" | "saved" | "error";
@@ -50,6 +51,10 @@ interface AppCtx {
   saveSettingsNow: () => Promise<void>;
   feasibilityMethod: FeasibilityMethod;
   setFeasibilityMethod: (m: FeasibilityMethod) => void;
+  theme: ThemePreference;
+  setTheme: (t: ThemePreference) => void;
+  density: DensityPreference;
+  setDensity: (d: DensityPreference) => void;
   toasts: Toast[];
   toast: (msg: string, kind?: ToastKind) => void;
   assistantOpen: boolean;
@@ -98,6 +103,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<AiSettings>(() =>
     isTauri() ? DEFAULT_AI_SETTINGS : normalizeAiSettings(lsLoad<unknown>(LS_SETTINGS, DEFAULT_AI_SETTINGS)),
   );
+  const theme = settings.theme ?? DEFAULT_THEME;
+  const density = settings.density ?? DEFAULT_DENSITY;
+
+  useEffect(() => { applyAppearance(theme, density); }, [theme, density]);
+
   const [feasibilityMethod, setFeasibilityMethodState] = useState<FeasibilityMethod>(() =>
     lsLoad<FeasibilityMethod>(LS_METHOD, "max"),
   );
@@ -144,6 +154,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const updateSettings = useCallback((s: Partial<AiSettings>) => {
     setSettings((prev) => ({ ...prev, ...s }));
   }, []);
+
+  const setTheme = useCallback((next: ThemePreference) => updateSettings({ theme: next }), [updateSettings]);
+  const setDensity = useCallback((next: DensityPreference) => updateSettings({ density: next }), [updateSettings]);
+
+  useEffect(() => {
+    if (theme !== "system" || typeof window === "undefined") return;
+    const query = window.matchMedia("(prefers-color-scheme: light)");
+    const onChange = () => applyAppearance("system", density);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, [theme, density]);
 
   const setFeasibilityMethod = useCallback((m: FeasibilityMethod) => {
     setFeasibilityMethodState(m);
@@ -254,6 +275,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     updateProject, mutateProject, saveNow, saveState,
     settings, updateSettings, saveSettingsNow,
     feasibilityMethod, setFeasibilityMethod,
+    theme, setTheme, density, setDensity,
     toasts, toast,
     assistantOpen, setAssistantOpen,
   };
