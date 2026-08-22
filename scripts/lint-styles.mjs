@@ -1,11 +1,24 @@
 #!/usr/bin/env node
 // Fails the build on untokenized color, font-size and border-radius literals.
 // tokens.css is the only file allowed to contain raw color values.
+//
+// COVERAGE LIMIT: this only scans `.css` files under src/. It does not scan inline
+// styles in TSX (e.g. `style={{ color: "var(--accent)" }}` in Assistant.tsx,
+// views/Library.tsx, builder/ItemEditor.tsx) or inline numeric spacing, so a literal
+// color/size/radius added inline in a component passes this gate silently. TSX
+// scanning is out of scope for Phase 1 and is Phase 2 work — do not treat a clean run
+// of this script as proof the whole codebase is tokenized, only that the `.css` files
+// are (modulo STRICT above).
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 const STRICT = false; // Phase 2 flips this to true in its final task.
-const TOKENS = "src/styles/tokens.css";
+// Built with join() (not a string literal) so the separator matches cssFiles()'s
+// output on every platform — a literal "src/styles/tokens.css" compared with === would
+// never equal the backslash-joined path join() produces on Windows, silently linting
+// the token file itself (hundreds of spurious findings) on any Windows machine or CI
+// runner once STRICT flips to true.
+const TOKENS = join("src", "styles", "tokens.css");
 const COLOR = /#[0-9a-fA-F]{3,8}\b|\brgba?\([^)]*\)|\bhsla?\([^)]*\)/g;
 const FONT_SIZE = /font-size:\s*(?!var\()[^;]+/g;
 const RADIUS = /border-radius:\s*(?!var\()[^;]+/g;
