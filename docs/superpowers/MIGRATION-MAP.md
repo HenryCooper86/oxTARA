@@ -68,7 +68,7 @@ expected, not a regression.
 | 15, 16, 17 | `var(--text-md-size)` (16px) |
 | 18, 19, 20 | `var(--text-lg-size)` (18px) |
 | 21, 22, 23 | `var(--text-xl-size)` (22px) |
-| 24, 25, 26 | `var(--text-2xl-size)` (28px) |
+| 24–30 | `var(--text-2xl-size)` (28px) |
 | 31+ | `var(--text-3xl-size)` (36px) |
 
 **The sub-10px problem.** The report sheet uses 7–9.5px extensively. Bumping those to 11px will reflow the printed document. **Task 7 owns this** and handles it as a deliberate re-typesetting of the report, not a blind substitution — the report is the print-facing deliverable and deserves its own pass.
