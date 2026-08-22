@@ -155,6 +155,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSettings((prev) => ({ ...prev, ...s }));
   }, []);
 
+  // NOTE — asymmetric persistence: unlike setFeasibilityMethod below (which calls
+  // lsSave directly), setTheme/setDensity only mutate React state via updateSettings.
+  // Persistence happens only when something later calls saveSettingsNow (today, only
+  // the explicit Save button in views/Settings.tsx). Nothing currently calls setTheme
+  // outside that flow, so this is not a live bug, but a future caller that expects
+  // setTheme to persist immediately (the way setFeasibilityMethod does) will silently
+  // lose the preference on reload. Phase 2 must either call saveSettingsNow from here
+  // or make all three setters symmetric — do not add a new caller of setTheme/
+  // setDensity that assumes it persists without checking this first.
   const setTheme = useCallback((next: ThemePreference) => updateSettings({ theme: next }), [updateSettings]);
   const setDensity = useCallback((next: DensityPreference) => updateSettings({ density: next }), [updateSettings]);
 
