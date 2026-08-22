@@ -1,4 +1,5 @@
 @import "./styles/tokens.css";
+@import "./styles/base.css";
 
 :root {
   --bg: #070b11;
@@ -24,34 +25,6 @@
   --radius: 10px;
   --shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
   --mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
-}
-
-* { box-sizing: border-box; }
-
-html, body, #root { height: 100%; margin: 0; }
-
-body {
-  background: var(--bg);
-  color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  font-size: 14px;
-  line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
-  overflow: hidden;
-}
-
-::selection { background: var(--accent-dim); }
-
-/* scrollbars */
-* { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
-*::-webkit-scrollbar { width: 9px; height: 9px; }
-*::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
-*::-webkit-scrollbar-track { background: transparent; }
-
-button { font: inherit; color: inherit; cursor: pointer; }
-a { color: var(--accent-2); }
-button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
-  outline: 2px solid rgba(45, 212, 191, 0.65); outline-offset: 2px;
 }
 
 /* ---------- shell ---------- */
