@@ -92,6 +92,15 @@ npm run tauri dev
 
 # production build (single installer/bundle for the current OS)
 npm run tauri build
+
+# run the unit test suite
+npm run test:run
+
+# unit tests with coverage
+npm run test:coverage
+
+# lint design-token discipline (untokenized color/font-size/radius literals)
+npm run lint:styles
 ```
 
 The app is also viewable in a plain browser during development (`npm run dev`), where persistence
@@ -132,6 +141,7 @@ src/
     dfd.ts          versioned automotive threat-rule pack and model validation
     markdown.tsx    minimal markdown renderer
     store.tsx       app state (Tauri persistence + web fallback)
+    *.test.ts       Vitest unit tests for the modules above
   components/
     Shell.tsx       sidebar + topbar
     Assistant.tsx   AI assistant panel
@@ -145,7 +155,12 @@ src/
     FunctionalSafety.tsx  HARA, ASIL review, safety goals and TARA interface
     Reports.tsx      report production, review, approval, print and export workspace
     Dashboard.tsx, TARAView.tsx, Library.tsx, Settings.tsx
+  styles/
+    tokens.css       design tokens (color, type, space, radius, elevation, motion)
 src-tauri/src/lib.rs   Rust backend (storage, settings, AI streaming, provider test)
+brand/                 mark, lockups and app-icon source; regeneration instructions
+scripts/                lint-styles.mjs — design-token discipline gate, run via npm run lint:styles
+.github/workflows/      CI: typecheck, lint styles, test, build (frontend) + cargo check (rust)
 ```
 
 ## Methodology notes

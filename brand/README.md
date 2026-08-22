@@ -28,14 +28,14 @@ so they inherit color from their embedding context. Opened directly in a browser
 no inherited color they render solid black — that is expected, not a defect. Use
 `tara-mark-color.svg` to see the brand gradient standalone.
 
-`tara-icon-1024.svg` and `tara-icon-1024.png` do not exist yet — they are produced by
-Task 11, which builds the app-icon artwork from this mark and generates the platform
-icon set.
+`tara-icon-1024.svg` is the app-icon artwork built from this mark, on a rounded-rect
+field. `tara-icon-1024.png` is rasterized from it and is the master used to generate the
+platform icon set in `src-tauri/icons/` (see Regenerating the app icons, below).
 
 ## Colors
 
 Gradient: `#5FD3C6` to `#2A8C88`, along the mark's diagonal.
-App-icon field: `#0E1A22` to `#152A32`, vertical (not built yet — Task 11 output).
+App-icon field: `#0E1A22` to `#152A32`, vertical.
 
 ## Regenerating the app icons
 
