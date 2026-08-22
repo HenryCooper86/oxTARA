@@ -6,6 +6,7 @@ import { askAssistant, generateStructured, type GenResult } from "../lib/ai";
 import { createAiEvidenceRecord, updateEvidenceDecision } from "../lib/evidence";
 import { applyGeneratedItems, generationTargetError } from "../lib/generation";
 import { uid } from "../lib/engine";
+import { strProp } from "../lib/json";
 import type { GenKind, StrideCat } from "../lib/types";
 import { Md } from "../lib/markdown";
 import { Button, Pill } from "./ui";
@@ -173,17 +174,22 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
                   <div className="muted small">No structured result produced.</div>
                 ) : (
                   <>
-                    {m.gen.items.slice(0, 4).map((it: any, i) => (
-                      <div className="suggestion" key={i} style={{ marginBottom: 6 }}>
-                        <div className="suggestion-head">
-                          <div>
-                            <div className="suggestion-title">{it.title ?? it.name ?? String(it).slice(0, 60)}</div>
-                            <div className="suggestion-desc">{String(it.description ?? "").slice(0, 140) || <em>no description</em>}</div>
-                            {it.stride && <span className={`pill stride stride-${it.stride}`} style={{ marginTop: 5 }}>{it.stride}</span>}
+                    {m.gen.items.slice(0, 4).map((it: unknown, i: number) => {
+                      const title = strProp(it, "title") ?? strProp(it, "name") ?? String(it).slice(0, 60);
+                      const description = strProp(it, "description") ?? "";
+                      const stride = strProp(it, "stride");
+                      return (
+                        <div className="suggestion" key={i} style={{ marginBottom: 6 }}>
+                          <div className="suggestion-head">
+                            <div>
+                              <div className="suggestion-title">{title}</div>
+                              <div className="suggestion-desc">{description.slice(0, 140) || <em>no description</em>}</div>
+                              {stride && <span className={`pill stride stride-${stride}`} style={{ marginTop: 5 }}>{stride}</span>}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                     <div className="assurance-brief">
                       <span>Confidence: <b>{m.gen.assurance.confidence}</b></span>
                       <span>{m.gen.assurance.notChecked.length} gap{m.gen.assurance.notChecked.length === 1 ? "" : "s"} declared</span>

@@ -1,4 +1,5 @@
 import type { AiProviderConfig, AiProviderProtocol, AiSettings } from "./types";
+import { isRecord, strProp } from "./json";
 
 export const OFFLINE_PROVIDER_ID = "tara-offline";
 
@@ -91,24 +92,28 @@ export function providerLabel(protocol: AiProviderProtocol): string {
 }
 
 export function normalizeAiSettings(raw: unknown): AiSettings {
-  const value = (raw && typeof raw === "object" ? raw : {}) as Record<string, any>;
+  const value: Record<string, unknown> = isRecord(raw) ? raw : {};
   let providers: AiProviderConfig[] = [];
 
   if (Array.isArray(value.providers)) {
     providers = value.providers
-      .filter((provider: any) => provider && typeof provider.id === "string")
-      .map((provider: any, index: number) => ({
-        id: String(provider.id),
-        name: String(provider.name || `Provider ${index + 1}`),
-        protocol: (["offline", "openai-compatible", "anthropic", "gemini", "ollama"].includes(provider.protocol)
-          ? provider.protocol : "openai-compatible") as AiProviderProtocol,
-        baseUrl: String(provider.baseUrl ?? ""),
-        apiKey: String(provider.apiKey ?? ""),
-        model: String(provider.model ?? ""),
-        enabled: provider.enabled !== false,
-        priority: Number.isFinite(provider.priority) ? Number(provider.priority) : (index + 1) * 10,
-        tags: Array.isArray(provider.tags) ? provider.tags.map(String) : [],
-      }));
+      .filter((provider: unknown) => strProp(provider, "id") !== undefined)
+      .map((provider: unknown, index: number) => {
+        const rec: Record<string, unknown> = isRecord(provider) ? provider : {};
+        return {
+          id: String(rec.id),
+          name: String(rec.name || `Provider ${index + 1}`),
+          protocol: (typeof rec.protocol === "string" &&
+            ["offline", "openai-compatible", "anthropic", "gemini", "ollama"].includes(rec.protocol)
+            ? rec.protocol : "openai-compatible") as AiProviderProtocol,
+          baseUrl: String(rec.baseUrl ?? ""),
+          apiKey: String(rec.apiKey ?? ""),
+          model: String(rec.model ?? ""),
+          enabled: rec.enabled !== false,
+          priority: typeof rec.priority === "number" && Number.isFinite(rec.priority) ? rec.priority : (index + 1) * 10,
+          tags: Array.isArray(rec.tags) ? rec.tags.map(String) : [],
+        };
+      });
   }
 
   // Migrate the original single-provider settings shape without losing a saved key.

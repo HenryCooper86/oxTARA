@@ -1,5 +1,6 @@
 import { createEvidenceEntityRef } from "./evidence";
 import { newAsset, newAttackPath, newDamage, newThreat } from "./engine";
+import { isRecord } from "./json";
 import type {
   AiEvidenceContext,
   AiEvidenceEntityRef,
@@ -8,58 +9,72 @@ import type {
   DamageScenario,
   GenKind,
   Project,
+  SecProp,
   StrideCat,
   ThreatScenario,
 } from "./types";
 
-function toDamage(value: any): DamageScenario {
+const isSecurityProperty = (value: unknown): value is SecProp =>
+  typeof value === "string" &&
+  ["confidentiality", "integrity", "availability", "authenticity", "authorization", "nonRepudiation"].includes(value);
+
+const isStrideCat = (value: unknown): value is StrideCat =>
+  typeof value === "string" &&
+  ["spoofing", "tampering", "repudiation", "informationDisclosure", "denialOfService", "elevationOfPrivilege"].includes(value);
+
+function toDamage(value: unknown): DamageScenario {
+  const rec: Record<string, unknown> = isRecord(value) ? value : {};
+  const impact: Record<string, unknown> = isRecord(rec.impact) ? rec.impact : {};
   return newDamage({
-    title: String(value.title ?? "Damage scenario"),
-    description: String(value.description ?? ""),
+    title: String(rec.title ?? "Damage scenario"),
+    description: String(rec.description ?? ""),
     impact: {
-      safety: Number(value.impact?.safety ?? 0),
-      financial: Number(value.impact?.financial ?? 0),
-      operational: Number(value.impact?.operational ?? 0),
-      privacy: Number(value.impact?.privacy ?? 0),
+      safety: Number(impact.safety ?? 0),
+      financial: Number(impact.financial ?? 0),
+      operational: Number(impact.operational ?? 0),
+      privacy: Number(impact.privacy ?? 0),
     },
   });
 }
 
-function toPath(value: any): AttackPath {
+function toPath(value: unknown): AttackPath {
+  const rec: Record<string, unknown> = isRecord(value) ? value : {};
+  const feasibility: Record<string, unknown> = isRecord(rec.feasibility) ? rec.feasibility : {};
   return newAttackPath({
-    title: String(value.title ?? "Attack path"),
-    description: String(value.description ?? ""),
-    vector: String(value.vector ?? "remote"),
+    title: String(rec.title ?? "Attack path"),
+    description: String(rec.description ?? ""),
+    vector: String(rec.vector ?? "remote"),
     feasibility: {
-      elapsedTime: Number(value.feasibility?.elapsedTime ?? 3),
-      specialistExpertise: Number(value.feasibility?.specialistExpertise ?? 3),
-      knowledge: Number(value.feasibility?.knowledge ?? 3),
-      windowOfOpportunity: Number(value.feasibility?.windowOfOpportunity ?? 3),
-      equipment: Number(value.feasibility?.equipment ?? 3),
+      elapsedTime: Number(feasibility.elapsedTime ?? 3),
+      specialistExpertise: Number(feasibility.specialistExpertise ?? 3),
+      knowledge: Number(feasibility.knowledge ?? 3),
+      windowOfOpportunity: Number(feasibility.windowOfOpportunity ?? 3),
+      equipment: Number(feasibility.equipment ?? 3),
     },
   });
 }
 
-function toThreat(value: any): ThreatScenario {
+function toThreat(value: unknown): ThreatScenario {
+  const rec: Record<string, unknown> = isRecord(value) ? value : {};
   return newThreat({
-    title: String(value.title ?? "Threat scenario"),
-    description: String(value.description ?? ""),
-    stride: (["spoofing", "tampering", "repudiation", "informationDisclosure", "denialOfService", "elevationOfPrivilege"].includes(value.stride)
-      ? value.stride : "tampering") as StrideCat,
-    attackPaths: Array.isArray(value.attackPaths) ? value.attackPaths.map(toPath) : [],
-    mitigations: Array.isArray(value.mitigations) ? value.mitigations.map(String) : [],
+    title: String(rec.title ?? "Threat scenario"),
+    description: String(rec.description ?? ""),
+    stride: isStrideCat(rec.stride) ? rec.stride : "tampering",
+    attackPaths: Array.isArray(rec.attackPaths) ? rec.attackPaths.map(toPath) : [],
+    mitigations: Array.isArray(rec.mitigations) ? rec.mitigations.map(String) : [],
   });
 }
 
-function toAsset(value: any): Asset {
+function toAsset(value: unknown): Asset {
+  const rec: Record<string, unknown> = isRecord(value) ? value : {};
   return newAsset({
-    name: String(value.name ?? "New asset"),
-    description: String(value.description ?? ""),
-    securityProperties: Array.isArray(value.securityProperties) ? value.securityProperties.filter((item: string) =>
-      ["confidentiality", "integrity", "availability", "authenticity", "authorization", "nonRepudiation"].includes(item),
-    ) : ["integrity", "availability"],
-    damageScenarios: Array.isArray(value.damageScenarios) ? value.damageScenarios.map(toDamage) : [],
-    threatScenarios: Array.isArray(value.threatScenarios) ? value.threatScenarios.map(toThreat) : [],
+    name: String(rec.name ?? "New asset"),
+    description: String(rec.description ?? ""),
+    securityProperties: Array.isArray(rec.securityProperties)
+      ? rec.securityProperties.filter(isSecurityProperty)
+      : ["integrity", "availability"],
+    damageScenarios: Array.isArray(rec.damageScenarios) ? rec.damageScenarios.map(toDamage) : [],
+    threatScenarios: Array.isArray(rec.threatScenarios) ? rec.threatScenarios.map(toThreat) : [],
   });
 }
 

@@ -6,6 +6,7 @@ import type {
   GenKind, ImpactRating, SecProp, StrideCat,
 } from "./types";
 import { OFFLINE_PROVIDER, activeProvider, providerCandidates } from "./providers";
+import { isRecord } from "./json";
 import {
   draftAsset, draftDamage, draftThreats, offlineAnswer, suggestAssetDrafts,
   suggestAttackPaths, suggestDamage, suggestFeasibility, suggestMitigations, suggestThreats,
@@ -166,7 +167,7 @@ function clampNum(v: unknown, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, n));
 }
 
-function sanitize<T>(items: unknown[], valid: (x: any) => boolean): T[] {
+function sanitize<T>(items: unknown[], valid: (x: unknown) => boolean): T[] {
   const out: T[] = [];
   for (const it of items ?? []) {
     if (it && typeof it === "object" && valid(it)) out.push(it as T);
@@ -174,53 +175,62 @@ function sanitize<T>(items: unknown[], valid: (x: any) => boolean): T[] {
   return out;
 }
 
-const isImpact = (x: any): x is ImpactRating =>
-  ["safety", "financial", "operational", "privacy"].every((k) => typeof x?.[k] === "number");
+const isImpact = (x: unknown): x is ImpactRating =>
+  isRecord(x) &&
+  ["safety", "financial", "operational", "privacy"].every((k) => typeof x[k] === "number");
 
-const isSecProp = (x: any): x is SecProp =>
+const isSecProp = (x: unknown): x is SecProp =>
+  typeof x === "string" &&
   ["confidentiality", "integrity", "availability", "authenticity", "authorization", "nonRepudiation"].includes(x);
 
-const isStride = (x: any): x is StrideCat =>
+const isStride = (x: unknown): x is StrideCat =>
+  typeof x === "string" &&
   ["spoofing", "tampering", "repudiation", "informationDisclosure", "denialOfService", "elevationOfPrivilege"].includes(x);
 
-const isFeas = (x: any): x is { elapsedTime: number; specialistExpertise: number; knowledge: number; windowOfOpportunity: number; equipment: number } =>
-  ["elapsedTime", "specialistExpertise", "knowledge", "windowOfOpportunity", "equipment"].every((k) => typeof x?.[k] === "number");
+const isFeas = (x: unknown): x is { elapsedTime: number; specialistExpertise: number; knowledge: number; windowOfOpportunity: number; equipment: number } =>
+  isRecord(x) &&
+  ["elapsedTime", "specialistExpertise", "knowledge", "windowOfOpportunity", "equipment"].every((k) => typeof x[k] === "number");
 
-function normDamage(d: any) {
+function normDamage(d: unknown) {
+  const rec: Record<string, unknown> = isRecord(d) ? d : {};
+  const impact: Record<string, unknown> = isRecord(rec.impact) ? rec.impact : {};
   return {
-    title: String(d.title ?? "Damage scenario"),
-    description: String(d.description ?? ""),
+    title: String(rec.title ?? "Damage scenario"),
+    description: String(rec.description ?? ""),
     impact: {
-      safety: clampNum(d.impact?.safety, 0, 4),
-      financial: clampNum(d.impact?.financial, 0, 4),
-      operational: clampNum(d.impact?.operational, 0, 4),
-      privacy: clampNum(d.impact?.privacy, 0, 4),
+      safety: clampNum(impact.safety, 0, 4),
+      financial: clampNum(impact.financial, 0, 4),
+      operational: clampNum(impact.operational, 0, 4),
+      privacy: clampNum(impact.privacy, 0, 4),
     },
   };
 }
 
-function normPath(ap: any) {
+function normPath(ap: unknown) {
+  const rec: Record<string, unknown> = isRecord(ap) ? ap : {};
+  const feasibility: Record<string, unknown> = isRecord(rec.feasibility) ? rec.feasibility : {};
   return {
-    title: String(ap.title ?? "Attack path"),
-    description: String(ap.description ?? ""),
-    vector: String(ap.vector ?? "remote"),
+    title: String(rec.title ?? "Attack path"),
+    description: String(rec.description ?? ""),
+    vector: String(rec.vector ?? "remote"),
     feasibility: {
-      elapsedTime: clampNum(ap.feasibility?.elapsedTime, 1, 5),
-      specialistExpertise: clampNum(ap.feasibility?.specialistExpertise, 1, 5),
-      knowledge: clampNum(ap.feasibility?.knowledge, 1, 5),
-      windowOfOpportunity: clampNum(ap.feasibility?.windowOfOpportunity, 1, 5),
-      equipment: clampNum(ap.feasibility?.equipment, 1, 5),
+      elapsedTime: clampNum(feasibility.elapsedTime, 1, 5),
+      specialistExpertise: clampNum(feasibility.specialistExpertise, 1, 5),
+      knowledge: clampNum(feasibility.knowledge, 1, 5),
+      windowOfOpportunity: clampNum(feasibility.windowOfOpportunity, 1, 5),
+      equipment: clampNum(feasibility.equipment, 1, 5),
     },
   };
 }
 
-function normThreat(t: any) {
+function normThreat(t: unknown) {
+  const rec: Record<string, unknown> = isRecord(t) ? t : {};
   return {
-    title: String(t.title ?? "Threat scenario"),
-    description: String(t.description ?? ""),
-    stride: isStride(t.stride) ? t.stride : "tampering",
-    attackPaths: Array.isArray(t.attackPaths) ? t.attackPaths.map(normPath) : [],
-    mitigations: Array.isArray(t.mitigations) ? t.mitigations.map(String) : [],
+    title: String(rec.title ?? "Threat scenario"),
+    description: String(rec.description ?? ""),
+    stride: isStride(rec.stride) ? rec.stride : "tampering",
+    attackPaths: Array.isArray(rec.attackPaths) ? rec.attackPaths.map(normPath) : [],
+    mitigations: Array.isArray(rec.mitigations) ? rec.mitigations.map(String) : [],
   };
 }
 
@@ -298,29 +308,36 @@ function normalizeResult(kind: GenKind, raw: unknown): unknown[] {
   }
   switch (kind) {
     case "assets":
-      return sanitize(arr, (x) => x && typeof x.name === "string" && Array.isArray(x.securityProperties))
-        .map((x: any) => ({
-          name: String(x.name),
-          description: String(x.description ?? ""),
-          securityProperties: (x.securityProperties as unknown[]).filter(isSecProp),
-        }));
+      return sanitize<unknown>(arr, (x) => isRecord(x) && typeof x.name === "string" && Array.isArray(x.securityProperties))
+        .map((x) => {
+          const rec: Record<string, unknown> = isRecord(x) ? x : {};
+          return {
+            name: String(rec.name),
+            description: String(rec.description ?? ""),
+            securityProperties: (rec.securityProperties as unknown[]).filter(isSecProp),
+          };
+        });
     case "damage":
-      return sanitize(arr, (x) => x && typeof x.title === "string" && isImpact(x.impact)).map(normDamage);
+      return sanitize<unknown>(arr, (x) => isRecord(x) && typeof x.title === "string" && isImpact(x.impact)).map(normDamage);
     case "threats":
-      return sanitize(arr, (x) => x && typeof x.title === "string").map(normThreat);
+      return sanitize<unknown>(arr, (x) => isRecord(x) && typeof x.title === "string").map(normThreat);
     case "attackPaths":
-      return sanitize(arr, (x) => x && typeof x.title === "string").map(normPath);
+      return sanitize<unknown>(arr, (x) => isRecord(x) && typeof x.title === "string").map(normPath);
     case "mitigations":
       return sanitize(arr, (x) => typeof x === "string" && x.length > 0).map(String);
     case "draft": {
-      const assets = sanitize(arr, (x: any) => Array.isArray(x?.assets)).flatMap((x: any) => x.assets);
-      return sanitize(assets, (x: any) => x && typeof x.name === "string").map((x: any) => ({
-        name: String(x.name),
-        description: String(x.description ?? ""),
-        securityProperties: Array.isArray(x.securityProperties) ? (x.securityProperties as unknown[]).filter(isSecProp) : [],
-        damageScenarios: Array.isArray(x.damageScenarios) ? x.damageScenarios.map(normDamage) : [],
-        threatScenarios: Array.isArray(x.threatScenarios) ? x.threatScenarios.map(normThreat) : [],
-      }));
+      const assets = sanitize<unknown>(arr, (x) => isRecord(x) && Array.isArray(x.assets))
+        .flatMap((x) => (isRecord(x) && Array.isArray(x.assets) ? x.assets : []));
+      return sanitize<unknown>(assets, (x) => isRecord(x) && typeof x.name === "string").map((x) => {
+        const rec: Record<string, unknown> = isRecord(x) ? x : {};
+        return {
+          name: String(rec.name),
+          description: String(rec.description ?? ""),
+          securityProperties: Array.isArray(rec.securityProperties) ? (rec.securityProperties as unknown[]).filter(isSecProp) : [],
+          damageScenarios: Array.isArray(rec.damageScenarios) ? rec.damageScenarios.map(normDamage) : [],
+          threatScenarios: Array.isArray(rec.threatScenarios) ? rec.threatScenarios.map(normThreat) : [],
+        };
+      });
     }
     default:
       return [];
@@ -368,12 +385,14 @@ function modelTrace(settings: AiSettings, result: StreamResult): AiEvidenceProvi
 }
 
 function normalizeAssurance(raw: unknown): AiEvidenceAssurance {
-  const envelope = raw && typeof raw === "object" ? raw as Record<string, any> : {};
-  const value = envelope.assurance && typeof envelope.assurance === "object" ? envelope.assurance as Record<string, any> : {};
+  const envelope: Record<string, unknown> = isRecord(raw) ? raw : {};
+  const value: Record<string, unknown> = isRecord(envelope.assurance) ? envelope.assurance : {};
   const list = (item: unknown) => Array.isArray(item) ? item.filter((entry) => typeof entry === "string" && entry.trim()).map(String).slice(0, 8) : [];
   const notChecked = list(value.notChecked);
   return {
-    confidence: ["low", "medium", "high"].includes(value.confidence) ? value.confidence : "low",
+    confidence: typeof value.confidence === "string" && ["low", "medium", "high"].includes(value.confidence)
+      ? (value.confidence as "low" | "medium" | "high")
+      : "low",
     assumptions: list(value.assumptions),
     notChecked: notChecked.length ? notChecked : ["Independent verification of the generated analysis"],
     evidence: list(value.evidence),
