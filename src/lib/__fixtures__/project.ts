@@ -1,0 +1,55 @@
+// Deterministic builders for tests. Never assert on generated ids or timestamps.
+import { newAsset, newAttackPath, newDamage, newItem, newProject, newThreat } from "../engine";
+import type {
+  Asset, AttackPath, DamageScenario, FeasibilityMetrics, ImpactRating, Item, Project, ThreatScenario,
+} from "../types";
+
+/** Feasibility where every metric is the same value — makes `max` and `average` agree. */
+export const FEAS = (n: number): FeasibilityMetrics => ({
+  elapsedTime: n, specialistExpertise: n, knowledge: n, windowOfOpportunity: n, equipment: n,
+});
+
+/** Impact where only `safety` is set; impactValue = safety + 1. */
+export const IMPACT = (safety: number): ImpactRating => ({
+  safety, financial: 0, operational: 0, privacy: 0,
+});
+
+// IMPORTANT: every builder spreads `over` AFTER the factory call.
+// The factories in engine.ts copy only a fixed set of fields — newAttackPath, for
+// example, never copies `damageScenarioId`. Passing it through the factory would
+// silently drop it and the test would assert against the fallback path instead of
+// the linked one, passing for the wrong reason. Spreading afterwards preserves
+// every field the caller sets.
+
+export function makeAttackPath(over: Partial<AttackPath> = {}): AttackPath {
+  return { ...newAttackPath({ feasibility: FEAS(3) }), ...over };
+}
+
+export function makeThreat(over: Partial<ThreatScenario> = {}): ThreatScenario {
+  return { ...newThreat(), ...over };
+}
+
+export function makeDamage(over: Partial<DamageScenario> = {}): DamageScenario {
+  return { ...newDamage({ impact: IMPACT(0) }), ...over };
+}
+
+export function makeAsset(over: Partial<Asset> = {}): Asset {
+  return { ...newAsset(), ...over };
+}
+
+export function makeItem(over: Partial<Item> = {}): Item {
+  return { ...newItem(), ...over };
+}
+
+/** A project with one item and one asset; pass `items` to override. */
+export function makeProject(over: Partial<Project> = {}): Project {
+  return {
+    ...newProject({
+      name: "Fixture project",
+      description: "Fixture description",
+      vehicleType: "Connected passenger vehicle",
+    }),
+    items: [makeItem({ name: "Fixture item", assets: [makeAsset()] })],
+    ...over,
+  };
+}
