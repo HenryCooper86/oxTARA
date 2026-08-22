@@ -196,7 +196,30 @@ migration map that the rest of phase 2 applies."
 @import "./styles/report.css";
 ```
 
-Keep the legacy `:root` block in `styles.css` above the imports until Task 8. **Order matters** — later imports must win, so `report.css` stays last.
+**The legacy `:root` block stays BELOW the imports, not above.** CSS requires `@import`
+to precede every other rule (bar `@charset`/`@layer`); an `@import` after a rule set is
+invalid and silently ignored, which would blank the entire stylesheet. The file's current
+shape — one `@import`, then `:root` — is already correct; keep that ordering with six
+imports instead of one:
+
+```css
+@import "./styles/tokens.css";
+@import "./styles/base.css";
+@import "./styles/primitives.css";
+@import "./styles/layout.css";
+@import "./styles/views.css";
+@import "./styles/report.css";
+
+:root {
+  /* legacy tokens — Task 8 deletes this block */
+}
+```
+
+Placing the legacy block last means it wins equal-specificity ties against `tokens.css`.
+That is harmless: the two name sets were verified to have **zero** overlap in Phase 1, so
+neither can shadow the other. Task 8 removes the block entirely.
+
+**Import order matters** — later imports override earlier ones, so `report.css` stays last.
 
 - [ ] **Step 3: Prove the split changed nothing**
 
