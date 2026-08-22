@@ -62,6 +62,7 @@
   --surface-raised: #12171f;
   --surface-overlay: #1a212b;
   --surface-inset: #0d1116;
+  --overlay-backdrop: rgba(3, 6, 12, 0.7);
 
   /* ---- border ---- */
   --border-subtle: #1a212b;
@@ -122,6 +123,12 @@
   --stride-disclosure: #6699c9;
   --stride-dos: #c98d5c;
   --stride-elevation: #c97575;
+  --stride-spoofing-border: rgba(153, 144, 216, 0.4);
+  --stride-tampering-border: rgba(201, 163, 90, 0.4);
+  --stride-repudiation-border: rgba(198, 125, 163, 0.4);
+  --stride-disclosure-border: rgba(102, 153, 201, 0.4);
+  --stride-dos-border: rgba(201, 141, 92, 0.4);
+  --stride-elevation-border: rgba(201, 117, 117, 0.4);
 
   /* ---- ASIL: classification, not severity ---- */
   --asil-qm: #8b97a8;
@@ -196,6 +203,7 @@
   --surface-raised: #ffffff;
   --surface-overlay: #ffffff;
   --surface-inset: #f2f5f8;
+  --overlay-backdrop: rgba(3, 6, 12, 0.7);
 
   --border-subtle: #e4e9ef;
   --border-default: #d0d8e2;
@@ -250,6 +258,12 @@
   --stride-disclosure: #1c6ea4;
   --stride-dos: #a25c1e;
   --stride-elevation: #a63f42;
+  --stride-spoofing-border: rgba(91, 79, 168, 0.3);
+  --stride-tampering-border: rgba(138, 98, 6, 0.3);
+  --stride-repudiation-border: rgba(150, 67, 122, 0.3);
+  --stride-disclosure-border: rgba(28, 110, 164, 0.3);
+  --stride-dos-border: rgba(162, 92, 30, 0.3);
+  --stride-elevation-border: rgba(166, 63, 66, 0.3);
 
   --asil-qm: #5b6878;
   --asil-a: #1c6ea4;
@@ -269,6 +283,7 @@
     --surface-raised: #ffffff;
     --surface-overlay: #ffffff;
     --surface-inset: #f2f5f8;
+    --overlay-backdrop: rgba(3, 6, 12, 0.7);
 
     --border-subtle: #e4e9ef;
     --border-default: #d0d8e2;
@@ -323,6 +338,12 @@
     --stride-disclosure: #1c6ea4;
     --stride-dos: #a25c1e;
     --stride-elevation: #a63f42;
+    --stride-spoofing-border: rgba(91, 79, 168, 0.3);
+    --stride-tampering-border: rgba(138, 98, 6, 0.3);
+    --stride-repudiation-border: rgba(150, 67, 122, 0.3);
+    --stride-disclosure-border: rgba(28, 110, 164, 0.3);
+    --stride-dos-border: rgba(162, 92, 30, 0.3);
+    --stride-elevation-border: rgba(166, 63, 66, 0.3);
 
     --asil-qm: #5b6878;
     --asil-a: #1c6ea4;
