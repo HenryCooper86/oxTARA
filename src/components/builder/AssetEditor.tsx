@@ -1,0 +1,446 @@
+// Asset detail editor: damage scenarios, threat scenarios, attack paths, mitigations, risk
+import React, { useState } from "react";
+import { useApp } from "../../lib/store";
+import {
+  FEAS_METRIC_LABELS, HARA_LEVEL_LABELS, IMPACT_CATEGORY_LABELS, RISK_LABELS, THREAT_STATUS_LABELS, attackFeasibility,
+  attackPathRisk, assetMaxImpact, asilOf, damageAsil, impactValue, isSafetyRelevant, newAttackPath, newDamage, newThreat,
+  threatAsil, threatRisk, uid,
+} from "../../lib/engine";
+import type { Asset, Asil, AttackPath, DamageScenario, FeasibilityMetrics, HaraRating, ImpactRating, RiskValue, SafetyGoal, SecProp, StrideCat, ThreatScenario, ThreatStatus } from "../../lib/types";
+import { Button, Card, Field, IconBtn, Modal, Pill, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
+import { IconChevronDown, IconChevronRight, IconEdit, IconPlus, IconTrash, IconWarning } from "../icons";
+import { SEC_PROP_LABELS } from "../../lib/engine";
+
+const SEC_PROPS: SecProp[] = ["confidentiality", "integrity", "availability", "authenticity", "authorization", "nonRepudiation"];
+const STRIDE: StrideCat[] = ["spoofing", "tampering", "repudiation", "informationDisclosure", "denialOfService", "elevationOfPrivilege"];
+
+function NumSelect({ value, max, onChange }: { value: number; max: number; onChange: (v: number) => void }) {
+  return (
+    <select className="input select" value={value} onChange={(e) => onChange(Number(e.target.value))}>
+      {Array.from({ length: max + 1 }, (_, i) => <option key={i} value={i}>{i}</option>)}
+    </select>
+  );
+}
+
+function FeasGrid({ m, editable, onChange }: { m: FeasibilityMetrics; editable?: boolean; onChange?: (m: FeasibilityMetrics) => void }) {
+  return (
+    <div className="feas-grid">
+      {FEAS_METRIC_LABELS.map((f) => (
+        <div className="feas-cell" key={f.key} title={f.hint}>
+          <b>{m[f.key]}</b>
+          <span>{f.label.slice(0, 3).toUpperCase()}</span>
+          {editable && onChange && (
+            <select
+              className="input select"
+              style={{ padding: "2px", marginTop: 4, fontSize: 11 }}
+              value={m[f.key]}
+              onChange={(e) => onChange({ ...m, [f.key]: Number(e.target.value) })}
+            >
+              {[1, 2, 3, 4, 5].map((v) => <option key={v} value={v}>{v}</option>)}
+            </select>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ---------------- modals ----------------
+
+function AsilPill({ asil }: { asil: Asil }) {
+  const tone = asil === "D" ? "danger" : asil === "C" ? "warn" : asil === "B" ? "info" : asil === "A" ? "success" : "default";
+  return <Pill tone={tone as "danger" | "warn" | "info" | "success" | "default"}>ASIL {asil}</Pill>;
+}
+
+function DamageModal({ open, onClose, initial, onSave, safetyGoals }: {
+  open: boolean; onClose: () => void; initial?: DamageScenario; onSave: (d: DamageScenario) => void;
+  safetyGoals: { value: string; label: string }[];
+}) {
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [impact, setImpact] = useState<ImpactRating>(initial?.impact ?? { safety: 0, financial: 1, operational: 0, privacy: 0 });
+  const [sev, setSev] = useState(initial?.hara?.severity ?? 0);
+  const [exp, setExp] = useState(initial?.hara?.exposure ?? 0);
+  const [ctr, setCtr] = useState(initial?.hara?.controllability ?? 0);
+  const [safetyGoalId, setSafetyGoalId] = useState(initial?.safetyGoalId ?? "");
+  React.useEffect(() => {
+    if (open) {
+      setTitle(initial?.title ?? "");
+      setDescription(initial?.description ?? "");
+      setImpact(initial?.impact ?? { safety: 0, financial: 1, operational: 0, privacy: 0 });
+      setSev(initial?.hara?.severity ?? 0);
+      setExp(initial?.hara?.exposure ?? 0);
+      setCtr(initial?.hara?.controllability ?? 0);
+      setSafetyGoalId(initial?.safetyGoalId ?? "");
+    }
+  }, [open, initial]);
+  const asil = asilOf(sev, exp, ctr);
+  const save = () => {
+    if (!title.trim()) return;
+    const hara: HaraRating | undefined = (sev > 0 || exp > 0 || ctr > 0) ? { severity: sev, exposure: exp, controllability: ctr } : undefined;
+    onSave({ id: initial?.id ?? uid("dmg"), title: title.trim(), description, impact, hara, safetyGoalId: safetyGoalId || undefined });
+    onClose();
+  };
+  return (
+    <Modal open={open} title={initial ? "Edit damage scenario" : "Add damage scenario"} onClose={onClose} width={600}
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!title.trim()}>Save</Button></>}>
+      <Field label="Title"><TextInput autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Loss of braking control" /></Field>
+      <Field label="Description"><TextArea value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+      <div className="grid-2">
+        {IMPACT_CATEGORY_LABELS.map((c) => (
+          <Field key={c.key} label={<span>{c.label} <span className="muted-2">({c.hint})</span></span>}>
+            <NumSelect value={impact[c.key]} max={4} onChange={(v) => setImpact({ ...impact, [c.key]: v })} />
+          </Field>
+        ))}
+      </div>
+      <div className="muted small">Impact value: <b>{impactValue(impact)}</b></div>
+
+      <div className="section-title" style={{ margin: "6px 0 4px" }}>Functional safety (ISO 26262)</div>
+      <div className="grid-3">
+        <Field label="Severity S"><NumSelect value={sev} max={3} onChange={setSev} /></Field>
+        <Field label="Exposure E"><NumSelect value={exp} max={4} onChange={setExp} /></Field>
+        <Field label="Controllability C"><NumSelect value={ctr} max={3} onChange={setCtr} /></Field>
+      </div>
+      <div className="row" style={{ alignItems: "center", gap: 10 }}>
+        <span className="small muted">ASIL:</span>
+        <AsilPill asil={asil} />
+        {isSafetyRelevant(asil) && <span className="small" style={{ color: "var(--warn)" }}>security ↔ safety interface</span>}
+      </div>
+      <Field label="Safety goal">
+        <Select value={safetyGoalId} onChange={(e) => setSafetyGoalId(e.target.value)}
+          options={[{ value: "", label: "— none —" }, ...safetyGoals]} />
+      </Field>
+    </Modal>
+  );
+}
+
+function ThreatModal({ open, onClose, initial, onSave }: {
+  open: boolean; onClose: () => void; initial?: ThreatScenario; onSave: (t: ThreatScenario) => void;
+}) {
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [stride, setStride] = useState<StrideCat>(initial?.stride ?? "tampering");
+  React.useEffect(() => {
+    if (open) {
+      setTitle(initial?.title ?? "");
+      setDescription(initial?.description ?? "");
+      setStride(initial?.stride ?? "tampering");
+    }
+  }, [open, initial]);
+  const save = () => {
+    if (!title.trim()) return;
+    onSave({
+      id: initial?.id ?? uid("thr"),
+      title: title.trim(),
+      description,
+      stride,
+      attackPaths: initial?.attackPaths ?? [],
+      mitigations: initial?.mitigations ?? [],
+    });
+    onClose();
+  };
+  return (
+    <Modal open={open} title={initial ? "Edit threat scenario" : "Add threat scenario"} onClose={onClose}
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!title.trim()}>Save</Button></>}>
+      <Field label="Title"><TextInput autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Arbitrary CAN frame injection" /></Field>
+      <Field label="Description"><TextArea value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+      <Field label="STRIDE category">
+        <Select value={stride} onChange={(e) => setStride(e.target.value as StrideCat)}
+          options={STRIDE.map((s) => ({ value: s, label: s }))} />
+      </Field>
+    </Modal>
+  );
+}
+
+function PathModal({ open, onClose, initial, damageOptions, onSave }: {
+  open: boolean; onClose: () => void; initial?: AttackPath;
+  damageOptions: { value: string; label: string }[]; onSave: (p: AttackPath) => void;
+}) {
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [vector, setVector] = useState(initial?.vector ?? "remote");
+  const [damageScenarioId, setDamageScenarioId] = useState(initial?.damageScenarioId ?? "");
+  const [feas, setFeas] = useState<FeasibilityMetrics>(initial?.feasibility ?? {
+    elapsedTime: 3, specialistExpertise: 3, knowledge: 3, windowOfOpportunity: 3, equipment: 3,
+  });
+  React.useEffect(() => {
+    if (open) {
+      setTitle(initial?.title ?? "");
+      setDescription(initial?.description ?? "");
+      setVector(initial?.vector ?? "remote");
+      setDamageScenarioId(initial?.damageScenarioId ?? "");
+      setFeas(initial?.feasibility ?? { elapsedTime: 3, specialistExpertise: 3, knowledge: 3, windowOfOpportunity: 3, equipment: 3 });
+    }
+  }, [open, initial]);
+  const save = () => {
+    if (!title.trim()) return;
+    onSave({ id: initial?.id ?? uid("atk"), title: title.trim(), description, vector, damageScenarioId: damageScenarioId || undefined, feasibility: feas });
+    onClose();
+  };
+  return (
+    <Modal open={open} title={initial ? "Edit attack path" : "Add attack path"} onClose={onClose} width={620}
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!title.trim()}>Save</Button></>}>
+      <Field label="Title"><TextInput autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. CAN injector on OBD-II" /></Field>
+      <Field label="Description"><TextArea value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+      <div className="grid-2">
+        <Field label="Attack vector">
+          <Select value={vector} onChange={(e) => setVector(e.target.value)}
+            options={["remote", "adjacent network", "local network", "local wireless", "physical"].map((v) => ({ value: v, label: v }))} />
+        </Field>
+        <Field label="Linked damage scenario (optional)">
+          <Select value={damageScenarioId} onChange={(e) => setDamageScenarioId(e.target.value)}
+            options={[{ value: "", label: "— use max asset impact —" }, ...damageOptions]} />
+        </Field>
+      </div>
+      <Field label="Attack feasibility (1 = very low effort … 5 = very high effort)">
+        <FeasGrid m={feas} editable onChange={setFeas} />
+      </Field>
+    </Modal>
+  );
+}
+
+// ---------------- main ----------------
+
+export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset }) {
+  const app = useApp();
+  const [open, setOpen] = useState<string | null>(null); // null | "damage" | "threat" | "path"
+  const [editingDamage, setEditingDamage] = useState<DamageScenario | null>(null);
+  const [editingThreat, setEditingThreat] = useState<ThreatScenario | null>(null);
+  const [editingPath, setEditingPath] = useState<{ path: AttackPath; threatId: string } | null>(null);
+  const [expandedThreats, setExpandedThreats] = useState<Set<string>>(new Set());
+  const [mitigationDraft, setMitigationDraft] = useState<string>("");
+  const [mitigationThreatId, setMitigationThreatId] = useState<string | null>(null);
+
+  const mutate = (fn: (a: Asset) => void) => {
+    app.mutateProject((p) => {
+      const item = p.items.find((i) => i.id === itemId);
+      const a = item?.assets.find((x) => x.id === asset.id);
+      if (a) fn(a);
+    });
+  };
+
+  const saveDamage = (d: DamageScenario) => {
+    mutate((a) => {
+      const idx = a.damageScenarios.findIndex((x) => x.id === d.id);
+      if (idx >= 0) a.damageScenarios[idx] = d; else a.damageScenarios.push(d);
+    });
+  };
+  const saveThreat = (t: ThreatScenario) => {
+    mutate((a) => {
+      const idx = a.threatScenarios.findIndex((x) => x.id === t.id);
+      if (idx >= 0) a.threatScenarios[idx] = t; else a.threatScenarios.push(t);
+    });
+  };
+  const savePath = (threatId: string, p: AttackPath) => {
+    mutate((a) => {
+      const t = a.threatScenarios.find((x) => x.id === threatId);
+      if (!t) return;
+      const idx = t.attackPaths.findIndex((x) => x.id === p.id);
+      if (idx >= 0) t.attackPaths[idx] = p; else t.attackPaths.push(p);
+    });
+  };
+  const removeDamage = (id: string) => mutate((a) => { a.damageScenarios = a.damageScenarios.filter((x) => x.id !== id); });
+  const removeThreat = (id: string) => mutate((a) => { a.threatScenarios = a.threatScenarios.filter((x) => x.id !== id); });
+  const removePath = (threatId: string, id: string) => mutate((a) => {
+    const t = a.threatScenarios.find((x) => x.id === threatId);
+    if (t) t.attackPaths = t.attackPaths.filter((x) => x.id !== id);
+  });
+
+  const toggleThreat = (id: string) => {
+    setExpandedThreats((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  };
+
+  const addMitigation = (threatId: string) => {
+    const m = mitigationDraft.trim();
+    if (!m) return;
+    mutate((a) => {
+      const t = a.threatScenarios.find((x) => x.id === threatId);
+      if (t && !t.mitigations.includes(m)) t.mitigations.push(m);
+    });
+    setMitigationDraft("");
+    setMitigationThreatId(null);
+  };
+
+  const maxImpact = assetMaxImpact(asset);
+  const damageOptions = asset.damageScenarios.map((d) => ({ value: d.id, label: d.title }));
+  const itemSafetyGoals = app.current?.items.find((i) => i.id === itemId)?.safetyGoals ?? [];
+  const safetyGoalOptions = itemSafetyGoals.map((g: SafetyGoal) => ({ value: g.id, label: `${g.title} (ASIL ${g.asil})` }));
+
+  return (
+    <div className="col">
+      {/* header */}
+      <Card>
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <div>
+            <div className="card-title" style={{ fontSize: 16 }}>{asset.name}</div>
+            <div className="card-subtitle">{asset.description || "No description"}</div>
+          </div>
+          <Pill tone="accent">impact value {maxImpact}</Pill>
+        </div>
+        <div className="row row-wrap" style={{ marginTop: 10 }}>
+          {asset.securityProperties.map((sp) => (
+            <Pill key={sp}>{SEC_PROP_LABELS[sp]}</Pill>
+          ))}
+        </div>
+      </Card>
+
+      {/* damage scenarios */}
+      <div className="section-title">Damage scenarios</div>
+      <Card>
+        {asset.damageScenarios.length === 0 && (
+          <div className="muted small" style={{ marginBottom: 10 }}>No damage scenarios yet — describe the harm if this asset is compromised.</div>
+        )}
+        {asset.damageScenarios.map((d) => (
+          <div key={d.id} className="path-row">
+            <div className="col" style={{ flex: 1, gap: 4 }}>
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                <b style={{ fontSize: 13.5 }}>{d.title}</b>
+                <RiskPill value={RISK_LABELS[impactValue(d.impact) as RiskValue] === "none" ? 1 : (impactValue(d.impact) as RiskValue)} showLabel={false} />
+                <span className="muted-2 small">impact {impactValue(d.impact)}</span>
+                {damageAsil(d) && <AsilPill asil={damageAsil(d)!} />}
+                {d.hara && <span className="muted-2 small">S{d.hara.severity} E{d.hara.exposure} C{d.hara.controllability}</span>}
+              </div>
+              <div className="muted small">{d.description}</div>
+              <div className="row" style={{ gap: 14, flexWrap: "wrap" }}>
+                {IMPACT_CATEGORY_LABELS.map((c) => (
+                  <span key={c.key} className="small"><span className="muted-2">{c.label[0]}</span> {d.impact[c.key]}</span>
+                ))}
+              </div>
+            </div>
+            <div className="row">
+              <IconBtn icon={<IconEdit size={15} />} title="Edit" onClick={() => { setEditingDamage(d); setOpen("damage"); }} />
+              <IconBtn danger icon={<IconTrash size={15} />} title="Delete" onClick={() => removeDamage(d.id)} />
+            </div>
+          </div>
+        ))}
+        <Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => { setEditingDamage(null); setOpen("damage"); }}>Add damage scenario</Button>
+      </Card>
+
+      {/* threat scenarios */}
+      <div className="section-title">Threat scenarios & attack paths</div>
+      {asset.threatScenarios.length === 0 && (
+        <Card><div className="muted small">No threat scenarios yet. Add one manually, or use the AI assistant to draft them.</div></Card>
+      )}
+      {asset.threatScenarios.map((t) => {
+        const risk = threatRisk(asset, t);
+        const tAsil = threatAsil(asset, t);
+        const expanded = expandedThreats.has(t.id);
+        return (
+          <div className="threat-card" key={t.id}>
+            <div className="threat-card-head" onClick={() => toggleThreat(t.id)}>
+              {expanded ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                  <b style={{ fontSize: 13.5 }}>{t.title}</b>
+                  <StridePill stride={t.stride} />
+                  <RiskPill value={risk} />
+                  {isSafetyRelevant(tAsil) && <Pill tone="danger">ASIL {tAsil} safety-relevant</Pill>}
+                  <Pill tone={t.status === "mitigated" ? "success" : t.status === "notApplicable" ? "default" : "warn"}>
+                    {THREAT_STATUS_LABELS[t.status ?? "notStarted"]}
+                  </Pill>
+                </div>
+              </div>
+              <div className="row">
+                <IconBtn icon={<IconEdit size={15} />} title="Edit" onClick={(e) => { e.stopPropagation(); setEditingThreat(t); setOpen("threat"); }} />
+                <IconBtn danger icon={<IconTrash size={15} />} title="Delete" onClick={(e) => { e.stopPropagation(); removeThreat(t.id); }} />
+              </div>
+            </div>
+            {expanded && (
+              <div className="threat-card-body">
+                <div className="muted small" style={{ marginBottom: 8 }}>{t.description || "No description"}</div>
+                {t.attackMethod && (
+                  <div className="small" style={{ marginBottom: 8 }}><span className="muted-2">Attack method:</span> {t.attackMethod}</div>
+                )}
+                <div className="grid-2" style={{ marginBottom: 8 }}>
+                  <Field label="Status">
+                    <Select
+                      value={t.status ?? "notStarted"}
+                      onChange={(e) => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.status = e.target.value as ThreatStatus; })}
+                      options={Object.entries(THREAT_STATUS_LABELS).map(([v, l]) => ({ value: v, label: l }))}
+                    />
+                  </Field>
+                  <Field label="Attack method">
+                    <TextInput
+                      value={t.attackMethod ?? ""}
+                      placeholder="How an attacker could exploit this"
+                      onChange={(e) => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.attackMethod = e.target.value; })}
+                    />
+                  </Field>
+                </div>
+                {t.status && t.status !== "notStarted" && (
+                  <Field label="Justification for status change" className="mb">
+                    <TextInput
+                      value={t.justification ?? ""}
+                      placeholder="Reason for this status"
+                      onChange={(e) => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.justification = e.target.value; })}
+                    />
+                  </Field>
+                )}
+
+                {t.attackPaths.map((ap) => {
+                  const af = attackFeasibility(ap.feasibility, app.feasibilityMethod);
+                  const rv = attackPathRisk(asset, ap);
+                  return (
+                    <div key={ap.id} className="path-row">
+                      <div className="col" style={{ flex: 1, gap: 4 }}>
+                        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                          <b style={{ fontSize: 13 }}>{ap.title}</b>
+                          <Pill>{ap.vector}</Pill>
+                          <RiskPill value={rv} showLabel={false} />
+                          <span className="muted-2 small">AF {af} · risk {rv}</span>
+                        </div>
+                        <div className="muted small">{ap.description}</div>
+                        <div style={{ maxWidth: 360, marginTop: 4 }}>
+                          <FeasGrid m={ap.feasibility} />
+                        </div>
+                      </div>
+                      <div className="row">
+                        <IconBtn icon={<IconEdit size={15} />} title="Edit" onClick={() => { setEditingPath({ path: ap, threatId: t.id }); setOpen("path"); }} />
+                        <IconBtn danger icon={<IconTrash size={15} />} title="Delete" onClick={() => removePath(t.id, ap.id)} />
+                      </div>
+                    </div>
+                  );
+                })}
+                <Button variant="ghost" size="sm" icon={<IconPlus size={14} />} onClick={() => { setEditingPath(null); setOpen("path"); setEditingPath({ path: { id: "", title: "", description: "", vector: "remote", feasibility: { elapsedTime: 3, specialistExpertise: 3, knowledge: 3, windowOfOpportunity: 3, equipment: 3 } }, threatId: t.id }); }}>
+                  Add attack path
+                </Button>
+
+                {/* mitigations */}
+                <div className="section-title" style={{ margin: "14px 0 8px" }}>Mitigations</div>
+                {t.mitigations.length === 0 && <div className="muted small" style={{ marginBottom: 6 }}>None yet.</div>}
+                <ul style={{ margin: "4px 0", paddingLeft: 18 }}>
+                  {t.mitigations.map((m, i) => (
+                    <li key={i} style={{ fontSize: 13 }}>
+                      {m}
+                      <button className="icon-btn" style={{ width: 20, height: 20, marginLeft: 6 }} title="Remove" onClick={() => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.mitigations = th.mitigations.filter((_, j) => j !== i); })}>
+                        <IconTrash size={12} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {mitigationThreatId === t.id ? (
+                  <div className="row">
+                    <input className="input" autoFocus value={mitigationDraft} onChange={(e) => setMitigationDraft(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") addMitigation(t.id); if (e.key === "Escape") { setMitigationThreatId(null); setMitigationDraft(""); } }} placeholder="Add a mitigation…" />
+                    <Button size="sm" onClick={() => addMitigation(t.id)}>Add</Button>
+                  </div>
+                ) : (
+                  <Button variant="ghost" size="sm" icon={<IconPlus size={13} />} onClick={() => { setMitigationThreatId(t.id); setMitigationDraft(""); }}>Add mitigation</Button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <Button variant="subtle" icon={<IconPlus size={14} />} onClick={() => { setEditingThreat(null); setOpen("threat"); }}>Add threat scenario</Button>
+
+      {app.saveState === "error" && <div className="small" style={{ color: "var(--danger)" }}>⚠ Project failed to save — check the app data directory.</div>}
+
+      {/* modals */}
+      <DamageModal open={open === "damage"} onClose={() => setOpen(null)} initial={editingDamage ?? undefined} onSave={saveDamage} safetyGoals={safetyGoalOptions} />
+      <ThreatModal open={open === "threat"} onClose={() => setOpen(null)} initial={editingThreat ?? undefined} onSave={saveThreat} />
+      <PathModal open={open === "path"} onClose={() => setOpen(null)} initial={editingPath && editingPath.path.id ? editingPath.path : undefined} damageOptions={damageOptions}
+        onSave={(p) => { if (editingPath) savePath(editingPath.threatId, p); }} />
+    </div>
+  );
+}

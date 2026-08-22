@@ -1,0 +1,610 @@
+// TARA Agent — ISO/SAE 21434 flavoured assessment engine
+import type {
+  AttackPath, Asset, Asil, DamageScenario, FeasibilityMethod, FeasibilityMetrics,
+  HaraRating, ImpactRating, Item, Project, ProjectMeta, ProjectReadiness, ProjectSummary, RiskLabel, RiskValue,
+  SecProp, StrideCat, ThreatScenario,
+} from "./types";
+import { evidenceReviewStatus, GEN_KIND_LABELS } from "./evidence";
+
+// ---------- labels ----------
+export const SEC_PROP_LABELS: Record<SecProp, string> = {
+  confidentiality: "Confidentiality",
+  integrity: "Integrity",
+  availability: "Availability",
+  authenticity: "Authenticity",
+  authorization: "Authorization",
+  nonRepudiation: "Non-repudiation",
+};
+
+export const STRIDE_LABELS: Record<StrideCat, string> = {
+  spoofing: "Spoofing",
+  tampering: "Tampering",
+  repudiation: "Repudiation",
+  informationDisclosure: "Information disclosure",
+  denialOfService: "Denial of service",
+  elevationOfPrivilege: "Elevation of privilege",
+};
+
+export const IMPACT_CATEGORY_LABELS: { key: keyof ImpactRating; label: string; hint: string }[] = [
+  { key: "safety", label: "Safety", hint: "Harm to persons" },
+  { key: "financial", label: "Financial", hint: "Monetary loss" },
+  { key: "operational", label: "Operational", hint: "Vehicle / fleet operation" },
+  { key: "privacy", label: "Privacy", hint: "Personal data" },
+];
+
+export const IMPACT_LEVEL_LABELS = [
+  "negligible",
+  "moderate",
+  "major",
+  "severe",
+  "critical",
+];
+
+export const FEAS_METRIC_LABELS: { key: keyof FeasibilityMetrics; label: string; hint: string }[] = [
+  { key: "elapsedTime", label: "Elapsed time", hint: "Time the attacker needs" },
+  { key: "specialistExpertise", label: "Specialist expertise", hint: "Skill level required" },
+  { key: "knowledge", label: "Knowledge of item", hint: "Insider knowledge required" },
+  { key: "windowOfOpportunity", label: "Window of opportunity", hint: "Access opportunity" },
+  { key: "equipment", label: "Equipment", hint: "Tools / hardware required" },
+];
+
+export const FEAS_LEVEL_LABELS = ["", "very low", "low", "medium", "high", "very high"];
+
+export const RISK_LABELS: Record<RiskValue, RiskLabel> = {
+  1: "none",
+  2: "low",
+  3: "medium",
+  4: "high",
+  5: "critical",
+};
+
+export const RISK_ORDER: RiskValue[] = [1, 2, 3, 4, 5];
+
+// ISO/SAE 21434 style 5x5 risk matrix: rows = attack feasibility, cols = impact value
+const RISK_MATRIX: number[][] = [
+  [1, 1, 1, 2, 2],
+  [1, 1, 2, 2, 3],
+  [1, 2, 2, 3, 3],
+  [2, 2, 3, 3, 4],
+  [2, 3, 3, 4, 5],
+];
+
+export const RISK_NAMES: Record<RiskValue, string> = {
+  1: "None",
+  2: "Low",
+  3: "Medium",
+  4: "High",
+  5: "Critical",
+};
+
+// Microsoft-TMT-style priority label (Critical/High/Medium/Low/Informational)
+export const TMT_PRIORITY_LABELS: Record<RiskValue, string> = {
+  1: "Informational",
+  2: "Low",
+  3: "Medium",
+  4: "High",
+  5: "Critical",
+};
+
+export const THREAT_STATUS_LABELS: Record<string, string> = {
+  notStarted: "Not started",
+  needsInvestigation: "Needs investigation",
+  notApplicable: "Not applicable",
+  mitigated: "Mitigated",
+};
+
+// ---------- ISO 26262 (HARA / ASIL) ----------
+export const ASIL_ORDER: Asil[] = ["QM", "A", "B", "C", "D"];
+
+export function asilRank(a: Asil): number {
+  return ASIL_ORDER.indexOf(a);
+}
+
+// ISO 26262 ASIL determination table:
+// [severity S1..S3][controllability C1..C3][exposure E1..E4]
+const ASIL_TABLE: Asil[][][] = [
+  [["QM", "QM", "QM", "QM"], ["QM", "QM", "QM", "A"], ["QM", "QM", "A", "B"]],
+  [["QM", "QM", "QM", "A"], ["QM", "QM", "A", "B"], ["QM", "A", "B", "C"]],
+  [["QM", "QM", "A", "B"], ["QM", "A", "B", "C"], ["A", "B", "C", "D"]],
+];
+
+export function asilOf(severity: number, exposure: number, controllability: number): Asil {
+  if (severity <= 0 || exposure <= 0 || controllability <= 0) return "QM";
+  return ASIL_TABLE[clamp(severity, 1, 3) - 1][clamp(controllability, 1, 3) - 1][clamp(exposure, 1, 4) - 1];
+}
+
+export function damageAsil(d: DamageScenario): Asil | undefined {
+  if (!d.hara) return undefined;
+  return asilOf(d.hara.severity, d.hara.exposure, d.hara.controllability);
+}
+
+/** Highest ASIL among the damage scenarios a threat can lead to (via its attack paths). */
+export function threatAsil(asset: Asset, threat: ThreatScenario): Asil | undefined {
+  const ids = new Set(threat.attackPaths.map((ap) => ap.damageScenarioId).filter((x): x is string => !!x));
+  let best: Asil | undefined;
+  const consider = (d: DamageScenario) => {
+    const a = damageAsil(d);
+    if (a && (!best || asilRank(a) > asilRank(best))) best = a;
+  };
+  const candidates = ids.size ? asset.damageScenarios.filter((d) => ids.has(d.id)) : asset.damageScenarios;
+  candidates.forEach(consider);
+  return best;
+}
+
+/** Security ↔ safety interface: an ASIL C/D safety goal is at stake. */
+export function isSafetyRelevant(asil?: Asil): boolean {
+  return asil === "C" || asil === "D";
+}
+
+export const HARA_LEVEL_LABELS = {
+  severity: ["S0", "S1", "S2", "S3"],
+  exposure: ["E0", "E1", "E2", "E3", "E4"],
+  controllability: ["C0", "C1", "C2", "C3"],
+};
+
+// ---------- helpers ----------
+export function uid(prefix = "id"): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, Math.round(v)));
+}
+
+export function nowIso(): string {
+  return new Date().toISOString();
+}
+
+/** Attack feasibility value 1..5 from the five ISO 21434 metrics. */
+export function attackFeasibility(m: FeasibilityMetrics, method: FeasibilityMethod): number {
+  const vals = [m.elapsedTime, m.specialistExpertise, m.knowledge, m.windowOfOpportunity, m.equipment];
+  if (method === "average") {
+    return clamp(vals.reduce((a, b) => a + b, 0) / vals.length, 1, 5);
+  }
+  return Math.max(...vals);
+}
+
+/** Impact value 1..5 from the four damage-scenario categories. */
+export function impactValue(impact: ImpactRating): number {
+  return clamp(Math.max(impact.safety, impact.financial, impact.operational, impact.privacy) + 1, 1, 5);
+}
+
+/** Risk value 1..5 = matrix(attack feasibility, impact value). */
+export function riskValue(af: number, impact: number): RiskValue {
+  const v = RISK_MATRIX[clamp(af, 1, 5) - 1][clamp(impact, 1, 5) - 1];
+  return v as RiskValue;
+}
+
+export function isRiskAcceptable(r: RiskValue): boolean {
+  return r <= 2;
+}
+
+export function assetMaxImpact(asset: Asset): number {
+  if (asset.damageScenarios.length === 0) return 1;
+  return Math.max(...asset.damageScenarios.map((d) => impactValue(d.impact)));
+}
+
+export function attackPathRisk(asset: Asset, path: AttackPath): RiskValue {
+  const dmg = path.damageScenarioId
+    ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId)
+    : undefined;
+  const imp = dmg ? impactValue(dmg.impact) : assetMaxImpact(asset);
+  return riskValue(attackFeasibility(path.feasibility, "max"), imp);
+}
+
+/** Risk of a threat = worst risk over its attack paths (1 if none). */
+export function threatRisk(asset: Asset, threat: ThreatScenario): RiskValue {
+  if (threat.attackPaths.length === 0) return 1;
+  return Math.max(...threat.attackPaths.map((p) => attackPathRisk(asset, p))) as RiskValue;
+}
+
+export function summarizeProject(p: Project): ProjectSummary {
+  const riskCounts: { [k: number]: number } = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  const worst: { threatTitle: string; assetName: string; risk: RiskValue }[] = [];
+  let assetCount = 0, threatCount = 0, attackPathCount = 0, mitigationCount = 0;
+  let safetyGoalCount = 0, safetyRelevantThreatCount = 0;
+  for (const item of p.items) {
+    safetyGoalCount += item.safetyGoals?.length ?? 0;
+    for (const asset of item.assets) {
+      assetCount++;
+      for (const threat of asset.threatScenarios) {
+        threatCount++;
+        attackPathCount += threat.attackPaths.length;
+        mitigationCount += threat.mitigations.length;
+        const r = threatRisk(asset, threat);
+        riskCounts[r] = (riskCounts[r] ?? 0) + 1;
+        worst.push({ threatTitle: threat.title, assetName: asset.name, risk: r });
+        if (isSafetyRelevant(threatAsil(asset, threat))) safetyRelevantThreatCount++;
+      }
+    }
+  }
+  worst.sort((a, b) => b.risk - a.risk);
+  return {
+    itemCount: p.items.length,
+    assetCount,
+    threatCount,
+    attackPathCount,
+    mitigationCount,
+    riskCounts,
+    worst: worst.slice(0, 8),
+    safetyGoalCount,
+    safetyRelevantThreatCount,
+  };
+}
+
+/** A product-facing view of how far an analysis has progressed towards a reviewable TARA. */
+export function projectReadiness(p: Project): ProjectReadiness {
+  const items = p.items;
+  const assets = items.flatMap((item) => item.assets);
+  const threats = assets.flatMap((asset) => asset.threatScenarios.map((threat) => ({ asset, threat })));
+  const treatmentRequired = threats.filter(({ asset, threat }) => threatRisk(asset, threat) > 2);
+  const treated = treatmentRequired.filter(({ threat }) => threat.mitigations.length > 0);
+
+  const ratio = (done: number, total: number, empty = 0) => total > 0 ? done / total : empty;
+  const itemQuality = ratio(items.filter((item) => item.description.trim().length > 0).length, items.length);
+  const scopeProgress = items.length > 0 ? 0.65 + itemQuality * 0.35 : 0;
+  const assetProgress = ratio(items.filter((item) => item.assets.length > 0).length, items.length);
+  const damageProgress = ratio(assets.filter((asset) => asset.damageScenarios.length > 0).length, assets.length);
+  const threatProgress = ratio(assets.filter((asset) => asset.threatScenarios.length > 0).length, assets.length);
+  const pathProgress = ratio(threats.filter(({ threat }) => threat.attackPaths.length > 0).length, threats.length);
+  const treatmentProgress = treatmentRequired.length > 0
+    ? ratio(treated.length, treatmentRequired.length)
+    : (threats.length > 0 ? 1 : 0);
+
+  const values = [scopeProgress, assetProgress, damageProgress, threatProgress, pathProgress, treatmentProgress];
+  const definitions = [
+    ["scope", "Item definition", "Define the system boundary and operating context."],
+    ["assets", "Asset coverage", "Identify valuable assets and security properties."],
+    ["damage", "Damage analysis", "Describe damage scenarios and rate their impact."],
+    ["threats", "Threat coverage", "Map credible STRIDE threat scenarios to every asset."],
+    ["paths", "Attack paths", "Assess attack paths and feasibility for each threat."],
+    ["treatment", "Risk treatment", "Add controls for every risk requiring treatment."],
+  ] as const;
+  const steps = definitions.map(([id, label, detail], index) => ({
+    id,
+    label,
+    detail,
+    progress: values[index],
+    complete: values[index] >= 0.999,
+  }));
+  const next = steps.find((step) => !step.complete);
+  const score = Math.round(values.reduce((sum, value) => sum + value, 0) / values.length * 100);
+
+  return {
+    score,
+    steps,
+    nextAction: next?.detail ?? "Review the report and record the risk-treatment decision.",
+    openTreatmentCount: Math.max(0, treatmentRequired.length - treated.length),
+  };
+}
+
+// ---------- factories ----------
+export function newProject(partial: Partial<Project> = {}): Project {
+  const t = nowIso();
+  return {
+    id: uid("prj"),
+    name: partial.name ?? "New TARA project",
+    description: partial.description ?? "",
+    vehicleType: partial.vehicleType ?? "",
+    version: partial.version ?? "1.0.0",
+    standard: "ISO/SAE 21434",
+    createdAt: partial.createdAt ?? t,
+    updatedAt: t,
+    items: partial.items ?? [],
+    architecture: partial.architecture ?? { elements: [], flows: [] },
+    aiEvidence: partial.aiEvidence ?? [],
+  };
+}
+
+export function getArchitecture(p: Project): import("./types").Architecture {
+  return p.architecture ?? { elements: [], flows: [] };
+}
+
+export function newItem(partial: Partial<Item> = {}): Item {
+  return {
+    id: uid("itm"),
+    name: partial.name ?? "New item",
+    description: partial.description ?? "",
+    components: partial.components ?? [],
+    assets: partial.assets ?? [],
+    safetyGoals: partial.safetyGoals ?? [],
+  };
+}
+
+export function newAsset(partial: Partial<Asset> = {}): Asset {
+  return {
+    id: uid("ast"),
+    name: partial.name ?? "New asset",
+    description: partial.description ?? "",
+    securityProperties: partial.securityProperties ?? ["integrity", "availability"],
+    damageScenarios: partial.damageScenarios ?? [],
+    threatScenarios: partial.threatScenarios ?? [],
+  };
+}
+
+export function newDamage(partial: Partial<DamageScenario> = {}): DamageScenario {
+  return {
+    id: uid("dmg"),
+    title: partial.title ?? "Damage scenario",
+    description: partial.description ?? "",
+    impact: partial.impact ?? { safety: 0, financial: 1, operational: 0, privacy: 0 },
+    hara: partial.hara,
+    safetyGoalId: partial.safetyGoalId,
+  };
+}
+
+export function newThreat(partial: Partial<ThreatScenario> = {}): ThreatScenario {
+  return {
+    id: uid("thr"),
+    title: partial.title ?? "Threat scenario",
+    description: partial.description ?? "",
+    stride: partial.stride ?? "tampering",
+    attackPaths: partial.attackPaths ?? [],
+    mitigations: partial.mitigations ?? [],
+    status: partial.status,
+    justification: partial.justification,
+    attackMethod: partial.attackMethod,
+    architectureSource: partial.architectureSource,
+  };
+}
+
+export function newAttackPath(partial: Partial<AttackPath> = {}): AttackPath {
+  return {
+    id: uid("atk"),
+    title: partial.title ?? "Attack path",
+    description: partial.description ?? "",
+    vector: partial.vector ?? "adjacent network",
+    feasibility: partial.feasibility ?? {
+      elapsedTime: 3,
+      specialistExpertise: 3,
+      knowledge: 3,
+      windowOfOpportunity: 3,
+      equipment: 3,
+    },
+  };
+}
+
+export function projectMeta(p: Project): ProjectMeta {
+  const summary = summarizeProject(p);
+  const readiness = projectReadiness(p);
+  return {
+    id: p.id,
+    name: p.name,
+    updatedAt: p.updatedAt,
+    itemCount: p.items.length,
+    description: p.description,
+    vehicleType: p.vehicleType,
+    assetCount: summary.assetCount,
+    threatCount: summary.threatCount,
+    attackPathCount: summary.attackPathCount,
+    mitigationCount: summary.mitigationCount,
+    highRiskCount: summary.riskCounts[4] ?? 0,
+    criticalRiskCount: summary.riskCounts[5] ?? 0,
+    openTreatmentCount: readiness.openTreatmentCount,
+    readinessScore: readiness.score,
+    nextAction: readiness.nextAction,
+  };
+}
+
+// ---------- markdown report ----------
+function esc(s: string): string {
+  return s.replace(/\|/g, "\\|").replace(/\n/g, " ");
+}
+
+export function generateReport(p: Project, method: FeasibilityMethod): string {
+  const sum = summarizeProject(p);
+  const reportStudio = p.reportStudio;
+  const functionalSafety = p.functionalSafety;
+  const haraEvents = functionalSafety?.hazardousEvents ?? [];
+  const acceptedHaraEvents = haraEvents.filter((event) => event.classification.decision.status === "accepted").length;
+  const audienceLabels = {
+    executive: "Executive brief",
+    engineering: "Engineering TARA",
+    audit: "Assurance evidence pack",
+    supplier: "Supplier handoff",
+  } as const;
+  const L: string[] = [];
+  const push = (s = "") => L.push(s);
+  const totalRisk = sum.threatCount || 1;
+
+  push(`# TARA Report — ${p.name}`);
+  push();
+  push(`**Standard:** ${p.standard}  |  **Version:** ${p.version}  |  **Vehicle type:** ${p.vehicleType || "n/a"}`);
+  if (reportStudio) {
+    push(`**Report edition:** ${audienceLabels[reportStudio.audience]}  |  **Revision:** ${reportStudio.revision}  |  **Status:** ${reportStudio.status}`);
+    push(`**Template:** ${reportStudio.templateId} v${reportStudio.templateVersion}${reportStudio.baselineFingerprint ? `  |  **Baseline:** ${reportStudio.baselineFingerprint}` : ""}`);
+  }
+  push(`**Generated:** ${new Date().toISOString()}  |  **Attack feasibility method:** ${method === "max" ? "max of the five metrics" : "average of the five metrics"}`);
+  push();
+  push("## 1. Executive summary");
+  push();
+  const acceptedNarrative = reportStudio?.narrative?.decision.status === "accepted" ? reportStudio.narrative.content.trim() : "";
+  if (acceptedNarrative) {
+    push(acceptedNarrative);
+    push();
+    push(`_Narrative source: ${reportStudio!.narrative!.provider.providerName} · ${reportStudio!.narrative!.provider.model}; accepted by an engineer on ${reportStudio!.narrative!.decision.decidedAt ?? "an unrecorded date"}._`);
+  } else {
+    push(`${p.items.length} item(s), ${sum.assetCount} asset(s), ${sum.threatCount} threat scenario(s), ${sum.attackPathCount} attack path(s) analysed.`);
+    push(`${sum.safetyGoalCount} safety goal(s) defined; ${haraEvents.length} HARA hazardous event(s) recorded and ${acceptedHaraEvents} ASIL classification(s) accepted.`);
+  }
+  push();
+  push("| Risk value | Count | Share |");
+  push("|---|---|---|");
+  for (const r of [5, 4, 3, 2, 1]) {
+    const c = sum.riskCounts[r] ?? 0;
+    push(`| **${RISK_NAMES[r as RiskValue]} (${r})** | ${c} | ${((c / totalRisk) * 100).toFixed(1)}% |`);
+  }
+  push();
+  const critical = sum.riskCounts[5] ?? 0;
+  const high = sum.riskCounts[4] ?? 0;
+  if (critical + high > 0) {
+    push(`> ⚠ ${critical + high} threat scenario(s) are rated **high or critical** and require risk treatment before release.`);
+  } else {
+    push("> ✔ No threat scenario currently rated high or critical.");
+  }
+  push();
+  push("## 2. Risk overview");
+  push();
+  push("| Item | Asset | Threat scenario | Impact | Attack feasibility | Risk value |");
+  push("|---|---|---|---|---|---|");
+  for (const item of p.items) {
+    for (const asset of item.assets) {
+      for (const threat of asset.threatScenarios) {
+        const r = threatRisk(asset, threat);
+        const ap = threat.attackPaths[0];
+        const af = ap ? attackFeasibility(ap.feasibility, method) : 1;
+        push(`| ${esc(item.name)} | ${esc(asset.name)} | ${esc(threat.title)} | ${assetMaxImpact(asset)} | ${af} | **${r}** |`);
+      }
+    }
+  }
+  push();
+  push("## 3. Item analysis");
+  p.items.forEach((item, i) => {
+    push();
+    push(`### 3.${i + 1} Item: ${item.name}`);
+    push();
+    push(`**Description:** ${item.description || "—"}`);
+    if (item.components.length) push(`**Components:** ${item.components.join(", ")}`);
+    const goals = item.safetyGoals ?? [];
+    if (goals.length) push(`**Safety goals:** ${goals.map((g) => `${g.title} (ASIL ${g.asil})`).join(", ")}`);
+    push();
+    item.assets.forEach((asset, j) => {
+      push(`#### ${i + 1}.${j + 1} Asset: ${asset.name}`);
+      push();
+      push(`**Description:** ${asset.description || "—"}`);
+      if (asset.securityProperties.length) {
+        push(`**Security properties:** ${asset.securityProperties.map((s) => SEC_PROP_LABELS[s]).join(", ")}`);
+      }
+      push();
+      push("##### Damage scenarios");
+      push();
+      if (asset.damageScenarios.length === 0) {
+        push("_None defined._");
+      } else {
+        push("| # | Scenario | S | F | O | P | Impact value | ASIL |");
+        push("|---|---|---|---|---|---|---|---|");
+        asset.damageScenarios.forEach((d, k) => {
+          push(`| ${k + 1} | ${esc(d.title)} | ${d.impact.safety} | ${d.impact.financial} | ${d.impact.operational} | ${d.impact.privacy} | ${impactValue(d.impact)} | ${damageAsil(d) ?? "—"} |`);
+        });
+      }
+      push();
+      push("##### Threat scenarios and attack paths");
+      push();
+      if (asset.threatScenarios.length === 0) {
+        push("_None defined._");
+      }
+      asset.threatScenarios.forEach((threat, k) => {
+        const r = threatRisk(asset, threat);
+        push();
+        push(`**T${k + 1}: ${threat.title}** (STRIDE: ${STRIDE_LABELS[threat.stride]}) — risk value **${r}** (${RISK_NAMES[r]}, priority ${TMT_PRIORITY_LABELS[r]})`);
+        push();
+        push(`_Description:_ ${threat.description || "—"}`);
+        if (threat.attackMethod) push(`_Attack method:_ ${threat.attackMethod}`);
+        if (threat.status) push(`_Status:_ ${THREAT_STATUS_LABELS[threat.status] || threat.status}${threat.justification ? " — " + threat.justification : ""}`);
+        push();
+        if (threat.attackPaths.length) {
+          push("| Attack path | Vector | ET | SE | KI | WO | EQ | AF | Impact | Risk |");
+          push("|---|---|---|---|---|---|---|---|---|---|");
+          threat.attackPaths.forEach((ap, m) => {
+            const af = attackFeasibility(ap.feasibility, method);
+            const imp = ap.damageScenarioId
+              ? (() => {
+                  const d = asset.damageScenarios.find((x) => x.id === ap.damageScenarioId);
+                  return d ? impactValue(d.impact) : assetMaxImpact(asset);
+                })()
+              : assetMaxImpact(asset);
+            const rv = riskValue(af, imp);
+            push(
+              `| ${m + 1}. ${esc(ap.title)} | ${esc(ap.vector)} | ${ap.feasibility.elapsedTime} | ${ap.feasibility.specialistExpertise} | ${ap.feasibility.knowledge} | ${ap.feasibility.windowOfOpportunity} | ${ap.feasibility.equipment} | ${af} | ${imp} | **${rv}** |`,
+            );
+          });
+        }
+        if (threat.mitigations.length) {
+          push();
+          push("_Mitigations:_");
+          threat.mitigations.forEach((m) => push(`- ${esc(m)}`));
+        }
+        push();
+      });
+    });
+  });
+  push();
+  push("## 4. Risk treatment");
+  push();
+  const open: string[] = [];
+  for (const item of p.items) {
+    for (const asset of item.assets) {
+      for (const threat of asset.threatScenarios) {
+        const r = threatRisk(asset, threat);
+        if (!isRiskAcceptable(r)) {
+          open.push(
+            `- **${RISK_NAMES[r]}** ${esc(item.name)} / ${esc(asset.name)} / ${esc(threat.title)} — ${threat.mitigations.length ? "mitigations defined (" + threat.mitigations.length + ")" : "⚠ no mitigations defined yet"}`,
+          );
+        }
+      }
+    }
+  }
+  if (open.length) push(...open);
+  else push("All risks are within acceptable range (risk value ≤ 2).");
+  push();
+  push("## 5. Functional safety HARA and cybersecurity interface (ISO 26262)");
+  push();
+  if (haraEvents.length) {
+    push(`**Standard baseline:** ${functionalSafety?.standardVersion ?? "ISO 26262:2018"}  |  **Revision:** R${functionalSafety?.revision ?? 1}  |  **Status:** ${functionalSafety?.status ?? "draft"}`);
+    push();
+    push("| Hazardous event | S | E | C | ASIL | Decision | Safety goal | TARA damage links |");
+    push("|---|---|---|---|---|---|---|---|");
+    for (const event of haraEvents) {
+      const asil = event.classification.assignedAsil ?? event.classification.calculatedAsil;
+      const goal = p.items.flatMap((item) => item.safetyGoals ?? []).find((candidate) => candidate.id === event.safetyGoalId);
+      push(`| ${esc(event.title)} | S${event.classification.severity} | E${event.classification.exposure} | C${event.classification.controllability} | **${asil === "QM" ? "QM" : `ASIL ${asil}`}** | ${event.classification.decision.status} | ${goal ? esc(goal.title) : asil === "QM" ? "Not required" : "Missing"} | ${event.linkedDamageScenarioIds.length} |`);
+    }
+    push();
+    push("Cybersecurity damage-scenario links preserve cross-domain traceability but do not determine ASIL. This report is an engineering work product, not certification evidence by itself.");
+  } else {
+    push("No formal HARA hazardous events are recorded. The functional-safety interface has not yet been assessed in the ISO 26262 workspace.");
+  }
+  push();
+  push("## 6. AI evidence ledger");
+  push();
+  const aiEvidence = p.aiEvidence ?? [];
+  if (aiEvidence.length === 0) {
+    push("No structured AI-assisted generation has been recorded for this project.");
+  } else {
+    push(`${aiEvidence.length} structured generation record(s) retained with provider provenance, context and output fingerprints, declared assurance gaps, and engineer decisions.`);
+    push();
+    push("| Created | Generation | Source | Model | Confidence | Review state | Declared gaps |");
+    push("|---|---|---|---|---|---|---|");
+    for (const record of aiEvidence) {
+      const status = evidenceReviewStatus(p, record);
+      push(`| ${esc(record.createdAt)} | ${esc(GEN_KIND_LABELS[record.generationKind])} | ${record.source === "model" ? "Model" : "Built-in"} | ${esc(record.provider.model)} | ${record.assurance.confidence} | ${status} | ${record.assurance.notChecked.length} |`);
+    }
+    push();
+    push("_Evidence fingerprints detect changes inside this project; they are traceability aids, not cryptographic signatures or independent validation._");
+  }
+  push();
+  push("## 7. Methodology");
+  push();
+  push("Risk value = f(impact value, attack feasibility value) using the 5×5 matrix below (ISO/SAE 21434 style).");
+  push();
+  push("| AF \ Impact | 1 | 2 | 3 | 4 | 5 |");
+  push("|---|---|---|---|---|---|");
+  RISK_MATRIX.forEach((row, i) => {
+    push(`| ${i + 1} | ${row.join(" | ")} |`);
+  });
+  push();
+  push("**Attack feasibility metrics (1 = very low effort … 5 = very high effort):** elapsed time, specialist expertise, knowledge of the item, window of opportunity, equipment. Impact categories (0–4): safety, financial, operational, privacy. Risk value: 1 none, 2 low, 3 medium, 4 high, 5 critical. Values ≤ 2 are considered acceptable.");
+  push();
+  push("---");
+  push(`_Generated by TARA Agent${reportStudio ? ` using ${reportStudio.templateId} v${reportStudio.templateVersion}, revision ${reportStudio.revision}` : ""}._`);
+  return L.join("\n");
+}
+
+export function countByStride(p: Project): Record<StrideCat, number> {
+  const out: Record<StrideCat, number> = {
+    spoofing: 0, tampering: 0, repudiation: 0,
+    informationDisclosure: 0, denialOfService: 0, elevationOfPrivilege: 0,
+  };
+  for (const item of p.items) for (const asset of item.assets) for (const t of asset.threatScenarios) out[t.stride]++;
+  return out;
+}

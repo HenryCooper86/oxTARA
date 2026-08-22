@@ -1,0 +1,256 @@
+// AI Assistant panel: free chat + structured suggestions with one-click insertion
+import React, { useRef, useState } from "react";
+import { useApp } from "../lib/store";
+import { activeProvider } from "../lib/providers";
+import { askAssistant, generateStructured, type GenResult } from "../lib/ai";
+import { createAiEvidenceRecord, updateEvidenceDecision } from "../lib/evidence";
+import { applyGeneratedItems, generationTargetError } from "../lib/generation";
+import { uid } from "../lib/engine";
+import type { GenKind, StrideCat } from "../lib/types";
+import { Md } from "../lib/markdown";
+import { Button, Pill } from "./ui";
+import { IconCheck, IconPlus, IconSend, IconSparkle, IconX } from "./icons";
+
+export interface AssistantContext {
+  itemId?: string;
+  itemName?: string;
+  itemDescription?: string;
+  assetId?: string;
+  assetName?: string;
+  assetDescription?: string;
+  threatId?: string;
+  threatTitle?: string;
+  stride?: StrideCat;
+}
+
+interface Msg {
+  id: string;
+  role: "user" | "bot";
+  text?: string;
+  source?: string;
+  gen?: GenResult;
+  genKind?: GenKind;
+  busy?: boolean;
+  evidenceId?: string;
+  decision?: "pending" | "accepted" | "rejected";
+}
+
+export function Assistant({ ctx }: { ctx: AssistantContext }) {
+  const app = useApp();
+  const selectedProvider = activeProvider(app.settings);
+  const [messages, setMessages] = useState<Msg[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const seq = useRef(0);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const scrollDown = () => {
+    setTimeout(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" }); }, 30);
+  };
+
+  const runStructured = async (kind: GenKind, label: string) => {
+    if (busy) return;
+    setBusy(true);
+    setMessages((m) => [...m, { id: uid("m"), role: "user", text: label }]);
+    scrollDown();
+    const signalId = uid("sig") + (seq.current++);
+    const startedAt = performance.now();
+    try {
+      const generationContext = {
+        kind,
+        itemId: ctx.itemId,
+        itemName: ctx.itemName,
+        itemDescription: ctx.itemDescription,
+        assetId: ctx.assetId,
+        assetName: ctx.assetName ?? "",
+        assetDescription: ctx.assetDescription ?? "",
+        threatId: ctx.threatId,
+        threatTitle: ctx.threatTitle,
+        stride: ctx.stride,
+      };
+      const res = await generateStructured(app.settings, generationContext, signalId);
+      const projectId = app.current?.id;
+      const evidence = projectId ? createAiEvidenceRecord({
+        projectId,
+        actionLabel: label,
+        context: generationContext,
+        result: res,
+        durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+      }) : null;
+      if (evidence) {
+        app.mutateProject((project) => {
+          if (project.id !== projectId) return;
+          project.aiEvidence ??= [];
+          project.aiEvidence.unshift(evidence);
+        });
+      }
+      setMessages((m) => [...m, {
+        id: uid("m"), role: "bot", gen: res, genKind: kind,
+        evidenceId: evidence?.id, decision: evidence ? "pending" : undefined,
+      }]);
+    } catch (e) {
+      setMessages((m) => [...m, { id: uid("m"), role: "bot", text: `Error: ${String(e)}` }]);
+    } finally {
+      setBusy(false);
+      scrollDown();
+    }
+  };
+
+  const sendFree = async () => {
+    const q = input.trim();
+    if (!q || busy) return;
+    setInput("");
+    const botId = uid("m");
+    setMessages((m) => [...m, { id: uid("m"), role: "user", text: q }, { id: botId, role: "bot", text: "", busy: true }]);
+    setBusy(true);
+    scrollDown();
+    const signalId = uid("sig") + (seq.current++);
+    const hist = messages.filter((m) => m.text && !m.busy).map((m) => ({
+      role: m.role === "user" ? "user" as const : "assistant" as const,
+      content: m.text!,
+    }));
+    const res = await askAssistant(
+      app.settings,
+      [...hist, { role: "user" as const, content: q }],
+      signalId,
+      {
+        onToken: (delta) => setMessages((m) => m.map((x) => x.id === botId ? { ...x, text: (x.text ?? "") + delta } : x)),
+      },
+    );
+    setMessages((m) => m.map((x) => x.id === botId ? { ...x, text: res.text || x.text || "(no response)", busy: false, source: res.notConfigured ? "built-in" : res.ok ? "llm" : "error" } : x));
+    setBusy(false);
+    scrollDown();
+  };
+
+  const insertAll = (msg: Msg) => {
+    const kind = msg.genKind;
+    const items = msg.gen?.items ?? [];
+    if (!kind || !items.length || !app.current) { app.toast("Nothing to insert", "info"); return; }
+    const targetError = generationTargetError(app.current, kind, ctx);
+    if (targetError) { app.toast(targetError, "error"); return; }
+    app.mutateProject((project) => {
+      const applied = applyGeneratedItems(project, kind, items, ctx);
+      updateEvidenceDecision(project, msg.evidenceId, "accepted", applied.linkedEntities, "Accepted and inserted from TARA Copilot.");
+    });
+    setMessages((current) => current.map((item) => item.id === msg.id ? { ...item, decision: "accepted" } : item));
+    app.toast(`Inserted ${items.length} generated result${items.length === 1 ? "" : "s"}`, "success");
+  };
+
+  const rejectSuggestion = (msg: Msg) => {
+    app.mutateProject((project) => updateEvidenceDecision(project, msg.evidenceId, "rejected", [], "Rejected by the engineer in TARA Copilot."));
+    setMessages((current) => current.map((item) => item.id === msg.id ? { ...item, decision: "rejected" } : item));
+    app.toast("Suggestion rejected and retained in the evidence ledger", "info");
+  };
+
+  const itemOnly = ctx.itemId && !ctx.assetId;
+  const assetSel = !!ctx.assetId;
+  const threatSel = !!ctx.threatId;
+
+  return (
+    <div className="assistant">
+      <div className="assistant-head">
+        <IconSparkle size={17} style={{ color: "var(--accent)" }} />
+        <div>
+          <div style={{ fontWeight: 600, fontSize: 13.5 }}>TARA Copilot</div>
+          <div style={{ fontSize: 11, color: "var(--muted-2)" }}>
+            {ctx.assetName ?? ctx.itemName ?? "No selection"} · {selectedProvider.protocol === "offline" ? "built-in knowledge base" : selectedProvider.model || selectedProvider.name}
+          </div>
+        </div>
+      </div>
+
+      <div className="assistant-msgs" ref={listRef}>
+        {messages.length === 0 && (
+          <div style={{ color: "var(--muted)", fontSize: 12.5, textAlign: "center", padding: "20px 8px" }}>
+            I can draft assets, damage scenarios, threat scenarios, attack paths and mitigations for the current
+            selection — and insert them into your TARA model. Use the quick actions below, or ask me anything.
+          </div>
+        )}
+        {messages.map((m) => (
+          <div key={m.id} className={`msg ${m.role === "user" ? "msg-user" : "msg-bot"}`}>
+            {m.gen ? (
+              <div>
+                {m.gen.items.length === 0 ? (
+                  <div className="muted small">No structured result produced.</div>
+                ) : (
+                  <>
+                    {m.gen.items.slice(0, 4).map((it: any, i) => (
+                      <div className="suggestion" key={i} style={{ marginBottom: 6 }}>
+                        <div className="suggestion-head">
+                          <div>
+                            <div className="suggestion-title">{it.title ?? it.name ?? String(it).slice(0, 60)}</div>
+                            <div className="suggestion-desc">{String(it.description ?? "").slice(0, 140) || <em>no description</em>}</div>
+                            {it.stride && <span className={`pill stride stride-${it.stride}`} style={{ marginTop: 5 }}>{it.stride}</span>}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                    <div className="assurance-brief">
+                      <span>Confidence: <b>{m.gen.assurance.confidence}</b></span>
+                      <span>{m.gen.assurance.notChecked.length} gap{m.gen.assurance.notChecked.length === 1 ? "" : "s"} declared</span>
+                    </div>
+                    {m.decision === "pending" ? (
+                      <div className="row" style={{ marginTop: 8 }}>
+                        <Button size="sm" variant="primary" icon={<IconPlus size={14} />} onClick={() => insertAll(m)}>Insert all</Button>
+                        <Button size="sm" variant="ghost" icon={<IconX size={14} />} onClick={() => rejectSuggestion(m)}>Reject</Button>
+                      </div>
+                    ) : m.decision ? (
+                      <div style={{ marginTop: 8 }}>
+                        <Pill tone={m.decision === "accepted" ? "success" : "default"}>
+                          {m.decision === "accepted" ? <IconCheck size={11} /> : <IconX size={11} />}
+                          {m.decision === "accepted" ? "Accepted into analysis" : "Rejected — retained for audit"}
+                        </Pill>
+                      </div>
+                    ) : null}
+                  </>
+                )}
+                <span className="src">source: {m.gen.trace.providerName} · {m.gen.trace.model}{m.gen.note ? " · " + m.gen.note : ""}</span>
+              </div>
+            ) : (
+              <>
+                {m.busy && !m.text ? (
+                  <span className="muted">thinking…</span>
+                ) : (
+                  <Md text={m.text ?? ""} />
+                )}
+                {m.source && <span className="src">source: {m.source === "llm" ? "LLM" : m.source === "built-in" ? "built-in library" : m.source}</span>}
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+
+      <div className="quick-grid">
+        {itemOnly && (
+          <>
+            <button className="quick-btn" onClick={() => runStructured("assets", "Suggest assets for this item")}><IconPlus size={14} /> Assets</button>
+            <button className="quick-btn" onClick={() => runStructured("draft", "Draft a full asset for this item")}><IconSparkle size={14} /> Draft item</button>
+          </>
+        )}
+        {assetSel && (
+          <>
+            <button className="quick-btn" onClick={() => runStructured("damage", "Suggest damage scenarios")}><IconPlus size={14} /> Damage scenarios</button>
+            <button className="quick-btn" onClick={() => runStructured("threats", "Suggest threat scenarios")}><IconPlus size={14} /> Threats</button>
+            <button className="quick-btn" onClick={() => runStructured("feasibility", "Assess attack feasibility")}><IconSparkle size={14} /> Feasibility</button>
+          </>
+        )}
+        {threatSel && (
+          <>
+            <button className="quick-btn" onClick={() => runStructured("attackPaths", "Suggest attack paths")}><IconPlus size={14} /> Attack paths</button>
+            <button className="quick-btn" onClick={() => runStructured("mitigations", "Suggest mitigations")}><IconCheck size={14} /> Mitigations</button>
+          </>
+        )}
+      </div>
+
+      <div className="assistant-input">
+        <input
+          className="input"
+          value={input}
+          placeholder="Ask TARA Copilot…"
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") void sendFree(); }}
+        />
+        <Button variant="primary" icon={<IconSend size={15} />} onClick={() => void sendFree()} disabled={busy || !input.trim()}>Send</Button>
+      </div>
+    </div>
+  );
+}

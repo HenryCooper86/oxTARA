@@ -1,0 +1,305 @@
+import { evidenceFingerprint } from "./evidence";
+import { asilOf, asilRank, damageAsil, nowIso, uid } from "./engine";
+import type {
+  Asil,
+  FunctionalSafetyState,
+  HazardousEvent,
+  HaraClassification,
+  Project,
+  SafetyGoal,
+} from "./types";
+
+export const FUNCTIONAL_SAFETY_STANDARD = "ISO 26262:2018";
+
+export const ASIL_META: Record<Asil, { label: string; meaning: string }> = {
+  QM: { label: "QM", meaning: "Quality management" },
+  A: { label: "ASIL A", meaning: "Lowest automotive safety integrity level" },
+  B: { label: "ASIL B", meaning: "Moderate automotive safety integrity level" },
+  C: { label: "ASIL C", meaning: "High automotive safety integrity level" },
+  D: { label: "ASIL D", meaning: "Highest automotive safety integrity level" },
+};
+
+export const HARA_SCALE = {
+  severity: [
+    { value: 0, code: "S0", label: "No injuries" },
+    { value: 1, code: "S1", label: "Light to moderate injuries" },
+    { value: 2, code: "S2", label: "Severe or life-threatening injuries, survival probable" },
+    { value: 3, code: "S3", label: "Life-threatening or fatal injuries" },
+  ],
+  exposure: [
+    { value: 0, code: "E0", label: "Incredible" },
+    { value: 1, code: "E1", label: "Very low probability" },
+    { value: 2, code: "E2", label: "Low probability" },
+    { value: 3, code: "E3", label: "Medium probability" },
+    { value: 4, code: "E4", label: "High probability" },
+  ],
+  controllability: [
+    { value: 0, code: "C0", label: "Controllable in general" },
+    { value: 1, code: "C1", label: "Simply controllable" },
+    { value: 2, code: "C2", label: "Normally controllable" },
+    { value: 3, code: "C3", label: "Difficult or uncontrollable" },
+  ],
+} as const;
+
+export interface SafetyReadinessCheck {
+  id: string;
+  label: string;
+  detail: string;
+  state: "passed" | "warning" | "blocking";
+  eventIds: string[];
+}
+
+export interface SafetyReadiness {
+  score: number;
+  passed: number;
+  warnings: number;
+  blockers: number;
+  checks: SafetyReadinessCheck[];
+}
+
+export interface SafetySummary {
+  eventCount: number;
+  acceptedCount: number;
+  pendingCount: number;
+  goalCount: number;
+  linkedCyberDamageCount: number;
+  asilCounts: Record<Asil, number>;
+}
+
+export function functionalSafetyState(project: Project): FunctionalSafetyState {
+  return {
+    standardVersion: project.functionalSafety?.standardVersion ?? FUNCTIONAL_SAFETY_STANDARD,
+    status: project.functionalSafety?.status ?? "draft",
+    revision: Math.max(1, project.functionalSafety?.revision ?? 1),
+    owner: project.functionalSafety?.owner,
+    reviewer: project.functionalSafety?.reviewer,
+    approvalNote: project.functionalSafety?.approvalNote,
+    updatedAt: project.functionalSafety?.updatedAt,
+    baselineFingerprint: project.functionalSafety?.baselineFingerprint,
+    hazardousEvents: project.functionalSafety?.hazardousEvents ?? [],
+  };
+}
+
+export function effectiveAsil(event: HazardousEvent): Asil {
+  return event.classification.assignedAsil ?? event.classification.calculatedAsil;
+}
+
+export function classificationComplete(classification: HaraClassification): boolean {
+  return classification.severity > 0
+    && classification.exposure > 0
+    && classification.controllability > 0
+    && classification.severityRationale.trim().length > 0
+    && classification.exposureRationale.trim().length > 0
+    && classification.controllabilityRationale.trim().length > 0
+    && (!classification.assignedAsil
+      || classification.assignedAsil === classification.calculatedAsil
+      || !!classification.overrideReason?.trim());
+}
+
+export function eventDefinitionComplete(event: HazardousEvent): boolean {
+  return !!event.malfunctioningBehavior.trim()
+    && !!event.operationalSituation.trim()
+    && !!event.hazard.trim()
+    && !!event.harm.trim()
+    && !!event.affectedPersons.trim();
+}
+
+export function allSafetyGoals(project: Project): Array<SafetyGoal & { itemId: string; itemName: string }> {
+  return project.items.flatMap((item) => (item.safetyGoals ?? []).map((goal) => ({
+    ...goal,
+    itemId: item.id,
+    itemName: item.name,
+  })));
+}
+
+export function findSafetyGoal(project: Project, goalId: string | undefined): (SafetyGoal & { itemId: string; itemName: string }) | undefined {
+  return goalId ? allSafetyGoals(project).find((goal) => goal.id === goalId) : undefined;
+}
+
+export function newHazardousEvent(partial: Partial<HazardousEvent> & Pick<HazardousEvent, "itemId">): HazardousEvent {
+  const timestamp = nowIso();
+  const severity = partial.classification?.severity ?? 0;
+  const exposure = partial.classification?.exposure ?? 0;
+  const controllability = partial.classification?.controllability ?? 0;
+  return {
+    id: partial.id ?? uid("hev"),
+    itemId: partial.itemId,
+    assetId: partial.assetId,
+    title: partial.title ?? "Hazardous event",
+    malfunctioningBehavior: partial.malfunctioningBehavior ?? "",
+    operationalSituation: partial.operationalSituation ?? "",
+    hazard: partial.hazard ?? "",
+    harm: partial.harm ?? "",
+    affectedPersons: partial.affectedPersons ?? "Vehicle occupants and other road users",
+    linkedDamageScenarioIds: partial.linkedDamageScenarioIds ?? [],
+    safetyGoalId: partial.safetyGoalId,
+    classification: {
+      severity,
+      exposure,
+      controllability,
+      severityRationale: partial.classification?.severityRationale ?? "",
+      exposureRationale: partial.classification?.exposureRationale ?? "",
+      controllabilityRationale: partial.classification?.controllabilityRationale ?? "",
+      calculatedAsil: asilOf(severity, exposure, controllability),
+      assignedAsil: partial.classification?.assignedAsil,
+      overrideReason: partial.classification?.overrideReason,
+      source: partial.classification?.source ?? "engineer",
+      decision: partial.classification?.decision ?? { status: "pending" },
+    },
+    createdAt: partial.createdAt ?? timestamp,
+    updatedAt: partial.updatedAt ?? timestamp,
+  };
+}
+
+export function legacyHaraCandidates(project: Project): HazardousEvent[] {
+  const existingDamageIds = new Set(functionalSafetyState(project).hazardousEvents.flatMap((event) => event.linkedDamageScenarioIds));
+  const candidates: HazardousEvent[] = [];
+  for (const item of project.items) for (const asset of item.assets) for (const damage of asset.damageScenarios) {
+    if (existingDamageIds.has(damage.id)) continue;
+    const hara = damage.hara;
+    const safetyImpact = damage.impact.safety;
+    candidates.push(newHazardousEvent({
+      itemId: item.id,
+      assetId: asset.id,
+      title: damage.title,
+      malfunctioningBehavior: `Loss, corruption or unintended behaviour of ${asset.name}`,
+      operationalSituation: "Vehicle operating within the defined item context",
+      hazard: damage.description || damage.title,
+      harm: safetyImpact >= 3
+        ? "Potential severe or fatal injury resulting from the hazardous vehicle behaviour"
+        : safetyImpact > 0
+          ? "Potential injury resulting from the hazardous vehicle behaviour"
+          : "No safety harm has been substantiated; engineer review required",
+      affectedPersons: "Vehicle occupants and other road users",
+      linkedDamageScenarioIds: [damage.id],
+      safetyGoalId: damage.safetyGoalId,
+      classification: {
+        severity: hara?.severity ?? 0,
+        exposure: hara?.exposure ?? 0,
+        controllability: hara?.controllability ?? 0,
+        severityRationale: "",
+        exposureRationale: "",
+        controllabilityRationale: "",
+        calculatedAsil: damageAsil(damage) ?? "QM",
+        source: "tara-derived",
+        decision: { status: "pending" },
+      },
+    }));
+  }
+  return candidates;
+}
+
+export function safetySummary(project: Project): SafetySummary {
+  const events = functionalSafetyState(project).hazardousEvents;
+  const asilCounts: Record<Asil, number> = { QM: 0, A: 0, B: 0, C: 0, D: 0 };
+  for (const event of events) asilCounts[effectiveAsil(event)]++;
+  return {
+    eventCount: events.length,
+    acceptedCount: events.filter((event) => event.classification.decision.status === "accepted").length,
+    pendingCount: events.filter((event) => event.classification.decision.status === "pending").length,
+    goalCount: allSafetyGoals(project).length,
+    linkedCyberDamageCount: new Set(events.flatMap((event) => event.linkedDamageScenarioIds)).size,
+    asilCounts,
+  };
+}
+
+export function safetyReadiness(project: Project): SafetyReadiness {
+  const state = functionalSafetyState(project);
+  const events = state.hazardousEvents;
+  const incompleteDefinition = events.filter((event) => !eventDefinitionComplete(event));
+  const incompleteClassification = events.filter((event) => !classificationComplete(event.classification));
+  const pending = events.filter((event) => event.classification.decision.status !== "accepted");
+  const missingGoal = events.filter((event) => effectiveAsil(event) !== "QM" && !findSafetyGoal(project, event.safetyGoalId));
+  const weakGoal = events.filter((event) => {
+    const goal = findSafetyGoal(project, event.safetyGoalId);
+    return goal && asilRank(goal.asil) < asilRank(effectiveAsil(event));
+  });
+  const incompleteGoals = allSafetyGoals(project).filter((goal) => goal.asil !== "QM" && (!goal.safeState?.trim() || !goal.verificationCriteria?.trim()));
+  const unlinked = events.filter((event) => event.linkedDamageScenarioIds.length === 0);
+
+  const checks: SafetyReadinessCheck[] = [
+    {
+      id: "item-definition",
+      label: "Item definition",
+      detail: project.items.length && project.items.every((item) => item.description.trim())
+        ? `${project.items.length} item definition${project.items.length === 1 ? " is" : "s are"} available.`
+        : "Every HARA item needs a defined system boundary and operating context.",
+      state: project.items.length && project.items.every((item) => item.description.trim()) ? "passed" : "blocking",
+      eventIds: [],
+    },
+    {
+      id: "hazardous-events",
+      label: "Hazardous-event coverage",
+      detail: events.length ? `${events.length} hazardous event${events.length === 1 ? "" : "s"} recorded.` : "Record or derive at least one hazardous event.",
+      state: events.length ? "passed" : "blocking",
+      eventIds: [],
+    },
+    {
+      id: "event-definition",
+      label: "Event definition completeness",
+      detail: incompleteDefinition.length ? `${incompleteDefinition.length} event${incompleteDefinition.length === 1 ? " is" : "s are"} missing situation, hazard, harm or affected-person context.` : "Every hazardous event has the required context.",
+      state: incompleteDefinition.length ? "blocking" : "passed",
+      eventIds: incompleteDefinition.map((event) => event.id),
+    },
+    {
+      id: "classification",
+      label: "S/E/C rationale",
+      detail: incompleteClassification.length ? `${incompleteClassification.length} classification${incompleteClassification.length === 1 ? " needs" : "s need"} complete S/E/C selections and rationales.` : "Every S/E/C classification is fully justified.",
+      state: incompleteClassification.length ? "blocking" : "passed",
+      eventIds: incompleteClassification.map((event) => event.id),
+    },
+    {
+      id: "classification-review",
+      label: "Engineer acceptance",
+      detail: pending.length ? `${pending.length} classification${pending.length === 1 ? " is" : "s are"} awaiting engineer acceptance.` : "Every classification has an explicit engineer acceptance.",
+      state: pending.length ? "blocking" : "passed",
+      eventIds: pending.map((event) => event.id),
+    },
+    {
+      id: "safety-goal-trace",
+      label: "Safety-goal traceability",
+      detail: missingGoal.length ? `${missingGoal.length} ASIL event${missingGoal.length === 1 ? " has" : "s have"} no safety goal.` : "Every ASIL event is linked to a safety goal.",
+      state: missingGoal.length ? "blocking" : "passed",
+      eventIds: missingGoal.map((event) => event.id),
+    },
+    {
+      id: "goal-integrity",
+      label: "Goal integrity",
+      detail: weakGoal.length
+        ? `${weakGoal.length} safety goal${weakGoal.length === 1 ? " is" : "s are"} assigned below the linked event ASIL.`
+        : incompleteGoals.length
+          ? `${incompleteGoals.length} safety goal${incompleteGoals.length === 1 ? " needs" : "s need"} a safe state and verification criteria.`
+          : "Linked goals meet or exceed event ASIL and include verification intent.",
+      state: weakGoal.length ? "blocking" : incompleteGoals.length ? "warning" : "passed",
+      eventIds: weakGoal.map((event) => event.id),
+    },
+    {
+      id: "cyber-interface",
+      label: "TARA interface",
+      detail: unlinked.length ? `${unlinked.length} HARA event${unlinked.length === 1 ? " has" : "s have"} no cybersecurity damage-scenario link.` : "Every HARA event is linked to the TARA evidence graph.",
+      state: unlinked.length ? "warning" : "passed",
+      eventIds: unlinked.map((event) => event.id),
+    },
+    {
+      id: "reviewer",
+      label: "Independent review assignment",
+      detail: state.reviewer?.trim() ? `Review responsibility is assigned to ${state.reviewer.trim()}.` : "Assign a functional-safety reviewer before approval.",
+      state: state.reviewer?.trim() ? "passed" : "blocking",
+      eventIds: [],
+    },
+  ];
+  const blockers = checks.filter((check) => check.state === "blocking").length;
+  const warnings = checks.filter((check) => check.state === "warning").length;
+  const passed = checks.filter((check) => check.state === "passed").length;
+  const score = Math.round(((passed + warnings * 0.5) / checks.length) * 100);
+  return { score, passed, warnings, blockers, checks };
+}
+
+export function safetyFingerprint(project: Project): string {
+  const state = functionalSafetyState(project);
+  return evidenceFingerprint({
+    standardVersion: state.standardVersion,
+    hazardousEvents: state.hazardousEvents,
+    safetyGoals: project.items.map((item) => ({ itemId: item.id, goals: item.safetyGoals ?? [] })),
+  });
+}

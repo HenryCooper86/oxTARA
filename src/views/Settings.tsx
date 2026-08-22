@@ -1,0 +1,407 @@
+// Settings: provider pool, routing, and analysis options
+import React, { useState } from "react";
+import { useApp } from "../lib/store";
+import { testProvider } from "../lib/ai";
+import {
+  OFFLINE_PROVIDER_ID,
+  PROVIDER_PRESETS,
+  activeProvider,
+  createProviderFromPreset,
+  providerLabel,
+} from "../lib/providers";
+import type { AiProviderConfig, AiProviderProtocol } from "../lib/types";
+import {
+  Button,
+  Card,
+  Field,
+  Modal,
+  Pill,
+  Select,
+  TagInput,
+  TextArea,
+  TextInput,
+  Toggle,
+} from "../components/ui";
+import { IconCheck, IconEdit, IconPlus, IconSparkle, IconTrash, IconWarning } from "../components/icons";
+
+type TestResult = { ok: boolean; detail: string; models?: string[]; latencyMs?: number };
+
+const PROTOCOL_OPTIONS = [
+  { value: "openai-compatible", label: "OpenAI-compatible" },
+  { value: "anthropic", label: "Anthropic Messages API" },
+  { value: "gemini", label: "Google Gemini API" },
+  { value: "ollama", label: "Ollama native API" },
+];
+
+function isKeyOptional(provider: AiProviderConfig) {
+  return provider.protocol === "ollama" || /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(provider.baseUrl);
+}
+
+export function Settings() {
+  const app = useApp();
+  const settings = app.settings;
+  const selected = activeProvider(settings);
+  const remoteProviders = settings.providers.filter((provider) => provider.protocol !== "offline");
+  const enabledProviders = remoteProviders.filter((provider) => provider.enabled);
+  const [presetId, setPresetId] = useState("ollama");
+  const [editing, setEditing] = useState<AiProviderConfig | null>(null);
+  const [isNew, setIsNew] = useState(false);
+  const [testingId, setTestingId] = useState<string | null>(null);
+  const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
+
+  const updateProvider = (provider: AiProviderConfig) => {
+    const exists = settings.providers.some((item) => item.id === provider.id);
+    const providers = exists
+      ? settings.providers.map((item) => item.id === provider.id ? provider : item)
+      : [...settings.providers, provider];
+    app.updateSettings({ providers });
+    setEditing(null);
+    setIsNew(false);
+    app.toast(exists ? `${provider.name} updated` : `${provider.name} added`, "success");
+  };
+
+  const beginAdd = () => {
+    setEditing(createProviderFromPreset(presetId));
+    setIsNew(true);
+  };
+
+  const removeProvider = (provider: AiProviderConfig) => {
+    const providers = settings.providers.filter((item) => item.id !== provider.id);
+    app.updateSettings({
+      providers,
+      activeProviderId: settings.activeProviderId === provider.id ? OFFLINE_PROVIDER_ID : settings.activeProviderId,
+    });
+    setTestResults((results) => {
+      const next = { ...results };
+      delete next[provider.id];
+      return next;
+    });
+    app.toast(`${provider.name} removed`, "info");
+  };
+
+  const toggleProvider = (provider: AiProviderConfig, enabled: boolean) => {
+    const providers = settings.providers.map((item) => item.id === provider.id ? { ...item, enabled } : item);
+    app.updateSettings({
+      providers,
+      activeProviderId: !enabled && settings.activeProviderId === provider.id ? OFFLINE_PROVIDER_ID : settings.activeProviderId,
+    });
+  };
+
+  const runTest = async (provider: AiProviderConfig) => {
+    setTestingId(provider.id);
+    setTestResults((results) => {
+      const next = { ...results };
+      delete next[provider.id];
+      return next;
+    });
+    const result = await testProvider(provider);
+    setTestResults((results) => ({ ...results, [provider.id]: result }));
+    setTestingId(null);
+  };
+
+  const chooseDiscoveredModel = (provider: AiProviderConfig, model: string) => {
+    const updated = { ...provider, model };
+    app.updateSettings({ providers: settings.providers.map((item) => item.id === provider.id ? updated : item) });
+    app.toast(`${model} selected for ${provider.name}`, "success");
+  };
+
+  return (
+    <div className="settings-card col">
+      <div className="settings-heading">
+        <div>
+          <div className="eyebrow">Intelligence runtime</div>
+          <h1>Model providers</h1>
+          <p>Keep Tara useful offline, or connect multiple cloud and local models with controlled fallback.</p>
+        </div>
+        <div className="settings-active-model">
+          <span className={`status-dot ${selected.protocol === "offline" ? "status-dot-offline" : ""}`} />
+          <div>
+            <span>Active provider</span>
+            <b>{selected.name}</b>
+          </div>
+        </div>
+      </div>
+
+      <div className="provider-summary">
+        <div><b>{remoteProviders.length}</b><span>Configured</span></div>
+        <div><b>{enabledProviders.length}</b><span>Enabled</span></div>
+        <div><b>{settings.routingMode === "priority" ? "Fallback" : "Manual"}</b><span>Routing</span></div>
+        <div><b>{selected.model || "Built-in"}</b><span>Current model</span></div>
+      </div>
+
+      <Card
+        title="Provider pool"
+        subtitle="Profiles stay on this device. Add Ollama or LM Studio now without an API key."
+        actions={
+          <div className="provider-add">
+            <Select
+              aria-label="Provider preset"
+              value={presetId}
+              onChange={(event) => setPresetId(event.target.value)}
+              options={PROVIDER_PRESETS.map((preset) => ({ value: preset.id, label: preset.name }))}
+            />
+            <Button variant="accent" icon={<IconPlus size={15} />} onClick={beginAdd}>Add</Button>
+          </div>
+        }
+      >
+        <div className="provider-list">
+          <ProviderCard
+            provider={settings.providers.find((provider) => provider.id === OFFLINE_PROVIDER_ID)!}
+            active={settings.activeProviderId === OFFLINE_PROVIDER_ID}
+            testResult={testResults[OFFLINE_PROVIDER_ID]}
+            testing={testingId === OFFLINE_PROVIDER_ID}
+            onActivate={() => app.updateSettings({ activeProviderId: OFFLINE_PROVIDER_ID })}
+            onTest={() => void runTest(settings.providers.find((provider) => provider.id === OFFLINE_PROVIDER_ID)!)}
+          />
+
+          {remoteProviders.map((provider) => (
+            <ProviderCard
+              key={provider.id}
+              provider={provider}
+              active={settings.activeProviderId === provider.id}
+              testResult={testResults[provider.id]}
+              testing={testingId === provider.id}
+              onActivate={() => app.updateSettings({ activeProviderId: provider.id })}
+              onToggle={(enabled) => toggleProvider(provider, enabled)}
+              onEdit={() => { setEditing(provider); setIsNew(false); }}
+              onDelete={() => removeProvider(provider)}
+              onTest={() => void runTest(provider)}
+              onChooseModel={(model) => chooseDiscoveredModel(provider, model)}
+            />
+          ))}
+        </div>
+      </Card>
+
+      <Card title="Routing policy" subtitle="Borrowed from mature agent runtimes, simplified for predictable TARA work.">
+        <div className="routing-options">
+          <label className={`routing-option ${settings.routingMode === "manual" ? "selected" : ""}`}>
+            <input
+              type="radio"
+              name="routing"
+              checked={settings.routingMode === "manual"}
+              onChange={() => app.updateSettings({ routingMode: "manual" })}
+            />
+            <span><b>Manual selection</b><small>Only use the active provider. Best for repeatable assessments.</small></span>
+          </label>
+          <label className={`routing-option ${settings.routingMode === "priority" ? "selected" : ""}`}>
+            <input
+              type="radio"
+              name="routing"
+              checked={settings.routingMode === "priority"}
+              onChange={() => app.updateSettings({ routingMode: "priority" })}
+            />
+            <span><b>Priority fallback</b><small>If a provider fails before emitting text, try the next enabled profile.</small></span>
+          </label>
+        </div>
+        {settings.routingMode === "priority" && enabledProviders.length < 2 && (
+          <div className="provider-notice"><IconWarning size={15} /> Add and enable at least two model providers to use fallback.</div>
+        )}
+      </Card>
+
+      <Card title="Generation behavior">
+        <div className="col">
+          <Field label={<span>Temperature <span className="muted-2">({settings.temperature.toFixed(2)})</span></span>} hint="Lower values make TARA outputs more repeatable.">
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={settings.temperature}
+              onChange={(event) => app.updateSettings({ temperature: Number(event.target.value) })}
+            />
+          </Field>
+          <Field label="System prompt" hint="Optional. Extends Tara's built-in automotive cybersecurity analyst behavior.">
+            <TextArea
+              value={settings.systemPrompt}
+              placeholder="Add organization-specific TARA guidance…"
+              onChange={(event) => app.updateSettings({ systemPrompt: event.target.value })}
+            />
+          </Field>
+        </div>
+      </Card>
+
+      <Card title="Analysis method">
+        <Field label="Attack feasibility value" hint="How the five feasibility metrics are combined into one value (1–5).">
+          <Select
+            value={app.feasibilityMethod}
+            onChange={(event) => app.setFeasibilityMethod(event.target.value as "max" | "average")}
+            options={[
+              { value: "max", label: "Maximum of the five metrics (conservative)" },
+              { value: "average", label: "Average of the five metrics" },
+            ]}
+          />
+        </Field>
+      </Card>
+
+      <div className="settings-savebar">
+        <div><b>Local-first configuration</b><span>Provider profiles and keys are stored in Tara's local app settings.</span></div>
+        <Button variant="primary" onClick={() => void app.saveSettingsNow().then(() => app.toast("Settings saved", "success"))}>
+          Save settings
+        </Button>
+      </div>
+
+      <Card title="About">
+        <div className="small muted" style={{ lineHeight: 1.7 }}>
+          <b>TARA Agent</b> — AI-assisted automotive cybersecurity Threat Analysis and Risk Assessment per ISO/SAE 21434.
+          The built-in automotive knowledge base remains available when every external provider is disabled or offline.
+          This tool supports cybersecurity analysis and does not constitute a safety or certification assessment.
+        </div>
+      </Card>
+
+      <ProviderEditor
+        provider={editing}
+        isNew={isNew}
+        onClose={() => { setEditing(null); setIsNew(false); }}
+        onSave={updateProvider}
+      />
+    </div>
+  );
+}
+
+function ProviderCard({
+  provider,
+  active,
+  testResult,
+  testing,
+  onActivate,
+  onToggle,
+  onEdit,
+  onDelete,
+  onTest,
+  onChooseModel,
+}: {
+  provider: AiProviderConfig;
+  active: boolean;
+  testResult?: TestResult;
+  testing: boolean;
+  onActivate: () => void;
+  onToggle?: (enabled: boolean) => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
+  onTest: () => void;
+  onChooseModel?: (model: string) => void;
+}) {
+  const offline = provider.protocol === "offline";
+  const ready = offline || Boolean(provider.baseUrl.trim() && provider.model.trim());
+  const keyOptional = isKeyOptional(provider);
+
+  return (
+    <div className={`provider-card ${active ? "active" : ""} ${!provider.enabled ? "disabled" : ""}`}>
+      <div className="provider-card-top">
+        <div className="provider-mark">{provider.name.slice(0, 2).toUpperCase()}</div>
+        <div className="provider-identity">
+          <div className="row-wrap">
+            <b>{provider.name}</b>
+            {active && <Pill tone="accent"><IconCheck size={11} /> Active</Pill>}
+            {!offline && <Pill tone={ready ? "success" : "warn"}>{ready ? "Ready" : "Needs model"}</Pill>}
+          </div>
+          <span>{providerLabel(provider.protocol)}</span>
+        </div>
+        {!offline && onToggle && <Toggle checked={provider.enabled} onChange={onToggle} />}
+      </div>
+
+      <div className="provider-details">
+        <div><span>Model</span><b>{provider.model || "Not selected"}</b></div>
+        <div><span>Endpoint</span><b title={provider.baseUrl}>{offline ? "No network" : provider.baseUrl || "Not configured"}</b></div>
+        {!offline && <div><span>Credential</span><b>{provider.apiKey ? "Key saved locally" : keyOptional ? "No key required" : "No key"}</b></div>}
+        {!offline && <div><span>Priority</span><b>{provider.priority}</b></div>}
+      </div>
+
+      <div className="provider-tags">
+        {provider.tags.map((tag) => <Pill key={tag}>{tag}</Pill>)}
+      </div>
+
+      <div className="provider-actions">
+        {!active && provider.enabled && ready && <Button size="sm" variant="accent" onClick={onActivate}>Use provider</Button>}
+        {!active && provider.enabled && !ready && <Button size="sm" variant="subtle" disabled>Select a model first</Button>}
+        <Button size="sm" variant="subtle" icon={<IconSparkle size={14} />} onClick={onTest} disabled={testing || (!offline && !provider.baseUrl.trim())}>
+          {testing ? "Checking…" : offline ? "Check built-in" : "Discover models"}
+        </Button>
+        {!offline && onEdit && <Button size="sm" variant="ghost" icon={<IconEdit size={14} />} onClick={onEdit}>Edit</Button>}
+        {!offline && onDelete && <Button size="sm" variant="ghost" icon={<IconTrash size={14} />} onClick={onDelete}>Remove</Button>}
+      </div>
+
+      {testResult && (
+        <div className={`provider-test ${testResult.ok ? "success" : "error"}`}>
+          <div>{testResult.ok ? <IconCheck size={14} /> : <IconWarning size={14} />}<span>{testResult.detail}</span></div>
+          {testResult.ok && typeof testResult.latencyMs === "number" && testResult.latencyMs > 0 && <small>{testResult.latencyMs} ms</small>}
+          {testResult.models && testResult.models.length > 0 && !offline && (
+            <div className="model-results">
+              {testResult.models.slice(0, 12).map((model) => (
+                <button key={model} type="button" className={model === provider.model ? "selected" : ""} onClick={() => onChooseModel?.(model)}>
+                  {model}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProviderEditor({ provider, isNew, onClose, onSave }: {
+  provider: AiProviderConfig | null;
+  isNew: boolean;
+  onClose: () => void;
+  onSave: (provider: AiProviderConfig) => void;
+}) {
+  const [draft, setDraft] = useState<AiProviderConfig | null>(provider);
+
+  React.useEffect(() => setDraft(provider), [provider]);
+  if (!draft) return null;
+
+  const keyOptional = isKeyOptional(draft);
+  const canSave = Boolean(draft.name.trim() && draft.baseUrl.trim());
+  const patchDraft = (patch: Partial<AiProviderConfig>) => setDraft((current) => current ? { ...current, ...patch } : current);
+
+  return (
+    <Modal
+      open
+      title={isNew ? "Add model provider" : `Edit ${draft.name}`}
+      onClose={onClose}
+      width={640}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={!canSave} onClick={() => onSave(draft)}>{isNew ? "Add provider" : "Save provider"}</Button>
+        </>
+      }
+    >
+      <div className="provider-editor-intro">
+        <IconSparkle size={17} />
+        <span>Connect a named profile now; choose the exact model after model discovery or enter it manually.</span>
+      </div>
+      <div className="grid-2">
+        <Field label="Profile name">
+          <TextInput value={draft.name} placeholder="e.g. Private reasoning model" onChange={(event) => patchDraft({ name: event.target.value })} />
+        </Field>
+        <Field label="Protocol">
+          <Select
+            value={draft.protocol}
+            onChange={(event) => patchDraft({ protocol: event.target.value as AiProviderProtocol })}
+            options={PROTOCOL_OPTIONS}
+          />
+        </Field>
+      </div>
+      <Field label="Base URL" hint="Enter the API root. Tara adds the provider-specific chat and model paths.">
+        <TextInput value={draft.baseUrl} placeholder="https://api.example.com/v1" onChange={(event) => patchDraft({ baseUrl: event.target.value })} />
+      </Field>
+      <div className="grid-2">
+        <Field label="Model" hint="You can leave this blank until model discovery.">
+          <TextInput value={draft.model} placeholder="Model identifier" onChange={(event) => patchDraft({ model: event.target.value })} />
+        </Field>
+        <Field label="Priority" hint="Lower numbers are tried first during fallback.">
+          <TextInput type="number" min={1} max={999} value={draft.priority} onChange={(event) => patchDraft({ priority: Math.max(1, Number(event.target.value) || 1) })} />
+        </Field>
+      </div>
+      <Field label="API key" hint={keyOptional ? "Optional for this local provider. Stored only in Tara's local settings." : "Stored only in Tara's local app settings."}>
+        <TextInput type="password" autoComplete="off" value={draft.apiKey} placeholder={keyOptional ? "Not required" : "Paste a provider API key later"} onChange={(event) => patchDraft({ apiKey: event.target.value })} />
+      </Field>
+      <Field label="Routing tags" hint="Tags make profiles easy to recognize; advanced tag routing can come later.">
+        <TagInput values={draft.tags} onChange={(tags) => patchDraft({ tags })} suggestions={["local", "private", "cloud", "fast", "reasoning", "automotive"]} />
+      </Field>
+      <Toggle checked={draft.enabled} onChange={(enabled) => patchDraft({ enabled })} label="Enable this provider" />
+    </Modal>
+  );
+}

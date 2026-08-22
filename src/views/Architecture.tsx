@@ -1,0 +1,586 @@
+import React, { useMemo, useState } from "react";
+import { ArchitectureCanvas, type ArchitectureSelection } from "../components/ArchitectureCanvas";
+import { useApp } from "../lib/store";
+import { getArchitecture, newAttackPath, newThreat, uid } from "../lib/engine";
+import {
+  ARCH_ELEMENT_SUGGESTIONS,
+  AUTOMOTIVE_RULE_PACK,
+  BOUNDARY_SUGGESTIONS,
+  PROTOCOL_SUGGESTIONS,
+  elementKindFor,
+  flowSecurityCoverage,
+  generateThreatsFromArchitecture,
+  validateArchitecture,
+  type GeneratedThreat,
+  type ModelMessage,
+} from "../lib/dfd";
+import type {
+  ArchElement,
+  Architecture as ArchitectureModel,
+  CanvasPosition,
+  DataFlow,
+  ElementKind,
+  ElementSecurityProfile,
+  FlowSecurityProfile,
+  StrideCat,
+  ThreatScenario,
+} from "../lib/types";
+import {
+  Button,
+  EmptyState,
+  Field,
+  IconBtn,
+  Modal,
+  Pill,
+  RiskPill,
+  Select,
+  StridePill,
+  TagInput,
+  TextArea,
+  TextInput,
+  Toggle,
+} from "../components/ui";
+import {
+  IconBrain,
+  IconCar,
+  IconCheck,
+  IconEdit,
+  IconFile,
+  IconFlow,
+  IconPlus,
+  IconRefresh,
+  IconSearch,
+  IconShield,
+  IconTrash,
+  IconWarning,
+} from "../components/icons";
+
+type ArchitectureMode = "design" | "analyze";
+
+const KIND_LABELS: Record<ElementKind, string> = {
+  process: "Process / ECU",
+  dataStore: "Data store",
+  externalInteractor: "External interactor",
+  trustBoundary: "Trust boundary",
+};
+
+const PRIORITY_RV: Record<GeneratedThreat["priority"], 1 | 2 | 3 | 4 | 5> = {
+  critical: 5,
+  high: 4,
+  medium: 3,
+  low: 2,
+  informational: 1,
+};
+
+const STRIDE_OPTIONS: Array<{ value: "all" | StrideCat; label: string }> = [
+  { value: "all", label: "All STRIDE" },
+  { value: "spoofing", label: "Spoofing" },
+  { value: "tampering", label: "Tampering" },
+  { value: "repudiation", label: "Repudiation" },
+  { value: "informationDisclosure", label: "Information disclosure" },
+  { value: "denialOfService", label: "Denial of service" },
+  { value: "elevationOfPrivilege", label: "Elevation of privilege" },
+];
+
+function kindIcon(kind: ElementKind) {
+  if (kind === "dataStore") return <IconFile size={15} />;
+  if (kind === "externalInteractor") return <IconFlow size={15} />;
+  if (kind === "trustBoundary") return <IconShield size={15} />;
+  return <IconCar size={15} />;
+}
+
+function initialPosition(index: number): CanvasPosition {
+  const column = index % 4;
+  const row = Math.floor(index / 4) % 2;
+  return { x: 54 + column * 236, y: 120 + row * 210 };
+}
+
+function toThreat(generated: GeneratedThreat): ThreatScenario {
+  return newThreat({
+    title: generated.title,
+    description: generated.description,
+    stride: generated.stride,
+    attackMethod: generated.attackMethod,
+    status: "needsInvestigation",
+    attackPaths: [newAttackPath({
+      title: generated.attackMethod.slice(0, 100),
+      description: generated.attackMethod,
+      feasibility: generated.feasibility,
+    })],
+    mitigations: [generated.recommendation],
+    architectureSource: {
+      generatedThreatId: generated.id,
+      ruleId: generated.ruleId,
+      rulePackId: generated.rulePackId,
+      rulePackVersion: generated.rulePackVersion,
+      flowId: generated.interaction.flowId,
+      elementIds: [generated.interaction.sourceId, generated.interaction.targetId].filter((id): id is string => Boolean(id)),
+    },
+  });
+}
+
+function StencilPalette({ architecture, onAdd }: {
+  architecture: ArchitectureModel;
+  onAdd: (name: string, kind: ElementKind) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const normalized = query.trim().toLowerCase();
+  const suggestions = ARCH_ELEMENT_SUGGESTIONS.filter((suggestion) =>
+    !normalized || suggestion.name.toLowerCase().includes(normalized) || KIND_LABELS[suggestion.kind].toLowerCase().includes(normalized),
+  );
+  const existingNames = new Set(architecture.elements.map((element) => element.name.toLowerCase()));
+
+  return (
+    <aside className="architecture-stencils" aria-label="Automotive stencil palette">
+      <div className="architecture-panel-head">
+        <div><b>Automotive stencils</b><span>Drag-ready building blocks</span></div>
+      </div>
+      <label className="architecture-search">
+        <IconSearch size={14} />
+        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find ECU, store, actor…" />
+      </label>
+      <div className="architecture-stencil-list">
+        {suggestions.map((suggestion) => (
+          <button
+            type="button"
+            key={`${suggestion.kind}-${suggestion.name}`}
+            onClick={() => onAdd(suggestion.name, suggestion.kind)}
+            className="architecture-stencil"
+            disabled={existingNames.has(suggestion.name.toLowerCase())}
+            title={existingNames.has(suggestion.name.toLowerCase()) ? "Already on this diagram" : `Add ${suggestion.name}`}
+          >
+            <span>{kindIcon(suggestion.kind)}</span>
+            <span><b>{suggestion.name}</b><small>{KIND_LABELS[suggestion.kind]}</small></span>
+            <IconPlus size={13} />
+          </button>
+        ))}
+      </div>
+    </aside>
+  );
+}
+
+function SecurityFact({ label, checked }: { label: string; checked: boolean }) {
+  return <span className={checked ? "security-fact is-covered" : "security-fact"}>{checked ? <IconCheck size={12} /> : <IconWarning size={12} />}{label}</span>;
+}
+
+function SelectionInspector({ architecture, selection, onEdit, onDelete }: {
+  architecture: ArchitectureModel;
+  selection: ArchitectureSelection;
+  onEdit: (selection: Exclude<ArchitectureSelection, null>) => void;
+  onDelete: (selection: Exclude<ArchitectureSelection, null>) => void;
+}) {
+  const element = selection?.kind === "element" ? architecture.elements.find((entry) => entry.id === selection.id) : undefined;
+  const flow = selection?.kind === "flow" ? architecture.flows.find((entry) => entry.id === selection.id) : undefined;
+
+  if (element) {
+    const security = element.security ?? {};
+    return (
+      <aside className="architecture-inspector">
+        <div className="architecture-panel-head">
+          <div><span>Element properties</span><b>{element.name}</b></div>
+          <div className="row"><IconBtn icon={<IconEdit size={14} />} title="Edit element" onClick={() => onEdit(selection!)} /><IconBtn danger icon={<IconTrash size={14} />} title="Delete element" onClick={() => onDelete(selection!)} /></div>
+        </div>
+        <div className="architecture-inspector-kind">{kindIcon(element.kind)}<span><b>{KIND_LABELS[element.kind]}</b><small>{element.description || "No description"}</small></span></div>
+        <div className="architecture-inspector-section"><span>Trust zones</span><div className="row-wrap">{element.boundaries.length ? element.boundaries.map((boundary) => <Pill key={boundary}>{boundary}</Pill>) : <em>No boundary assigned</em>}</div></div>
+        <div className="architecture-inspector-section">
+          <span>Security profile</span>
+          <div className="security-facts">
+            <SecurityFact label="Authenticated" checked={Boolean(security.authenticated)} />
+            <SecurityFact label="Authorization" checked={Boolean(security.authorization)} />
+            <SecurityFact label="Secure boot" checked={Boolean(security.secureBoot)} />
+            <SecurityFact label="Audit logging" checked={Boolean(security.auditLogging)} />
+            {element.kind === "dataStore" ? <SecurityFact label="Encrypted at rest" checked={Boolean(security.encryptedAtRest)} /> : null}
+          </div>
+        </div>
+        {security.outOfScope ? <div className="architecture-scope-note"><IconWarning size={14} /><span><b>Out of scope</b>{security.outOfScopeReason || "No rationale recorded"}</span></div> : null}
+      </aside>
+    );
+  }
+
+  if (flow) {
+    const source = architecture.elements.find((element) => element.id === flow.sourceId)?.name ?? "Unknown source";
+    const target = architecture.elements.find((element) => element.id === flow.targetId)?.name ?? "Unknown target";
+    const coverage = flowSecurityCoverage(flow);
+    return (
+      <aside className="architecture-inspector">
+        <div className="architecture-panel-head">
+          <div><span>Flow properties</span><b>{flow.name || flow.protocol}</b></div>
+          <div className="row"><IconBtn icon={<IconEdit size={14} />} title="Edit flow" onClick={() => onEdit(selection!)} /><IconBtn danger icon={<IconTrash size={14} />} title="Delete flow" onClick={() => onDelete(selection!)} /></div>
+        </div>
+        <div className="architecture-flow-route"><b>{source}</b><IconFlow size={15} /><b>{target}</b></div>
+        <div className="architecture-inspector-grid"><div><span>Protocol</span><b>{flow.protocol || "Data"}</b></div><div><span>Boundary</span><b>{flow.crossesBoundary ? "Crosses zone" : "Same zone"}</b></div></div>
+        <div className="architecture-inspector-section">
+          <span>Control coverage · {coverage.protected}/{coverage.total}</span>
+          <div className="architecture-coverage"><i style={{ width: `${Math.round((coverage.protected / coverage.total) * 100)}%` }} /></div>
+          {coverage.missing.length ? <small>Missing: {coverage.missing.join(", ")}</small> : <small>All modeled controls are present.</small>}
+        </div>
+      </aside>
+    );
+  }
+
+  return (
+    <aside className="architecture-inspector architecture-inspector-empty">
+      <div className="architecture-panel-head"><div><b>Diagram inspector</b><span>Select a node or flow</span></div></div>
+      <IconShield size={28} />
+      <b>{architecture.elements.length} elements · {architecture.flows.length} flows</b>
+      <p>Choose an object on the canvas to inspect its trust zones and modeled controls.</p>
+      <div className="architecture-rule-pack"><span>Active rule pack</span><b>{AUTOMOTIVE_RULE_PACK.manifest.name}</b><code>v{AUTOMOTIVE_RULE_PACK.manifest.version}</code></div>
+    </aside>
+  );
+}
+
+function ModelMessages({ messages, onSelect }: { messages: ModelMessage[]; onSelect: (selection: ArchitectureSelection) => void }) {
+  return (
+    <div className="architecture-messages">
+      <div className="architecture-messages-head"><span><IconWarning size={14} /> Model messages</span><b>{messages.length || "Clear"}</b></div>
+      {messages.length ? (
+        <div className="architecture-message-list">
+          {messages.slice(0, 5).map((message) => (
+            <button key={message.id} type="button" onClick={() => message.entity && onSelect(message.entity)} disabled={!message.entity}>
+              <span className={`message-dot message-${message.severity}`} />
+              <span><b>{message.title}</b><small>{message.detail}</small></span>
+            </button>
+          ))}
+        </div>
+      ) : <div className="architecture-message-clear"><IconCheck size={14} /> No structural problems detected.</div>}
+    </div>
+  );
+}
+
+function ThreatInspector({ threat, inserted, canInsert, onInsert }: {
+  threat: GeneratedThreat | null;
+  inserted: boolean;
+  canInsert: boolean;
+  onInsert: (threat: GeneratedThreat) => void;
+}) {
+  if (!threat) return <aside className="threat-inspector"><div className="architecture-inspector-empty"><IconBrain size={28} /><b>No generated threats</b><p>Add a connected interaction to run the automotive rule pack.</p></div></aside>;
+  return (
+    <aside className="threat-inspector">
+      <div className="threat-inspector-head">
+        <div className="row-wrap"><StridePill stride={threat.stride} /><RiskPill value={PRIORITY_RV[threat.priority]} /></div>
+        <code>{threat.ruleId}</code>
+      </div>
+      <h3>{threat.title}</h3>
+      <div className="threat-interaction"><IconFlow size={14} /><span>{threat.interaction.label}</span></div>
+      <div className="threat-detail-block"><span>Why it was generated</span><p>{threat.description}</p></div>
+      <div className="threat-detail-block"><span>Credible attack method</span><p>{threat.attackMethod}</p></div>
+      <div className="threat-detail-block recommendation"><span>Recommended treatment</span><p>{threat.recommendation}</p></div>
+      <div className="threat-rule-provenance"><span>Deterministic provenance</span><b>{threat.rulePackId} · v{threat.rulePackVersion}</b></div>
+      <Button variant={inserted ? "subtle" : "accent"} icon={inserted ? <IconCheck size={14} /> : <IconPlus size={14} />} disabled={inserted || !canInsert} onClick={() => onInsert(threat)}>
+        {inserted ? "Added to TARA" : "Add to TARA analysis"}
+      </Button>
+    </aside>
+  );
+}
+
+export function Architecture() {
+  const app = useApp();
+  const project = app.current;
+  const [mode, setMode] = useState<ArchitectureMode>("design");
+  const [editing, setEditing] = useState<{ mode: "element" | "flow"; initial?: ArchElement | DataFlow } | null>(null);
+  const [selection, setSelection] = useState<ArchitectureSelection>(null);
+  const [selectedThreatId, setSelectedThreatId] = useState<string | null>(null);
+  const [targetItemId, setTargetItemId] = useState("");
+  const [targetAssetId, setTargetAssetId] = useState("");
+  const [threatSearch, setThreatSearch] = useState("");
+  const [strideFilter, setStrideFilter] = useState<"all" | StrideCat>("all");
+
+  const architecture: ArchitectureModel = useMemo(() => project ? getArchitecture(project) : { elements: [], flows: [] }, [project]);
+  const generated = useMemo(() => generateThreatsFromArchitecture(architecture), [architecture]);
+  const messages = useMemo(() => validateArchitecture(architecture), [architecture]);
+  const selectedThreat = generated.find((threat) => threat.id === selectedThreatId) ?? generated[0] ?? null;
+  const normalizedSearch = threatSearch.trim().toLowerCase();
+  const filteredThreats = generated.filter((threat) =>
+    (strideFilter === "all" || threat.stride === strideFilter)
+    && (!normalizedSearch || `${threat.title} ${threat.interaction.label} ${threat.ruleId}`.toLowerCase().includes(normalizedSearch)),
+  );
+
+  if (!project) {
+    return <EmptyState icon={<IconShield size={24} />} title="No project open" hint="Open a project to model its data-flow architecture." action={<Button variant="primary" onClick={() => app.setView("dashboard")}>Go to dashboard</Button>} />;
+  }
+
+  const effectiveItemId = targetItemId || project.items[0]?.id || "";
+  const targetAssets = project.items.find((item) => item.id === effectiveItemId)?.assets ?? [];
+  const effectiveTargetAsset = targetAssetId || targetAssets[0]?.id || "";
+  const insertedThreatIds = new Set(project.items.flatMap((item) => item.assets.flatMap((asset) => asset.threatScenarios.map((threat) => threat.architectureSource?.generatedThreatId).filter((id): id is string => Boolean(id)))));
+
+  const mutateArchitecture = (mutate: (current: ArchitectureModel) => void) => {
+    app.mutateProject((currentProject) => {
+      const current = currentProject.architecture ?? { elements: [], flows: [] };
+      if (!current.template) current.template = { ...AUTOMOTIVE_RULE_PACK.manifest };
+      if (!current.diagramName) current.diagramName = "Vehicle architecture";
+      mutate(current);
+      currentProject.architecture = current;
+    });
+  };
+
+  const saveElement = (element: ArchElement) => mutateArchitecture((current) => {
+    const index = current.elements.findIndex((entry) => entry.id === element.id);
+    if (index >= 0) current.elements[index] = element;
+    else current.elements.push(element);
+  });
+
+  const saveFlow = (flow: DataFlow) => mutateArchitecture((current) => {
+    const index = current.flows.findIndex((entry) => entry.id === flow.id);
+    if (index >= 0) current.flows[index] = flow;
+    else current.flows.push(flow);
+  });
+
+  const addStencil = (name: string, kind: ElementKind) => {
+    const id = uid("elm");
+    saveElement({
+      id,
+      name,
+      kind,
+      description: "",
+      boundaries: [],
+      position: initialPosition(architecture.elements.length),
+      security: { safetyCritical: /brak|steer|adas|airbag|bms|powertrain/i.test(name) },
+    });
+    setSelection({ kind: "element", id });
+  };
+
+  const removeSelection = (currentSelection: Exclude<ArchitectureSelection, null>) => {
+    mutateArchitecture((current) => {
+      if (currentSelection.kind === "element") {
+        current.elements = current.elements.filter((element) => element.id !== currentSelection.id);
+        current.flows = current.flows.filter((flow) => flow.sourceId !== currentSelection.id && flow.targetId !== currentSelection.id);
+      } else {
+        current.flows = current.flows.filter((flow) => flow.id !== currentSelection.id);
+      }
+    });
+    setSelection(null);
+  };
+
+  const editSelection = (currentSelection: Exclude<ArchitectureSelection, null>) => {
+    if (currentSelection.kind === "element") setEditing({ mode: "element", initial: architecture.elements.find((element) => element.id === currentSelection.id) });
+    else setEditing({ mode: "flow", initial: architecture.flows.find((flow) => flow.id === currentSelection.id) });
+  };
+
+  const moveElement = (elementId: string, position: CanvasPosition) => mutateArchitecture((current) => {
+    const element = current.elements.find((entry) => entry.id === elementId);
+    if (element) element.position = position;
+  });
+
+  const chooseThreat = (threat: GeneratedThreat) => {
+    setSelectedThreatId(threat.id);
+    setSelection(threat.interaction.flowId ? { kind: "flow", id: threat.interaction.flowId } : { kind: "element", id: threat.interaction.sourceId });
+  };
+
+  const insertThreat = (threat: GeneratedThreat) => {
+    if (!effectiveTargetAsset || insertedThreatIds.has(threat.id)) return;
+    app.mutateProject((currentProject) => {
+      const item = currentProject.items.find((entry) => entry.id === effectiveItemId);
+      const asset = item?.assets.find((entry) => entry.id === effectiveTargetAsset);
+      if (asset && !asset.threatScenarios.some((entry) => entry.architectureSource?.generatedThreatId === threat.id)) asset.threatScenarios.push(toThreat(threat));
+    });
+    app.toast("Architecture threat added to the TARA analysis", "success");
+  };
+
+  const insertAll = () => {
+    if (!effectiveTargetAsset) return;
+    const pending = generated.filter((threat) => !insertedThreatIds.has(threat.id));
+    if (!pending.length) { app.toast("All generated threats are already in the TARA analysis", "info"); return; }
+    app.mutateProject((currentProject) => {
+      const item = currentProject.items.find((entry) => entry.id === effectiveItemId);
+      const asset = item?.assets.find((entry) => entry.id === effectiveTargetAsset);
+      if (asset) asset.threatScenarios.push(...pending.map(toThreat));
+    });
+    app.toast(`${pending.length} architecture threats added to the TARA analysis`, "success");
+  };
+
+  return (
+    <div className="architecture-page">
+      <div className="architecture-titlebar">
+        <div>
+          <div className="eyebrow">System design analysis</div>
+          <h1>Architecture & data flows</h1>
+          <p>Build the vehicle interaction model, then review deterministic STRIDE findings in their exact diagram context.</p>
+        </div>
+        <div className="architecture-title-meta"><span>Rule pack</span><b>{AUTOMOTIVE_RULE_PACK.manifest.name}</b><code>v{AUTOMOTIVE_RULE_PACK.manifest.version}</code></div>
+      </div>
+
+      <div className="architecture-toolbar">
+        <div className="architecture-mode-tabs" role="tablist" aria-label="Architecture workspace mode">
+          <button type="button" role="tab" aria-selected={mode === "design"} className={mode === "design" ? "active" : ""} onClick={() => setMode("design")}><IconFlow size={15} /> Design <span>{architecture.elements.length}</span></button>
+          <button type="button" role="tab" aria-selected={mode === "analyze"} className={mode === "analyze" ? "active" : ""} onClick={() => setMode("analyze")}><IconSearch size={15} /> Analyze <span>{generated.length}</span></button>
+        </div>
+        <div className="architecture-toolbar-spacer" />
+        {mode === "design" ? (
+          <><Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => setEditing({ mode: "flow" })}>Add flow</Button><Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => setEditing({ mode: "element" })}>Custom element</Button><Button variant="accent" size="sm" icon={<IconSearch size={14} />} onClick={() => setMode("analyze")}>Analyze architecture</Button></>
+        ) : (
+          <><Pill tone={messages.some((message) => message.severity === "error") ? "danger" : messages.length ? "warn" : "success"}>{messages.length ? `${messages.length} model message${messages.length === 1 ? "" : "s"}` : "Model valid"}</Pill><Button variant="subtle" size="sm" icon={<IconRefresh size={14} />} onClick={() => setSelectedThreatId(null)}>Reset focus</Button></>
+        )}
+      </div>
+
+      {mode === "design" ? (
+        <div className="architecture-design-workbench">
+          <StencilPalette architecture={architecture} onAdd={addStencil} />
+          <section className="architecture-design-center">
+            <ArchitectureCanvas architecture={architecture} selected={selection} interactive onSelect={setSelection} onMove={moveElement} />
+            <ModelMessages messages={messages} onSelect={setSelection} />
+          </section>
+          <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} />
+        </div>
+      ) : (
+        <div className="architecture-analysis-workbench">
+          <section className="architecture-analysis-canvas">
+            <div className="architecture-analysis-canvas-head"><div><b>Interaction focus</b><span>{selectedThreat?.interaction.label ?? "Select a threat below"}</span></div><div className="architecture-legend"><span><i className="legend-source" /> Involved</span><span><i className="legend-flow" /> Threatened flow</span></div></div>
+            <ArchitectureCanvas architecture={architecture} selected={selection} highlightedThreat={selectedThreat} compact onSelect={setSelection} />
+          </section>
+
+          <div className="architecture-analysis-grid">
+            <section className="threat-review-list">
+              <div className="threat-review-toolbar">
+                <div><b>Generated threat review</b><span>{filteredThreats.length} of {generated.length} findings</span></div>
+                <label className="architecture-search"><IconSearch size={14} /><input value={threatSearch} onChange={(event) => setThreatSearch(event.target.value)} placeholder="Search threats…" /></label>
+                <Select value={strideFilter} onChange={(event) => setStrideFilter(event.target.value as "all" | StrideCat)} options={STRIDE_OPTIONS} aria-label="Filter generated threats by STRIDE" />
+              </div>
+              <div className="threat-review-target">
+                <Field label="Insert into item"><Select value={effectiveItemId} onChange={(event) => { setTargetItemId(event.target.value); setTargetAssetId(""); }} options={project.items.map((item) => ({ value: item.id, label: item.name }))} /></Field>
+                <Field label="Insert into asset"><Select value={effectiveTargetAsset} onChange={(event) => setTargetAssetId(event.target.value)} options={targetAssets.map((asset) => ({ value: asset.id, label: asset.name }))} /></Field>
+                <Button size="sm" variant="accent" icon={<IconPlus size={14} />} onClick={insertAll} disabled={!effectiveTargetAsset || generated.length === 0}>Add all pending</Button>
+              </div>
+              {filteredThreats.length ? (
+                <div className="threat-review-table-wrap">
+                  <table className="threat-review-table">
+                    <thead><tr><th>Threat</th><th>Category</th><th>Interaction</th><th>Priority</th><th>Status</th></tr></thead>
+                    <tbody>
+                      {filteredThreats.map((threat) => {
+                        const active = selectedThreat?.id === threat.id;
+                        const inserted = insertedThreatIds.has(threat.id);
+                        return (
+                          <tr key={threat.id} className={active ? "active" : ""}>
+                            <td><button type="button" onClick={() => chooseThreat(threat)}><b>{threat.title}</b><code>{threat.ruleId}</code></button></td>
+                            <td><StridePill stride={threat.stride} /></td>
+                            <td>{threat.interaction.label}</td>
+                            <td><RiskPill value={PRIORITY_RV[threat.priority]} /></td>
+                            <td>{inserted ? <Pill tone="success">In TARA</Pill> : <Pill tone="warn">Candidate</Pill>}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : <div className="threat-review-empty"><IconSearch size={22} /><b>No matching threats</b><span>Adjust the STRIDE or text filter.</span></div>}
+            </section>
+            <ThreatInspector threat={selectedThreat} inserted={Boolean(selectedThreat && insertedThreatIds.has(selectedThreat.id))} canInsert={Boolean(effectiveTargetAsset)} onInsert={insertThreat} />
+          </div>
+        </div>
+      )}
+
+      <ElementModal open={editing?.mode === "element"} initial={editing?.mode === "element" ? editing.initial as ArchElement | undefined : undefined} onClose={() => setEditing(null)} onSave={saveElement} allAssets={project.items.flatMap((item) => item.assets.map((asset) => ({ itemName: item.name, assetId: asset.id, assetName: asset.name })))} position={initialPosition(architecture.elements.length)} />
+      <FlowModal open={editing?.mode === "flow"} initial={editing?.mode === "flow" ? editing.initial as DataFlow | undefined : undefined} onClose={() => setEditing(null)} onSave={saveFlow} elements={architecture.elements} />
+    </div>
+  );
+}
+
+function ElementModal({ open, initial, onClose, onSave, allAssets, position }: {
+  open: boolean;
+  initial?: ArchElement;
+  onClose: () => void;
+  onSave: (element: ArchElement) => void;
+  allAssets: { itemName: string; assetId: string; assetName: string }[];
+  position: CanvasPosition;
+}) {
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<ElementKind>("process");
+  const [description, setDescription] = useState("");
+  const [boundaries, setBoundaries] = useState<string[]>([]);
+  const [assetId, setAssetId] = useState("");
+  const [security, setSecurity] = useState<ElementSecurityProfile>({});
+
+  React.useEffect(() => {
+    if (!open) return;
+    setName(initial?.name ?? "");
+    setKind(initial?.kind ?? "process");
+    setDescription(initial?.description ?? "");
+    setBoundaries(initial?.boundaries ?? []);
+    setAssetId(initial?.assetId ?? "");
+    setSecurity(initial?.security ?? {});
+  }, [open, initial]);
+
+  const patchSecurity = (value: Partial<ElementSecurityProfile>) => setSecurity((current) => ({ ...current, ...value }));
+  const save = () => {
+    if (!name.trim()) return;
+    onSave({ id: initial?.id ?? uid("elm"), name: name.trim(), kind, description, boundaries, assetId: assetId || undefined, position: initial?.position ?? position, security });
+    onClose();
+  };
+
+  return (
+    <Modal open={open} title={initial ? "Edit architecture element" : "Add architecture element"} onClose={onClose} width={720} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!name.trim()}>Save element</Button></>}>
+      <div className="grid-2"><Field label="Name"><TextInput autoFocus value={name} onChange={(event) => { setName(event.target.value); if (!initial) setKind(elementKindFor(event.target.value)); }} placeholder="e.g. Central Gateway" /></Field><Field label="Type"><Select value={kind} onChange={(event) => setKind(event.target.value as ElementKind)} options={Object.entries(KIND_LABELS).map(([value, label]) => ({ value, label }))} /></Field></div>
+      <Field label="Description"><TextArea value={description} onChange={(event) => setDescription(event.target.value)} /></Field>
+      <Field label="Trust zones" hint="The canvas draws a boundary around elements that share a zone."><TagInput values={boundaries} onChange={setBoundaries} suggestions={BOUNDARY_SUGGESTIONS} placeholder="Add trust zone and press Enter" /></Field>
+      <Field label="Link to TARA asset"><Select value={assetId} onChange={(event) => setAssetId(event.target.value)} options={[{ value: "", label: "— none —" }, ...allAssets.map((asset) => ({ value: asset.assetId, label: `${asset.assetName} · ${asset.itemName}` }))]} /></Field>
+      <div className="modal-section-title">Security properties used by the rule engine</div>
+      <div className="security-toggle-grid">
+        <Toggle checked={Boolean(security.safetyCritical)} onChange={(value) => patchSecurity({ safetyCritical: value })} label="Safety-critical function" />
+        <Toggle checked={Boolean(security.authenticated)} onChange={(value) => patchSecurity({ authenticated: value })} label="Authenticated identity" />
+        <Toggle checked={Boolean(security.authorization)} onChange={(value) => patchSecurity({ authorization: value })} label="Authorization enforced" />
+        <Toggle checked={Boolean(security.secureBoot)} onChange={(value) => patchSecurity({ secureBoot: value })} label="Secure boot" />
+        <Toggle checked={Boolean(security.encryptedAtRest)} onChange={(value) => patchSecurity({ encryptedAtRest: value })} label="Encrypted at rest" />
+        <Toggle checked={Boolean(security.auditLogging)} onChange={(value) => patchSecurity({ auditLogging: value })} label="Audit logging" />
+      </div>
+      <div className="scope-control"><Toggle checked={Boolean(security.outOfScope)} onChange={(value) => patchSecurity({ outOfScope: value })} label="Exclude from threat generation" />{security.outOfScope ? <Field label="Required engineering rationale"><TextArea value={security.outOfScopeReason ?? ""} onChange={(event) => patchSecurity({ outOfScopeReason: event.target.value })} placeholder="Why is this element outside the analysis scope?" /></Field> : null}</div>
+    </Modal>
+  );
+}
+
+function FlowModal({ open, initial, onClose, onSave, elements }: {
+  open: boolean;
+  initial?: DataFlow;
+  onClose: () => void;
+  onSave: (flow: DataFlow) => void;
+  elements: ArchElement[];
+}) {
+  const [name, setName] = useState("");
+  const [sourceId, setSourceId] = useState("");
+  const [targetId, setTargetId] = useState("");
+  const [protocol, setProtocol] = useState("CAN");
+  const [crossesBoundary, setCrossesBoundary] = useState(false);
+  const [description, setDescription] = useState("");
+  const [security, setSecurity] = useState<FlowSecurityProfile>({});
+
+  React.useEffect(() => {
+    if (!open) return;
+    setName(initial?.name ?? "");
+    setSourceId(initial?.sourceId ?? "");
+    setTargetId(initial?.targetId ?? "");
+    setProtocol(initial?.protocol ?? "CAN");
+    setCrossesBoundary(initial?.crossesBoundary ?? false);
+    setDescription(initial?.description ?? "");
+    setSecurity(initial?.security ?? {
+      sourceAuthenticated: initial?.authenticated ?? false,
+      destinationAuthenticated: initial?.authenticated ?? false,
+      integrityProtected: initial?.authenticated ?? false,
+    });
+  }, [open, initial]);
+
+  const patchSecurity = (value: Partial<FlowSecurityProfile>) => setSecurity((current) => ({ ...current, ...value }));
+  const options = elements.filter((element) => element.kind !== "trustBoundary").map((element) => ({ value: element.id, label: `${element.name} · ${KIND_LABELS[element.kind]}` }));
+  const save = () => {
+    if (!sourceId || !targetId) return;
+    onSave({ id: initial?.id ?? uid("flw"), name: name.trim(), sourceId, targetId, protocol, crossesBoundary, authenticated: Boolean(security.sourceAuthenticated && security.destinationAuthenticated), description, security });
+    onClose();
+  };
+
+  return (
+    <Modal open={open} title={initial ? "Edit data flow" : "Add data flow"} onClose={onClose} width={720} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!sourceId || !targetId || sourceId === targetId}>Save flow</Button></>}>
+      <Field label="Flow name"><TextInput autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Chassis control messages" /></Field>
+      <div className="grid-2"><Field label="Source"><Select value={sourceId} onChange={(event) => setSourceId(event.target.value)} options={[{ value: "", label: "— select source —" }, ...options]} /></Field><Field label="Destination"><Select value={targetId} onChange={(event) => setTargetId(event.target.value)} options={[{ value: "", label: "— select destination —" }, ...options]} /></Field></div>
+      <div className="grid-2"><Field label="Protocol"><input className="input" list="architecture-protocols" value={protocol} onChange={(event) => setProtocol(event.target.value)} /><datalist id="architecture-protocols">{PROTOCOL_SUGGESTIONS.map((value) => <option key={value} value={value} />)}</datalist></Field><Field label="Description"><TextInput value={description} onChange={(event) => setDescription(event.target.value)} /></Field></div>
+      <Toggle checked={crossesBoundary} onChange={setCrossesBoundary} label="Crosses a trust-zone boundary" />
+      <div className="modal-section-title">Modeled controls used by threat rules</div>
+      <div className="security-toggle-grid">
+        <Toggle checked={Boolean(security.sourceAuthenticated)} onChange={(value) => patchSecurity({ sourceAuthenticated: value })} label="Source authenticated" />
+        <Toggle checked={Boolean(security.destinationAuthenticated)} onChange={(value) => patchSecurity({ destinationAuthenticated: value })} label="Destination authenticated" />
+        <Toggle checked={Boolean(security.confidentialityProtected)} onChange={(value) => patchSecurity({ confidentialityProtected: value })} label="Confidentiality protected" />
+        <Toggle checked={Boolean(security.integrityProtected)} onChange={(value) => patchSecurity({ integrityProtected: value })} label="Integrity protected" />
+        <Toggle checked={Boolean(security.replayProtected)} onChange={(value) => patchSecurity({ replayProtected: value })} label="Replay protected" />
+        <Toggle checked={Boolean(security.rateLimited)} onChange={(value) => patchSecurity({ rateLimited: value })} label="Rate limited" />
+        <Toggle checked={Boolean(security.auditLogged)} onChange={(value) => patchSecurity({ auditLogged: value })} label="Audit logged" />
+      </div>
+    </Modal>
+  );
+}

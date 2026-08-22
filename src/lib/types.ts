@@ -1,0 +1,446 @@
+// TARA Agent — domain model (ISO/SAE 21434 flavoured)
+
+export type SecProp =
+  | "confidentiality"
+  | "integrity"
+  | "availability"
+  | "authenticity"
+  | "authorization"
+  | "nonRepudiation";
+
+export type StrideCat =
+  | "spoofing"
+  | "tampering"
+  | "repudiation"
+  | "informationDisclosure"
+  | "denialOfService"
+  | "elevationOfPrivilege";
+
+export type RiskValue = 1 | 2 | 3 | 4 | 5;
+export type RiskLabel = "none" | "low" | "medium" | "high" | "critical";
+export type FeasibilityMethod = "max" | "average";
+
+// Microsoft-TMT-style data-flow-diagram architecture model
+export type ElementKind = "process" | "dataStore" | "externalInteractor" | "trustBoundary";
+
+export interface CanvasPosition {
+  x: number;
+  y: number;
+}
+
+export interface ElementSecurityProfile {
+  outOfScope?: boolean;
+  outOfScopeReason?: string;
+  safetyCritical?: boolean;
+  authenticated?: boolean;
+  authorization?: boolean;
+  secureBoot?: boolean;
+  encryptedAtRest?: boolean;
+  auditLogging?: boolean;
+}
+
+export interface ArchElement {
+  id: string;
+  name: string;
+  kind: ElementKind;
+  description: string;
+  assetId?: string; // optional link to an asset in the item tree
+  boundaries: string[]; // names of trust boundaries this element sits inside
+  position?: CanvasPosition;
+  security?: ElementSecurityProfile;
+}
+
+export interface FlowSecurityProfile {
+  sourceAuthenticated?: boolean;
+  destinationAuthenticated?: boolean;
+  confidentialityProtected?: boolean;
+  integrityProtected?: boolean;
+  replayProtected?: boolean;
+  rateLimited?: boolean;
+  auditLogged?: boolean;
+}
+
+export interface DataFlow {
+  id: string;
+  name: string;
+  sourceId: string;
+  targetId: string;
+  protocol: string; // e.g. CAN, UDS, HTTP, HTTPS, GPS, Sensor data
+  crossesBoundary: boolean;
+  authenticated: boolean;
+  description: string;
+  security?: FlowSecurityProfile;
+}
+
+export interface Architecture {
+  elements: ArchElement[];
+  flows: DataFlow[];
+  diagramName?: string;
+  template?: {
+    id: string;
+    name: string;
+    version: string;
+  };
+}
+
+export type ThreatStatus = "notStarted" | "needsInvestigation" | "notApplicable" | "mitigated";
+
+export interface FeasibilityMetrics {
+  elapsedTime: number; // 1..5  (very low .. very high attacker effort required)
+  specialistExpertise: number;
+  knowledge: number;
+  windowOfOpportunity: number;
+  equipment: number;
+}
+
+export interface ImpactRating {
+  safety: number; // 0..4
+  financial: number;
+  operational: number;
+  privacy: number;
+}
+
+// ISO 26262 functional-safety (HARA) rating for a damage scenario
+export type Asil = "QM" | "A" | "B" | "C" | "D";
+
+export interface HaraRating {
+  severity: number; // S0..S3
+  exposure: number; // E0..E4
+  controllability: number; // C0..C3
+}
+
+export type SafetyDecisionStatus = "pending" | "accepted" | "rejected";
+export type SafetyWorkflowStatus = "draft" | "inReview" | "approved";
+
+export interface HaraClassification extends HaraRating {
+  severityRationale: string;
+  exposureRationale: string;
+  controllabilityRationale: string;
+  calculatedAsil: Asil;
+  assignedAsil?: Asil;
+  overrideReason?: string;
+  source: "engineer" | "tara-derived" | "model";
+  decision: {
+    status: SafetyDecisionStatus;
+    decidedAt?: string;
+    note?: string;
+  };
+}
+
+export interface HazardousEvent {
+  id: string;
+  itemId: string;
+  assetId?: string;
+  title: string;
+  malfunctioningBehavior: string;
+  operationalSituation: string;
+  hazard: string;
+  harm: string;
+  affectedPersons: string;
+  linkedDamageScenarioIds: string[];
+  safetyGoalId?: string;
+  classification: HaraClassification;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SafetyGoal {
+  id: string;
+  title: string;
+  description: string;
+  asil: Asil;
+  safeState?: string;
+  faultTolerantTimeInterval?: string;
+  verificationCriteria?: string;
+  sourceHazardousEventIds?: string[];
+  owner?: string;
+  status?: "draft" | "reviewed";
+}
+
+export interface DamageScenario {
+  id: string;
+  title: string;
+  description: string;
+  impact: ImpactRating;
+  hara?: HaraRating; // functional-safety classification
+  safetyGoalId?: string; // link to a safety goal
+}
+
+export interface AttackPath {
+  id: string;
+  title: string;
+  description: string;
+  vector: string; // e.g. "adjacent network", "physical", "local", "remote"
+  damageScenarioId?: string; // optional link to a damage scenario (else max impact of asset)
+  feasibility: FeasibilityMetrics;
+}
+
+export interface ThreatScenario {
+  id: string;
+  title: string;
+  description: string;
+  stride: StrideCat;
+  attackPaths: AttackPath[];
+  mitigations: string[];
+  // Microsoft-TMT-style threat properties
+  status?: ThreatStatus;
+  justification?: string;
+  attackMethod?: string;
+  architectureSource?: {
+    generatedThreatId: string;
+    ruleId: string;
+    rulePackId: string;
+    rulePackVersion: string;
+    flowId?: string;
+    elementIds: string[];
+  };
+}
+
+export interface Asset {
+  id: string;
+  name: string;
+  description: string;
+  securityProperties: SecProp[];
+  damageScenarios: DamageScenario[];
+  threatScenarios: ThreatScenario[];
+}
+
+export interface Item {
+  id: string;
+  name: string;
+  description: string;
+  components: string[];
+  assets: Asset[];
+  safetyGoals?: SafetyGoal[];
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  description: string;
+  vehicleType: string;
+  version: string;
+  standard: string;
+  createdAt: string;
+  updatedAt: string;
+  items: Item[];
+  architecture?: Architecture;
+  aiEvidence?: AiEvidenceRecord[];
+  reportStudio?: ReportStudioState;
+  functionalSafety?: FunctionalSafetyState;
+}
+
+export interface FunctionalSafetyState {
+  standardVersion: string;
+  status: SafetyWorkflowStatus;
+  revision: number;
+  owner?: string;
+  reviewer?: string;
+  approvalNote?: string;
+  updatedAt?: string;
+  baselineFingerprint?: string;
+  hazardousEvents: HazardousEvent[];
+}
+
+export type ReportAudience = "executive" | "engineering" | "audit" | "supplier";
+export type ReportWorkflowStatus = "draft" | "inReview" | "approved";
+export type ReportNarrativeDecision = "pending" | "accepted" | "rejected";
+export type ReportSourceKind =
+  | "project"
+  | "item"
+  | "asset"
+  | "damage"
+  | "threat"
+  | "attackPath"
+  | "architecture"
+  | "aiEvidence"
+  | "hazardousEvent"
+  | "safetyGoal";
+
+export interface ReportSourceRef {
+  kind: ReportSourceKind;
+  id: string;
+  label: string;
+}
+
+export interface ReportNarrativeDraft {
+  id: string;
+  audience: ReportAudience;
+  content: string;
+  createdAt: string;
+  source: "model" | "built-in";
+  provider: AiEvidenceProviderTrace;
+  assurance: AiEvidenceAssurance;
+  evidenceRefs: ReportSourceRef[];
+  decision: {
+    status: ReportNarrativeDecision;
+    decidedAt?: string;
+    note?: string;
+  };
+}
+
+export interface ReportStudioState {
+  audience: ReportAudience;
+  status: ReportWorkflowStatus;
+  revision: number;
+  templateId: string;
+  templateVersion: string;
+  owner?: string;
+  reviewer?: string;
+  approvalNote?: string;
+  updatedAt?: string;
+  baselineFingerprint?: string;
+  narrative?: ReportNarrativeDraft;
+}
+
+export interface ProjectMeta {
+  id: string;
+  name: string;
+  updatedAt: string;
+  itemCount: number;
+  description: string;
+  vehicleType?: string;
+  assetCount?: number;
+  threatCount?: number;
+  attackPathCount?: number;
+  mitigationCount?: number;
+  highRiskCount?: number;
+  criticalRiskCount?: number;
+  openTreatmentCount?: number;
+  readinessScore?: number;
+  nextAction?: string;
+}
+
+export interface ReadinessStep {
+  id: "scope" | "assets" | "damage" | "threats" | "paths" | "treatment";
+  label: string;
+  detail: string;
+  progress: number; // 0..1
+  complete: boolean;
+}
+
+export interface ProjectReadiness {
+  score: number; // 0..100
+  steps: ReadinessStep[];
+  nextAction: string;
+  openTreatmentCount: number;
+}
+
+export type AiProviderProtocol = "offline" | "openai-compatible" | "anthropic" | "gemini" | "ollama";
+export type AiRoutingMode = "manual" | "priority";
+
+export interface AiProviderConfig {
+  id: string;
+  name: string;
+  protocol: AiProviderProtocol;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  enabled: boolean;
+  priority: number;
+  tags: string[];
+}
+
+export interface AiSettings {
+  activeProviderId: string;
+  routingMode: AiRoutingMode;
+  providers: AiProviderConfig[];
+  temperature: number;
+  systemPrompt: string;
+}
+
+export interface ChatMsg {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+export interface RiskCounts {
+  [k: number]: number; // 1..5
+}
+
+export interface ProjectSummary {
+  itemCount: number;
+  assetCount: number;
+  threatCount: number;
+  attackPathCount: number;
+  mitigationCount: number;
+  riskCounts: RiskCounts;
+  worst: { threatTitle: string; assetName: string; risk: RiskValue }[];
+  safetyGoalCount: number;
+  safetyRelevantThreatCount: number; // threats linked to an ASIL C/D damage scenario
+}
+
+// Structured AI suggestion kinds
+export type GenKind =
+  | "assets"
+  | "damage"
+  | "threats"
+  | "attackPaths"
+  | "mitigations"
+  | "feasibility"
+  | "draft";
+
+export type AiEvidenceConfidence = "low" | "medium" | "high";
+export type AiEvidenceDecisionStatus = "pending" | "accepted" | "rejected";
+export type AiEvidenceReviewStatus = AiEvidenceDecisionStatus | "edited";
+export type AiEvidenceEntityKind = "asset" | "damage" | "threat" | "attackPath" | "mitigation";
+
+export interface AiEvidenceAssurance {
+  confidence: AiEvidenceConfidence;
+  assumptions: string[];
+  notChecked: string[];
+  evidence: string[];
+}
+
+export interface AiEvidenceProviderTrace {
+  providerId: string;
+  providerName: string;
+  model: string;
+  protocol: AiProviderProtocol;
+  routingMode: AiRoutingMode;
+  attemptedProviders: string[];
+  fallbackUsed: boolean;
+}
+
+export interface AiEvidenceContext {
+  projectId: string;
+  itemId?: string;
+  itemName?: string;
+  assetId?: string;
+  assetName?: string;
+  threatId?: string;
+  threatTitle?: string;
+  summary: string;
+  fingerprint: string;
+}
+
+export interface AiEvidenceEntityRef {
+  kind: AiEvidenceEntityKind;
+  id?: string;
+  parentId?: string;
+  label: string;
+  snapshotFingerprint: string;
+}
+
+export interface AiEvidenceRecord {
+  id: string;
+  createdAt: string;
+  generationKind: GenKind;
+  actionLabel: string;
+  source: "model" | "built-in";
+  provider: AiEvidenceProviderTrace;
+  context: AiEvidenceContext;
+  promptVersion: string;
+  output: unknown[];
+  rawOutput?: string;
+  outputFingerprint: string;
+  assurance: AiEvidenceAssurance;
+  durationMs: number;
+  note?: string;
+  decision: {
+    status: AiEvidenceDecisionStatus;
+    decidedAt?: string;
+    note?: string;
+  };
+  linkedEntities: AiEvidenceEntityRef[];
+}

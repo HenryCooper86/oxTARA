@@ -1,0 +1,169 @@
+# TARA Agent
+
+**AI Cybersecurity TARA Agent** — a cross-platform desktop application for building and analysing
+threats in automotive applications, following the **ISO/SAE 21434** Threat Analysis and Risk
+Assessment methodology.
+
+Built with [Tauri v2](https://v2.tauri.app), React + TypeScript, and Rust. It runs on **Windows,
+macOS and Linux** and ships with a multi-provider AI assistant supporting OpenAI-compatible APIs,
+Anthropic, Gemini, local [Ollama](https://ollama.com), and a curated built-in automotive threat
+knowledge base — so it works fully offline too.
+
+---
+
+## Features
+
+- **Risk command center & Analysis Pulse** — every project surfaces its analysis-readiness score,
+  priority risks, treatment gaps and next best action, so engineers can resume work without hunting
+  through forms. Portfolio-level counts make the overall risk posture visible at a glance.
+- **Guided reference TARA** — create a realistic zonal-gateway analysis in one click, complete with a
+  populated item, automotive asset, damage and threat scenarios, attack paths, mitigations and a
+  multi-boundary vehicle architecture. It doubles as an interactive product tour.
+- **TARA workflow** — item definition → asset identification → damage scenarios → threat scenarios
+  (STRIDE) → attack paths → attack feasibility → risk values → mitigations.
+- **ISO/SAE 21434 risk engine**
+  - Impact rated per damage scenario across **Safety / Financial / Operational / Privacy** (0–4).
+  - Attack feasibility from the five standard metrics: **elapsed time, specialist expertise,
+    knowledge of the item, window of opportunity, equipment** (1–5).
+  - 5×5 **risk matrix** (impact × feasibility) → risk value 1–5 (none → critical) with an
+    accept/review/treat decision.
+  - Per attack path risk, linked optionally to a specific damage scenario.
+- **Built-in automotive threat library** — 14+ ready-to-use templates (infotainment, telematics/TCU,
+  OTA backend, CAN/Ethernet backbone, central gateway, ADAS sensors, braking/steering, BMS, keyless
+  entry, V2X, OBD-II, mobile app, cloud backend, EV charging) each with damage scenarios, threat
+  scenarios, attack paths and mitigations. Add any template to a project in one click.
+- **AI assistant** (right-hand panel in the TARA Builder)
+  - Drafts assets, damage scenarios, threat scenarios, attack paths and mitigations for the current
+    selection, with **one-click insertion** into the model.
+  - Free-form chat to ask about methodology, STRIDE, feasibility, ISO/SAE 21434, mitigations, etc.
+  - Named provider pool with presets for **OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, Groq,
+    Ollama, LM Studio**, and custom OpenAI-compatible endpoints.
+  - Manual routing for repeatable analysis or priority-ordered fallback when a provider fails before
+    emitting content. The built-in knowledge base remains available with no key or network.
+  - Discovers available models using provider model-list endpoints without making a generation call.
+    Streams generated responses token-by-token.
+- **AI Evidence Ledger** — every structured generation is retained with its provider/model and
+  routing path, prompt and context fingerprints, normalized output, confidence, assumptions,
+  declared evidence and verification gaps. Engineers can accept, reject or inspect a result; Tara
+  also detects when accepted content is later edited or removed. The ledger is included in the
+  assessment report and can be exported independently as JSON.
+- **Professional Report Studio** — four evidence-backed editions (executive, engineering,
+  assurance and supplier) compiled from the live TARA model. It provides publication gates,
+  claim-level source tracing, revision/baseline status, reviewer-gated approval and an AI-assisted
+  narrative that cannot enter the report until an engineer accepts it. Reports are print-ready for
+  **PDF** and remain exportable as **Markdown** and **JSON**.
+- **Architecture & DFD workbench** — an interactive, Microsoft-TMT-inspired vehicle data-flow
+  canvas with automotive stencils, draggable processes/data stores/external interactors, protocols,
+  trust zones and explicit security-control properties. A versioned, deterministic automotive rule
+  pack generates reviewable STRIDE candidates; selecting one highlights its exact interaction and
+  preserves the rule-pack provenance when it is inserted into the TARA.
+- **ISO 26262 Functional Safety Workbench** — a dedicated concept-phase workflow for hazardous-event
+  definitions, deterministic Severity/Exposure/Controllability → **QM/ASIL A–D** calculation,
+  mandatory rationale, explicit engineer acceptance and reviewer-gated baseline approval. Safety
+  goals capture safe state, FTTI and verification intent, while the **TARA↔HARA interface** traces
+  cybersecurity damage scenarios without mixing cyber risk and ASIL.
+- **Persistence** — projects auto-save as JSON in the OS application-data directory.
+
+## Tech stack
+
+| Layer     | Tech |
+|-----------|------|
+| Shell     | Tauri v2 (Rust) |
+| Frontend  | React 19 + TypeScript + Vite |
+| AI client | Rust `reqwest` streaming (OpenAI-compatible, Anthropic and Gemini SSE + Ollama NDJSON) |
+| Persistence | JSON files via Tauri commands |
+
+## Prerequisites
+
+- [Node.js](https://nodejs.org) ≥ 18 and npm
+- [Rust](https://rustup.rs) (stable) with `cargo`
+- Platform build tools: Xcode Command Line Tools (macOS), MSVC Build Tools + WebView2 (Windows),
+  WebKitGTK + build essentials (Linux) — see the
+  [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+## Getting started
+
+```bash
+# install frontend dependencies
+npm install
+
+# run in development (hot reload)
+npm run tauri dev
+
+# production build (single installer/bundle for the current OS)
+npm run tauri build
+```
+
+The app is also viewable in a plain browser during development (`npm run dev`), where persistence
+falls back to `localStorage`.
+
+## Configuring model providers
+
+Open **Settings → Model providers**. Tara starts with its built-in intelligence selected, so no API
+key is required. Add one or more named profiles and explicitly activate a ready provider.
+
+| Protocol | Example providers | Key required |
+|----------|-------------------|--------------|
+| Built-in | Tara automotive knowledge base | No |
+| Ollama native | Ollama at `http://localhost:11434` | No |
+| OpenAI-compatible | OpenAI, DeepSeek, OpenRouter, Groq, LM Studio, custom endpoints | Provider-dependent |
+| Anthropic Messages | Anthropic | Yes |
+| Gemini | Google Gemini | Yes |
+
+Use **Discover models** to verify connectivity and load the provider's model list without spending
+generation tokens. In **Manual selection**, only the active profile is used. In **Priority fallback**,
+Tara tries other enabled profiles by ascending priority only when the current provider fails before
+any response content is emitted, preventing mixed-model output. Provider profiles and API keys are
+stored locally in the app data directory.
+
+## Project structure
+
+```
+src/
+  lib/
+    types.ts        domain model
+    engine.ts       ISO/SAE 21434 risk engine + report generator
+    catalog.ts      built-in automotive threat library + offline fallback
+    ai.ts           AI streaming client + structured generation
+    evidence.ts     AI evidence records, fingerprints and review-state drift detection
+    generation.ts   structured-result insertion shared by the copilot and evidence ledger
+    safety.ts       HARA/ASIL rules, migration, readiness and cross-domain traceability
+    reporting.ts    report editions, completeness gates, claims, fingerprints + AI narrative drafting
+    dfd.ts          versioned automotive threat-rule pack and model validation
+    markdown.tsx    minimal markdown renderer
+    store.tsx       app state (Tauri persistence + web fallback)
+  components/
+    Shell.tsx       sidebar + topbar
+    Assistant.tsx   AI assistant panel
+    ArchitectureCanvas.tsx  interactive DFD canvas + threat-path highlighting
+    EvidenceLedger.tsx  provider provenance, assurance gaps and engineer decisions
+    ReportDocument.tsx  professional, print-ready evidence-backed report renderer
+    builder/        item & asset editors
+    ui.tsx, icons.tsx
+  views/
+    Architecture.tsx  Design/Analyze architecture workbench
+    FunctionalSafety.tsx  HARA, ASIL review, safety goals and TARA interface
+    Reports.tsx      report production, review, approval, print and export workspace
+    Dashboard.tsx, TARAView.tsx, Library.tsx, Settings.tsx
+src-tauri/src/lib.rs   Rust backend (storage, settings, AI streaming, provider test)
+```
+
+## Methodology notes
+
+Two complementary analyses are combined:
+
+- **ISO/SAE 21434 (cybersecurity)** — damage scenario impact (S/F/O/P) × attack feasibility (five
+  metrics) → risk value via a 5×5 matrix.
+- **ISO 26262 (functional safety)** — hazardous events are classified with a HARA (Severity S0–S3,
+  Exposure E0–E4, Controllability C0–C3) → ASIL (QM/A/B/C/D). ASIL is assigned to hazardous events
+  and carried into safety goals after explicit review; it is never calculated from cybersecurity
+  risk. Cybersecurity damage scenarios are linked as trace evidence through the TARA↔HARA interface.
+
+Risk value is computed as `f(impact value, attack feasibility value)` using a 5×5 matrix (ISO/SAE
+21434 style). Attack feasibility defaults to the **maximum** of the five metrics and can be switched
+to their **average** in Settings. Risk values ≤ 2 are treated as acceptable; 3 requires review; 4–5
+require risk treatment. The report documents the matrix and rating scales in full.
+
+> **Disclaimer** — this tool supports cybersecurity and functional-safety engineering work products.
+> It does not provide certification and does not replace responsible ISO 26262 or ISO/SAE 21434
+> engineering judgement.
