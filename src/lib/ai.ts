@@ -191,8 +191,14 @@ const isFeas = (x: unknown): x is { elapsedTime: number; specialistExpertise: nu
   isRecord(x) &&
   ["elapsedTime", "specialistExpertise", "knowledge", "windowOfOpportunity", "equipment"].every((k) => typeof x[k] === "number");
 
+// These three normalizers intentionally do NOT fall back to `{}` for a
+// null/undefined *item itself* — `d as Record<string, unknown>` has zero runtime
+// effect, so `rec.title` on a null/undefined item throws the same TypeError the
+// original `any`-typed `d.title` did. Only fields *within* an already-real object
+// (e.g. `impact`, `feasibility`) get the graceful isRecord-narrowed default, which
+// mirrors the original code's own use of `?.` at that level.
 function normDamage(d: unknown) {
-  const rec: Record<string, unknown> = isRecord(d) ? d : {};
+  const rec = d as Record<string, unknown>;
   const impact: Record<string, unknown> = isRecord(rec.impact) ? rec.impact : {};
   return {
     title: String(rec.title ?? "Damage scenario"),
@@ -207,7 +213,7 @@ function normDamage(d: unknown) {
 }
 
 function normPath(ap: unknown) {
-  const rec: Record<string, unknown> = isRecord(ap) ? ap : {};
+  const rec = ap as Record<string, unknown>;
   const feasibility: Record<string, unknown> = isRecord(rec.feasibility) ? rec.feasibility : {};
   return {
     title: String(rec.title ?? "Attack path"),
@@ -224,7 +230,7 @@ function normPath(ap: unknown) {
 }
 
 function normThreat(t: unknown) {
-  const rec: Record<string, unknown> = isRecord(t) ? t : {};
+  const rec = t as Record<string, unknown>;
   return {
     title: String(rec.title ?? "Threat scenario"),
     description: String(rec.description ?? ""),

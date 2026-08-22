@@ -175,6 +175,12 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
                 ) : (
                   <>
                     {m.gen.items.slice(0, 4).map((it: unknown, i: number) => {
+                      if (it === null || it === undefined) {
+                        // `strProp` is deliberately graceful (see the deferred fallback-chain
+                        // note), but the original `it.title` on a null/undefined item threw a
+                        // TypeError — reproduce that instead of silently rendering a placeholder.
+                        throw new TypeError(`Cannot read properties of ${it} (reading 'title')`);
+                      }
                       const title = strProp(it, "title") ?? strProp(it, "name") ?? String(it).slice(0, 60);
                       const description = strProp(it, "description") ?? "";
                       const stride = strProp(it, "stride");

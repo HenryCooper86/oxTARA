@@ -22,8 +22,14 @@ const isStrideCat = (value: unknown): value is StrideCat =>
   typeof value === "string" &&
   ["spoofing", "tampering", "repudiation", "informationDisclosure", "denialOfService", "elevationOfPrivilege"].includes(value);
 
+// These four normalizers intentionally do NOT fall back to `{}` for a
+// null/undefined *item itself* — `value as Record<string, unknown>` has zero
+// runtime effect, so `rec.title` on a null/undefined item throws the same
+// TypeError the original `any`-typed `value.title` did. Only fields *within* an
+// already-real object (e.g. `impact`, `feasibility`) get the graceful
+// isRecord-narrowed default, mirroring the original code's own use of `?.` there.
 function toDamage(value: unknown): DamageScenario {
-  const rec: Record<string, unknown> = isRecord(value) ? value : {};
+  const rec = value as Record<string, unknown>;
   const impact: Record<string, unknown> = isRecord(rec.impact) ? rec.impact : {};
   return newDamage({
     title: String(rec.title ?? "Damage scenario"),
@@ -38,7 +44,7 @@ function toDamage(value: unknown): DamageScenario {
 }
 
 function toPath(value: unknown): AttackPath {
-  const rec: Record<string, unknown> = isRecord(value) ? value : {};
+  const rec = value as Record<string, unknown>;
   const feasibility: Record<string, unknown> = isRecord(rec.feasibility) ? rec.feasibility : {};
   return newAttackPath({
     title: String(rec.title ?? "Attack path"),
@@ -55,7 +61,7 @@ function toPath(value: unknown): AttackPath {
 }
 
 function toThreat(value: unknown): ThreatScenario {
-  const rec: Record<string, unknown> = isRecord(value) ? value : {};
+  const rec = value as Record<string, unknown>;
   return newThreat({
     title: String(rec.title ?? "Threat scenario"),
     description: String(rec.description ?? ""),
@@ -66,7 +72,7 @@ function toThreat(value: unknown): ThreatScenario {
 }
 
 function toAsset(value: unknown): Asset {
-  const rec: Record<string, unknown> = isRecord(value) ? value : {};
+  const rec = value as Record<string, unknown>;
   return newAsset({
     name: String(rec.name ?? "New asset"),
     description: String(rec.description ?? ""),
