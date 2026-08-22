@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Agent workspaces (git-ignored scratch)
+.claude/worktrees/
+.superpowers/
