@@ -24,11 +24,11 @@ Neither workspace had a prior QA record; this is their first.
 
 Captured via headless Chrome + CDP, 1920x936, dark and light, against the reference project.
 
-- Command center, dark: `artifacts/design-qa/command-center-dark.png`
-- Command center, light: `artifacts/design-qa/command-center-light.png`
-- Threat library (Asset templates), dark: `artifacts/design-qa/threat-library-dark.png`
-- Threat library (Asset templates), light: `artifacts/design-qa/threat-library-light.png`
-- Threat library (Mitigation catalog), dark: `artifacts/design-qa/threat-library-mitigation-dark.png`
+- Command center, dark, 1920×936: `artifacts/design-qa/command-center-dark.png`
+- Command center, light, 1920×936: `artifacts/design-qa/command-center-light.png`
+- Threat library (Asset templates), dark, 1920×936: `artifacts/design-qa/threat-library-dark.png`
+- Threat library (Asset templates), light, 1920×936: `artifacts/design-qa/threat-library-light.png`
+- Threat library (Mitigation catalog), dark, 1920×936: `artifacts/design-qa/threat-library-mitigation-dark.png`
 
 All five captures directly viewed.
 

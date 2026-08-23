@@ -35,8 +35,8 @@ highway merge", linked safety goal, accepted decision -- the same fixture used t
 12's Gap 1 in `report-studio-qa.md`; see that document for how it was produced). 1920x936,
 dark and light.
 
-- Dark: `artifacts/design-qa/functional-safety-dark.png`
-- Light: `artifacts/design-qa/functional-safety-light.png`
+- Dark, 1920×936: `artifacts/design-qa/functional-safety-dark.png`
+- Light, 1920×936: `artifacts/design-qa/functional-safety-light.png`
 
 Both captures directly viewed. The HARA tab renders: readiness meter (83%), the ASIL band
 totals row (QM/A/B/C/D counts, 1 in ASIL D), the hazardous-event list, the full classification

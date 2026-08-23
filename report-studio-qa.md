@@ -6,13 +6,13 @@ Captured via headless Chrome + CDP against the reference project ("Zonal Gateway
 TARA"), 1920x936, dark and light. Two verification gaps this phase left open -- both closed
 this pass, detailed below.
 
-- Report Studio tab, dark: `artifacts/design-qa/report-studio-dark.png`
-- Report Studio tab, light: `artifacts/design-qa/report-studio-light.png`
-- Risk matrix tab, dark: `artifacts/design-qa/report-studio-risk-matrix-dark.png`
-- Risk matrix tab, light: `artifacts/design-qa/report-studio-risk-matrix-light.png`
-- HARA table rendered with real content, dark: `artifacts/design-qa/report-safety-table-gap1-dark.png`
-- AI narrative provenance rendered with deliberately long content, dark: `artifacts/design-qa/report-narrative-provenance-gap1-dark.png`
-- Live `Page.printToPDF` of the driven app (Report Studio tab, reference project): `artifacts/design-qa/report-print-preview.pdf` (5 pages)
+- Report Studio tab, dark, 1920×936: `artifacts/design-qa/report-studio-dark.png`
+- Report Studio tab, light, 1920×936: `artifacts/design-qa/report-studio-light.png`
+- Risk matrix tab, dark, 1920×936: `artifacts/design-qa/report-studio-risk-matrix-dark.png`
+- Risk matrix tab, light, 1920×936: `artifacts/design-qa/report-studio-risk-matrix-light.png`
+- HARA table rendered with real content, dark, 1920×936: `artifacts/design-qa/report-safety-table-gap1-dark.png`
+- AI narrative provenance rendered with deliberately long content, dark, 1920×936: `artifacts/design-qa/report-narrative-provenance-gap1-dark.png`
+- Live `Page.printToPDF` of the driven app (Report Studio tab, reference project) — print media, not a viewport breakpoint: `artifacts/design-qa/report-print-preview.pdf` (5 pages)
 
 ### General visual pass
 
