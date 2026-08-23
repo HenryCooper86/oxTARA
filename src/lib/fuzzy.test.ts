@@ -34,6 +34,17 @@ describe("fuzzyScore", () => {
   it("does not overflow on a long target", () => {
     expect(Number.isFinite(fuzzyScore("a", "a".repeat(5_000)))).toBe(true);
   });
+
+  // Regression: the scorer finds the best-scoring alignment, not just the
+  // first one it stumbles into. "xbxy" offers two ways to match "xy": the
+  // prefix x@0 paired with the unboosted y@3 (1+6=7, then 1, total 8), or
+  // the adjacent pair x@2,y@3 (1, then 1+8=9, total 10). The adjacent pair
+  // wins, so the optimum is 10, not 8 -- pin it so a collapsed-max
+  // regression (discarding a lower-scoring but better-positioned match)
+  // cannot silently regress.
+  it("finds the best alignment, not just the first one, when they conflict", () => {
+    expect(fuzzyScore("xy", "xbxy")).toBe(10);
+  });
 });
 
 describe("fuzzyRank", () => {

@@ -12,23 +12,29 @@ export function fuzzyScore(query: string, target: string): number {
   const q = query.toLowerCase();
   const t = target.toLowerCase();
   const n = q.length;
-  // best[i]: best score of having matched the first i query characters.
-  // matchedAt[i]: target index of the match that earned best[i].
+  // best[i]: best score of matching the first i query characters, at any
+  // position scanned so far. atPrev[i]: that same score, but only for an
+  // alignment whose i-th character landed at the position just scanned
+  // (ti - 1). Kept apart from `best` so a match that isn't the best
+  // *overall* yet, but sits right where a consecutive-run bonus can fire
+  // next, doesn't get discarded before it gets the chance to.
   const best: number[] = new Array(n + 1).fill(-1);
-  const matchedAt: number[] = new Array(n + 1).fill(-1);
   best[0] = 0;
+  let atPrev: number[] = new Array(n + 1).fill(-1);
   for (let ti = 0; ti < t.length; ti++) {
+    const atHere: number[] = new Array(n + 1).fill(-1);
     for (let qi = n - 1; qi >= 0; qi--) {
-      if (best[qi] < 0 || t[ti] !== q[qi]) continue;
-      let candidate = best[qi] + 1;
+      if (t[ti] !== q[qi]) continue;
+      const adjacent = qi > 0 && atPrev[qi] >= 0 ? atPrev[qi] + 8 : -1;
+      const base = Math.max(best[qi], adjacent);
+      if (base < 0) continue;
+      let candidate = base + 1;
       if (ti === 0) candidate += 6; // prefix match
       if (ti > 0 && WORD_BOUNDARY.test(t[ti - 1])) candidate += 3; // word-boundary match
-      if (qi > 0 && matchedAt[qi] === ti - 1) candidate += 8; // consecutive run
-      if (candidate > best[qi + 1]) {
-        best[qi + 1] = candidate;
-        matchedAt[qi + 1] = ti;
-      }
+      atHere[qi + 1] = candidate;
+      best[qi + 1] = Math.max(best[qi + 1], candidate);
     }
+    atPrev = atHere;
   }
   return best[n] > 0 ? best[n] : 0;
 }
