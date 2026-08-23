@@ -321,6 +321,37 @@ export function mutateProjectVia(
   }, label);
 }
 
+/**
+ * What `scheduleSave`'s 700ms debounce timer runs once it fires, extracted
+ * for the same reason `mutateProjectVia`/`createProjectMutators` above are:
+ * no DOM under vitest to mount `AppProvider` and drive its own
+ * `window.setTimeout` directly, so the actual save-then-report-state logic
+ * needs to live somewhere a test can call with fakes for `persistProject`
+ * and `setSaveState`.
+ *
+ * `persistProject` (see AppProvider) already sets `saveState` to `"saved"`
+ * on both its success paths and `"error"` in its catch -- it never rethrows,
+ * so the promise it returns always *resolves*, save failure or not. A
+ * previous version of `scheduleSave` chained `.then(() => setSaveState("saved"))`
+ * onto that promise. Because persistProject's promise always resolves, that
+ * `.then()` ran unconditionally -- on every autosave, successful or failed
+ * -- and overwrote whatever persistProject had just set, including
+ * `"error"`, back to `"saved"`. The user saw "All changes saved" for a
+ * project that had just failed to persist: a failed autosave (every
+ * ordinary edit goes through this path) reported success. This function
+ * must not repeat that: it awaits `persistProject` and reports nothing
+ * further of its own, trusting persistProject's own `setSaveState` call as
+ * the single source of truth for the outcome. See store.test.ts.
+ */
+export async function runScheduledSave(
+  persistProject: (p: Project) => Promise<void>,
+  setSaveState: (s: SaveState) => void,
+  next: Project,
+): Promise<void> {
+  setSaveState("saving");
+  await persistProject(next);
+}
+
 /** Anything `createOverlayMutators` can hand focus back to. Real callers pass
  *  an `HTMLElement`; kept this narrow (not `HTMLElement` itself) so a test
  *  harness can substitute a plain `{ focus() {} }` object with no DOM at all. */
@@ -635,8 +666,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (next: Project) => {
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
       saveTimer.current = window.setTimeout(() => {
-        setSaveState("saving");
-        void persistProject(next).then(() => setSaveState("saved"));
+        void runScheduledSave(persistProject, setSaveState, next);
       }, 700);
     },
     [persistProject],

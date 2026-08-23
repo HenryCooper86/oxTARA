@@ -308,7 +308,7 @@ function ProviderCard({
           </div>
           <span>{providerLabel(provider.protocol)}</span>
         </div>
-        {!offline && onToggle && <Toggle checked={provider.enabled} onChange={onToggle} />}
+        {!offline && onToggle && <Toggle checked={provider.enabled} onChange={onToggle} ariaLabel={`Enable ${provider.name}`} />}
       </div>
 
       <div className="provider-details">

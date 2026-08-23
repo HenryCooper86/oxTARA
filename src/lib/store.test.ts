@@ -4,10 +4,12 @@ import {
   createProjectMutators,
   mergeAppearance,
   mutateProjectVia,
+  runScheduledSave,
   type Focusable,
   type OverlayId,
   type OverlayMutationPorts,
   type ProjectMutationPorts,
+  type SaveState,
 } from "./store";
 import { DEFAULT_AI_SETTINGS } from "./providers";
 import { createHistory } from "./history";
@@ -356,6 +358,52 @@ describe("mutateProjectVia", () => {
     expect(original.name).toBe("original");
     expect(produced.name).toBe("changed");
     expect(produced).not.toBe(original);
+  });
+});
+
+// runScheduledSave is what scheduleSave's 700ms debounce timer actually runs
+// once it fires -- extracted the same way mutateProjectVia is above, since
+// there's no DOM under vitest to mount AppProvider and let its real
+// window.setTimeout fire. The bug this pins: persistProject (AppProvider)
+// never rethrows -- it sets saveState to "saved" on every success path and
+// "error" in its own catch, then returns normally either way -- so a naive
+// `.then(() => setSaveState("saved"))` chained onto it fires unconditionally,
+// clobbering an "error" outcome back to "saved". A user editing a project
+// whose Tauri save_project invoke is failing would see "All changes saved"
+// for work that was never persisted. runScheduledSave must not do that: it
+// awaits persistProject and reports nothing further of its own.
+describe("runScheduledSave", () => {
+  it("leaves saveState as \"error\" after a failing persistProject, not \"saved\"", async () => {
+    const states: SaveState[] = [];
+    const setSaveState = (s: SaveState) => { states.push(s); };
+    // Stands in for the real persistProject's catch branch: it sets "error"
+    // itself and resolves normally (never rejects), exactly like the real
+    // Tauri failure path.
+    const persistProject = async (_p: Project) => { setSaveState("error"); };
+
+    await runScheduledSave(persistProject, setSaveState, project("p1"));
+
+    expect(states).toEqual(["saving", "error"]);
+  });
+
+  it("leaves saveState as \"saved\" after a successful persistProject", async () => {
+    const states: SaveState[] = [];
+    const setSaveState = (s: SaveState) => { states.push(s); };
+    const persistProject = async (_p: Project) => { setSaveState("saved"); };
+
+    await runScheduledSave(persistProject, setSaveState, project("p1"));
+
+    expect(states).toEqual(["saving", "saved"]);
+  });
+
+  it("passes the project through to persistProject unchanged", async () => {
+    const calls: Project[] = [];
+    const persistProject = async (p: Project) => { calls.push(p); };
+    const target = project("p2");
+
+    await runScheduledSave(persistProject, () => {}, target);
+
+    expect(calls).toEqual([target]);
   });
 });
 

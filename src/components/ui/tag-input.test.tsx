@@ -18,7 +18,15 @@ describe("TagInput", () => {
   });
 
   it("renders no remove buttons when there are no tags", () => {
+    // Asserting `not.toContain("aria-label")` here previously passed for the
+    // wrong reason: it was checking the whole markup for that attribute
+    // string, not for the presence of a button element at all. A mutation
+    // that deleted the remove button's `aria-label` outright (rather than
+    // removing the button itself) would have left this test green while the
+    // "labels each remove button" test above went red -- this test cannot
+    // tell "no buttons rendered" apart from "buttons rendered with no
+    // label" unless it looks at the button element directly.
     const markup = renderToStaticMarkup(<TagInput values={[]} onChange={() => {}} />);
-    expect(markup).not.toContain("aria-label");
+    expect(markup).not.toContain("<button");
   });
 });
