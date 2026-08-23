@@ -6,8 +6,13 @@ authoritative legacy-token → design-token mapping that every later task in thi
 improvise a mapping: if a color, font size, or radius appears in the codebase with no
 entry below, **stop and report it — do not guess.**
 
-Copied verbatim from the "Migration Map" section of
-`docs/superpowers/plans/2026-08-23-phase-2-visual-overhaul.md`.
+Originally copied from the "Migration Map" section of
+`docs/superpowers/plans/2026-08-23-phase-2-visual-overhaul.md`. **This file is no longer a
+verbatim copy and is not meant to stay one** — it has since been corrected (the accent-handoff
+wording, the 27-30px type-scale gap) and extended with mappings the plan never had (the
+`--text-print-*` scale, `0` → `--radius-none`) as later tasks resolved open questions the plan
+left for them. Where the two differ, **this file is authoritative**; the plan's copy is kept in
+sync for discoverability but is a point-in-time snapshot, not the source of truth.
 
 ---
 
@@ -58,6 +63,13 @@ Task 8, not before. That is expected, not a regression.
 
 **Raw literals not in this table.** ~400 of the 887 flagged values are literals written inline, not via a legacy token — notably the light report sheet (`#f8fafc`, `#1c2836`, `#0f766e`…) and the STRIDE/ASIL hues. Map those to the nearest semantic token: report-sheet colors to the light-theme surface/text tokens, STRIDE hues to `--stride-*`, ASIL to `--asil-*`. Where genuinely no token fits, **add one to `tokens.css` in both light blocks** and say so in your report — do not leave a literal.
 
+**The focus-ring literal, resolved (Task 1).** `outline: 2px solid rgba(45, 212, 191, 0.65)` is
+one such raw literal. It maps to `var(--border-focus)` — a token that already existed in
+`tokens.css` for exactly this purpose (dark `#4dbcb2`, light `#1a7f77`) but had no documented
+consumer until this. This changes the ring's precise look slightly (opaque mid-teal vs.
+semi-transparent bright teal) but it stays clearly visible and on-brand. Task 9 later made
+`--border-focus` the one shared `:focus-visible` rule for every interactive primitive.
+
 ### Type scale mapping
 
 31 ad-hoc sizes collapse to nine steps. Round to the nearest step; never invent an intermediate.
@@ -77,6 +89,24 @@ Task 8, not before. That is expected, not a regression.
 
 **The sub-10px problem.** The report sheet uses 7–9.5px extensively. Bumping those to 11px will reflow the printed document. **Task 7 owns this** and handles it as a deliberate re-typesetting of the report, not a blind substitution — the report is the print-facing deliverable and deserves its own pass.
 
+**The sub-10px problem, resolved (Task 7).** A dedicated print type scale, below the 9-step
+floor and used only by `report.css`:
+
+| Legacy px | Token |
+|---|---|
+| 7, 7.5 | `var(--text-print-2xs-size)` (7px) |
+| 8, 8.2, 8.5, 8.8 | `var(--text-print-xs-size)` (8px) |
+| 9, 9.5 | `var(--text-print-sm-size)` (9px) |
+| 10, 10.5, 10.8 | `var(--text-print-base-size)` (10px) |
+
+These four tokens are theme-invariant (dense print type doesn't change with the app's
+dark/light toggle) and live in the bare `:root` only, like `--radius-none` below.
+
 ### Radius mapping
 
-2, 3, 4, 5 → `--radius-sm` · 6, 7, 8, 9 → `--radius-md` · 10, 11, 12, 13, 14, 18 → `--radius-lg` · 99, 999 → `--radius-full`
+2, 3, 4, 5 → `--radius-sm` · 6, 7, 8, 9 → `--radius-md` · 10, 11, 12, 13, 14, 18 → `--radius-lg` · 99, 999 → `--radius-full` · `0` → `--radius-none`
+
+**`0`, added (Task 6).** An explicit `border-radius: 0` ("cancel the parent's rounding") is a
+real design value, not a mistake, and isn't covered by any of the buckets above — the closest,
+`--radius-sm`, is a nonzero default. `--radius-none: 0px` lives in the bare `:root` only
+(theme-invariant), the same as the print type scale above.

@@ -24,6 +24,12 @@
 
 ## The Migration Map
 
+> **This section is a snapshot, not the source of truth.** The authoritative, current copy is
+> `docs/superpowers/MIGRATION-MAP.md` — it has been corrected twice since this section was
+> written (the accent-handoff shadowing, the 27-30px type-scale gap) and extended with mappings
+> this section never had (the `--text-print-*` scale, `0` → `--radius-none`). Kept in sync here
+> for discoverability; where the two differ, the map file wins.
+
 **This table is the contract.** Every task applies it. Do not improvise a mapping; if a value has no entry here, stop and report.
 
 | Legacy (`styles.css` `:root`) | Replacement | Note |
@@ -50,16 +56,20 @@
 
 **The accent handoff — read before Tasks 3-7.** Phase 1 named the new accent
 `--accent-base`, because a bare `--accent` in the token file would have overridden the
-legacy `--accent` that `styles.css` still defines. So during Tasks 3-7 there are two
-accents live at once, and `var(--accent)` resolves to the **legacy** teal `#2dd4bf`.
+legacy `--accent` that `styles.css` still defines. The legacy `:root` block shadows only
+three names — `--accent`, `--accent-2`, `--accent-dim` — so only those three are dual-resolved
+during Tasks 3-7 and currently resolve to the **legacy** teal `#2dd4bf` family. Every other
+accent-family token (`--accent-hover`, `--accent-active`, `--accent-subtle`, `--accent-border`,
+`--accent-text`) has no legacy counterpart and already resolves to its new Phase 2 value —
+Tasks 4-7 should expect that, not treat it as a bug.
 
 Write `var(--accent)` anyway. Task 8 deletes the legacy block and renames
 `--accent-base` → `--accent` in the same commit, at which point every reference you wrote
 silently starts resolving to the new desaturated accent. This is deliberate: it keeps
 Tasks 3-7 free of a temporary name they would all have to revisit.
 
-The visible consequence is that the accent hue changes at Task 8, not before. That is
-expected, not a regression.
+The visible consequence is that the `--accent`/`--accent-2`/`--accent-dim` hues change at
+Task 8, not before. That is expected, not a regression.
 
 **The sidebar inversion, stated explicitly.** Today `--bg-2` (sidebar) is *lighter* than `--bg` (canvas). Mapping it to `--surface-sunken` makes it *darker*. This is intentional: it establishes one coherent elevation model — chrome recedes, the work surface sits at mid, content cards rise. It is the most visible single change in the phase. If it looks wrong in Task 4's capture, report it rather than silently remapping.
 
@@ -79,7 +89,7 @@ expected, not a regression.
 | 15, 16, 17 | `var(--text-md-size)` (16px) |
 | 18, 19, 20 | `var(--text-lg-size)` (18px) |
 | 21, 22, 23 | `var(--text-xl-size)` (22px) |
-| 24, 25, 26 | `var(--text-2xl-size)` (28px) |
+| 24–30 | `var(--text-2xl-size)` (28px) |
 | 31+ | `var(--text-3xl-size)` (36px) |
 
 **The sub-10px problem.** The report sheet uses 7–9.5px extensively. Bumping those to 11px will reflow the printed document. **Task 7 owns this** and handles it as a deliberate re-typesetting of the report, not a blind substitution — the report is the print-facing deliverable and deserves its own pass.
