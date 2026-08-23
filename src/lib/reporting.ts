@@ -18,12 +18,13 @@ import {
 } from "./safety";
 import {
   type AssuranceReadiness,
+  type AssuranceReadinessCheck,
   type AssuranceSummary,
   assuranceReadiness,
   assuranceState,
   assuranceSummary,
 } from "./assurance";
-import { CAL_TABLE, residualRisk, treatmentComplete } from "./treatment";
+import { CAL_TABLE, residualRisk, treatmentComplete, treatmentSummary } from "./treatment";
 import type {
   AiEvidenceAssurance,
   AiEvidenceProviderTrace,
@@ -255,6 +256,39 @@ export function treatmentDecisionRows(project: Project): TreatmentDecisionRow[] 
   return rows.sort((a, b) => b.initialRisk - a.initialRisk || a.threatTitle.localeCompare(b.threatTitle));
 }
 
+/**
+ * Resolves one assurance check's `refIds` into report source refs.
+ *
+ * `AssuranceReadinessCheck.refIds` is deliberately a mixed reference space (see its
+ * comment in assurance.ts) — which entity kind it holds depends on the check — so the
+ * mapping onto `ReportSourceRef.kind` lives here, beside the report check that surfaces
+ * them, rather than being guessed by a consumer.
+ */
+function assuranceCheckRefs(project: Project, check: AssuranceReadinessCheck): ReportSourceRef[] {
+  const state = assuranceState(project);
+  if (check.id === "goal-coverage") {
+    const threats = project.items.flatMap((item) => item.assets.flatMap((asset) => asset.threatScenarios));
+    return check.refIds.map((id) => ({
+      kind: "threat" as const,
+      id,
+      label: threats.find((threat) => threat.id === id)?.title.trim() || "Untitled threat scenario",
+    }));
+  }
+  if (check.id === "goal-definition" || check.id === "goal-claim-coverage") {
+    return check.refIds.map((id) => ({
+      kind: "cybersecurityGoal" as const,
+      id,
+      label: state.goals.find((goal) => goal.id === id)?.statement.trim() || "Untitled cybersecurity goal",
+    }));
+  }
+  // "claim-definition" and "claim-acceptance" — the remaining checks, both claim-scoped.
+  return check.refIds.map((id) => ({
+    kind: "cybersecurityClaim" as const,
+    id,
+    label: state.claims.find((claim) => claim.id === id)?.statement.trim() || "Untitled cybersecurity claim",
+  }));
+}
+
 export function reportReadiness(project: Project): ReportReadiness {
   const assets = project.items.flatMap((item) => item.assets);
   const threats = assets.flatMap((asset) => asset.threatScenarios.map((threat) => ({ asset, threat })));
@@ -267,6 +301,21 @@ export function reportReadiness(project: Project): ReportReadiness {
   const safetyGate = safetyReadiness(project);
   const safetyEvents = safetyState.hazardousEvents;
   const safetyBaselineCurrent = safetyState.status === "approved" && safetyState.baselineFingerprint === safetyFingerprint(project);
+
+  // The two Phase 3 gates. Both read the same domain functions the Assurance workbench
+  // reads, so that workspace and this report cannot disagree about whether the project is
+  // publishable — before this, section 06 could report every gate passed while section 07
+  // printed "Undecided" rows directly below it, and a report could be approved with zero
+  // treatment decisions recorded and blocking assurance failures open.
+  const treatmentDecisions = treatmentSummary(project);
+  const treatmentRows = treatmentDecisionRows(project);
+  const undecidedRows = treatmentRows.filter((row) => !row.decisionComplete);
+  const undecidedCount = treatmentDecisions.required - treatmentDecisions.decided;
+  const assurance = assuranceState(project);
+  const assuranceGate = assuranceReadiness(project);
+  const assuranceStarted = assurance.goals.length > 0 || assurance.claims.length > 0;
+  const assuranceFailing = assuranceGate.checks.filter((check) => check.state !== "passed");
+
   const checks: ReportReadinessCheck[] = [
     {
       id: "scope",
@@ -297,6 +346,28 @@ export function reportReadiness(project: Project): ReportReadiness {
       detail: highWithoutTreatment.length ? `${highWithoutTreatment.length} high or critical risk${highWithoutTreatment.length === 1 ? " has" : "s have"} no mitigation.` : "Every high and critical risk has a proposed treatment.",
       state: highWithoutTreatment.length ? "blocking" : "passed",
       sourceRefs: highWithoutTreatment.map(({ threat }) => ({ kind: "threat", id: threat.id, label: threat.title })),
+    },
+    {
+      // Distinct from "treatment" above: that check asks whether a control was proposed,
+      // this one asks whether the ISO/SAE 21434 avoid / reduce / share / retain decision
+      // was recorded with the rationale an auditor reads. A threat can carry mitigations
+      // and still have no decision on any of its attack paths.
+      id: "treatment-decisions",
+      label: "Treatment-decision completeness",
+      detail: !treatmentDecisions.required
+        ? "No attack path exceeds the acceptable risk threshold; no formal risk-treatment decision is required."
+        : undecidedCount
+          ? `${undecidedCount} of ${treatmentDecisions.required} attack path${treatmentDecisions.required === 1 ? "" : "s"} above the acceptable risk threshold ${undecidedCount === 1 ? "has" : "have"} no recorded avoid / reduce / share / retain decision with a rationale.`
+          : `Every attack path above the acceptable risk threshold (${treatmentDecisions.required}) carries a recorded decision with a rationale.`,
+      state: undecidedCount ? "blocking" : "passed",
+      // The undecided paths when there are any — the rows an engineer has to act on — and
+      // otherwise the decided ones, which are the evidence for the pass. Empty only when
+      // no path requires a decision at all, where there is nothing to trace.
+      sourceRefs: (undecidedRows.length ? undecidedRows : treatmentRows).map((row) => ({
+        kind: "attackPath" as const,
+        id: row.pathId,
+        label: `${row.threatTitle} — ${row.pathTitle}`,
+      })),
     },
     {
       id: "architecture",
@@ -332,6 +403,31 @@ export function reportReadiness(project: Project): ReportReadiness {
             : `HARA content is complete but functional-safety revision R${safetyState.revision} is not an approved current baseline.`,
       state: !safetyEvents.length ? "warning" : safetyGate.blockers ? "blocking" : safetyBaselineCurrent ? "passed" : "warning",
       sourceRefs: safetyEvents.map((event) => ({ kind: "hazardousEvent" as const, id: event.id, label: `${event.title} (${effectiveAsil(event)})` })),
+    },
+    {
+      // Surfaces `assuranceReadiness` — the same gate the Assurance workbench's inspector
+      // shows — rather than re-deriving the clause 9.4–9.5 rules here. An unstarted case
+      // is advisory in the same way an unrecorded HARA is above; a case that exists but
+      // fails its own gates is blocking.
+      id: "assurance-case",
+      label: "Cybersecurity assurance case",
+      detail: assuranceGate.blockers
+        ? `${assuranceGate.blockers} assurance gate${assuranceGate.blockers === 1 ? " is" : "s are"} blocking the case (clauses 9.4–9.5): ${assuranceFailing.filter((check) => check.state === "blocking").map((check) => check.label).join("; ")}.`
+        : !assuranceStarted
+          ? "No cybersecurity goals or claims are recorded; the assurance case (ISO/SAE 21434 clauses 9.4–9.5) has not been started."
+          : assuranceFailing.length
+            ? `${assuranceFailing.length} assurance gate${assuranceFailing.length === 1 ? "" : "s"} still need${assuranceFailing.length === 1 ? "s" : ""} attention: ${assuranceFailing.map((check) => check.label).join("; ")}.`
+            : `${assurance.goals.length} cybersecurity goal${assurance.goals.length === 1 ? "" : "s"} and ${assurance.claims.length} claim${assurance.claims.length === 1 ? "" : "s"} are recorded, and every assurance gate passes.`,
+      state: assuranceGate.blockers ? "blocking" : !assuranceStarted || assuranceFailing.length ? "warning" : "passed",
+      // The failing checks' own refIds, resolved to their real entities; when nothing is
+      // failing, the goals and claims that make up the case, so the passing gate is still
+      // traceable to the records it passed on.
+      sourceRefs: assuranceFailing.length
+        ? assuranceFailing.flatMap((check) => assuranceCheckRefs(project, check))
+        : [
+          ...assurance.goals.map((goal) => ({ kind: "cybersecurityGoal" as const, id: goal.id, label: goal.statement.trim() || "Untitled cybersecurity goal" })),
+          ...assurance.claims.map((claim) => ({ kind: "cybersecurityClaim" as const, id: claim.id, label: claim.statement.trim() || "Untitled cybersecurity claim" })),
+        ],
     },
     {
       id: "narrative",

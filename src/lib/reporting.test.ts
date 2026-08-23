@@ -107,6 +107,153 @@ describe("reportReadiness", () => {
     const scope = reportReadiness(completeProject()).checks.find((check) => check.id === "scope");
     expect(scope?.sourceRefs.length).toBeGreaterThan(0);
   });
+
+  const check = (project: Project, id: string) => reportReadiness(project).checks.find((c) => c.id === id)!;
+
+  /** completeProject() plus an assurance case that clears every clause 9.4–9.5 gate. */
+  function assuredProject(): Project {
+    const project = completeProject();
+    const threatId = project.items[0].assets[0].threatScenarios[0].id;
+    const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: [threatId] });
+    const claim = newClaim({
+      statement: "Secure boot enforces signature verification.",
+      goalId: goal.id,
+      rationale: "Verified on bench hardware against a tampered image.",
+    });
+    project.assurance = { goals: [goal], claims: [claim] };
+    return project;
+  }
+
+  /** A project whose only attack path is comfortably within the acceptable threshold. */
+  function lowRiskProject(): Project {
+    return makeProject({
+      items: [makeItem({
+        assets: [makeAsset({
+          damageScenarios: [makeDamage({ impact: IMPACT(0) })],
+          threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(1) })] })],
+        })],
+      })],
+    });
+  }
+
+  describe("treatment-decision completeness", () => {
+    it("blocks while an attack path above the threshold carries no decision, and names it", () => {
+      const project = completeProject();
+      const path = project.items[0].assets[0].threatScenarios[0].attackPaths[0];
+      const gate = check(project, "treatment-decisions");
+      expect(gate.state).toBe("blocking");
+      expect(gate.detail).toContain("1 of 1");
+      expect(gate.sourceRefs).toHaveLength(1);
+      expect(gate.sourceRefs[0].kind).toBe("attackPath");
+      expect(gate.sourceRefs[0].id).toBe(path.id);
+    });
+
+    it("stays blocking when a decision exists but its rationale is blank", () => {
+      // The distinction treatmentComplete draws: a recorded option with no rationale is
+      // not a decision an auditor can read. A gate reading `!!path.treatment` would pass here.
+      const project = completeProject();
+      project.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment = { option: "retain", rationale: "   " };
+      expect(check(project, "treatment-decisions").state).toBe("blocking");
+    });
+
+    it("passes once the decision carries a real rationale, still citing the path", () => {
+      const project = completeProject();
+      const path = project.items[0].assets[0].threatScenarios[0].attackPaths[0];
+      path.treatment = { option: "reduce", rationale: "Rollback-protected secure boot verified on bench hardware." };
+      const gate = check(project, "treatment-decisions");
+      expect(gate.state).toBe("passed");
+      expect(gate.detail).toContain("Every attack path above the acceptable risk threshold (1)");
+      expect(gate.sourceRefs.map((ref) => ref.id)).toEqual([path.id]);
+    });
+
+    it("passes with nothing to cite when no path exceeds the acceptable threshold", () => {
+      const gate = check(lowRiskProject(), "treatment-decisions");
+      expect(gate.state).toBe("passed");
+      expect(gate.detail).toMatch(/no formal risk-treatment decision is required/);
+      expect(gate.sourceRefs).toEqual([]);
+    });
+  });
+
+  describe("cybersecurity assurance case", () => {
+    it("blocks on an uncovered high or critical threat and cites that threat", () => {
+      const project = completeProject(); // one critical threat, no goals at all
+      const threatId = project.items[0].assets[0].threatScenarios[0].id;
+      const gate = check(project, "assurance-case");
+      expect(gate.state).toBe("blocking");
+      expect(gate.detail).toContain("Cybersecurity goal coverage");
+      expect(gate.sourceRefs.some((ref) => ref.kind === "threat" && ref.id === threatId)).toBe(true);
+    });
+
+    it("blocks on a goal with no supporting claim and cites that goal", () => {
+      const project = completeProject();
+      const threatId = project.items[0].assets[0].threatScenarios[0].id;
+      const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: [threatId] });
+      project.assurance = { goals: [goal], claims: [] };
+      const gate = check(project, "assurance-case");
+      expect(gate.state).toBe("blocking");
+      expect(gate.detail).toContain("Claim coverage");
+      expect(gate.sourceRefs).toEqual([
+        { kind: "cybersecurityGoal", id: goal.id, label: "The gateway shall reject unsigned firmware." },
+      ]);
+    });
+
+    it("blocks on an accepted claim with no rationale and cites that claim", () => {
+      // assuranceReadiness's "claim-acceptance" backstop: reachable only by data that did
+      // not go through acceptClaim (a direct mutation, an imported project).
+      const project = assuredProject();
+      const claim = project.assurance!.claims[0];
+      claim.status = "accepted";
+      claim.rationale = "";
+      const gate = check(project, "assurance-case");
+      expect(gate.state).toBe("blocking");
+      expect(gate.sourceRefs.some((ref) => ref.kind === "cybersecurityClaim" && ref.id === claim.id)).toBe(true);
+    });
+
+    it("is advisory, not blocking, when no assurance case has been started at all", () => {
+      // No high or critical threat, so nothing is uncovered and every assurance gate
+      // passes vacuously — but an empty case must not read as a satisfied one.
+      const gate = check(lowRiskProject(), "assurance-case");
+      expect(gate.state).toBe("warning");
+      expect(gate.detail).toMatch(/has not been started/);
+    });
+
+    it("passes once every clause 9.4–9.5 gate passes, citing the goals and claims it passed on", () => {
+      const project = assuredProject();
+      const gate = check(project, "assurance-case");
+      expect(gate.state).toBe("passed");
+      expect(gate.sourceRefs.map((ref) => ref.kind)).toEqual(["cybersecurityGoal", "cybersecurityClaim"]);
+      expect(gate.sourceRefs.map((ref) => ref.id))
+        .toEqual([project.assurance!.goals[0].id, project.assurance!.claims[0].id]);
+    });
+  });
+
+  describe("the report can no longer be approved over an open treatment decision", () => {
+    // Reports.tsx refuses an "approved" status while `readiness.blockers > 0`. Before
+    // these two gates existed, a project could reach zero blockers with every attack path
+    // undecided and the assurance case failing — section 06 would report every gate passed
+    // while section 07 printed "Undecided" rows immediately below it.
+    function reviewedProject(): Project {
+      const project = assuredProject();
+      project.reportStudio = { ...reportStudioState(project), reviewer: "K. Alvarez" };
+      return project;
+    }
+
+    it("leaves exactly the treatment-decision gate blocking when everything else is in order", () => {
+      const readiness = reportReadiness(reviewedProject());
+      expect(readiness.checks.filter((c) => c.state === "blocking").map((c) => c.id)).toEqual(["treatment-decisions"]);
+    });
+
+    it("clears the last blocker only once the decision is actually recorded", () => {
+      const project = reviewedProject();
+      project.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment = {
+        option: "reduce",
+        rationale: "Rollback-protected secure boot verified on bench hardware.",
+      };
+      const readiness = reportReadiness(project);
+      expect(readiness.checks.filter((c) => c.state === "blocking")).toEqual([]);
+      expect(readiness.blockers).toBe(0);
+    });
+  });
 });
 
 // Correction 1: priorityRisks emits one row per threat scenario across the whole
