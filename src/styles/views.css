@@ -656,6 +656,11 @@
 .treatment-row-risk { flex: 0 0 auto; display: flex; align-items: center; gap: 2px; }
 .treatment-row-risk svg { color: var(--text-tertiary); }
 .treatment-row .risk-pill { padding: 1px 6px; font-size: var(--text-2xs-size); }
+/* An attack path holding an edited-but-unsaved treatment decision. The flag replaces the
+   attack vector on the row's second line, so it cannot be missed at a glance. */
+.treatment-row.has-unsaved-draft { border-color: var(--status-warning-fg); }
+.treatment-row-copy small.treatment-unsaved-flag { color: var(--status-warning-fg); font-weight: 600; }
+.treatment-unsaved-note { min-width: 0; color: var(--status-warning-fg); font-size: var(--text-2xs-size); line-height: 1.35; }
 .treatment-decision-dot { flex: 0 0 auto; width: 6px; height: 6px; background: var(--status-warning-fg); border-radius: var(--radius-full); }
 .treatment-decision-dot.decision-complete { background: var(--status-success-fg); }
 

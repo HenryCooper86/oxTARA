@@ -12,9 +12,19 @@
 // Residual ratings are optional and, per `residualRisk`'s own contract, are never
 // clamped to the initial rating — a residual worse than initial is real data, not a bug,
 // and this panel must show it honestly rather than assume the arrow only ever points down.
+//
+// DRAFTS. Unlike GoalsPanel and ClaimsPanel, which write through to the project on every
+// keystroke, this panel keeps an unsaved draft behind an explicit Save. That is deliberate:
+// `treatmentComplete` requires a non-blank rationale, so a half-typed rationale written
+// into `path.treatment` would immediately count as a *recorded* decision and print as one
+// in the report an OEM signs off on. The cost of that choice is that a draft must never be
+// lost silently — selecting another path in the always-visible list, or switching Assurance
+// tabs (which unmounts this panel entirely), previously discarded it with no warning. So
+// drafts live per attack path in `draftStore` below, survive this component's unmount, and
+// every path holding one is flagged in the list and in the editor heading.
 import React, { useEffect, useState } from "react";
 import { useApp } from "../../lib/store";
-import { IMPACT_CATEGORY_LABELS, attackFeasibility, attackPathRisk, isRiskAcceptable, nowIso } from "../../lib/engine";
+import { FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, attackFeasibility, attackPathRisk, isRiskAcceptable, nowIso } from "../../lib/engine";
 import { TREATMENT_LABELS, residualRisk, treatmentComplete } from "../../lib/treatment";
 import type {
   Asset, AttackPath, FeasibilityMetrics, ImpactRating, Item, Project, RiskTreatmentOption, RiskValue, ThreatScenario,
@@ -72,9 +82,78 @@ function residualStatus(risk: RiskValue): { label: string; tone: "success" | "da
     : { label: "Residual risk still requires treatment", tone: "danger" };
 }
 
+// ---------- unsaved drafts ----------
+
+/** The editor state of one attack path's treatment decision, before it is recorded. */
+export interface TreatmentDraft {
+  option: RiskTreatmentOption;
+  rationale: string;
+  decidedBy: string;
+  residualFeasibility?: FeasibilityMetrics;
+  residualImpact?: ImpactRating;
+}
+
+/**
+ * Drafts keyed `${projectId}::${pathId}`, held at module scope so they outlive this
+ * panel: switching Assurance tabs unmounts it, and so does leaving the workspace.
+ *
+ * Session-lived on purpose. A draft is unsaved editor state, not project data, and must
+ * never reach the saved model — a half-typed rationale in `path.treatment` would satisfy
+ * `treatmentComplete` and print in the report as a recorded decision. Losing drafts when
+ * the app closes is the accepted limit of this approach; losing one on a tab click, which
+ * is what happened before, is not.
+ */
+let draftStore: Record<string, TreatmentDraft> = {};
+
+const draftKey = (projectId: string, pathId: string) => `${projectId}::${pathId}`;
+
+const FEAS_KEYS = FEAS_METRIC_LABELS.map((metric) => metric.key);
+const IMPACT_KEYS = IMPACT_CATEGORY_LABELS.map((category) => category.key);
+
+function sameFeasibility(a?: FeasibilityMetrics, b?: FeasibilityMetrics): boolean {
+  if (!a || !b) return !a && !b;
+  return FEAS_KEYS.every((key) => a[key] === b[key]);
+}
+
+function sameImpact(a?: ImpactRating, b?: ImpactRating): boolean {
+  if (!a || !b) return !a && !b;
+  return IMPACT_KEYS.every((key) => a[key] === b[key]);
+}
+
+/** The draft an editor opens on: the path's recorded decision, or the empty defaults. */
+export function treatmentDraftFromPath(path: AttackPath): TreatmentDraft {
+  const treatment = path.treatment;
+  return {
+    option: treatment?.option ?? "reduce",
+    rationale: treatment?.rationale ?? "",
+    decidedBy: treatment?.decidedBy ?? "",
+    residualFeasibility: treatment?.residualFeasibility,
+    residualImpact: treatment?.residualImpact,
+  };
+}
+
+/**
+ * True when a draft holds anything the path's recorded decision does not — i.e. content
+ * that would be lost if the draft were dropped. Drives the unsaved flag in the list and
+ * the "Unsaved changes" pill in the editor, so it must compare every field the editor can
+ * change, including the two optional residual ratings.
+ */
+export function treatmentDraftDiffers(draft: TreatmentDraft, path: AttackPath): boolean {
+  const recorded = treatmentDraftFromPath(path);
+  return draft.option !== recorded.option
+    || draft.rationale !== recorded.rationale
+    || draft.decidedBy !== recorded.decidedBy
+    || !sameFeasibility(draft.residualFeasibility, recorded.residualFeasibility)
+    || !sameImpact(draft.residualImpact, recorded.residualImpact);
+}
+
 export function TreatmentPanel({ project }: { project: Project }) {
   const entries = collectTreatmentEntries(project);
   const [selectedPathId, setSelectedPathId] = useState<string | null>(null);
+  // Seeded from the module store, so a draft typed before a tab switch is still here.
+  const [drafts, setDrafts] = useState<Record<string, TreatmentDraft>>(draftStore);
+
+  useEffect(() => { draftStore = drafts; }, [drafts]);
 
   useEffect(() => {
     if (!entries.some((entry) => entry.path.id === selectedPathId)) {
@@ -84,6 +163,20 @@ export function TreatmentPanel({ project }: { project: Project }) {
   }, [entries.map((entry) => entry.path.id).join(","), selectedPathId]);
 
   const selected = entries.find((entry) => entry.path.id === selectedPathId) ?? null;
+
+  const draftFor = (pathId: string): TreatmentDraft | undefined => drafts[draftKey(project.id, pathId)];
+  const setDraft = (pathId: string, draft: TreatmentDraft) =>
+    setDrafts((prev) => ({ ...prev, [draftKey(project.id, pathId)]: draft }));
+  const discardDraft = (pathId: string) =>
+    setDrafts((prev) => {
+      const next = { ...prev };
+      delete next[draftKey(project.id, pathId)];
+      return next;
+    });
+  const hasUnsavedDraft = (entry: TreatmentEntry): boolean => {
+    const draft = draftFor(entry.path.id);
+    return !!draft && treatmentDraftDiffers(draft, entry.path);
+  };
 
   return (
     <>
@@ -107,6 +200,7 @@ export function TreatmentPanel({ project }: { project: Project }) {
                 const complete = treatmentComplete(entry.path);
                 const showResidual = hasPersistedResidual(entry.path);
                 const residual = showResidual ? residualRisk(entry.asset, entry.path) : null;
+                const unsaved = hasUnsavedDraft(entry);
                 return (
                   <React.Fragment key={entry.path.id}>
                     {newAsset && <div className="treatment-group-asset">{entry.item.name} / {entry.asset.name}</div>}
@@ -118,12 +212,18 @@ export function TreatmentPanel({ project }: { project: Project }) {
                     )}
                     <button
                       type="button"
-                      className={`treatment-row ${selectedPathId === entry.path.id ? "active" : ""}`}
+                      className={`treatment-row ${selectedPathId === entry.path.id ? "active" : ""} ${unsaved ? "has-unsaved-draft" : ""}`}
+                      title={unsaved ? "This path has an edited decision that has not been saved" : undefined}
                       onClick={() => setSelectedPathId(entry.path.id)}
                     >
                       <span className="treatment-row-copy">
                         <b>{entry.path.title}</b>
-                        <small>{entry.path.vector}</small>
+                        {/* The unsaved flag takes the vector's line: a draft nobody can see
+                            is the failure mode this replaces, and the vector is repeated in
+                            the editor heading anyway. */}
+                        <small className={unsaved ? "treatment-unsaved-flag" : undefined}>
+                          {unsaved ? "Unsaved edits" : entry.path.vector}
+                        </small>
                       </span>
                       <span className="treatment-row-risk">
                         <RiskPill value={entry.risk} showLabel={false} />
@@ -149,23 +249,38 @@ export function TreatmentPanel({ project }: { project: Project }) {
               : "Every attack path in scope is already within the acceptable risk threshold (risk value 2 or below)."}
           />
         ) : (
-          <TreatmentEditor key={selected.path.id} entry={selected} />
+          <TreatmentEditor
+            key={selected.path.id}
+            entry={selected}
+            draft={draftFor(selected.path.id) ?? treatmentDraftFromPath(selected.path)}
+            dirty={hasUnsavedDraft(selected)}
+            onDraft={(draft) => setDraft(selected.path.id, draft)}
+            onDiscardDraft={() => discardDraft(selected.path.id)}
+          />
         )}
       </main>
     </>
   );
 }
 
-function TreatmentEditor({ entry }: { entry: TreatmentEntry }) {
+function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
+  entry: TreatmentEntry;
+  draft: TreatmentDraft;
+  dirty: boolean;
+  onDraft: (draft: TreatmentDraft) => void;
+  onDiscardDraft: () => void;
+}) {
   const app = useApp();
   const { item, asset, threat, path, risk } = entry;
   const existing = path.treatment;
 
-  const [option, setOption] = useState<RiskTreatmentOption>(existing?.option ?? "reduce");
-  const [rationale, setRationale] = useState(existing?.rationale ?? "");
-  const [decidedBy, setDecidedBy] = useState(existing?.decidedBy ?? "");
-  const [residualFeasibility, setResidualFeasibility] = useState<FeasibilityMetrics | undefined>(existing?.residualFeasibility);
-  const [residualImpact, setResidualImpact] = useState<ImpactRating | undefined>(existing?.residualImpact);
+  // The draft is owned by TreatmentPanel, not by this component: state held here would be
+  // destroyed by the `key={path.id}` remount on every selection change, which is exactly
+  // the rationale loss this panel had to stop.
+  const { option, rationale, decidedBy, residualFeasibility, residualImpact } = draft;
+  const update = (patch: Partial<TreatmentDraft>) => onDraft({ ...draft, ...patch });
+  const setResidualFeasibility = (value: FeasibilityMetrics | undefined) => update({ residualFeasibility: value });
+  const setResidualImpact = (value: ImpactRating | undefined) => update({ residualImpact: value });
 
   const linkedDamage = path.damageScenarioId ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId) : undefined;
   // "max", not app.feasibilityMethod: this number is printed on the same line as `risk`,
@@ -204,16 +319,15 @@ function TreatmentEditor({ entry }: { entry: TreatmentEntry }) {
         residualFeasibility,
       };
     });
+    // The decision is now recorded on the project, so there is no unsaved state left to
+    // keep — dropping the draft is what makes the editor read back from the saved model.
+    onDiscardDraft();
     app.toast("Risk treatment decision saved", "success");
   };
 
   const clearDecision = () => {
     mutatePath((target) => { target.treatment = undefined; });
-    setOption("reduce");
-    setRationale("");
-    setDecidedBy("");
-    setResidualFeasibility(undefined);
-    setResidualImpact(undefined);
+    onDiscardDraft();
     app.toast("Risk treatment decision cleared", "info");
   };
 
@@ -226,7 +340,8 @@ function TreatmentEditor({ entry }: { entry: TreatmentEntry }) {
           <Pill>{path.vector}</Pill>
           <RiskPill value={risk} />
           <Pill tone={complete ? "success" : "warn"}>{complete ? "Decision recorded" : "Needs decision"}</Pill>
-          {existing?.decidedAt && <span className="muted-2 small">Last recorded {formatDate(existing.decidedAt)}{existing.decidedBy ? ` by ${existing.decidedBy}` : ""}</span>}
+          {dirty && <Pill tone="warn">Unsaved changes</Pill>}
+          {existing?.decidedAt &&<span className="muted-2 small">Last recorded {formatDate(existing.decidedAt)}{existing.decidedBy ? ` by ${existing.decidedBy}` : ""}</span>}
         </div>
       </div>
 
@@ -246,15 +361,15 @@ function TreatmentEditor({ entry }: { entry: TreatmentEntry }) {
           <SegmentedControl
             aria-label="Risk treatment decision"
             value={option}
-            onChange={setOption}
+            onChange={(value) => update({ option: value })}
             options={TREATMENT_OPTIONS.map((value) => ({ value, label: TREATMENT_LABELS[value] }))}
           />
         </Field>
         <Field label="Rationale" hint="Required. An empty or whitespace-only rationale cannot be saved." className="mt-10">
-          <TextArea rows={4} value={rationale} onChange={(e) => setRationale(e.target.value)} placeholder="Explain why this option addresses the risk, and to what residual level." />
+          <TextArea rows={4} value={rationale} onChange={(e) => update({ rationale: e.target.value })} placeholder="Explain why this option addresses the risk, and to what residual level." />
         </Field>
         <Field label="Decided by" className="mt-10">
-          <TextInput value={decidedBy} onChange={(e) => setDecidedBy(e.target.value)} placeholder="Optional — responsible engineer or reviewer" />
+          <TextInput value={decidedBy} onChange={(e) => update({ decidedBy: e.target.value })} placeholder="Optional — responsible engineer or reviewer" />
         </Field>
       </section>
 
@@ -299,7 +414,7 @@ function TreatmentEditor({ entry }: { entry: TreatmentEntry }) {
             <div className="grid-2">
               {IMPACT_CATEGORY_LABELS.map((c) => (
                 <Field key={c.key} label={<span>{c.label} <span className="muted-2">({c.hint})</span></span>}>
-                  <NumSelect value={residualImpact[c.key]} max={4} onChange={(v) => setResidualImpact({ ...residualImpact, [c.key]: v })} />
+                  <NumSelect value={residualImpact[c.key]} max={4} onChange={(v) => update({ residualImpact: { ...residualImpact, [c.key]: v } })} />
                 </Field>
               ))}
             </div>
@@ -308,8 +423,13 @@ function TreatmentEditor({ entry }: { entry: TreatmentEntry }) {
       </section>
 
       <div className="treatment-editor-actions">
-        {existing && <Button variant="danger" size="sm" onClick={clearDecision}>Clear decision</Button>}
-        <span />
+        <div className="row-wrap">
+          {existing && <Button variant="danger" size="sm" onClick={clearDecision}>Clear decision</Button>}
+          {dirty && <Button variant="ghost" size="sm" onClick={onDiscardDraft}>Discard changes</Button>}
+        </div>
+        {dirty
+          ? <span className="treatment-unsaved-note">Not recorded yet — this edit is kept while you look at other paths, but only Save writes it to the project.</span>
+          : <span />}
         <Button variant="accent" size="sm" icon={<IconCheck size={14} />} disabled={!canSave} onClick={save}>Save decision</Button>
       </div>
     </div>
