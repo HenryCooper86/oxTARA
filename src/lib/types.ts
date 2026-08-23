@@ -166,6 +166,18 @@ export interface DamageScenario {
   safetyGoalId?: string; // link to a safety goal
 }
 
+export type RiskTreatmentOption = "avoid" | "reduce" | "share" | "retain";
+
+export interface RiskTreatmentDecision {
+  option: RiskTreatmentOption;
+  rationale: string;
+  decidedBy?: string;
+  decidedAt?: string;
+  /** Optional re-rating after treatment. Falls back to the initial rating when absent. */
+  residualImpact?: ImpactRating;
+  residualFeasibility?: FeasibilityMetrics;
+}
+
 export interface AttackPath {
   id: string;
   title: string;
@@ -173,6 +185,7 @@ export interface AttackPath {
   vector: string; // e.g. "adjacent network", "physical", "local", "remote"
   damageScenarioId?: string; // optional link to a damage scenario (else max impact of asset)
   feasibility: FeasibilityMetrics;
+  treatment?: RiskTreatmentDecision;
 }
 
 export interface ThreatScenario {
