@@ -5,9 +5,13 @@
 // COVERAGE LIMIT: this only scans `.css` files under src/. It does not scan inline
 // styles in TSX (e.g. `style={{ color: "var(--accent)" }}` in Assistant.tsx,
 // views/Library.tsx, builder/ItemEditor.tsx) or inline numeric spacing, so a literal
-// color/size/radius added inline in a component passes this gate silently. TSX
-// scanning is out of scope for Phase 1 and is Phase 2 work — do not treat a clean run
-// of this script as proof the whole codebase is tokenized, only that the `.css` files
+// color/size/radius added inline in a component passes this gate silently. This is a
+// real, standing blind spot, not a near-term TODO: Phase 2 hand-audited TSX for it
+// twice (Task 8 found 5 inline sites referencing tokens that existed only in a block
+// about to be deleted; Task 9 separately found a hardcoded rgba color map and two dead
+// inline styles) and fixed what it found by eye both times, but never taught this
+// script to read `.tsx`. Automating that remains open. Do not treat a clean run of
+// this script as proof the whole codebase is tokenized — only that the `.css` files
 // are (modulo STRICT above).
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
