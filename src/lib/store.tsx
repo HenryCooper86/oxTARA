@@ -120,15 +120,24 @@ export function mergeAppearance<K extends "theme" | "density">(
  * state React re-renders on. A test can substitute plain objects and
  * functions for all of these -- including a `setCurrent` stand-in that,
  * unlike React's, can be told to invoke the updater it receives more than
- * once. That's what lets store.test.ts prove the StrictMode guard directly:
- * React StrictMode deliberately invokes functions passed to a state setter
- * twice in development (src/main.tsx wraps the app in React.StrictMode), so
- * if the history push for a change lived inside the updater passed to
- * setCurrent, every change would be recorded twice in development and once
- * in production -- a dev-only bug. Here the push happens in updateProject
- * itself, synchronously, before setCurrent is ever called -- never inside
- * the updater -- so it runs exactly once no matter how many times React (or
- * a test) invokes that updater afterward.
+ * once. That's what lets store.test.ts prove the placement below matters,
+ * and it has to prove it that way rather than by relying on
+ * React.StrictMode (src/main.tsx) to demonstrate the failure: StrictMode's
+ * two invocations of a state updater are synchronous, carry the same label,
+ * and land in the same millisecond, so history.ts's own 500ms coalescing
+ * window collapses them into one entry regardless of where the push lives
+ * -- a naive implementation would pass in development by accident, not by
+ * correctness. The real reason the push has to live outside the updater is
+ * not "StrictMode only double-invokes in development": React does not
+ * promise a function passed to a state setter runs exactly once even in
+ * production (React 19 evaluates it eagerly at dispatch and can evaluate it
+ * again during render), so a side effect placed inside one is unsound in
+ * principle, not merely a development-mode inconvenience. Here the push
+ * happens in updateProject itself, synchronously, before setCurrent is ever
+ * called -- never inside the updater -- so it runs exactly once no matter
+ * how many times React invokes what it was handed, a guarantee that does
+ * not depend on coalescing, StrictMode, or any other incidental property to
+ * hold.
  *
  * Why there's a `redoBufferRef` alongside `historyRef`: history.push only
  * ever records the snapshot from *before* a change (see updateProject
@@ -195,6 +204,13 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
     const displaced = ports.currentRef.current;
     if (displaced) ports.redoBufferRef.current.push(displaced);
     ports.syncHistoryFlags();
+    // Mirror into the ref immediately, not just via setCurrent -- React only
+    // refreshes currentRef.current (assigned in the render body) on the next
+    // render, so a same-tick undo()/redo()/updateProject() call would
+    // otherwise read a stale value here. See the ProjectMutationPorts
+    // comment and store.tsx's other direct setCurrent call sites, which all
+    // follow the same rule.
+    ports.currentRef.current = entry.snapshot;
     ports.setCurrent(entry.snapshot);
     ports.scheduleSave(entry.snapshot);
   }
@@ -208,6 +224,8 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
     const restored = ports.redoBufferRef.current.pop();
     ports.syncHistoryFlags();
     if (restored === undefined) return;
+    // See undo() above for why the ref is mirrored eagerly here too.
+    ports.currentRef.current = restored;
     ports.setCurrent(restored);
     ports.scheduleSave(restored);
   }
@@ -346,6 +364,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }),
     [],
   );
+  // Mirrors `current` on every render, same pattern as `settingsRef` above --
+  // but createProjectMutators also reads this ref *between* renders (see
+  // ProjectMutationPorts), where this line alone hasn't run yet. Every
+  // direct setCurrent(...) call below (openProject, closeProject,
+  // createProject, deleteProject, and undo/redo inside createProjectMutators)
+  // therefore also assigns currentRef.current immediately, right alongside
+  // the setCurrent call, so the ref is never behind React's queued state --
+  // not even for one microtask. Without that, an `await` inside
+  // createProject followed synchronously by mutateProject (Dashboard.tsx's
+  // "load sample project") reads a stale ref: with nothing open, the guard
+  // in updateProject wrongly treats the just-created project as "no project"
+  // and silently drops the seeding; with a project already open, it pushes
+  // *that* project's snapshot into the history the new project just
+  // inherited, so an undo on the brand-new project restores the old one.
   const currentRef = useRef<Project | null>(null);
   currentRef.current = current;
   const saveTimer = useRef<number | null>(null);
@@ -506,6 +538,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!p) p = webStore().load(id);
     if (p) {
       clearHistory();
+      currentRef.current = p;
       setCurrent(p);
       setView("tara");
     }
@@ -516,6 +549,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const p = currentRef.current;
     if (p) void persistProject(p).then(refreshProjects);
     clearHistory();
+    currentRef.current = null;
     setCurrent(null);
     setView("dashboard");
   }, [persistProject, refreshProjects, clearHistory]);
@@ -526,6 +560,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await persistProject(p);
       await refreshProjects();
       clearHistory();
+      currentRef.current = p;
       setCurrent(p);
       setView("tara");
       return p;
@@ -541,6 +576,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       webStore().remove(id);
       if (current?.id === id) {
         clearHistory();
+        currentRef.current = null;
         setCurrent(null);
       }
       await refreshProjects();

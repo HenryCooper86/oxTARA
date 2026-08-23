@@ -177,6 +177,70 @@ describe("createProjectMutators", () => {
   // setCurrent (instead of in updateProject itself, before setCurrent is
   // ever called), this would record two entries instead of one -- see the
   // comment on ProjectMutationPorts in store.tsx.
+  it("calls syncHistoryFlags on every path so canUndo/canRedo state never goes stale", () => {
+    // syncHistoryFlags is how AppProvider's canUndo/canRedo state (exposed
+    // on the app context, and what Task 7's Undo/Redo buttons bind their
+    // enabled state to) gets refreshed. Dropping the call on any path here
+    // leaves the button in whatever state it was last in -- silently wrong,
+    // not broken loudly.
+    const { mutators, syncHistoryFlags, historyRef } = harness();
+
+    mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Rename");
+    expect(syncHistoryFlags).toHaveBeenCalledTimes(1);
+    expect(historyRef.current.canUndo()).toBe(true);
+
+    mutators.undo();
+    expect(syncHistoryFlags).toHaveBeenCalledTimes(2);
+    expect(historyRef.current.canUndo()).toBe(false);
+    expect(historyRef.current.canRedo()).toBe(true);
+
+    mutators.redo();
+    expect(syncHistoryFlags).toHaveBeenCalledTimes(3);
+    expect(historyRef.current.canUndo()).toBe(true);
+    expect(historyRef.current.canRedo()).toBe(false);
+
+    mutators.clearHistory();
+    expect(syncHistoryFlags).toHaveBeenCalledTimes(4);
+    expect(historyRef.current.canUndo()).toBe(false);
+    expect(historyRef.current.canRedo()).toBe(false);
+  });
+
+  it("schedules the autosave on redo", () => {
+    // Symmetric to the undo autosave assertion above -- without it, a
+    // redone value would live only in memory and be silently overwritten
+    // by the next save of whatever was there before.
+    const { mutators, scheduleSave } = harness();
+    mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Rename");
+    mutators.undo();
+    scheduleSave.mockClear();
+
+    mutators.redo();
+
+    expect(scheduleSave).toHaveBeenCalledTimes(1);
+    expect(scheduleSave).toHaveBeenCalledWith(expect.objectContaining({ name: "renamed" }));
+  });
+
+  it("redo drains history's own redo stack, not merely observes it", () => {
+    // A redo() that checked historyRef.current.canRedo() but never actually
+    // called historyRef.current.redo() would restore the right live value
+    // (via redoBufferRef) yet leave history's own undo/redo bookkeeping
+    // untouched -- canRedo() would stay true forever and a later undo()
+    // would find nothing on history's undo stack to pop. Pin the
+    // bookkeeping itself, not just the value undo/redo hands back.
+    const { mutators, historyRef } = harness();
+    mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Rename");
+    mutators.undo();
+    expect(historyRef.current.canRedo()).toBe(true);
+    expect(historyRef.current.canUndo()).toBe(false);
+
+    mutators.redo();
+
+    expect(historyRef.current.canRedo()).toBe(false);
+    expect(historyRef.current.canUndo()).toBe(true);
+    expect(historyRef.current.size()).toBe(1);
+    expect(historyRef.current.undo()?.snapshot.name).toBe("original");
+  });
+
   it("records only one history entry even if the setCurrent updater runs twice", () => {
     const historyRef = { current: createHistory() };
     const redoBufferRef: { current: Project[] } = { current: [] };
@@ -207,6 +271,127 @@ describe("createProjectMutators", () => {
     } finally {
       nowSpy.mockRestore();
     }
+  });
+});
+
+// harness() above applies every setCurrent(...) synchronously and refreshes
+// currentRef in the same call -- accurate enough for the single-mutator
+// tests above, but not what React actually does: setCurrent(...) only
+// *queues* an update, and store.tsx's currentRef.current only refreshes on
+// the next render (`currentRef.current = current;`, assigned in the render
+// body). reactHarness() below models that gap explicitly: setCurrent pushes
+// onto a queue, and only an explicit render() call applies it and refreshes
+// currentRef -- so a test can express "no render happened between these two
+// calls" instead of that being silently impossible to represent.
+//
+// This is what actually proves the Critical fix: without every direct
+// setCurrent call site in store.tsx *also* assigning currentRef.current
+// immediately (openProject/closeProject/createProject/deleteProject, and
+// undo/redo above), a same-tick sequence with no render in between reads a
+// stale ref -- exactly Dashboard.tsx's "load sample project", where
+// createProject's setCurrent(p) is immediately followed by a synchronous
+// mutateProject(seed) call, and in the packaged Tauri build the `await`s
+// inside createProject resume from a microtask that runs before the next
+// render.
+function reactHarness(initial: Project | null) {
+  const historyRef = { current: createHistory() };
+  const redoBufferRef: { current: Project[] } = { current: [] };
+  const currentRef: { current: Project | null } = { current: initial };
+  let state: Project | null = initial;
+  const queue: Array<Project | null | ((prev: Project | null) => Project | null)> = [];
+  const setCurrent: ProjectMutationPorts["setCurrent"] = (next) => { queue.push(next); };
+  // Applies whatever's queued, in order, then refreshes currentRef -- the
+  // same two things a real React commit followed by store.tsx's render-body
+  // `currentRef.current = current;` do together.
+  const render = () => {
+    for (const next of queue) {
+      state = typeof next === "function" ? (next as (p: Project | null) => Project | null)(state) : next;
+    }
+    queue.length = 0;
+    currentRef.current = state;
+  };
+  const scheduleSave = vi.fn<(next: Project) => void>();
+  const syncHistoryFlags = vi.fn<() => void>();
+  const mutators = createProjectMutators({
+    currentRef, historyRef, redoBufferRef, setCurrent, scheduleSave, syncHistoryFlags,
+  });
+  // Mirrors the fix applied at every direct setCurrent call site in
+  // AppProvider: update the ref immediately, in addition to the (queued)
+  // setCurrent -- never rely on the next render to do it.
+  const directSetCurrent = (next: Project | null) => { currentRef.current = next; setCurrent(next); };
+  return {
+    mutators, historyRef, redoBufferRef, currentRef, scheduleSave, syncHistoryFlags,
+    render, directSetCurrent, getState: () => state,
+  };
+}
+
+describe("createProjectMutators against React's actual setCurrent timing", () => {
+  it("Case A -- seeding a freshly created project with no render in between is not dropped", () => {
+    // Nothing was open before (the common path: a fresh app, "load sample
+    // project"). createProject's fixed sequence: eagerly sync the ref,
+    // *then* the (queued) setCurrent -- no render runs before the seed.
+    const h = reactHarness(null);
+    h.directSetCurrent(project("fresh"));
+
+    // Dashboard.tsx's seeding call, synchronous and immediate -- mutateProject
+    // is just updateProject's clone-and-mutate wrapper.
+    h.mutators.updateProject((p) => ({ ...p, name: "fresh+seeded" }), "Seed");
+    h.render();
+
+    expect(h.getState()?.name).toBe("fresh+seeded");
+  });
+
+  it("Case B -- seeding a freshly created project never pushes the previous project's snapshot into its history", () => {
+    // A project was already open (the user navigated to the dashboard
+    // without closing it, then created a new/sample project).
+    const h = reactHarness(project("old"));
+    // createProject clears history before assigning current -- replicate
+    // that so the scenario matches production exactly.
+    h.historyRef.current.clear();
+    h.redoBufferRef.current = [];
+    h.directSetCurrent(project("fresh"));
+
+    h.mutators.updateProject((p) => ({ ...p, name: "fresh+seeded" }), "Seed");
+    h.render();
+
+    expect(h.getState()?.name).toBe("fresh+seeded");
+    // The one history entry that exists must be a snapshot of the *fresh*
+    // project, never the old one -- otherwise undoing the seed would jump
+    // back to the previous, unrelated project instead of pre-seed "fresh".
+    expect(h.historyRef.current.size()).toBe(1);
+    expect(h.historyRef.current.undo()?.snapshot.name).toBe("fresh");
+  });
+
+  it("same-tick undo(); undo() with no render in between still produces the correct redo sequence", () => {
+    // IMPORTANT 1: harness() above refreshes currentRef synchronously inside
+    // its own setCurrent, so it cannot see this -- every mutator call there
+    // is implicitly "as if a render happened immediately after". This
+    // harness makes the no-render-in-between case representable, which is
+    // exactly what undo()/redo()'s own eager ref writes (see store.tsx) are
+    // for.
+    const h = reactHarness(project("original"));
+    h.mutators.updateProject((p) => ({ ...p, name: "a" }), "Step 1");
+    h.render();
+    h.mutators.updateProject((p) => ({ ...p, name: "b" }), "Step 2");
+    h.render();
+    expect(h.getState()?.name).toBe("b");
+
+    // No render() between these two undos.
+    h.mutators.undo();
+    h.mutators.undo();
+    h.render();
+    expect(h.getState()?.name).toBe("original");
+
+    // The redo sequence is what actually catches a stale-ref regression: a
+    // second undo() that read a stale (pre-first-undo) currentRef would
+    // stash the wrong "displaced" value, and the *first* redo below would
+    // come back as "b" again instead of "a".
+    h.mutators.redo();
+    h.render();
+    expect(h.getState()?.name).toBe("a");
+    h.mutators.redo();
+    h.render();
+    expect(h.getState()?.name).toBe("b");
   });
 });
 

@@ -87,4 +87,30 @@ describe("createHistory", () => {
     expect(history.canUndo()).toBe(false);
     expect(history.canRedo()).toBe(false);
   });
+
+  // Pins the coalescing window's inclusive boundary: the given tests only
+  // exercise deltas of 200 (coalesces) and 600 (doesn't), so `<=` and `<`
+  // both satisfy them. 500 exactly must still coalesce.
+  it("still coalesces a push exactly 500ms after the last one", () => {
+    const history = createHistory();
+    history.push(project("a"), "Edit", 1_000);
+    history.push(project("ab"), "Edit", 1_500);
+    expect(history.size()).toBe(1);
+  });
+
+  // Pins the reset of the coalescing tracker on undo/redo (see the comment
+  // on lastPushAt/lastPushLabel above). Without it, a push right after an
+  // undo can coalesce into whatever the undo left on top of the stack --
+  // silently merging away the very entry that should record the new,
+  // post-undo edit -- purely because it happens to share a label and land
+  // inside the window relative to a burst that undo() already closed.
+  it("does not let a post-undo push coalesce into whatever the undo left on top", () => {
+    const history = createHistory();
+    history.push(project("a"), "Edit", 1_000);
+    history.push(project("b"), "Edit", 2_000);
+    history.undo(); // top of the undo stack is now "a"
+    history.push(project("c"), "Edit", 2_200); // same label, 200ms later
+    expect(history.size()).toBe(2);
+    expect(history.undo()?.snapshot.name).toBe("c");
+  });
 });
