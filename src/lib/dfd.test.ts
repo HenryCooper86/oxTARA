@@ -3,8 +3,9 @@ import {
   AUTOMOTIVE_RULE_PACK, elementKindFor, flowSecurityCoverage, GENERATED_FEASIBILITY,
   generateThreatsFromArchitecture, protocolClasses, validateArchitecture,
 } from "./dfd";
-import { attackFeasibility } from "./engine";
+import { attackFeasibility, isRiskAcceptable, threatRisk } from "./engine";
 import { evidenceFingerprint } from "./evidence";
+import { IMPACT, makeAsset, makeAttackPath, makeDamage, makeThreat } from "./__fixtures__/project";
 import type { TmtPriority } from "./dfd";
 import type { Architecture } from "./types";
 
@@ -22,6 +23,45 @@ function crossBoundaryArchitecture(): Architecture {
       },
     ],
   };
+}
+
+/**
+ * Workshop diagnostic tool -> a safety-critical process, over an unauthenticated flow that
+ * crosses the vehicle perimeter.
+ *
+ * `critical` is only reachable when the TARGET of a flow is safety-critical -- it is what
+ * AUTO-S-001, AUTO-T-001 and AUTO-E-001 escalate to. No other fixture in the repo has a
+ * safety-critical element, so without this one the highest-consequence priority in the pack is
+ * never actually produced by any test and `GENERATED_FEASIBILITY.critical` -- the value that
+ * lands on braking, steering and airbag findings -- goes unexercised end to end.
+ *
+ * `safetyCritical` in dfd.ts reads `element.security.safetyCritical` when it is set and otherwise
+ * falls back to a keyword match on the element name. "Vehicle motion controller" deliberately
+ * matches none of those keywords, so the explicit flag is the thing under test here; the keyword
+ * fallback gets its own test below.
+ */
+function safetyCriticalArchitecture(): Architecture {
+  return {
+    elements: [
+      { id: "el_tester", name: "Workshop diagnostic tool", kind: "externalInteractor", description: "", boundaries: [] },
+      {
+        id: "el_motion", name: "Vehicle motion controller", kind: "process", description: "",
+        boundaries: ["Vehicle perimeter"], security: { safetyCritical: true },
+      },
+    ],
+    flows: [
+      {
+        id: "fl_diag", name: "Diagnostic session", sourceId: "el_tester", targetId: "el_motion",
+        protocol: "UDS / DoIP", crossesBoundary: true, authenticated: false, description: "",
+      },
+    ],
+  };
+}
+
+function priorityHistogram(threats: { priority: TmtPriority }[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const threat of threats) counts[threat.priority] = (counts[threat.priority] ?? 0) + 1;
+  return counts;
 }
 
 describe("generateThreatsFromArchitecture", () => {
@@ -96,6 +136,83 @@ describe("generateThreatsFromArchitecture", () => {
         expect(value).toBeLessThanOrEqual(5);
       }
     }
+  });
+});
+
+describe("a safety-critical target escalates findings to critical", () => {
+  it("produces the expected priority mix, including critical", () => {
+    // Pin the whole histogram, not just "critical is present": if a rule stops escalating, or the
+    // fixture stops matching a rule, the count moves and this fails rather than quietly narrowing
+    // what the tests below cover. AUTO-S-001, AUTO-T-001 and AUTO-E-001 escalate to critical;
+    // AUTO-I-001 and AUTO-D-001 to high; AUTO-R-001 has no safetyCritical override and stays low.
+    expect(priorityHistogram(generateThreatsFromArchitecture(safetyCriticalArchitecture())))
+      .toEqual({ critical: 3, high: 2, low: 1 });
+  });
+
+  it("keys the escalation off the explicit safetyCritical flag", () => {
+    const architecture = safetyCriticalArchitecture();
+    architecture.elements[1].security = { safetyCritical: false };
+    const priorities = new Set(generateThreatsFromArchitecture(architecture).map((threat) => threat.priority));
+    expect(priorities.has("critical")).toBe(false);
+  });
+
+  it("also treats a safety keyword in the element name as safety-critical", () => {
+    const architecture = safetyCriticalArchitecture();
+    architecture.elements[1].name = "Brake actuator ECU";
+    delete architecture.elements[1].security;
+    const priorities = generateThreatsFromArchitecture(architecture).map((threat) => threat.priority);
+    expect(priorities).toContain("critical");
+  });
+
+  it("gives a critical finding the critical feasibility metrics, all five of them", () => {
+    for (const threat of generateThreatsFromArchitecture(safetyCriticalArchitecture())) {
+      if (threat.priority !== "critical") continue;
+      expect(threat.feasibility).toEqual({
+        elapsedTime: GENERATED_FEASIBILITY.critical,
+        specialistExpertise: GENERATED_FEASIBILITY.critical,
+        knowledge: GENERATED_FEASIBILITY.critical,
+        windowOfOpportunity: GENERATED_FEASIBILITY.critical,
+        equipment: GENERATED_FEASIBILITY.critical,
+      });
+    }
+  });
+
+  // The end-to-end check. A critical finding on a safety-critical target has to come out of the
+  // risk matrix as an unacceptable risk that demands a treatment decision. Before the feasibility
+  // correction it aggregated to AF 1, which puts it in RISK_MATRIX's first row -- risk 2 at
+  // impact 5, acceptable, off the treatment table entirely.
+  it("carries through to an unacceptable risk against a severe damage scenario", () => {
+    const critical = generateThreatsFromArchitecture(safetyCriticalArchitecture())
+      .find((threat) => threat.priority === "critical");
+    expect(critical).toBeDefined();
+
+    expect(attackFeasibility(critical!.feasibility, "max")).toBe(5);
+    expect(attackFeasibility(critical!.feasibility, "average")).toBe(5);
+
+    // What Architecture.tsx's `toThreat` does: the generated feasibility becomes the attack path's.
+    const asset = makeAsset({
+      damageScenarios: [makeDamage({ impact: IMPACT(4) })], // impactValue 5
+      threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: critical!.feasibility })] })],
+    });
+    const risk = threatRisk(asset, asset.threatScenarios[0]);
+    expect(risk).toBe(5);
+    expect(isRiskAcceptable(risk)).toBe(false);
+  });
+
+  it("ranks the critical finding above the low one on the very same flow", () => {
+    const threats = generateThreatsFromArchitecture(safetyCriticalArchitecture());
+    const riskOf = (priority: TmtPriority) => {
+      const threat = threats.find((entry) => entry.priority === priority);
+      expect(threat).toBeDefined();
+      const asset = makeAsset({
+        damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+        threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: threat!.feasibility })] })],
+      });
+      return threatRisk(asset, asset.threatScenarios[0]);
+    };
+    expect(riskOf("critical")).toBe(5);
+    expect(riskOf("high")).toBe(4);
+    expect(riskOf("low")).toBe(3);
   });
 });
 
