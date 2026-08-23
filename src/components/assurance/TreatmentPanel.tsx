@@ -168,7 +168,13 @@ function TreatmentEditor({ entry }: { entry: TreatmentEntry }) {
   const [residualImpact, setResidualImpact] = useState<ImpactRating | undefined>(existing?.residualImpact);
 
   const linkedDamage = path.damageScenarioId ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId) : undefined;
-  const af = attackFeasibility(path.feasibility, app.feasibilityMethod);
+  // "max", not app.feasibilityMethod: this number is printed on the same line as `risk`,
+  // which comes from `attackPathRisk` — and `attackPathRisk` hardcodes "max" (engine.ts).
+  // With the Settings method on `average` the panel contradicted itself, rendering e.g.
+  // "Attack feasibility: 3 · risk 5" with the raw metrics grid showing a 5 directly below.
+  // Whether the max | average setting should drive risk at all is a separate open
+  // question; this only keeps the panel consistent with the risk it displays.
+  const af = attackFeasibility(path.feasibility, "max");
   const complete = treatmentComplete(path);
   const canSave = rationale.trim().length > 0;
 
