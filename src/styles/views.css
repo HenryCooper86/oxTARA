@@ -679,6 +679,9 @@
 .treatment-residual-block { margin-top: 12px; padding: 10px; background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
 .treatment-residual-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .treatment-residual-head b { font-size: var(--text-2xs-size); }
+/* Scale-direction cue for the residual feasibility grid — these five numbers ascend in
+   feasibility, not in attacker effort. Same wording as the attack-path modal's own label. */
+.treatment-scale-hint { display: block; margin-top: 5px; color: var(--text-tertiary); font-size: var(--text-2xs-size); line-height: 1.4; }
 .treatment-residual-block .feas-grid, .treatment-residual-block .grid-2 { margin-top: 9px; }
 .treatment-editor-actions { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px; padding: 13px 18px 0; }
 

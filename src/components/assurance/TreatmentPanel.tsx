@@ -273,6 +273,12 @@ function TreatmentEditor({ entry }: { entry: TreatmentEntry }) {
               ? <Button variant="ghost" size="sm" onClick={() => setResidualFeasibility(undefined)}>Clear</Button>
               : <Button variant="ghost" size="sm" onClick={() => setResidualFeasibility({ ...path.feasibility })}>Rate residual feasibility</Button>}
           </div>
+          {/* The scale direction, worded as in AssetEditor's attack-path modal. These five
+              numbers ascend in feasibility, not in attacker effort, and the cells' own
+              tooltips ("Time the attacker needs", "Skill level required") read as effort —
+              so the second place an engineer types them needs the same cue as the first.
+              This grid feeds residual risk in the signed report. */}
+          <small className="treatment-scale-hint">1 = very low — hard to execute … 5 = very high — easy to execute</small>
           {residualFeasibility && <FeasGrid m={residualFeasibility} editable onChange={setResidualFeasibility} />}
         </div>
 

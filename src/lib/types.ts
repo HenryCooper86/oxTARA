@@ -85,12 +85,25 @@ export interface Architecture {
 
 export type ThreatStatus = "notStarted" | "needsInvestigation" | "notApplicable" | "mitigated";
 
+/**
+ * The five ISO/SAE 21434 attack-feasibility metrics, each rated 1..5.
+ *
+ * The scale ascends in FEASIBILITY, not in attacker effort: 1 = very low feasibility (the
+ * attack is hard to execute), 5 = very high feasibility (it is easy to execute). A higher
+ * number is therefore a higher risk — `RISK_MATRIX`'s rows ascend in feasibility and row 5
+ * is its highest-risk row, and `FEAS_LEVEL_LABELS[5]` is "very high" (both engine.ts).
+ *
+ * Do not read the metric hints in `FEAS_METRIC_LABELS` ("Time the attacker needs", "Skill
+ * level required") as an effort scale: they say what each metric is about, not which end
+ * of it is worse. Every editor that takes these five numbers must state the direction —
+ * AssetEditor's attack-path modal and TreatmentPanel's residual grid both do.
+ */
 export interface FeasibilityMetrics {
-  elapsedTime: number; // 1..5  (very low .. very high attacker effort required)
-  specialistExpertise: number;
-  knowledge: number;
-  windowOfOpportunity: number;
-  equipment: number;
+  elapsedTime: number; // 1..5
+  specialistExpertise: number; // 1..5
+  knowledge: number; // 1..5
+  windowOfOpportunity: number; // 1..5
+  equipment: number; // 1..5
 }
 
 export interface ImpactRating {
