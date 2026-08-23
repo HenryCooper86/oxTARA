@@ -1,6 +1,6 @@
 // TARA Builder: item tree + detail editor + AI assistant
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { resolveTaraSelectionOnEffect, useApp } from "../lib/store";
+import { resolveAssetRecordSelection, resolveTaraSelectionOnEffect, useApp, type AssetRecordSelection } from "../lib/store";
 import { newItem, projectReadiness, summarizeProject } from "../lib/engine";
 import { ItemEditor } from "../components/builder/ItemEditor";
 import { AssetEditor } from "../components/builder/AssetEditor";
@@ -14,7 +14,22 @@ export function TARAView() {
   const project = app.current;
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
-  const [selectedThreatId, setSelectedThreatId] = useState<string | null>(null);
+  // Phase 4 Task 12: the record-level counterpart to selectedItemId/
+  // selectedAssetId above -- which single damage scenario, threat scenario,
+  // attack path or mitigation (the four kinds AssetEditor.tsx renders, none
+  // of which had a selection concept before this) a search result named.
+  // Replaces the old `selectedThreatId`, which was dead code with a live
+  // reader: it was declared, reset to null in every handler below, and
+  // never once set to anything else -- only ever read to build the
+  // Assistant's ctx.threatId/threatTitle/stride a few lines down, which were
+  // therefore always undefined. This is real: set from an actual search
+  // selection (resolveAssetRecordSelection, store.tsx) inside the effect
+  // below, passed straight down to AssetEditor.tsx as `assetRecordSelection`
+  // for it to highlight, and also the source `selectedThreatId` (below,
+  // derived, not re-declared) reads for the Assistant -- so the Assistant's
+  // threat context is now honest (sometimes populated, from a real search
+  // selection) rather than permanently absent.
+  const [assetRecordSelection, setAssetRecordSelection] = useState<AssetRecordSelection | null>(null);
   const [showNewItem, setShowNewItem] = useState(false);
   const [itemName, setItemName] = useState("");
   const [itemDesc, setItemDesc] = useState("");
@@ -59,6 +74,21 @@ export function TARAView() {
   // about the project changed, this firing is just pendingSelection's own
   // clearing echo -- do nothing". See store.test.ts for that decision
   // covered directly with no DOM.
+  //
+  // Phase 4 Task 12 adds one more write to the same `if (resolved)` branch:
+  // `setAssetRecordSelection(resolveAssetRecordSelection(pending))`. It has
+  // to live inside that same guard, not run unconditionally every firing,
+  // for exactly the reason `setSelectedThreatId(null)` used to run
+  // unconditionally there and that was fine -- except it isn't fine here.
+  // The echo firing (pending back to null, projectChanged false) leaves
+  // `resolved` null, so this branch -- and the write inside it -- is
+  // skipped entirely, which is what lets the record selection this task's
+  // effect just applied survive the echo instead of being clobbered back to
+  // null a moment later. `resolveAssetRecordSelection` on a null/irrelevant
+  // `pending` already returns null on its own, so the *other* case this
+  // branch covers -- a genuine project switch with nothing pending -- still
+  // correctly drops any lingering record highlight from the project that
+  // was just left, via the exact same call.
   const projectKeyRef = useRef<string | null>(null);
   useEffect(() => {
     const projectKey = project ? `${project.id}|${project.items[0]?.id ?? ""}` : null;
@@ -70,7 +100,7 @@ export function TARAView() {
     if (resolved) {
       setSelectedItemId(resolved.itemId);
       setSelectedAssetId(resolved.assetId);
-      setSelectedThreatId(null);
+      setAssetRecordSelection(resolveAssetRecordSelection(pending));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project?.id, project?.items[0]?.id, app.pendingSelection]);
@@ -89,15 +119,23 @@ export function TARAView() {
     setShowNewItem(false);
     setSelectedItemId(it.id);
     setSelectedAssetId(null);
-    setSelectedThreatId(null);
+    setAssetRecordSelection(null);
     app.toast("Item added", "success");
   };
 
   const selectAsset = (assetId: string) => {
     setSelectedAssetId(assetId);
-    setSelectedThreatId(null);
+    setAssetRecordSelection(null);
   };
 
+  // The threat context the Assistant gets: derived from assetRecordSelection,
+  // not a separately-tracked id -- see that state's own doc above for why a
+  // second, independent "which threat" variable is exactly the ambiguity
+  // this task exists to remove. Present for a "threat" selection (its own
+  // id) and for "attackPath"/"mitigation" (their parent threatId); absent
+  // for "damage" (never nested under a threat) and whenever nothing has
+  // been search-selected in this asset yet.
+  const selectedThreatId = assetRecordSelection?.threatId ?? null;
   const ctx: AssistantContext = {
     itemId: selectedItemId ?? undefined,
     itemName: selectedItem?.name,
@@ -126,7 +164,7 @@ export function TARAView() {
             <div key={it.id}>
               <button
                 className={`tree-item ${selectedItemId === it.id && !selectedAssetId ? "active" : ""}`}
-                onClick={() => { setSelectedItemId(it.id); setSelectedAssetId(null); setSelectedThreatId(null); }}
+                onClick={() => { setSelectedItemId(it.id); setSelectedAssetId(null); setAssetRecordSelection(null); }}
               >
                 <IconCar size={15} />
                 <span className="tree-item-label truncate">{it.name}</span>
@@ -172,7 +210,7 @@ export function TARAView() {
             action={<div className="row row-wrap justify-center"><Button variant="primary" icon={<IconPlus size={15} />} onClick={() => setShowNewItem(true)}>Add first item</Button><Button variant="subtle" icon={<IconLibrary size={15} />} onClick={() => app.setView("library")}>Browse templates</Button></div>}
           />
         ) : selectedAsset ? (
-          <AssetEditor itemId={selectedItem.id} asset={selectedAsset} />
+          <AssetEditor itemId={selectedItem.id} asset={selectedAsset} assetRecordSelection={assetRecordSelection} />
         ) : (
           <ItemEditor item={selectedItem} onSelectAsset={selectAsset} />
         )}

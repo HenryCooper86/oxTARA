@@ -6,6 +6,7 @@ import {
   createProjectMutators,
   mergeAppearance,
   mutateProjectVia,
+  resolveAssetRecordSelection,
   resolveTaraSelectionOnEffect,
   runScheduledSave,
   type Focusable,
@@ -856,6 +857,50 @@ describe("resolveTaraSelectionOnEffect", () => {
   // it) would immediately clobber that selection back to the first item.
   it("no pending hit and projectChanged=false is a true no-op, not a reset", () => {
     expect(resolveTaraSelectionOnEffect(null, false, "item-9")).toBeNull();
+  });
+});
+
+// resolveAssetRecordSelection is the sibling decision TARAView.tsx's same
+// effect uses to capture the record-level slice of an already-consumed
+// pending hit for AssetEditor.tsx (Phase 4 Task 12 -- damage/threat/
+// attackPath/mitigation had no selection concept anywhere in the app
+// before this). See store.tsx's own doc on the function for why this can't
+// just be AssetEditor calling consumePendingSelection itself.
+describe("resolveAssetRecordSelection", () => {
+  it("a damage hit carries its own id through with no threatId", () => {
+    // Damage scenarios aren't nested under a threat -- collectSearchHits
+    // never sets threatId on a "damage" kind hit, and this must not
+    // fabricate one.
+    const theHit = hit({ kind: "damage", id: "dmg-1", assetId: "asset-1" });
+    expect(resolveAssetRecordSelection(theHit)).toEqual({ kind: "damage", id: "dmg-1", threatId: undefined });
+  });
+
+  it("a threat hit carries its own id as both id and threatId", () => {
+    const theHit = hit({ kind: "threat", id: "thr-1", assetId: "asset-1", threatId: "thr-1" });
+    expect(resolveAssetRecordSelection(theHit)).toEqual({ kind: "threat", id: "thr-1", threatId: "thr-1" });
+  });
+
+  it("an attackPath hit carries its own id plus its parent threatId", () => {
+    const theHit = hit({ kind: "attackPath", id: "atk-1", assetId: "asset-1", threatId: "thr-1" });
+    expect(resolveAssetRecordSelection(theHit)).toEqual({ kind: "attackPath", id: "atk-1", threatId: "thr-1" });
+  });
+
+  it("a mitigation hit carries its synthetic id plus its parent threatId", () => {
+    const theHit = hit({ kind: "mitigation", id: "thr-1::mitigation-0", assetId: "asset-1", threatId: "thr-1" });
+    expect(resolveAssetRecordSelection(theHit)).toEqual({ kind: "mitigation", id: "thr-1::mitigation-0", threatId: "thr-1" });
+  });
+
+  it("no pending hit resolves to null", () => {
+    expect(resolveAssetRecordSelection(null)).toBeNull();
+  });
+
+  it("an item or asset hit resolves to null -- those are the tree's own selection, not AssetEditor's", () => {
+    expect(resolveAssetRecordSelection(hit({ kind: "item", id: "item-1" }))).toBeNull();
+    expect(resolveAssetRecordSelection(hit({ kind: "asset", id: "asset-1" }))).toBeNull();
+  });
+
+  it("a kind from an unrelated view resolves to null", () => {
+    expect(resolveAssetRecordSelection(hit({ kind: "goal", id: "goal-1", view: "assurance" }))).toBeNull();
   });
 });
 

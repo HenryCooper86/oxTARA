@@ -1,6 +1,6 @@
 // Asset detail editor: damage scenarios, threat scenarios, attack paths, mitigations, risk
-import React, { useState } from "react";
-import { useApp } from "../../lib/store";
+import React, { useEffect, useState } from "react";
+import { useApp, type AssetRecordKind, type AssetRecordSelection } from "../../lib/store";
 import {
   FEAS_METRIC_LABELS, HARA_LEVEL_LABELS, IMPACT_CATEGORY_LABELS, RISK_LABELS, THREAT_STATUS_LABELS, attackFeasibility,
   attackPathRisk, assetMaxImpact, asilOf, damageAsil, impactValue, isSafetyRelevant, newAttackPath, newDamage, newThreat,
@@ -200,9 +200,76 @@ function PathModal({ open, onClose, initial, damageOptions, onSave }: {
   );
 }
 
+// ---------------- record selection (Phase 4 Task 12) ----------------
+//
+// Damage scenarios, threat scenarios, attack paths and mitigations had no
+// selection concept anywhere in the app before this -- a search result for
+// one of these four kinds landed on the right asset (TARAView.tsx) but left
+// the user to re-scan a list that, in a real TARA, is the largest by an
+// order of magnitude. `assetRecordSelection` (a prop, threaded down from
+// TARAView.tsx's own `recordSelection` state -- see store.tsx's
+// `resolveAssetRecordSelection` for why TARAView has to be the one holding
+// it) is that selection: which single record among the four kinds a search
+// result named, so this component can highlight its row and make sure it's
+// actually visible.
+//
+// The four functions below are every *decision* the resulting effect makes,
+// extracted so they're directly unit-testable with no DOM (AssetEditor.test.tsx)
+// the same way store.tsx's resolve*/assuranceTabFor* pair are -- the effect
+// itself (expanding a Set, calling scrollIntoView) stays untestable under
+// this repo's node-environment vitest config, same as every other Tier-1
+// consuming effect this phase added (see store.tsx's own doc and the task
+// reports on Task 11/its follow-up).
+
+/** The DOM id a record's row renders with -- shared between the JSX below
+ *  (so the row actually has this id) and the scroll-into-view effect (so it
+ *  targets the same string), rather than two independently-typed template
+ *  literals that could silently drift apart. */
+export function recordDomId(kind: AssetRecordKind, id: string): string {
+  return `asset-record-${kind}-${id}`;
+}
+
+/** Whether the row for `kind`+`id` is the one `selection` names -- the
+ *  single source of truth every row's `className` and `id` below reads,
+ *  so "is this row selected" is asserted once as a pure boolean, not
+ *  re-derived inline at each of the four render sites where a typo (wrong
+ *  field, wrong kind literal) could silently make one of them permanently
+ *  false or permanently true. */
+export function isRecordSelected(selection: AssetRecordSelection | null, kind: AssetRecordKind, id: string): boolean {
+  return selection?.kind === kind && selection.id === id;
+}
+
+/** Appends the selected-state modifier class -- and only that, so a
+ *  selected row differs from its own unselected state by exactly one
+ *  class, never a whole separate class string that could drift from the
+ *  base rules in views.css. */
+export function recordRowClass(base: string, selected: boolean): string {
+  return selected ? `${base} is-selected` : base;
+}
+
+/**
+ * Which threat scenario (if any) must be in `expandedThreats` for
+ * `selection`'s own content to actually be visible. A highlight inside a
+ * collapsed section is invisible -- the same "mechanism works, user sees
+ * nothing" failure this phase has hit three times before (per this task's
+ * brief) -- so an attack path or mitigation's *parent* threat must expand
+ * (its rows only render at all when `expanded`, per the JSX below), and a
+ * threat scenario itself must expand (its own head row is visible either
+ * way, but arriving on a threat search result should show what was
+ * searched for -- the threat's own description/status/mitigations -- not
+ * just its collapsed head). A damage scenario is never nested under a
+ * threat, so it never needs one expanded.
+ */
+export function threatIdToExpandFor(selection: AssetRecordSelection | null): string | null {
+  if (!selection) return null;
+  if (selection.kind === "threat") return selection.id;
+  if (selection.kind === "attackPath" || selection.kind === "mitigation") return selection.threatId ?? null;
+  return null;
+}
+
 // ---------------- main ----------------
 
-export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset }) {
+export function AssetEditor({ itemId, asset, assetRecordSelection = null }: { itemId: string; asset: Asset; assetRecordSelection?: AssetRecordSelection | null }) {
   const app = useApp();
   const [open, setOpen] = useState<string | null>(null); // null | "damage" | "threat" | "path"
   const [editingDamage, setEditingDamage] = useState<DamageScenario | null>(null);
@@ -211,6 +278,36 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
   const [expandedThreats, setExpandedThreats] = useState<Set<string>>(new Set());
   const [mitigationDraft, setMitigationDraft] = useState<string>("");
   const [mitigationThreatId, setMitigationThreatId] = useState<string | null>(null);
+
+  // `assetRecordSelection` only changes reference when TARAView.tsx's own
+  // effect actually applies a fresh, genuine record hit (never on that
+  // effect's own pendingSelection-clearing echo -- see store.tsx's
+  // resolveAssetRecordSelection doc) -- so unlike every Tier-1 view's own
+  // pendingSelection-keyed effect, this one needs no echo guard of its own:
+  // the value handed down here is already echo-free by the time it gets
+  // here. Runs on every mount (a fresh navigation into this exact asset)
+  // and every time the prop changes while mounted (reselecting within the
+  // asset that's already open), which is the same "arrives cold or arrives
+  // while already here" pair Task 11's own consuming effects cover.
+  useEffect(() => {
+    if (!assetRecordSelection) return;
+    const expandId = threatIdToExpandFor(assetRecordSelection);
+    if (expandId) {
+      setExpandedThreats((prev) => (prev.has(expandId) ? prev : new Set(prev).add(expandId)));
+    }
+    if (typeof document === "undefined" || typeof requestAnimationFrame === "undefined") return;
+    // Deferred one frame: if `expandId` just flipped `expandedThreats`, the
+    // attack-path/mitigation row this targets doesn't exist in the DOM yet
+    // in this same synchronous tick (React hasn't committed that state
+    // update) -- querying for it now would silently find nothing, same
+    // class of failure `threatIdToExpandFor` exists to prevent in the first
+    // place, just one layer lower (DOM instead of Set membership).
+    const targetId = recordDomId(assetRecordSelection.kind, assetRecordSelection.id);
+    const raf = requestAnimationFrame(() => {
+      document.getElementById(targetId)?.scrollIntoView({ block: "center" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [assetRecordSelection]);
 
   const mutate = (fn: (a: Asset) => void, label: string) => {
     app.mutateProject((p) => {
@@ -296,7 +393,7 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
           <div className="muted small mb-10">No damage scenarios yet — describe the harm if this asset is compromised.</div>
         )}
         {asset.damageScenarios.map((d) => (
-          <div key={d.id} className="path-row">
+          <div key={d.id} id={recordDomId("damage", d.id)} className={recordRowClass("path-row", isRecordSelected(assetRecordSelection, "damage", d.id))}>
             <div className="col flex-1 gap-4">
               <div className="row row-wrap gap-8">
                 <b className="fs-sm">{d.title}</b>
@@ -331,7 +428,7 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
         const tAsil = threatAsil(asset, t);
         const expanded = expandedThreats.has(t.id);
         return (
-          <div className="threat-card" key={t.id}>
+          <div className={recordRowClass("threat-card", isRecordSelected(assetRecordSelection, "threat", t.id))} id={recordDomId("threat", t.id)} key={t.id}>
             <div className="threat-card-head" onClick={() => toggleThreat(t.id)}>
               {expanded ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
               <div className="threat-body-flex">
@@ -386,7 +483,7 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
                   const af = attackFeasibility(ap.feasibility, app.feasibilityMethod);
                   const rv = attackPathRisk(asset, ap);
                   return (
-                    <div key={ap.id} className="path-row">
+                    <div key={ap.id} id={recordDomId("attackPath", ap.id)} className={recordRowClass("path-row", isRecordSelected(assetRecordSelection, "attackPath", ap.id))}>
                       <div className="col flex-1 gap-4">
                         <div className="row row-wrap gap-8">
                           <b className="fs-sm">{ap.title}</b>
@@ -414,14 +511,22 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
                 <div className="section-title section-title-sub">Mitigations</div>
                 {t.mitigations.length === 0 && <div className="muted small mb-6">None yet.</div>}
                 <ul className="mitigation-list">
-                  {t.mitigations.map((m, i) => (
-                    <li key={i} className="fs-sm">
-                      {m}
-                      <button className="icon-btn mitigation-remove-btn" title="Remove" aria-label={`Remove mitigation: ${m}`} onClick={() => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.mitigations = th.mitigations.filter((_, j) => j !== i); }, "Remove mitigation")}>
-                        <IconTrash size={12} />
-                      </button>
-                    </li>
-                  ))}
+                  {t.mitigations.map((m, i) => {
+                    // Mirrors search.ts's collectSearchHits exactly -- a mitigation
+                    // has no id of its own (a plain string on ThreatScenario.mitigations),
+                    // so this synthetic key (parent threat id + fixed array position) is
+                    // what a mitigation SearchHit's own `id` carries, and the only way
+                    // to match one back to the exact row it named.
+                    const mitigationId = `${t.id}::mitigation-${i}`;
+                    return (
+                      <li key={i} id={recordDomId("mitigation", mitigationId)} className={recordRowClass("mitigation-item fs-sm", isRecordSelected(assetRecordSelection, "mitigation", mitigationId))}>
+                        {m}
+                        <button className="icon-btn mitigation-remove-btn" title="Remove" aria-label={`Remove mitigation: ${m}`} onClick={() => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.mitigations = th.mitigations.filter((_, j) => j !== i); }, "Remove mitigation")}>
+                          <IconTrash size={12} />
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
                 {mitigationThreatId === t.id ? (
                   <div className="row">

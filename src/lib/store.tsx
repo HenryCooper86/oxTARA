@@ -528,6 +528,59 @@ export function resolveTaraSelectionOnEffect(
 }
 
 /**
+ * The four record kinds that render as rows *inside* `AssetEditor` --
+ * damage scenarios, threat scenarios, attack paths and mitigations -- had
+ * no selection concept anywhere in the app before this (Phase 4 Task 12).
+ * `AssetRecordSelection` is the trimmed shape `AssetEditor.tsx` actually
+ * needs to highlight the right row and auto-expand its parent threat: the
+ * record's own `kind`+`id` (matched 1:1 against a `SearchHit`, whose `id`
+ * for a mitigation is search.ts's synthetic `${threatId}::mitigation-N`,
+ * not a real record id -- mitigations are plain strings, not their own
+ * record) plus `threatId`, the ancestor a collapsed attack path or
+ * mitigation lives under (absent for `damage`, which isn't nested under a
+ * threat; present and equal to the record's own `id` for `threat` itself,
+ * per `collectSearchHits`).
+ */
+export type AssetRecordKind = "damage" | "threat" | "attackPath" | "mitigation";
+export interface AssetRecordSelection {
+  kind: AssetRecordKind;
+  id: string;
+  threatId?: string;
+}
+
+/**
+ * TARAView.tsx's combined effect (`resolveTaraSelectionOnEffect`, above)
+ * already reads and clears `pendingSelection` for its own itemId/assetId
+ * routing -- by the time `AssetEditor` mounts (a render *after* that
+ * effect ran), the store's `pendingSelection` field is already back to
+ * `null`, so `AssetEditor` cannot independently consume it the way
+ * `GoalsPanel`/`ClaimsPanel` consume `Assurance.tsx`'s (which only ever
+ * peeks, never clears -- see `assuranceTabForPendingSelection` below).
+ * TARAView.tsx therefore captures the record-relevant slice of the
+ * *already-consumed* `pending` value into its own local state
+ * (`recordSelection`) inside the same effect, and passes it straight down
+ * as a prop -- this is the pure decision behind that capture, called with
+ * the exact same `pending` `resolveTaraSelectionOnEffect` was just called
+ * with. Returns `null` both for "nothing pending" and for every kind this
+ * tier doesn't apply to (item/asset -- already handled by the tree's own
+ * highlight -- and every kind from a different view entirely), so a
+ * caller can pass its result straight to `setRecordSelection` without a
+ * separate guard.
+ */
+export function resolveAssetRecordSelection(pending: SearchHit | null): AssetRecordSelection | null {
+  if (!pending) return null;
+  switch (pending.kind) {
+    case "damage":
+    case "threat":
+    case "attackPath":
+    case "mitigation":
+      return { kind: pending.kind, id: pending.id, threatId: pending.threatId };
+    default:
+      return null;
+  }
+}
+
+/**
  * Assurance.tsx's tab-selection decision for a pending search hit, shared
  * between two call sites: the lazy `useState` initializer (so the right
  * panel -- GoalsPanel or ClaimsPanel -- mounts on Assurance's very first
