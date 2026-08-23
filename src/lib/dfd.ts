@@ -296,6 +296,14 @@ function clauseMatches(clause: FlowRuleClause, flow: DataFlow, source: ArchEleme
  *     created with status "needsInvestigation". Varying the five metrics would dress the guess
  *     up as knowledge the generator does not have.
  *
+ * `informational: 1` is the one entry that needs a caveat. `RISK_MATRIX`'s first row is
+ * [1, 1, 1, 2, 2] -- every cell acceptable -- so a finding rated 1 can never require a treatment
+ * decision, not even against a damage scenario at impact 5. That is the right behaviour for a
+ * priority meaning "this is a note, not a risk", and no rule in AUTOMOTIVE_RULE_PACK declares it,
+ * so nothing reaches it today. It is kept at 1 rather than bumped to 2, which would collide with
+ * `low` and force the strictly-decreasing invariant to be relaxed. If a rule ever starts emitting
+ * `informational`, dfd.test.ts fails and that decision has to be revisited deliberately.
+ *
  * dfd.test.ts holds a literal duplicate of this table, so a change here cannot pass silently.
  */
 export const GENERATED_FEASIBILITY: Record<TmtPriority, number> = {

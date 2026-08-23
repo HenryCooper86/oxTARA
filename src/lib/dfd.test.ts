@@ -3,7 +3,7 @@ import {
   AUTOMOTIVE_RULE_PACK, elementKindFor, flowSecurityCoverage, GENERATED_FEASIBILITY,
   generateThreatsFromArchitecture, protocolClasses, validateArchitecture,
 } from "./dfd";
-import { attackFeasibility, isRiskAcceptable, threatRisk } from "./engine";
+import { attackFeasibility, isRiskAcceptable, riskValue, threatRisk } from "./engine";
 import { evidenceFingerprint } from "./evidence";
 import { IMPACT, makeAsset, makeAttackPath, makeDamage, makeThreat } from "./__fixtures__/project";
 import type { TmtPriority } from "./dfd";
@@ -63,6 +63,21 @@ function priorityHistogram(threats: { priority: TmtPriority }[]): Record<string,
   for (const threat of threats) counts[threat.priority] = (counts[threat.priority] ?? 0) + 1;
   return counts;
 }
+
+/**
+ * The priorities AUTOMOTIVE_RULE_PACK can actually emit. `informational` is absent -- no rule
+ * declares it -- and the tests below pin that rather than iterating it vacuously.
+ */
+const REACHABLE: TmtPriority[] = ["critical", "high", "medium", "low"];
+
+/** Both fixtures together: crossBoundary gives high/medium/low, safetyCritical adds critical. */
+const allGenerated = () => [
+  ...generateThreatsFromArchitecture(crossBoundaryArchitecture()),
+  ...generateThreatsFromArchitecture(safetyCriticalArchitecture()),
+];
+
+const declaredPriorities = () =>
+  AUTOMOTIVE_RULE_PACK.rules.flatMap((rule) => [rule.priority.default, rule.priority.safetyCritical]);
 
 describe("generateThreatsFromArchitecture", () => {
   it("returns nothing for an empty architecture", () => {
@@ -267,14 +282,6 @@ describe("generated feasibility survives the aggregation method", () => {
   // ran, and the case passed green asserting nothing. Iterate the priorities that are actually
   // reachable, assert the filtered set is non-empty inside every case, and pin reachability
   // separately so a priority that stops being produced fails loudly instead of going quiet.
-  const REACHABLE: TmtPriority[] = ["critical", "high", "medium", "low"];
-
-  /** Both fixtures together: crossBoundary gives high/medium/low, safetyCritical adds critical. */
-  const allGenerated = () => [
-    ...generateThreatsFromArchitecture(crossBoundaryArchitecture()),
-    ...generateThreatsFromArchitecture(safetyCriticalArchitecture()),
-  ];
-
   it("reaches exactly the priorities the cases below iterate", () => {
     const produced = [...new Set(allGenerated().map((threat) => threat.priority))].sort();
     expect(produced).toEqual([...REACHABLE].sort());
@@ -284,8 +291,7 @@ describe("generated feasibility survives the aggregation method", () => {
   // iterated above without going vacuous again. Pin that fact here: if a rule ever starts
   // emitting it, this fails and REACHABLE has to grow to match.
   it("emits no informational finding, because no rule declares that priority", () => {
-    const declared = AUTOMOTIVE_RULE_PACK.rules.flatMap((rule) => [rule.priority.default, rule.priority.safetyCritical]);
-    expect(declared).not.toContain("informational");
+    expect(declaredPriorities()).not.toContain("informational");
     expect(allGenerated().map((threat) => threat.priority)).not.toContain("informational");
   });
 
@@ -308,6 +314,43 @@ describe("generated feasibility survives the aggregation method", () => {
           .toBe(GENERATED_FEASIBILITY[threat.priority]);
       }
     }
+  });
+});
+
+describe("every emittable priority can still demand a treatment decision", () => {
+  // RISK_MATRIX's first row is [1, 1, 1, 2, 2] -- every cell <= 2, so isRiskAcceptable is true at
+  // every impact. A priority mapped to feasibility 1 therefore produces a finding that can never
+  // require a treatment decision, not even against a damage scenario at impact 5. That is fine
+  // for a priority that means "this is a note, not a risk"; it is a silent blind spot for any
+  // priority a rule actually emits.
+  //
+  // The matrix itself is locked by characterization tests and is correct: a genuinely infeasible
+  // attack against a severe impact IS a low risk. So the guard belongs here, on the mapping.
+  const IMPACTS = [1, 2, 3, 4, 5];
+  const alwaysAcceptable = (feasibility: number) =>
+    IMPACTS.every((impact) => isRiskAcceptable(riskValue(feasibility, impact)));
+
+  it.each(REACHABLE)("lets a %s finding reach an unacceptable risk at some impact", (priority) => {
+    expect(alwaysAcceptable(GENERATED_FEASIBILITY[priority])).toBe(false);
+  });
+
+  // `informational` is the one mapping that lands in the all-acceptable row, and the decision was
+  // to keep it at 1 rather than bump it to 2 or drop the key:
+  //   - Dropping it is not free. TmtPriority includes "informational" and GENERATED_FEASIBILITY is
+  //     a Record over it, so removing the key means feasibilityFor returns undefined and writes
+  //     NaN into all five metrics -- a worse failure than an over-permissive one.
+  //   - Bumping it to 2 collides with `low`. The two priorities would become indistinguishable in
+  //     the generated rating, and the "strictly decreasing" invariant above -- a deliberate guard
+  //     against the inversion this file exists to catch -- would have to be relaxed to
+  //     non-increasing. That is a real property traded away for an unreachable case.
+  //   - Keeping 1 is also just correct on its own terms: a priority that means "informational"
+  //     SHOULD map to very low feasibility, and very low feasibility SHOULD be acceptable at
+  //     every impact. The problem was never the value, it was that nothing said so.
+  // So: pin it, and pin that it stays unreachable. If a rule ever declares `informational`, this
+  // test and the reachability pin above both fail, and whoever adds that rule has to decide.
+  it("keeps informational -- the one all-acceptable mapping -- out of the rule pack", () => {
+    expect(alwaysAcceptable(GENERATED_FEASIBILITY.informational)).toBe(true);
+    expect(declaredPriorities()).not.toContain("informational");
   });
 });
 
