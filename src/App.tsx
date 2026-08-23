@@ -55,8 +55,16 @@ export default function App() {
           stack is global chrome, reachable from every view (and from no
           project being open at all), not scoped to whichever view is
           currently routed. OverlayHost itself renders nothing while no
-          overlay is open, so this costs nothing until something opens one. */}
-      <OverlayHost />
+          overlay is open, so this costs nothing until something opens one.
+          The ErrorBoundary wrap below is a separate deliberate decision from
+          the mount position, not a consequence of it: every *routed* view
+          already gets its own boundary (see Router below), but this sibling
+          sits outside that tree entirely, so without its own boundary a
+          throw inside baseCommands or CommandPalette would white-screen the
+          whole app instead of just losing the overlay. */}
+      <ErrorBoundary fallbackLabel="Command palette">
+        <OverlayHost />
+      </ErrorBoundary>
     </AppProvider>
   );
 }

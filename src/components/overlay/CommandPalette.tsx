@@ -20,10 +20,10 @@ import { fuzzyRank } from "../../lib/fuzzy";
 import { IconSearch } from "../icons";
 
 const LISTBOX_ID = "command-palette-listbox";
-const optionId = (command: Command) => `command-palette-option-${command.id}`;
+export const optionId = (command: Command) => `command-palette-option-${command.id}`;
 const isDisabled = (command: Command) => command.enabled ? !command.enabled() : false;
 
-interface Group { name: string; commands: Command[] }
+export interface Group { name: string; commands: Command[] }
 
 /** Buckets `ranked` by `group`, preserving both fuzzyRank's best-first order
  *  and each command's original position within its group. A group's position
@@ -46,11 +46,60 @@ function groupRanked(ranked: Command[]): Group[] {
   return groups;
 }
 
+/** The palette's full query -> visible-groups pipeline, in one place so it
+ *  can be pinned by a direct test: filter+rank by `query` via `fuzzyRank`,
+ *  then bucket the survivors by group via `groupRanked`. A query that
+ *  matches nothing in a group must make that group (and its options)
+ *  disappear from the result entirely, not just fail to reorder it --
+ *  mutation testing found a version of this composition that silently
+ *  ignored `query` and returned every command, ranked or not. */
+export function rankedGroups(query: string, commands: Command[]): Group[] {
+  return groupRanked(fuzzyRank(query, commands, (c) => c.label));
+}
+
+/** Steps `activeId` by `delta` within `navigable` (already filtered to
+ *  enabled commands), wrapping around both ends. Returns null when
+ *  `navigable` is empty. Pulled out of the `moveActive` closure so the
+ *  wraparound arithmetic -- `(currentIndex + delta + navigable.length) %
+ *  navigable.length` -- is directly testable; mutation testing found that
+ *  dropping the `+ navigable.length` term (which keeps the left operand
+ *  non-negative before `%`) passed the whole suite unnoticed, since nothing
+ *  exercised `moveActive` itself (there's no DOM under vitest to dispatch a
+ *  real ArrowUp/ArrowDown against). */
+export function nextActiveId(navigable: Command[], activeId: string | null, delta: 1 | -1): string | null {
+  if (navigable.length === 0) return null;
+  const currentIndex = navigable.findIndex((c) => optionId(c) === activeId);
+  const nextIndex = (currentIndex + delta + navigable.length) % navigable.length;
+  return optionId(navigable[nextIndex]);
+}
+
+/** The command `activeId` currently points at, or undefined. Deliberately
+ *  searches only `navigable` (not the full, unfiltered group list) -- a
+ *  disabled command can never be "found" here even if something upstream
+ *  handed this function a stale id that happens to match one, which is what
+ *  keeps Enter from ever running a disabled command no matter how it's
+ *  reached. */
+export function activeCommand(navigable: Command[], activeId: string | null): Command | undefined {
+  return navigable.find((c) => optionId(c) === activeId);
+}
+
+/** Runs `command` and closes the palette, unless `command` is disabled --
+ *  the one guard standing between "the user pressed Enter or clicked" and
+ *  actually calling `command.run()`. Extracted so this guard is directly
+ *  testable: mutation testing found that deleting the `isDisabled` check
+ *  here specifically (as opposed to `isDisabled` itself, which rendering
+ *  tests already cover) passed the whole suite. */
+export function runIfEnabled(command: Command, onClose: () => void): void {
+  if (isDisabled(command)) return;
+  command.run();
+  onClose();
+}
+
 export function CommandPalette({ commands, onClose }: { commands: Command[]; onClose: () => void }) {
   const [query, setQuery] = useState("");
   const [rawActiveId, setRawActiveId] = useState<string | null>(null);
 
-  const groups = useMemo(() => groupRanked(fuzzyRank(query, commands, (c) => c.label)), [query, commands]);
+  const groups = useMemo(() => rankedGroups(query, commands), [query, commands]);
   const navigable = useMemo(
     () => groups.flatMap((group) => group.commands).filter((c) => !isDisabled(c)),
     [groups],
@@ -69,17 +118,11 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
     document.getElementById(activeId)?.scrollIntoView({ block: "nearest" });
   }, [activeId]);
 
-  const runCommand = (command: Command) => {
-    if (isDisabled(command)) return;
-    command.run();
-    onClose();
-  };
+  const runCommand = (command: Command) => runIfEnabled(command, onClose);
 
   const moveActive = (delta: 1 | -1) => {
-    if (navigable.length === 0) return;
-    const currentIndex = navigable.findIndex((c) => optionId(c) === activeId);
-    const nextIndex = (currentIndex + delta + navigable.length) % navigable.length;
-    setRawActiveId(optionId(navigable[nextIndex]));
+    const next = nextActiveId(navigable, activeId, delta);
+    if (next) setRawActiveId(next);
   };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -94,7 +137,7 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
       moveActive(-1);
     } else if (event.key === "Enter") {
       event.preventDefault();
-      const active = navigable.find((c) => optionId(c) === activeId);
+      const active = activeCommand(navigable, activeId);
       if (active) runCommand(active);
     }
   };
@@ -113,7 +156,15 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
           aria-activedescendant={activeId ?? undefined}
           placeholder="Type a command…"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            // Reset to the top result on every keystroke, the way every
+            // mainstream palette does -- without this, an option the user
+            // arrowed down to before typing more stays "active" even after
+            // it re-ranks far from the top (or scrolls out of view), so
+            // Enter can run a command well below what's on screen.
+            setQuery(event.target.value);
+            setRawActiveId(null);
+          }}
           onKeyDown={onKeyDown}
           autoFocus
           autoComplete="off"
@@ -121,10 +172,22 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
         />
       </div>
       <div className="cmdpal-list" id={LISTBOX_ID} role="listbox" aria-label="Commands">
-        {groups.length === 0 && <div className="cmdpal-empty">No matching commands</div>}
+        {/* role="status" -- WAI-ARIA 1.2's listbox only owns option (directly,
+            or nested in group), so a plain informational row doesn't belong
+            here as a bare div; role="status" makes it a live region instead,
+            which is also the right semantics for "the result set just
+            changed" text. */}
+        {groups.length === 0 && <div className="cmdpal-empty" role="status">No matching commands</div>}
         {groups.map((group) => (
-          <div className="cmdpal-group" key={group.name}>
-            <div className="cmdpal-group-label">{group.name}</div>
+          // role="group" + aria-label: WAI-ARIA 1.2 requires listbox's owned
+          // elements to be option, or group-containing-option -- a roleless
+          // div here broke that, and meant the category name was announced
+          // as loose text rather than as these options' group name.
+          <div className="cmdpal-group" role="group" aria-label={group.name} key={group.name}>
+            {/* aria-hidden: the group's accessible name now comes from
+                aria-label above; this stays as the sighted-user visual label
+                only, so it isn't announced a second time as loose text. */}
+            <div className="cmdpal-group-label" aria-hidden="true">{group.name}</div>
             {group.commands.map((command) => {
               const disabled = isDisabled(command);
               const id = optionId(command);

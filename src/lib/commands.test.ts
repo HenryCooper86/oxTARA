@@ -7,11 +7,19 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { baseCommands, type AppContext } from "./commands";
 import { VIEWS } from "./store";
+import { fuzzyRank } from "./fuzzy";
 import { DEFAULT_AI_SETTINGS } from "./providers";
 import { makeProject, makeThreat } from "./__fixtures__/project";
 import type { ProjectMeta } from "./types";
 import type { Command } from "./commands";
-import { CommandPalette } from "../components/overlay/CommandPalette";
+import {
+  activeCommand,
+  CommandPalette,
+  nextActiveId,
+  optionId,
+  rankedGroups,
+  runIfEnabled,
+} from "../components/overlay/CommandPalette";
 
 // A full, mutable stand-in for AppContext (= ReturnType<typeof useApp>) --
 // every field is exercised by at least one command below, so this can't be
@@ -105,6 +113,19 @@ describe("baseCommands", () => {
       const nav = findCommand(commands, `nav:${view}`);
       expect(nav.group).toBe("Navigate");
     }
+  });
+
+  it("finds the Risk evidence workspace when the user types \"risk\" -- the palette's nav labels must match Shell.tsx's sidebar, not App.tsx's unrelated error-region label set (finding 6)", () => {
+    // Regression: the palette's nav labels were a byte-for-byte copy of
+    // App.tsx's VIEW_LABEL (error-boundary fallback text), not Shell.tsx's
+    // sidebar labels. Shell calls this workspace "Risk evidence"; the old
+    // copy called it "Evidence & reports" -- and fuzzyRank is a strict
+    // subsequence matcher, so "risk" is not a subsequence of "go to
+    // evidence & reports" at all. Typing the one word most likely to be
+    // typed for this workspace found nothing.
+    const commands = baseCommands(stubApp({ current: makeProject() }));
+    const matches = fuzzyRank("risk", commands, (c) => c.label);
+    expect(matches.some((c) => c.id === "nav:reports")).toBe(true);
   });
 
   it("PROJECT_SCOPED_IDS names at least one command per project-scoped concern this file cares about", () => {
@@ -305,24 +326,122 @@ describe("CommandPalette", () => {
     expect(markup).toContain("Preferences");
   });
 
-  // The regression this guards: a naive "does the markup contain the word
-  // Preferences" check would pass whether or not group filtering actually
-  // filters anything, since it's static text unrelated to the option list.
-  // Asserting the OTHER group's option text is genuinely absent is what a
-  // toContain-only check on one string can't prove -- see the task brief's
-  // note that "a toContain on a string present in both states pins nothing".
-  it("shows the full command list with an empty query, matching fuzzyRank's documented empty-query behaviour", () => {
-    const commands = [
-      command({ id: "a", label: "Alpha command", group: "Navigate" }),
-      command({ id: "b", label: "Bravo command", group: "Preferences" }),
-    ];
-    const markup = renderPalette(commands);
-    expect(markup).toContain("Alpha command");
-    expect(markup).toContain("Bravo command");
-  });
-
   it("renders an empty-results message when there are no commands to show", () => {
     const markup = renderPalette([]);
     expect(markup).toContain("No matching commands");
+  });
+
+  describe("rankedGroups", () => {
+    // The regression this guards (previously named "shows the full command
+    // list with an empty query" -- a test that never actually queried
+    // anything: it always rendered with the component's default empty
+    // `query` state, so a mutation that deleted the fuzzyRank call entirely
+    // and returned every command, unranked and unfiltered, passed it too).
+    // A naive "does the markup contain the word Preferences" check has the
+    // same hole: it passes whether or not group filtering actually filters
+    // anything, since that's static text unrelated to the option list.
+    // Asserting the OTHER group's option text/id is genuinely absent -- not
+    // just that this group's text is present -- is what a toContain-only
+    // check on one string can't prove.
+    it("drops a group whose commands don't match the query entirely, not just fails to add the other one", () => {
+      const commands = [
+        command({ id: "a", label: "Alpha command", group: "Navigate" }),
+        command({ id: "b", label: "Bravo command", group: "Preferences" }),
+      ];
+      const groups = rankedGroups("alpha", commands);
+      expect(groups).toHaveLength(1);
+      expect(groups[0].name).toBe("Navigate");
+      expect(groups.some((g) => g.name === "Preferences")).toBe(false);
+      expect(groups.flatMap((g) => g.commands).some((c) => c.id === "b")).toBe(false);
+    });
+
+    it("reproduces baseCommands' own construction order for an empty query, per fuzzyRank's documented empty-query behaviour", () => {
+      const commands = [
+        command({ id: "a", label: "Alpha command", group: "Navigate" }),
+        command({ id: "b", label: "Bravo command", group: "Preferences" }),
+      ];
+      const groups = rankedGroups("", commands);
+      expect(groups.map((g) => g.name)).toEqual(["Navigate", "Preferences"]);
+    });
+  });
+
+  describe("nextActiveId", () => {
+    it("steps forward and backward through navigable options in order", () => {
+      const a = command({ id: "a" });
+      const b = command({ id: "b" });
+      const c = command({ id: "c" });
+      const nav = [a, b, c];
+      expect(nextActiveId(nav, optionId(a), 1)).toBe(optionId(b));
+      expect(nextActiveId(nav, optionId(b), 1)).toBe(optionId(c));
+      expect(nextActiveId(nav, optionId(c), -1)).toBe(optionId(b));
+    });
+
+    // Pins the `+ navigable.length` wrap term directly: mutation testing
+    // found that deleting it (leaving `(currentIndex + delta) %
+    // navigable.length`) passed the whole suite, because nothing exercised
+    // wraparound at either end of the list.
+    it("wraps from the last option to the first going forward, and from the first to the last going backward", () => {
+      const a = command({ id: "a" });
+      const b = command({ id: "b" });
+      const c = command({ id: "c" });
+      const nav = [a, b, c];
+      expect(nextActiveId(nav, optionId(c), 1)).toBe(optionId(a));
+      expect(nextActiveId(nav, optionId(a), -1)).toBe(optionId(c));
+    });
+
+    it("returns null when there is nothing navigable to move to", () => {
+      expect(nextActiveId([], null, 1)).toBeNull();
+      expect(nextActiveId([], "command-palette-option-a", -1)).toBeNull();
+    });
+  });
+
+  describe("activeCommand", () => {
+    it("finds the command whose option id matches activeId", () => {
+      const a = command({ id: "a" });
+      const b = command({ id: "b" });
+      expect(activeCommand([a, b], optionId(b))).toBe(b);
+    });
+
+    // Pins "Enter restricted to navigable": the live component always calls
+    // this with `navigable` (already filtered to enabled commands), never
+    // the full unfiltered group list -- so a disabled command's id can never
+    // resolve to a runnable command here, no matter how a caller reached it.
+    it("does not find a command that isn't in the navigable list handed to it, even if activeId names it", () => {
+      const excluded = command({ id: "blocked", enabled: () => false });
+      const ready = command({ id: "ready" });
+      expect(activeCommand([ready], optionId(excluded))).toBeUndefined();
+    });
+
+    it("returns undefined when activeId is null or matches nothing", () => {
+      const a = command({ id: "a" });
+      expect(activeCommand([a], null)).toBeUndefined();
+      expect(activeCommand([a], "command-palette-option-does-not-exist")).toBeUndefined();
+    });
+  });
+
+  describe("runIfEnabled", () => {
+    it("runs an enabled command and closes the palette", () => {
+      let ran = false;
+      let closed = false;
+      const cmd = command({ run: () => { ran = true; } });
+      runIfEnabled(cmd, () => { closed = true; });
+      expect(ran).toBe(true);
+      expect(closed).toBe(true);
+    });
+
+    // Pins the guard clause directly: mutation testing found that deleting
+    // `if (isDisabled(command)) return;` from runCommand's body specifically
+    // (as opposed to breaking `isDisabled` itself, which the rendering tests
+    // above already cover) passed the whole suite -- only the option's
+    // rendered `aria-disabled` markup was tested, never that a disabled
+    // command actually can't be executed.
+    it("does not run a disabled command, and does not close the palette", () => {
+      let ran = false;
+      let closed = false;
+      const cmd = command({ enabled: () => false, run: () => { ran = true; } });
+      runIfEnabled(cmd, () => { closed = true; });
+      expect(ran).toBe(false);
+      expect(closed).toBe(false);
+    });
   });
 });

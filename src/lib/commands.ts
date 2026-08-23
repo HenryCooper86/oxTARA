@@ -1,6 +1,9 @@
 // Command palette registry (⌘K). `baseCommands` builds the static base set --
 // see spec §4.1 -- from the live app context. CommandPalette.tsx fuzzy-ranks
-// this list against the query and renders it; nothing here touches the DOM.
+// this list against the query and renders it. This file does touch the DOM
+// in two places: `report:print` dispatches a `window` event (see
+// PRINT_REPORT_EVENT below) and the JSON/Markdown export commands route
+// through src/lib/download.ts's browser-download helper.
 //
 // `AppContext` is deliberately not a hand-duplicated interface: it's inferred
 // from `useApp`'s own return type, so this file can never drift from the real
@@ -10,6 +13,7 @@ import type { useApp, View } from "./store";
 import { isTauri, VIEWS } from "./store";
 import { newAsset, newAttackPath, newDamage, newThreat, generateReport } from "./engine";
 import { reportExport, reportStudioState } from "./reporting";
+import { downloadInBrowser, slugify } from "./download";
 import type { Project } from "./types";
 import type { ThemePreference } from "./theme";
 
@@ -27,25 +31,41 @@ export interface Command {
 // (plus Reports) that are unreachable from the sidebar with nothing open are
 // unreachable from the palette too, for the same reason -- each renders an
 // empty-state or throws reaching for `project.items` with `current` null.
+// Shell.tsx isn't in this task's file scope (and its `NAV` array isn't
+// exported), so this has to be a by-hand mirror rather than an import --
+// identical today, but silently divergent the first time someone gates a
+// new view in one place and not the other. Same risk as NAV_LABEL below.
 const PROJECT_REQUIRED_VIEWS: ReadonlySet<View> = new Set<View>([
   "tara", "architecture", "safety", "assurance", "reports",
 ]);
 
-const VIEW_LABEL: Record<View, string> = {
+// The palette's navigation labels -- what the user reads on "Go to ...".
+// These MUST match what Shell.tsx's sidebar (`NAV`) already calls each
+// workspace: the palette is a second way to reach the same destination, not
+// a second name for it. This used to be a byte-for-byte copy of App.tsx's
+// VIEW_LABEL instead, which names the failed *region* for an error-boundary
+// fallback -- a deliberately different, unrelated label set (see App.tsx's
+// own comment) -- so half these labels silently diverged from the sidebar
+// (worst case: reports was "Evidence & reports" here vs. Shell's "Risk
+// evidence", so fuzzyRank's subsequence match on "risk" found nothing).
+// Shell.tsx's `NAV` isn't exported and is out of this task's file scope, so
+// this is a hand-kept mirror of its `label` field, not an import -- see
+// PROJECT_REQUIRED_VIEWS above for the same tradeoff.
+const NAV_LABEL: Record<View, string> = {
   dashboard: "Command center",
   tara: "TARA workspace",
-  architecture: "Architecture & data flows",
-  safety: "Functional safety & HARA",
-  assurance: "Cybersecurity assurance case",
-  library: "Threat intelligence library",
-  reports: "Evidence & reports",
-  settings: "Workspace settings",
+  architecture: "Architecture",
+  safety: "Functional safety",
+  assurance: "Assurance case",
+  library: "Threat library",
+  reports: "Risk evidence",
+  settings: "Settings",
 };
 
 function navCommand(app: AppContext, view: View): Command {
   const cmd: Command = {
     id: `nav:${view}`,
-    label: `Go to ${VIEW_LABEL[view]}`,
+    label: `Go to ${NAV_LABEL[view]}`,
     group: "Navigate",
     run: () => app.setView(view),
   };
@@ -73,17 +93,16 @@ function firstThreatLocation(project: Project): { itemId: string; assetId: strin
   return null;
 }
 
-function slugify(name: string): string {
-  return name.replace(/[^a-z0-9]+/gi, "-");
-}
-
 // Mirrors Reports.tsx's exportText: same Tauri-save-dialog-vs-browser-download
 // branch, same filename/content shape (reportStudioState/reportExport/
 // generateReport are pure and shared with it), reimplemented here rather than
 // imported because that logic is a local closure in Reports.tsx, not an
 // exported interface -- see the "don't rewrite interfaces already in place"
 // rule; this only *consumes* the exported pure functions Reports.tsx also
-// consumes, so the two can't drift on what a report actually contains.
+// consumes, so the two can't drift on what a report actually contains. The
+// browser-download fallback itself (object URL + anchor click) is NOT
+// reimplemented -- it's shared via src/lib/download.ts, which is what let
+// this stop being a third copy of that glue.
 async function exportProject(app: AppContext, project: Project, kind: "markdown" | "json"): Promise<void> {
   const method = app.feasibilityMethod;
   const studio = reportStudioState(project);
@@ -104,12 +123,7 @@ async function exportProject(app: AppContext, project: Project, kind: "markdown"
       });
       if (path) await invoke("write_text_file", { path, content });
     } else {
-      const url = URL.createObjectURL(new Blob([content], { type: kind === "markdown" ? "text/markdown" : "application/json" }));
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = filename;
-      anchor.click();
-      setTimeout(() => URL.revokeObjectURL(url), 0);
+      downloadInBrowser(filename, content, kind);
     }
     app.toast(`${kind === "markdown" ? "Report" : "Project package"} exported`, "success");
   } catch (error) {
@@ -118,6 +132,22 @@ async function exportProject(app: AppContext, project: Project, kind: "markdown"
 }
 
 const THEME_CYCLE: readonly ThemePreference[] = ["light", "dark", "system"];
+
+/**
+ * `report:print` dispatches this on `window` instead of calling
+ * `window.print()` itself. `.report-print-root` (report.css's print stylesheet
+ * target) is only ever rendered by ReportDocument, which Reports.tsx mounts
+ * only while its own local `mode` state is "studio" -- and that state lives
+ * in Reports.tsx, not the store (deliberately: another change is in flight on
+ * store.tsx during this task, so lifting `mode` there is out of scope). If
+ * the user is already on Reports in matrix/evidence mode, `app.setView` is a
+ * no-op, Reports never remounts, and a bare `window.print()` here would print
+ * a page with everything `visibility: hidden`. Reports.tsx listens for this
+ * event and hands it to its own `printReport`, which already knows how to
+ * force `mode` back to "studio" first -- so this file still doesn't
+ * reimplement that decision, it just asks the one place that owns it to run.
+ */
+export const PRINT_REPORT_EVENT = "tara:print-report";
 
 /**
  * The palette's base command set -- spec §4.1: navigate to each workspace;
@@ -281,7 +311,12 @@ export function baseCommands(app: AppContext): Command[] {
     enabled: () => !!app.current,
     run: () => {
       app.setView("reports");
-      if (typeof window !== "undefined") setTimeout(() => window.print(), 150);
+      // Deferred so Reports.tsx has mounted (or, if it was already mounted,
+      // has re-rendered) by the time the event fires -- see
+      // PRINT_REPORT_EVENT's comment for why this doesn't just print here.
+      if (typeof window !== "undefined") {
+        setTimeout(() => window.dispatchEvent(new Event(PRINT_REPORT_EVENT)), 150);
+      }
     },
   });
 

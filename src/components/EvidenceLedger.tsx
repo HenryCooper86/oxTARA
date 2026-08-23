@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { useApp } from "../lib/store";
 import { evidenceCounts, evidenceReviewStatus, GEN_KIND_LABELS, updateEvidenceDecision } from "../lib/evidence";
 import { applyGeneratedItems, generationTargetError } from "../lib/generation";
+import { downloadInBrowser, slugify } from "../lib/download";
 import type { AiEvidenceRecord, AiEvidenceReviewStatus, Project } from "../lib/types";
 import { Button, EmptyState, Modal, Pill } from "./ui";
 import { IconBrain, IconCheck, IconDownload, IconFile, IconShield, IconWarning, IconX } from "./icons";
@@ -27,16 +28,6 @@ function formatDate(value: string) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 }
 
-function downloadJson(name: string, content: string) {
-  const blob = new Blob([content], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
 export function EvidenceLedger({ project }: { project: Project }) {
   const app = useApp();
   const [filter, setFilter] = useState<EvidenceFilter>("all");
@@ -55,7 +46,7 @@ export function EvidenceLedger({ project }: { project: Project }) {
       exportedAt: new Date().toISOString(),
       records,
     }, null, 2);
-    const filename = `${project.name.replace(/[^a-z0-9]+/gi, "-")}-AI-evidence.json`;
+    const filename = `${slugify(project.name)}-AI-evidence.json`;
     try {
       const [{ save }, { invoke }] = await Promise.all([
         import("@tauri-apps/plugin-dialog"),
@@ -65,7 +56,7 @@ export function EvidenceLedger({ project }: { project: Project }) {
       if (!path) return;
       await invoke("write_text_file", { path, content });
     } catch {
-      downloadJson(filename, content);
+      downloadInBrowser(filename, content, "json");
     }
     app.toast("AI evidence ledger exported", "success");
   };

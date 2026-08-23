@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { EvidenceLedger } from "../components/EvidenceLedger";
 import {
   IconBrain,
@@ -35,6 +35,8 @@ import {
   reportStudioState,
 } from "../lib/reporting";
 import { isTauri, useApp } from "../lib/store";
+import { PRINT_REPORT_EVENT } from "../lib/commands";
+import { downloadInBrowser, slugify } from "../lib/download";
 import type { ReportAudience, ReportStudioState, ReportWorkflowStatus, RiskValue } from "../lib/types";
 
 // Was a hardcoded rgba map (a leftover the Task 8 CSS-only migration couldn't
@@ -48,15 +50,6 @@ import type { ReportAudience, ReportStudioState, ReportWorkflowStatus, RiskValue
 // shared one (see tokens.css).
 function riskColor(risk: RiskValue): string {
   return `var(--risk-${RISK_LABELS[risk]}-heat-bg)`;
-}
-
-function downloadInBrowser(filename: string, content: string, type: string) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 function statusLabel(status: ReportWorkflowStatus): string {
@@ -102,6 +95,24 @@ export function Reports() {
     return matrix;
   }, [project, app.feasibilityMethod]);
 
+  // Defined above the "no project open" early return (and backed by a ref,
+  // not a `[printReport]` dependency array) so the palette's `report:print`
+  // command can trigger the same print path Print/Save PDF's own button
+  // uses, whether or not a project happens to be open yet, and without the
+  // print-request listener re-subscribing to `window` on every render this
+  // component already gets from typing into Owner/Reviewer/Approval note.
+  const printReport = () => {
+    if (mode !== "studio") setMode("studio");
+    setTimeout(() => window.print(), 80);
+  };
+  const printReportRef = useRef(printReport);
+  printReportRef.current = printReport;
+  useEffect(() => {
+    function onPrintRequest() { printReportRef.current(); }
+    window.addEventListener(PRINT_REPORT_EVENT, onPrintRequest);
+    return () => window.removeEventListener(PRINT_REPORT_EVENT, onPrintRequest);
+  }, []);
+
   if (!project || !summary || !studio || !readiness) {
     return (
       <EmptyState
@@ -135,7 +146,7 @@ export function Reports() {
 
   const exportText = async (kind: "markdown" | "json") => {
     setExporting(true);
-    const base = project.name.replace(/[^a-z0-9]+/gi, "-");
+    const base = slugify(project.name);
     const filename = kind === "markdown" ? `${base}-TARA-R${studio.revision}.md` : `${base}-TARA-R${studio.revision}.json`;
     const content = kind === "markdown" ? report : JSON.stringify(reportExport(project, app.feasibilityMethod), null, 2);
     try {
@@ -150,7 +161,7 @@ export function Reports() {
         });
         if (path) await invoke("write_text_file", { path, content });
       } else {
-        downloadInBrowser(filename, content, kind === "markdown" ? "text/markdown" : "application/json");
+        downloadInBrowser(filename, content, kind);
       }
       app.toast(`${kind === "markdown" ? "Report" : "Project package"} exported`, "success");
     } catch (error) {
@@ -158,11 +169,6 @@ export function Reports() {
     } finally {
       setExporting(false);
     }
-  };
-
-  const printReport = () => {
-    if (mode !== "studio") setMode("studio");
-    setTimeout(() => window.print(), 80);
   };
 
   const draftNarrative = async () => {
