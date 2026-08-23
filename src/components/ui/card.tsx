@@ -1,4 +1,12 @@
 // Card — a raised surface, optionally clickable (keyboard-accessible when it is).
+//
+// Deliberately has no `role="button"`: both clickable-card call sites nest a
+// real interactive descendant (a delete `<button>`), and `role="button"`
+// must not contain interactive descendants — assistive tech flattens the
+// subtree to the accessible name, making the nested button hard to reach
+// and the card announce as one concatenated string. `tabIndex` and the
+// keydown guard below still make the card itself focusable and
+// keyboard-activatable (Enter/Space); it just isn't announced as a button.
 import React from "react";
 
 export function Card({ children, className = "", title, subtitle, actions, onClick, style }: {
@@ -11,7 +19,6 @@ export function Card({ children, className = "", title, subtitle, actions, onCli
       className={`card ${className} ${clickable ? "card-clickable" : ""}`}
       onClick={onClick}
       style={style}
-      role={clickable ? "button" : undefined}
       tabIndex={clickable ? 0 : undefined}
       onKeyDown={clickable ? (e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick?.(); } } : undefined}
     >
