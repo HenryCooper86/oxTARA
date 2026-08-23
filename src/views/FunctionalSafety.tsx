@@ -335,7 +335,7 @@ export function FunctionalSafety() {
                 icon={<IconWarning size={24} />}
                 title="Build the first hazardous event"
                 hint="Start manually or let Tara derive reviewable candidates from existing damage scenarios. Derived content remains pending until a safety engineer accepts it."
-                action={!locked && <div className="row row-wrap" style={{ justifyContent: "center" }}>
+                action={!locked && <div className="row row-wrap justify-center">
                   {candidates.length > 0 && <Button variant="accent" icon={<IconSparkle size={14} />} onClick={importCandidates}>Draft from TARA</Button>}
                   <Button variant="subtle" icon={<IconPlus size={14} />} onClick={() => { setNewEventItemId(project.items[0]?.id ?? ""); setShowNewEvent(true); }}>Add manually</Button>
                 </div>}

@@ -67,16 +67,16 @@ export function TARAView() {
   };
 
   return (
-    <div className="tara-layout" style={{ height: "100%" }}>
+    <div className="tara-layout">
       {/* left: tree */}
       <div className="tara-left">
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-          <span className="section-title" style={{ margin: 0 }}>Items</span>
+        <div className="row tara-tree-head">
+          <span className="section-title section-title-flush">Items</span>
           <Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => setShowNewItem(true)}>Item</Button>
         </div>
-        <div style={{ overflow: "auto", display: "flex", flexDirection: "column", gap: 2 }}>
+        <div className="tara-tree-list">
           {project.items.length === 0 && (
-            <div className="muted small" style={{ padding: 8 }}>No items yet. Add an item to begin.</div>
+            <div className="muted small tara-tree-empty">No items yet. Add an item to begin.</div>
           )}
           {project.items.map((it) => (
             <div key={it.id}>
@@ -85,7 +85,7 @@ export function TARAView() {
                 onClick={() => { setSelectedItemId(it.id); setSelectedAssetId(null); setSelectedThreatId(null); }}
               >
                 <IconCar size={15} />
-                <span style={{ flex: 1, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.name}</span>
+                <span className="tree-item-label truncate">{it.name}</span>
               </button>
               {it.assets.map((a) => (
                 <button
@@ -94,7 +94,7 @@ export function TARAView() {
                   onClick={() => { setSelectedItemId(it.id); selectAsset(a.id); }}
                 >
                   <IconShield size={13} />
-                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.name}</span>
+                  <span className="truncate">{a.name}</span>
                 </button>
               ))}
             </div>
@@ -119,13 +119,13 @@ export function TARAView() {
       </div>
 
       {/* center: editor */}
-      <div className="tara-center" style={{ overflow: "auto", paddingRight: 4 }}>
+      <div className="tara-center">
         {!selectedItem ? (
           <EmptyState
             icon={<IconCar size={24} />}
             title="Define the first system boundary"
             hint="An item is the vehicle, platform or component you are analysing. From there, Tara guides you through assets, damage, threats, attack paths and treatment."
-            action={<div className="row row-wrap" style={{ justifyContent: "center" }}><Button variant="primary" icon={<IconPlus size={15} />} onClick={() => setShowNewItem(true)}>Add first item</Button><Button variant="subtle" icon={<IconLibrary size={15} />} onClick={() => app.setView("library")}>Browse templates</Button></div>}
+            action={<div className="row row-wrap justify-center"><Button variant="primary" icon={<IconPlus size={15} />} onClick={() => setShowNewItem(true)}>Add first item</Button><Button variant="subtle" icon={<IconLibrary size={15} />} onClick={() => app.setView("library")}>Browse templates</Button></div>}
           />
         ) : selectedAsset ? (
           <AssetEditor itemId={selectedItem.id} asset={selectedAsset} />
@@ -136,7 +136,7 @@ export function TARAView() {
 
       {/* right: assistant */}
       {app.assistantOpen && (
-        <div className="tara-right" style={{ display: "flex", flexDirection: "column" }}>
+        <div className="tara-right">
           <Assistant ctx={ctx} />
         </div>
       )}

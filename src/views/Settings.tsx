@@ -241,7 +241,7 @@ export function Settings() {
       </div>
 
       <Card title="About">
-        <div className="small muted" style={{ lineHeight: 1.7 }}>
+        <div className="small muted text-relaxed">
           <b>TARA Agent</b> — AI-assisted automotive cybersecurity Threat Analysis and Risk Assessment per ISO/SAE 21434.
           The built-in automotive knowledge base remains available when every external provider is disabled or offline.
           This tool supports cybersecurity analysis and does not constitute a safety or certification assessment.

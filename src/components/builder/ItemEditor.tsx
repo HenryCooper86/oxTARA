@@ -78,11 +78,11 @@ export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset:
         actions={<Button variant="ghost" size="sm" icon={<IconEdit size={14} />} onClick={() => { setName(item.name); setDescription(item.description); setEditingMeta(true); }}>Edit</Button>}
       >
         {item.components.length > 0 && (
-          <div className="row row-wrap" style={{ marginTop: 8 }}>
+          <div className="row row-wrap mt-8">
             {item.components.map((c) => <Pill key={c}>{c}</Pill>)}
           </div>
         )}
-        <div className="muted small" style={{ marginTop: 10 }}>
+        <div className="muted small mt-10">
           An item is the component or system under analysis. Add the assets (ECUs, data, services, channels) it contains.
         </div>
       </Card>
@@ -90,15 +90,15 @@ export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset:
       <div className="section-title">Safety goals ({item.safetyGoals?.length ?? 0})</div>
       <Card>
         {(item.safetyGoals ?? []).length === 0 && (
-          <div className="muted small" style={{ marginBottom: 10 }}>
+          <div className="muted small mb-10">
             No safety goals yet. Define the top-level safety requirements (ISO 26262) that damage scenarios can be linked to.
           </div>
         )}
         {(item.safetyGoals ?? []).map((g) => (
           <div key={g.id} className="path-row">
-            <div className="col" style={{ flex: 1, gap: 3 }}>
-              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                <b style={{ fontSize: 13 }}>{g.title}</b>
+            <div className="col flex-1 gap-3px">
+              <div className="row row-wrap gap-8">
+                <b className="fs-sm">{g.title}</b>
                 <Pill tone={g.asil === "D" ? "danger" : g.asil === "C" ? "warn" : "info"}>ASIL {g.asil}</Pill>
               </div>
               {g.description && <div className="muted small">{g.description}</div>}
@@ -115,7 +115,7 @@ export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset:
       <div className="section-title">Assets ({item.assets.length})</div>
       {item.assets.length === 0 ? (
         <Card>
-          <div className="muted small" style={{ marginBottom: 10 }}>
+          <div className="muted small mb-10">
             No assets yet. Add one manually, or open the AI assistant to suggest assets and draft full threat models.
           </div>
           <Button variant="primary" icon={<IconPlus size={14} />} onClick={() => setShowAddAsset(true)}>Add asset</Button>
@@ -124,20 +124,24 @@ export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset:
         <div className="grid-2">
           {item.assets.map((a) => (
             <Card key={a.id} onClick={() => onSelectAsset(a.id)}>
-              <div className="row" style={{ justifyContent: "space-between" }}>
-                <div className="row" style={{ gap: 8 }}>
-                  <IconCar size={16} style={{ color: "var(--accent)" }} />
-                  <b style={{ fontSize: 13.5 }}>{a.name}</b>
+              <div className="row justify-between">
+                <div className="row gap-8">
+                  {/* previously an inline style setting color to var(--accent) on an Icon*
+                      wrapper, which icons.tsx documents as a dead prop (Icon never forwards
+                      inline styles) — this className is the first time the accent tint
+                      actually renders */}
+                  <IconCar size={16} className="text-accent" />
+                  <b className="fs-sm">{a.name}</b>
                 </div>
                 <button className="icon-btn icon-btn-danger" title="Delete asset" onClick={(e) => { e.stopPropagation(); removeAsset(a.id); }}>
                   <IconTrash size={14} />
                 </button>
               </div>
-              <div className="muted small" style={{ marginTop: 6, marginBottom: 10 }}>{a.description || "No description"}</div>
+              <div className="muted small mt-6 mb-10">{a.description || "No description"}</div>
               <div className="row row-wrap">
                 {a.securityProperties.map((sp) => <Pill key={sp} tone="accent">{SEC_PROP_LABELS[sp]}</Pill>)}
               </div>
-              <div className="muted-2 small" style={{ marginTop: 8 }}>
+              <div className="muted-2 small mt-8">
                 {a.damageScenarios.length} damage · {a.threatScenarios.length} threat scenario{a.threatScenarios.length === 1 ? "" : "s"}
               </div>
             </Card>
@@ -145,7 +149,7 @@ export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset:
         </div>
       )}
       {item.assets.length > 0 && (
-        <Button variant="subtle" icon={<IconPlus size={14} />} onClick={() => setShowAddAsset(true)} style={{ alignSelf: "flex-start" }}>Add asset</Button>
+        <Button variant="subtle" icon={<IconPlus size={14} />} onClick={() => setShowAddAsset(true)} className="align-self-start">Add asset</Button>
       )}
 
       <Modal open={editingMeta} title="Edit item" onClose={() => setEditingMeta(false)}

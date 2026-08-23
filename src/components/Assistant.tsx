@@ -150,10 +150,13 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
   return (
     <div className="assistant">
       <div className="assistant-head">
-        <IconSparkle size={17} style={{ color: "var(--accent)" }} />
+        {/* previously an inline style setting color to var(--accent) on an Icon* wrapper,
+            which icons.tsx documents as a dead prop (Icon never forwards inline styles) —
+            this className is the first time the accent tint actually renders */}
+        <IconSparkle size={17} className="text-accent" />
         <div>
-          <div style={{ fontWeight: 600, fontSize: 13.5 }}>TARA Copilot</div>
-          <div style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+          <div className="assistant-title">TARA Copilot</div>
+          <div className="assistant-subtitle">
             {ctx.assetName ?? ctx.itemName ?? "No selection"} · {selectedProvider.protocol === "offline" ? "built-in knowledge base" : selectedProvider.model || selectedProvider.name}
           </div>
         </div>
@@ -161,7 +164,7 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
 
       <div className="assistant-msgs" ref={listRef}>
         {messages.length === 0 && (
-          <div style={{ color: "var(--text-secondary)", fontSize: 12.5, textAlign: "center", padding: "20px 8px" }}>
+          <div className="assistant-empty">
             I can draft assets, damage scenarios, threat scenarios, attack paths and mitigations for the current
             selection — and insert them into your TARA model. Use the quick actions below, or ask me anything.
           </div>
@@ -185,12 +188,12 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
                       const description = strProp(it, "description") ?? "";
                       const stride = strProp(it, "stride");
                       return (
-                        <div className="suggestion" key={i} style={{ marginBottom: 6 }}>
+                        <div className="suggestion mb-6" key={i}>
                           <div className="suggestion-head">
                             <div>
                               <div className="suggestion-title">{title}</div>
                               <div className="suggestion-desc">{description.slice(0, 140) || <em>no description</em>}</div>
-                              {stride && <span className={`pill stride stride-${stride}`} style={{ marginTop: 5 }}>{stride}</span>}
+                              {stride && <span className={`pill stride stride-${stride} mt-5`}>{stride}</span>}
                             </div>
                           </div>
                         </div>
@@ -201,12 +204,12 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
                       <span>{m.gen.assurance.notChecked.length} gap{m.gen.assurance.notChecked.length === 1 ? "" : "s"} declared</span>
                     </div>
                     {m.decision === "pending" ? (
-                      <div className="row" style={{ marginTop: 8 }}>
+                      <div className="row mt-8">
                         <Button size="sm" variant="primary" icon={<IconPlus size={14} />} onClick={() => insertAll(m)}>Insert all</Button>
                         <Button size="sm" variant="ghost" icon={<IconX size={14} />} onClick={() => rejectSuggestion(m)}>Reject</Button>
                       </div>
                     ) : m.decision ? (
-                      <div style={{ marginTop: 8 }}>
+                      <div className="mt-8">
                         <Pill tone={m.decision === "accepted" ? "success" : "default"}>
                           {m.decision === "accepted" ? <IconCheck size={11} /> : <IconX size={11} />}
                           {m.decision === "accepted" ? "Accepted into analysis" : "Rejected — retained for audit"}

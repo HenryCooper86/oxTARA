@@ -40,15 +40,15 @@ export function Library() {
 
   return (
     <div>
-      <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+      <div className="library-titlebar">
         <div>
-          <h1 style={{ margin: 0, fontSize: 20 }}>Threat Library</h1>
-          <p className="muted" style={{ margin: "4px 0 0" }}>Built-in automotive cybersecurity templates — use them as a starting point for your TARA.</p>
+          <h1>Threat Library</h1>
+          <p className="muted">Built-in automotive cybersecurity templates — use them as a starting point for your TARA.</p>
         </div>
         {project && (
-          <div className="row" style={{ alignItems: "center" }}>
+          <div className="row">
             <span className="small muted">Add to item:</span>
-            <Select style={{ width: 220 }} value={effectiveTarget} onChange={(e) => setTargetItem(e.target.value)}
+            <Select className="library-target-select" value={effectiveTarget} onChange={(e) => setTargetItem(e.target.value)}
               options={items.map((i) => ({ value: i.id, label: i.name }))} />
           </div>
         )}
@@ -65,10 +65,10 @@ export function Library() {
 
       {tab === "assets" && (
         <>
-          <div className="row" style={{ marginBottom: 12 }}>
-            <div className="row" style={{ flex: 1, position: "relative" }}>
-              <IconSearch size={16} style={{ position: "absolute", left: 10, color: "var(--text-tertiary)" }} />
-              <input className="input" style={{ paddingLeft: 32 }} placeholder="Search assets (e.g. gateway, telematics, charging…)" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <div className="row mb">
+            <div className="row library-search-row">
+              <IconSearch size={16} className="library-search-icon" />
+              <input className="input library-search-input" placeholder="Search assets (e.g. gateway, telematics, charging…)" value={query} onChange={(e) => setQuery(e.target.value)} />
             </div>
             <Pill tone="accent">{filtered.length} template{filtered.length === 1 ? "" : "s"}</Pill>
           </div>
@@ -78,28 +78,29 @@ export function Library() {
               const open = expanded.has(t.name);
               return (
                 <Card key={t.name} className="lib-card">
-                  <div className="card-head" style={{ cursor: "pointer" }} onClick={() => toggle(t.name)}>
+                  <div className="card-head card-head-clickable" onClick={() => toggle(t.name)}>
                     <div>
                       <div className="card-title">{t.name}</div>
                       <div className="card-subtitle">{t.description}</div>
                     </div>
                     {open ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
                   </div>
+                  {/* marginBottom depends on `open` state — data-driven, stays inline */}
                   <div className="row row-wrap" style={{ marginBottom: open ? 10 : 0 }}>
                     {t.securityProperties.map((sp) => <Pill key={sp} tone="accent">{SEC_PROP_LABELS[sp]}</Pill>)}
                   </div>
                   {open && (
                     <>
-                      <div className="small muted" style={{ marginBottom: 6 }}>{t.damage.length} damage scenario(s) · {t.threats.length} threat scenario(s)</div>
+                      <div className="small muted mb-6">{t.damage.length} damage scenario(s) · {t.threats.length} threat scenario(s)</div>
                       <div className="threat-list">
                         {t.threats.map((th) => (
                           <div key={th.title} className="lib-threat">
-                            <div className="row" style={{ gap: 7, flexWrap: "wrap" }}>
-                              <b style={{ fontSize: 12.5 }}>{th.title}</b>
+                            <div className="row row-wrap gap-7">
+                              <b className="fs-xs">{th.title}</b>
                               <StridePill stride={th.stride} />
                             </div>
-                            <div className="muted small" style={{ marginTop: 4 }}>{th.description}</div>
-                            <div className="muted-2 small" style={{ marginTop: 4 }}>
+                            <div className="muted small mt-4">{th.description}</div>
+                            <div className="muted-2 small mt-4">
                               {th.attackPaths.length} attack path{th.attackPaths.length === 1 ? "" : "s"} · {th.mitigations.length} mitigation{th.mitigations.length === 1 ? "" : "s"}
                             </div>
                           </div>
@@ -107,7 +108,7 @@ export function Library() {
                       </div>
                       <Button
                         size="sm" variant="accent" icon={<IconPlus size={14} />}
-                        style={{ marginTop: 10 }}
+                        className="mt-10"
                         disabled={!project}
                         title={!project ? "Open a project first" : undefined}
                         onClick={() => addToProject(t)}
@@ -126,15 +127,15 @@ export function Library() {
       {tab === "mitigations" && (
         <div className="col">
           <Card title="General automotive security controls">
-            <ul style={{ margin: 0, paddingLeft: 18 }}>
-              {GENERIC_MITIGATIONS.map((m) => <li key={m} style={{ margin: "3px 0" }}>{m}</li>)}
+            <ul className="mitigation-ul">
+              {GENERIC_MITIGATIONS.map((m) => <li key={m} className="mitigation-li">{m}</li>)}
             </ul>
           </Card>
           <div className="grid-2">
             {(Object.keys(STRIDE_MITIGATIONS) as StrideCat[]).map((s) => (
               <Card key={s} title={<span>{STRIDE_LABELS[s]}</span>}>
-                <ul style={{ margin: 0, paddingLeft: 18 }}>
-                  {STRIDE_MITIGATIONS[s].map((m) => <li key={m} style={{ margin: "3px 0", fontSize: 13 }}>{m}</li>)}
+                <ul className="mitigation-ul">
+                  {STRIDE_MITIGATIONS[s].map((m) => <li key={m} className="mitigation-li fs-sm">{m}</li>)}
                 </ul>
               </Card>
             ))}

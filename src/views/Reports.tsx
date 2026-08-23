@@ -17,6 +17,7 @@ import {
   generateReport,
   impactValue,
   riskValue,
+  RISK_LABELS,
   RISK_NAMES,
   summarizeProject,
   uid,
@@ -35,15 +36,12 @@ import {
 import { isTauri, useApp } from "../lib/store";
 import type { ReportAudience, ReportStudioState, ReportWorkflowStatus, RiskValue } from "../lib/types";
 
+// Was a hardcoded rgba map (a leftover the Task 8 CSS-only migration couldn't
+// reach — it lives in a .tsx file, not a .css file). Reuses the same themed
+// risk-ramp tokens the rest of the app draws its risk color from, so this
+// heatmap now follows the active theme instead of a fixed dark palette.
 function riskColor(risk: RiskValue): string {
-  const map: Record<RiskValue, string> = {
-    1: "rgba(100,116,139,0.25)",
-    2: "rgba(52,211,153,0.35)",
-    3: "rgba(251,191,36,0.4)",
-    4: "rgba(251,146,60,0.5)",
-    5: "rgba(248,113,113,0.6)",
-  };
-  return map[risk];
+  return `var(--risk-${RISK_LABELS[risk]}-bg)`;
 }
 
 function downloadInBrowser(filename: string, content: string, type: string) {

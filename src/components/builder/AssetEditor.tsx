@@ -31,8 +31,7 @@ function FeasGrid({ m, editable, onChange }: { m: FeasibilityMetrics; editable?:
           <span>{f.label.slice(0, 3).toUpperCase()}</span>
           {editable && onChange && (
             <select
-              className="input select"
-              style={{ padding: "2px", marginTop: 4, fontSize: 11 }}
+              className="input select feas-cell-select"
               value={m[f.key]}
               onChange={(e) => onChange({ ...m, [f.key]: Number(e.target.value) })}
             >
@@ -95,16 +94,16 @@ function DamageModal({ open, onClose, initial, onSave, safetyGoals }: {
       </div>
       <div className="muted small">Impact value: <b>{impactValue(impact)}</b></div>
 
-      <div className="section-title" style={{ margin: "6px 0 4px" }}>Functional safety (ISO 26262)</div>
+      <div className="section-title section-title-tight">Functional safety (ISO 26262)</div>
       <div className="grid-3">
         <Field label="Severity S"><NumSelect value={sev} max={3} onChange={setSev} /></Field>
         <Field label="Exposure E"><NumSelect value={exp} max={4} onChange={setExp} /></Field>
         <Field label="Controllability C"><NumSelect value={ctr} max={3} onChange={setCtr} /></Field>
       </div>
-      <div className="row" style={{ alignItems: "center", gap: 10 }}>
+      <div className="row gap-10">
         <span className="small muted">ASIL:</span>
         <AsilPill asil={asil} />
-        {isSafetyRelevant(asil) && <span className="small" style={{ color: "var(--status-warning-fg)" }}>security ↔ safety interface</span>}
+        {isSafetyRelevant(asil) && <span className="small text-warning">security ↔ safety interface</span>}
       </div>
       <Field label="Safety goal">
         <Select value={safetyGoalId} onChange={(e) => setSafetyGoalId(e.target.value)}
@@ -270,14 +269,14 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
     <div className="col">
       {/* header */}
       <Card>
-        <div className="row" style={{ justifyContent: "space-between" }}>
+        <div className="row justify-between">
           <div>
-            <div className="card-title" style={{ fontSize: 16 }}>{asset.name}</div>
+            <div className="card-title asset-title">{asset.name}</div>
             <div className="card-subtitle">{asset.description || "No description"}</div>
           </div>
           <Pill tone="accent">impact value {maxImpact}</Pill>
         </div>
-        <div className="row row-wrap" style={{ marginTop: 10 }}>
+        <div className="row row-wrap mt-10">
           {asset.securityProperties.map((sp) => (
             <Pill key={sp}>{SEC_PROP_LABELS[sp]}</Pill>
           ))}
@@ -288,20 +287,20 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
       <div className="section-title">Damage scenarios</div>
       <Card>
         {asset.damageScenarios.length === 0 && (
-          <div className="muted small" style={{ marginBottom: 10 }}>No damage scenarios yet — describe the harm if this asset is compromised.</div>
+          <div className="muted small mb-10">No damage scenarios yet — describe the harm if this asset is compromised.</div>
         )}
         {asset.damageScenarios.map((d) => (
           <div key={d.id} className="path-row">
-            <div className="col" style={{ flex: 1, gap: 4 }}>
-              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                <b style={{ fontSize: 13.5 }}>{d.title}</b>
+            <div className="col flex-1 gap-4">
+              <div className="row row-wrap gap-8">
+                <b className="fs-sm">{d.title}</b>
                 <RiskPill value={RISK_LABELS[impactValue(d.impact) as RiskValue] === "none" ? 1 : (impactValue(d.impact) as RiskValue)} showLabel={false} />
                 <span className="muted-2 small">impact {impactValue(d.impact)}</span>
                 {damageAsil(d) && <AsilPill asil={damageAsil(d)!} />}
                 {d.hara && <span className="muted-2 small">S{d.hara.severity} E{d.hara.exposure} C{d.hara.controllability}</span>}
               </div>
               <div className="muted small">{d.description}</div>
-              <div className="row" style={{ gap: 14, flexWrap: "wrap" }}>
+              <div className="row row-wrap gap-14">
                 {IMPACT_CATEGORY_LABELS.map((c) => (
                   <span key={c.key} className="small"><span className="muted-2">{c.label[0]}</span> {d.impact[c.key]}</span>
                 ))}
@@ -329,9 +328,9 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
           <div className="threat-card" key={t.id}>
             <div className="threat-card-head" onClick={() => toggleThreat(t.id)}>
               {expanded ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                  <b style={{ fontSize: 13.5 }}>{t.title}</b>
+              <div className="threat-body-flex">
+                <div className="row row-wrap gap-8">
+                  <b className="fs-sm">{t.title}</b>
                   <StridePill stride={t.stride} />
                   <RiskPill value={risk} />
                   {isSafetyRelevant(tAsil) && <Pill tone="danger">ASIL {tAsil} safety-relevant</Pill>}
@@ -347,11 +346,11 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
             </div>
             {expanded && (
               <div className="threat-card-body">
-                <div className="muted small" style={{ marginBottom: 8 }}>{t.description || "No description"}</div>
+                <div className="muted small mb-8">{t.description || "No description"}</div>
                 {t.attackMethod && (
-                  <div className="small" style={{ marginBottom: 8 }}><span className="muted-2">Attack method:</span> {t.attackMethod}</div>
+                  <div className="small mb-8"><span className="muted-2">Attack method:</span> {t.attackMethod}</div>
                 )}
-                <div className="grid-2" style={{ marginBottom: 8 }}>
+                <div className="grid-2 mb-8">
                   <Field label="Status">
                     <Select
                       value={t.status ?? "notStarted"}
@@ -382,15 +381,15 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
                   const rv = attackPathRisk(asset, ap);
                   return (
                     <div key={ap.id} className="path-row">
-                      <div className="col" style={{ flex: 1, gap: 4 }}>
-                        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                          <b style={{ fontSize: 13 }}>{ap.title}</b>
+                      <div className="col flex-1 gap-4">
+                        <div className="row row-wrap gap-8">
+                          <b className="fs-sm">{ap.title}</b>
                           <Pill>{ap.vector}</Pill>
                           <RiskPill value={rv} showLabel={false} />
                           <span className="muted-2 small">AF {af} · risk {rv}</span>
                         </div>
                         <div className="muted small">{ap.description}</div>
-                        <div style={{ maxWidth: 360, marginTop: 4 }}>
+                        <div className="feas-grid-wrap">
                           <FeasGrid m={ap.feasibility} />
                         </div>
                       </div>
@@ -406,13 +405,13 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
                 </Button>
 
                 {/* mitigations */}
-                <div className="section-title" style={{ margin: "14px 0 8px" }}>Mitigations</div>
-                {t.mitigations.length === 0 && <div className="muted small" style={{ marginBottom: 6 }}>None yet.</div>}
-                <ul style={{ margin: "4px 0", paddingLeft: 18 }}>
+                <div className="section-title section-title-sub">Mitigations</div>
+                {t.mitigations.length === 0 && <div className="muted small mb-6">None yet.</div>}
+                <ul className="mitigation-list">
                   {t.mitigations.map((m, i) => (
-                    <li key={i} style={{ fontSize: 13 }}>
+                    <li key={i} className="fs-sm">
                       {m}
-                      <button className="icon-btn" style={{ width: 20, height: 20, marginLeft: 6 }} title="Remove" onClick={() => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.mitigations = th.mitigations.filter((_, j) => j !== i); })}>
+                      <button className="icon-btn mitigation-remove-btn" title="Remove" onClick={() => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.mitigations = th.mitigations.filter((_, j) => j !== i); })}>
                         <IconTrash size={12} />
                       </button>
                     </li>
@@ -434,7 +433,7 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
       })}
       <Button variant="subtle" icon={<IconPlus size={14} />} onClick={() => { setEditingThreat(null); setOpen("threat"); }}>Add threat scenario</Button>
 
-      {app.saveState === "error" && <div className="small" style={{ color: "var(--status-danger-fg)" }}>⚠ Project failed to save — check the app data directory.</div>}
+      {app.saveState === "error" && <div className="small text-danger">⚠ Project failed to save — check the app data directory.</div>}
 
       {/* modals */}
       <DamageModal open={open === "damage"} onClose={() => setOpen(null)} initial={editingDamage ?? undefined} onSave={saveDamage} safetyGoals={safetyGoalOptions} />
