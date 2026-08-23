@@ -284,17 +284,31 @@ function clauseMatches(clause: FlowRuleClause, flow: DataFlow, source: ArchEleme
  * names ("elapsed time", "specialist expertise", "equipment") naturally suggest -- which
  * inverted the risk of every generated threat.
  *
- * The value is the priority's own rank, so it lines up with `TMT_PRIORITY_LABELS` in engine.ts,
- * where risk 5 is Critical and risk 1 is Informational.
+ * The value is the priority's own rank, used as a PROXY pending engineer refinement -- generated
+ * threats are created with status "needsInvestigation" precisely because nobody has rated them
+ * yet. It is not an alignment with `TMT_PRIORITY_LABELS`, and an earlier version of this comment
+ * was wrong to argue from that table: `TMT_PRIORITY_LABELS` is `Record<RiskValue, string>`, a
+ * RISK label table. Feasibility and risk are different axes. Tying a feasibility value to a risk
+ * rank double-counts severity, because `riskValue(af, impact)` folds impact in afterwards. The
+ * rank is used here only because it is a defensible ordering to start an engineer from, not
+ * because the two scales mean the same thing.
  *
  * `feasibilityFor` writes this one value into all five metrics rather than varying them. Two
  * reasons, both deliberate:
  *   - `attackFeasibility` aggregates by `max` or `average` depending on a Settings toggle.
  *     Uniform metrics give the same answer either way, so a generated rating cannot change
  *     meaning when a user flips that switch.
- *   - This is a placeholder for an engineer to refine, not an assessment. Generated threats are
- *     created with status "needsInvestigation". Varying the five metrics would dress the guess
- *     up as knowledge the generator does not have.
+ *   - The report reads the two aggregations from different places. `engine.ts` renders attack
+ *     feasibility with the Settings method in report sections 2 and 3, while `attackPathRisk` --
+ *     and so `threatRisk` and every treatment gate -- hardcodes `"max"`. Under `average`, varied
+ *     metrics would let one generated finding print risk 4 in section 2 and risk 2 in section 3
+ *     of the same signed document. Uniform metrics collapse that self-contradiction.
+ *
+ * What uniformity is NOT is epistemic modesty. Writing `5` into all five for `critical` asserts
+ * `equipment: 5` ("no specialised equipment") and `knowledge: 5` ("no insider knowledge") -- a
+ * STRONGER unearned claim than a varied table would make, not a weaker one. The justification is
+ * the aggregation consistency above; the placeholder status is carried by
+ * status "needsInvestigation", not by the numbers.
  *
  * `informational: 1` is the one entry that needs a caveat. `RISK_MATRIX`'s first row is
  * [1, 1, 1, 2, 2] -- every cell acceptable -- so a finding rated 1 can never require a treatment
