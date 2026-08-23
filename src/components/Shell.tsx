@@ -1,6 +1,7 @@
 // App shell: product navigation, project pulse and contextual actions
 import React from "react";
 import { useApp, type View } from "../lib/store";
+import { NAV } from "../lib/nav";
 import { projectReadiness, summarizeProject } from "../lib/engine";
 import { safetySummary } from "../lib/safety";
 import { activeProvider, providerLabel as protocolLabel } from "../lib/providers";
@@ -10,16 +11,19 @@ import {
   IconLibrary, IconSettings, IconShield, IconSparkle, IconTaraMark, IconWarning,
 } from "./icons";
 
-const NAV: { id: View; label: string; icon: React.ReactNode; projectRequired?: boolean }[] = [
-  { id: "dashboard", label: "Command center", icon: <IconDashboard size={17} /> },
-  { id: "tara", label: "TARA workspace", icon: <IconCar size={17} />, projectRequired: true },
-  { id: "architecture", label: "Architecture", icon: <IconFlow size={17} />, projectRequired: true },
-  { id: "safety", label: "Functional safety", icon: <IconWarning size={17} />, projectRequired: true },
-  { id: "assurance", label: "Assurance case", icon: <IconBadgeCheck size={17} />, projectRequired: true },
-  { id: "library", label: "Threat library", icon: <IconLibrary size={17} /> },
-  { id: "reports", label: "Risk evidence", icon: <IconFile size={17} />, projectRequired: true },
-  { id: "settings", label: "Settings", icon: <IconSettings size={17} /> },
-];
+// Icons are a rendering concern, not nav data -- src/lib/nav.ts (which
+// commands.ts also builds from) carries `id`/`label`/`projectRequired` only.
+// Keyed by `id` so it can't drift out of step with NAV's own order.
+const NAV_ICON: Record<View, React.ReactNode> = {
+  dashboard: <IconDashboard size={17} />,
+  tara: <IconCar size={17} />,
+  architecture: <IconFlow size={17} />,
+  safety: <IconWarning size={17} />,
+  assurance: <IconBadgeCheck size={17} />,
+  library: <IconLibrary size={17} />,
+  reports: <IconFile size={17} />,
+  settings: <IconSettings size={17} />,
+};
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const app = useApp();
@@ -69,7 +73,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 disabled={disabled}
                 title={disabled ? "Open a project to use this workspace" : undefined}
               >
-                {item.icon}<span>{item.label}</span>
+                {NAV_ICON[item.id]}<span>{item.label}</span>
                 {item.id === "reports" && priorityRisks + pendingEvidence > 0 && (
                   <span
                     className={`nav-alert ${priorityRisks === 0 ? "nav-alert-review" : ""}`}

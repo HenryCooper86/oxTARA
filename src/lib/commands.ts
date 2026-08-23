@@ -9,11 +9,12 @@
 // from `useApp`'s own return type, so this file can never drift from the real
 // shape of the store's context without a type error, and never needs to touch
 // store.tsx to get it (store.tsx already exports `useApp`; that's enough).
-import type { useApp, View } from "./store";
-import { isTauri, VIEWS } from "./store";
+import type { useApp } from "./store";
+import { isTauri } from "./store";
 import { newAsset, newAttackPath, newDamage, newThreat, generateReport } from "./engine";
 import { reportExport, reportStudioState } from "./reporting";
 import { downloadInBrowser, slugify } from "./download";
+import { NAV, type NavDescriptor } from "./nav";
 import type { Project } from "./types";
 import type { ThemePreference } from "./theme";
 
@@ -27,49 +28,18 @@ export interface Command {
   enabled?(): boolean;
 }
 
-// Mirrors Shell.tsx's NAV `projectRequired` flags: the same four workspaces
-// (plus Reports) that are unreachable from the sidebar with nothing open are
-// unreachable from the palette too, for the same reason -- each renders an
-// empty-state or throws reaching for `project.items` with `current` null.
-// Shell.tsx isn't in this task's file scope (and its `NAV` array isn't
-// exported), so this has to be a by-hand mirror rather than an import --
-// identical today, but silently divergent the first time someone gates a
-// new view in one place and not the other. Same risk as NAV_LABEL below.
-const PROJECT_REQUIRED_VIEWS: ReadonlySet<View> = new Set<View>([
-  "tara", "architecture", "safety", "assurance", "reports",
-]);
-
-// The palette's navigation labels -- what the user reads on "Go to ...".
-// These MUST match what Shell.tsx's sidebar (`NAV`) already calls each
-// workspace: the palette is a second way to reach the same destination, not
-// a second name for it. This used to be a byte-for-byte copy of App.tsx's
-// VIEW_LABEL instead, which names the failed *region* for an error-boundary
-// fallback -- a deliberately different, unrelated label set (see App.tsx's
-// own comment) -- so half these labels silently diverged from the sidebar
-// (worst case: reports was "Evidence & reports" here vs. Shell's "Risk
-// evidence", so fuzzyRank's subsequence match on "risk" found nothing).
-// Shell.tsx's `NAV` isn't exported and is out of this task's file scope, so
-// this is a hand-kept mirror of its `label` field, not an import -- see
-// PROJECT_REQUIRED_VIEWS above for the same tradeoff.
-const NAV_LABEL: Record<View, string> = {
-  dashboard: "Command center",
-  tara: "TARA workspace",
-  architecture: "Architecture",
-  safety: "Functional safety",
-  assurance: "Assurance case",
-  library: "Threat library",
-  reports: "Risk evidence",
-  settings: "Settings",
-};
-
-function navCommand(app: AppContext, view: View): Command {
+// `NAV` is the single shared descriptor list -- Shell.tsx's sidebar and this
+// file's "Go to ..." commands both build from it, so a label or a
+// project-required flag can no longer diverge between the two by accident
+// (see src/lib/nav.ts's header comment for the bug that motivated this).
+function navCommand(app: AppContext, item: NavDescriptor): Command {
   const cmd: Command = {
-    id: `nav:${view}`,
-    label: `Go to ${NAV_LABEL[view]}`,
+    id: `nav:${item.id}`,
+    label: `Go to ${item.label}`,
     group: "Navigate",
-    run: () => app.setView(view),
+    run: () => app.setView(item.id),
   };
-  if (PROJECT_REQUIRED_VIEWS.has(view)) cmd.enabled = () => !!app.current;
+  if (item.projectRequired) cmd.enabled = () => !!app.current;
   return cmd;
 }
 
@@ -164,7 +134,7 @@ export const PRINT_REPORT_EVENT = "tara:print-report";
  * checks defensively (never assumes `enabled()` was honored by the caller).
  */
 export function baseCommands(app: AppContext): Command[] {
-  const commands: Command[] = VIEWS.map((view) => navCommand(app, view));
+  const commands: Command[] = NAV.map((item) => navCommand(app, item));
 
   commands.push({
     id: "project:create",
