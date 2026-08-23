@@ -261,11 +261,37 @@ describe("generated feasibility survives the aggregation method", () => {
   // table was not monotonic under `max` -- critical, high, low and informational all collapsed
   // to 4 while medium yielded 3, so an informational threat outranked a medium one. Uniform
   // metrics make both methods agree, which is what keeps the generated rating meaningful.
-  const PRIORITIES: TmtPriority[] = ["critical", "high", "medium", "low", "informational"];
+  //
+  // This loop used to run over all five priorities against a single fixture that produces only
+  // three of them. For `critical` and `informational` the filter returned [], the loop body never
+  // ran, and the case passed green asserting nothing. Iterate the priorities that are actually
+  // reachable, assert the filtered set is non-empty inside every case, and pin reachability
+  // separately so a priority that stops being produced fails loudly instead of going quiet.
+  const REACHABLE: TmtPriority[] = ["critical", "high", "medium", "low"];
 
-  it.each(PRIORITIES)("gives %s the same value under max and average", (priority) => {
-    const threats = generateThreatsFromArchitecture(crossBoundaryArchitecture())
-      .filter((threat) => threat.priority === priority);
+  /** Both fixtures together: crossBoundary gives high/medium/low, safetyCritical adds critical. */
+  const allGenerated = () => [
+    ...generateThreatsFromArchitecture(crossBoundaryArchitecture()),
+    ...generateThreatsFromArchitecture(safetyCriticalArchitecture()),
+  ];
+
+  it("reaches exactly the priorities the cases below iterate", () => {
+    const produced = [...new Set(allGenerated().map((threat) => threat.priority))].sort();
+    expect(produced).toEqual([...REACHABLE].sort());
+  });
+
+  // `informational` is the one priority no rule in AUTOMOTIVE_RULE_PACK emits, so it cannot be
+  // iterated above without going vacuous again. Pin that fact here: if a rule ever starts
+  // emitting it, this fails and REACHABLE has to grow to match.
+  it("emits no informational finding, because no rule declares that priority", () => {
+    const declared = AUTOMOTIVE_RULE_PACK.rules.flatMap((rule) => [rule.priority.default, rule.priority.safetyCritical]);
+    expect(declared).not.toContain("informational");
+    expect(allGenerated().map((threat) => threat.priority)).not.toContain("informational");
+  });
+
+  it.each(REACHABLE)("gives %s the same value under max and average", (priority) => {
+    const threats = allGenerated().filter((threat) => threat.priority === priority);
+    expect(threats.length).toBeGreaterThan(0);
     for (const threat of threats) {
       expect(attackFeasibility(threat.feasibility, "max"))
         .toBe(attackFeasibility(threat.feasibility, "average"));
@@ -274,7 +300,7 @@ describe("generated feasibility survives the aggregation method", () => {
   });
 
   it("orders generated threats by priority under both methods", () => {
-    const threats = generateThreatsFromArchitecture(crossBoundaryArchitecture());
+    const threats = allGenerated();
     expect(threats.length).toBeGreaterThan(0);
     for (const method of ["max", "average"] as const) {
       for (const threat of threats) {
