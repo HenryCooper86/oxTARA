@@ -1,6 +1,6 @@
 // TARA Agent — ISO/SAE 21434 risk treatment decisions and residual risk
-import { assetMaxImpact, attackFeasibility, attackPathRisk, impactValue, riskValue } from "./engine";
-import type { AttackPath, Asset, Project, RiskTreatmentOption, RiskValue } from "./types";
+import { assetMaxImpact, attackFeasibility, attackPathRisk, clamp, impactValue, riskValue } from "./engine";
+import type { AttackPath, AttackVector, Asset, Cal, Project, RiskTreatmentOption, RiskValue } from "./types";
 
 export const TREATMENT_LABELS: Record<RiskTreatmentOption, string> = {
   avoid: "Avoid",
@@ -70,4 +70,62 @@ export function treatmentSummary(project: Project): TreatmentSummary {
     }
   }
   return { required, decided };
+}
+
+// ---------- CAL (Cybersecurity Assurance Level) ----------
+
+/** Impact band used to enter `CAL_TABLE`; derived from `impactValue` (1..5) by `impactBand`. */
+type ImpactBand = "severe" | "major" | "moderate" | "negligible";
+
+/** 5 -> severe, 4 -> major, 3 -> moderate, 1-2 -> negligible. Clamps out-of-range input. */
+function impactBand(impact: number): ImpactBand {
+  switch (clamp(impact, 1, 5)) {
+    case 5:
+      return "severe";
+    case 4:
+      return "major";
+    case 3:
+      return "moderate";
+    default:
+      return "negligible"; // 1 or 2
+  }
+}
+
+/**
+ * ISO/SAE 21434 Annex D style CAL determination table: impact band x attack vector -> CAL.
+ * Mirrors the precedent set by `RISK_MATRIX` in engine.ts ("ISO/SAE 21434 style").
+ *
+ * TRANSCRIBED, NOT VERIFIED: these cell values were transcribed in the style of Annex D but
+ * have NOT been checked against the ISO/SAE 21434:2021 standard text. An engineer holding a
+ * copy of the standard MUST verify every cell before this ships to a customer. `CAL_TABLE` is
+ * kept as a single exported constant precisely so that a correction is a one-place edit.
+ *
+ * treatment.test.ts holds a literal, independently-typed duplicate of this table (in the same
+ * style as the RISK_MATRIX / ASIL_TABLE characterization tests in engine.test.ts) so that an
+ * accidental — or unreviewed — change here cannot pass the test suite silently. Update that
+ * duplicate deliberately alongside any verified correction, never by importing this constant
+ * into the test.
+ */
+export const CAL_TABLE: Record<ImpactBand, Record<AttackVector, Cal>> = {
+  severe: { network: "CAL4", adjacent: "CAL3", local: "CAL3", physical: "CAL2" },
+  major: { network: "CAL3", adjacent: "CAL3", local: "CAL2", physical: "CAL1" },
+  moderate: { network: "CAL2", adjacent: "CAL2", local: "CAL1", physical: "CAL1" },
+  negligible: { network: "CAL1", adjacent: "CAL1", local: "CAL1", physical: "CAL1" },
+};
+
+/**
+ * Cybersecurity Assurance Level for an impact value (1..5, as returned by `impactValue`) and
+ * an engineer-set attack vector. Out-of-range impact clamps into the table — impact below 1
+ * clamps up to 1 (negligible), above 5 clamps down to 5 (severe) — matching the clamping
+ * convention `riskValue` and `asilOf` already use elsewhere in this codebase.
+ *
+ * `vector` is never inferred automatically from an attack path: a wrong CAL is worse than an
+ * absent one, so the caller (UI) must set it explicitly, at most *suggesting* a value from an
+ * attack path's recorded vector string.
+ *
+ * Every surface that displays this value must carry the "Annex D style" qualifier and must
+ * not present it as certified — see the CAL_TABLE comment above.
+ */
+export function calOf(impact: number, vector: AttackVector): Cal {
+  return CAL_TABLE[impactBand(impact)][vector];
 }

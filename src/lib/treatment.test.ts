@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { residualRisk, treatmentComplete, treatmentSummary } from "./treatment";
+import { CAL_TABLE, calOf, residualRisk, treatmentComplete, treatmentSummary } from "./treatment";
 import {
   FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat,
 } from "./__fixtures__/project";
@@ -171,5 +171,71 @@ describe("treatmentSummary", () => {
     const summary = treatmentSummary(project);
     expect(summary.required).toBe(1);
     expect(summary.decided).toBe(0);
+  });
+});
+
+// Literal, independently-transcribed duplicate of CAL_TABLE in treatment.ts. This is
+// deliberate duplication, not DRY-able: it exists so an unreviewed change to the source table
+// cannot pass silently. See the CAL_TABLE comment in treatment.ts for the full rationale — the
+// cell values are transcribed in the style of ISO/SAE 21434 Annex D and are NOT yet verified
+// against the standard text. Do not "fix" this by importing CAL_TABLE and comparing it to
+// itself — that would make every test below vacuous.
+const EXPECTED_CAL: Record<string, Record<string, string>> = {
+  severe: { network: "CAL4", adjacent: "CAL3", local: "CAL3", physical: "CAL2" },
+  major: { network: "CAL3", adjacent: "CAL3", local: "CAL2", physical: "CAL1" },
+  moderate: { network: "CAL2", adjacent: "CAL2", local: "CAL1", physical: "CAL1" },
+  negligible: { network: "CAL1", adjacent: "CAL1", local: "CAL1", physical: "CAL1" },
+};
+
+// A representative impact value (1..5) that lands in each band, for exercising calOf's table
+// lookup independently of the "band mapping" tests below.
+const BAND_IMPACT: Record<string, number> = { severe: 5, major: 4, moderate: 3, negligible: 1 };
+
+const BANDS = ["severe", "major", "moderate", "negligible"] as const;
+const VECTORS = ["network", "adjacent", "local", "physical"] as const;
+
+describe("calOf — the ISO/SAE 21434 Annex D style CAL table", () => {
+  for (const band of BANDS) {
+    for (const vector of VECTORS) {
+      const expected = EXPECTED_CAL[band][vector];
+      it(`${band} x ${vector} = ${expected}`, () => {
+        expect(calOf(BAND_IMPACT[band], vector)).toBe(expected);
+      });
+    }
+  }
+
+  describe("impactValue band mapping", () => {
+    // network is the only column where every band has a distinct CAL, so it is the one that
+    // can actually distinguish "5 -> severe" from "4 -> major" from "3 -> moderate" from
+    // "2 and 1 -> negligible" rather than passing by coincidence.
+    it("5 -> severe (CAL4)", () => expect(calOf(5, "network")).toBe("CAL4"));
+    it("4 -> major (CAL3)", () => expect(calOf(4, "network")).toBe("CAL3"));
+    it("3 -> moderate (CAL2)", () => expect(calOf(3, "network")).toBe("CAL2"));
+    it("2 -> negligible (CAL1)", () => expect(calOf(2, "network")).toBe("CAL1"));
+    it("1 -> negligible (CAL1)", () => expect(calOf(1, "network")).toBe("CAL1"));
+  });
+
+  describe("out-of-range impact clamps into the table", () => {
+    it("clamps impact below 1 up to 1 (negligible)", () => {
+      expect(calOf(0, "network")).toBe("CAL1");
+      expect(calOf(-9, "physical")).toBe("CAL1");
+    });
+
+    it("clamps impact above 5 down to 5 (severe)", () => {
+      expect(calOf(6, "network")).toBe("CAL4");
+      expect(calOf(99, "physical")).toBe("CAL2");
+    });
+  });
+
+  describe("CAL_TABLE shape", () => {
+    it("has exactly the four impact-band rows, in severity order, and no others", () => {
+      expect(Object.keys(CAL_TABLE)).toEqual(["severe", "major", "moderate", "negligible"]);
+    });
+
+    it("has exactly the four attack-vector columns on every row, and no others", () => {
+      for (const band of Object.keys(CAL_TABLE) as (keyof typeof CAL_TABLE)[]) {
+        expect(Object.keys(CAL_TABLE[band])).toEqual(["network", "adjacent", "local", "physical"]);
+      }
+    });
   });
 });
