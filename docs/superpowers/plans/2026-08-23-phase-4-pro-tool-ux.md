@@ -742,6 +742,102 @@ git commit -m "fix: clear the deferred correctness and consistency backlog"
 
 ---
 
+---
+
+## Task 11: Record-level selection for search results
+
+**Added during execution.** Spec §4.3 requires that selecting a search result "navigates directly to the record **with it selected**". Task 6 delivered workspace-level navigation only, because this plan's file list for that task did not include the store or any view — a defect in the plan, not in the task.
+
+A review costed the remaining work and found the kinds split into tiers that do **not** line up with traffic. That matters: the obvious "do the highest-traffic kinds first" is wrong here, because the highest-traffic kinds are precisely the expensive ones. This task is the tier that has a selection concept today; Task 12 is the tier that does not.
+
+**Files:**
+- Modify: `src/lib/store.tsx`, `src/components/overlay/OverlayHost.tsx`, `src/views/Architecture.tsx`, `src/views/FunctionalSafety.tsx`, `src/views/Assurance.tsx`, `src/components/assurance/GoalsPanel.tsx`, `src/components/assurance/ClaimsPanel.tsx`, `src/views/TARAView.tsx`
+- Test: `src/lib/store.test.ts`
+
+**Prerequisite, already delivered:** `SearchHit` now carries ancestor ids (`itemId`, `assetId`, `threatId` where they apply). Before that, every consumer had to re-traverse the project to re-derive what `collectSearchHits` already had in scope and discarded.
+
+**Interfaces:**
+- Produces on the store: `pendingSelection: SearchHit | null`, `setPendingSelection(hit: SearchHit | null): void`, `consumePendingSelection(): SearchHit | null`
+
+- [ ] **Step 1: Add `pendingSelection` to the store**
+
+One field carrying the whole enriched hit, not `{kind, id}` — the ancestry is what the consumers need.
+
+- [ ] **Step 2: Set it at the call site**
+
+`OverlayHost.tsx` already calls `app.setView(hit.view)` on select; set the pending selection alongside it. Views unmount on switch (`App.tsx` is a chain of `app.view === "x" && <View />`), so `setView` and `setPendingSelection` batch into one render and the target view mounts with the value already present.
+
+- [ ] **Step 3: Consume it in each Tier-1 view**
+
+**Read-and-clear in an effect, never in the render body** — the app autosaves on a 700 ms debounce and a render-path write causes a loop.
+
+```tsx
+useEffect(() => {
+  const pending = app.consumePendingSelection();
+  if (!pending) return;
+  // apply per-view selection from pending
+}, [app]);
+```
+
+Per view:
+- `Architecture.tsx` — `selection: {kind: "element" | "flow"; id} | null`. `hit.kind` maps 1:1 onto the existing discriminant. Also `setMode("design")` so the inspector is visible.
+- `FunctionalSafety.tsx` — `selectedEventId` plus `tab`. The exact pair is already set together elsewhere in that file. Its reconcile effect only fires when the id is *missing*, so it will not clobber a valid pending id.
+- `Assurance.tsx` + `GoalsPanel.tsx` / `ClaimsPanel.tsx` — set the tab, then the panel's own selection. Both panels call `useApp()` themselves, so they read the store directly; no prop drilling.
+- `TARAView.tsx` — **the one place a single store field is awkward.** It already resets `selectedItemId` to `project.items[0]` on mount. A separate pending effect declared after it wins in the same commit, but that is a fragile ordering dependency. **Fold the pending read into that existing effect** (`setSelectedItemId(pending?.itemId ?? firstItem?.id ?? null)`) rather than racing it.
+
+- [ ] **Step 4: Test what is testable without a DOM**
+
+The store field and `consumePendingSelection`'s read-and-clear semantics are pure and belong in `store.test.ts` — including that a second call returns `null`. The per-view effects are not reachable under `environment: "node"`; say so rather than implying coverage.
+
+- [ ] **Step 5: Capture**
+
+Drive search, select a hit of each Tier-1 kind, and confirm the record is actually selected on arrival. 1440×900, both themes. This is the step that proves the feature, because the unit tests cannot.
+
+- [ ] **Step 6: Verify and commit**
+
+```bash
+npx tsc --noEmit && npm run test:run && npm run build && npm run lint:styles
+git commit -m "feat: select the record a search result points at, not just its workspace"
+```
+
+---
+
+## Task 12: A selection affordance for records inside the asset editor
+
+**Added during execution, and deliberately separate from Task 11.**
+
+Four of search's eleven kinds — damage scenarios, threat scenarios, attack paths and mitigations — have **no selection concept anywhere in the app today**. They render as rows inside `AssetEditor`, whose only per-record state is `expandedThreats: Set<string>`. `TARAView`'s `selectedThreatId` looks like it might serve, but it is dead: only ever set to `null`, and only read to build the Assistant's context.
+
+So this is not wiring; it is inventing a highlight-a-record affordance that does not exist, plus auto-expanding the parent threat for attack paths and mitigations. It needs its own visual design pass and its own review, which is why it is not folded into Task 11.
+
+In any real TARA these four are the **most numerous records by an order of magnitude**, so this is where search's value is concentrated — but it is also the largest piece of work, and shipping Task 11 without it is still a clear improvement over workspace-only navigation.
+
+**Files:**
+- Modify: `src/components/builder/AssetEditor.tsx`, `src/views/TARAView.tsx`, `src/styles/views.css`
+
+- [ ] **Step 1: Design the affordance**
+
+A highlighted row plus scroll-into-view, consistent with how selection reads elsewhere in the app. For an attack path or a mitigation, the parent threat must auto-expand first — a highlight inside a collapsed section is invisible.
+
+- [ ] **Step 2: Decide what happens to `selectedThreatId`**
+
+It is currently dead code with a live reader (the Assistant context). Either make it the real selection state this task needs, or remove it and introduce something honest. Do not leave a third state that looks like selection and is not.
+
+- [ ] **Step 3: Consume `pendingSelection` for the four kinds**
+
+Same read-and-clear-in-an-effect discipline as Task 11.
+
+- [ ] **Step 4: Capture**
+
+Select a damage scenario, a threat, an attack path and a mitigation from search, and show each arriving highlighted with its ancestors expanded. Both themes, 1440×900.
+
+- [ ] **Step 5: Verify and commit**
+
+```bash
+npx tsc --noEmit && npm run test:run && npm run build && npm run lint:styles
+git commit -m "feat: highlight the damage scenario, threat, attack path or mitigation a search result names"
+```
+
 ## Not in this plan — and why
 
 **The feasibility-method desync.** Settings offers `max | average`, but `attackPathRisk` (`engine.ts:193`) and `residualRisk` (`treatment.ts:30`) hardcode `"max"` while parts of the report use the chosen method. Two resolutions exist and they are not equivalent: making risk follow the setting changes the ratings of **already-signed** projects — a migration event — while making the display use `max` everywhere removes a feature. That is a product decision for the user, not an implementation choice, and it is recorded here so it is not silently dropped.
