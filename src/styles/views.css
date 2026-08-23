@@ -440,7 +440,7 @@
 .safety-toolbar .tabs { align-self: stretch; margin: 0; border: 0; }
 .safety-toolbar .tab { padding-inline: 16px; }
 .safety-toolbar-actions { display: flex; align-items: center; gap: 6px; }
-.tab-count { min-width: 17px; display: inline-grid; place-items: center; margin-left: 5px; padding: 0 5px; color: var(--text-tertiary); background: var(--risk-none-bg); border-radius: var(--radius-full); font-size: var(--text-2xs-size); }
+.tab-count { min-width: 17px; display: inline-grid; place-items: center; margin-left: 5px; padding: 0 5px; color: var(--text-tertiary); background: var(--neutral-chip-bg); border-radius: var(--radius-full); font-size: var(--text-2xs-size); }
 .tab-active .tab-count { color: var(--accent); background: var(--accent-subtle); }
 .safety-metric-strip { min-height: 61px; display: grid; grid-template-columns: 1.25fr 1fr repeat(5,.62fr); background: var(--surface-canvas); border: 1px solid var(--border-subtle); border-top: 0; }
 .safety-metric-strip > div { min-width: 0; display: grid; grid-template-columns: minmax(0,1fr) auto; align-content: center; gap: 2px 8px; padding: 8px 12px; }
@@ -448,7 +448,7 @@
 .safety-metric-strip span { color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .5px; }
 .safety-metric-strip b { grid-row: 1 / 3; grid-column: 2; align-self: center; color: var(--text-primary); font-size: var(--text-md-size); }
 .safety-metric-strip small { color: var(--text-tertiary); font-size: var(--text-2xs-size); }
-.safety-metric-strip i { grid-column: 1 / -1; height: 3px; margin-top: 4px; overflow: hidden; background: var(--risk-none-bg); border-radius: var(--radius-full); }
+.safety-metric-strip i { grid-column: 1 / -1; height: 3px; margin-top: 4px; overflow: hidden; background: var(--neutral-chip-bg); border-radius: var(--radius-full); }
 .safety-metric-strip em { display: block; height: 100%; background: var(--accent); border-radius: var(--radius-full); }
 .safety-asil-metric.asil-c b { color: var(--asil-c); }
 .safety-asil-metric.asil-d b { color: var(--asil-d); }
@@ -526,7 +526,7 @@
 .safety-readiness-ring { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 1px 10px; margin: 10px; padding: 10px; background: var(--surface-canvas); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
 .safety-readiness-ring b { grid-row: 1 / 3; color: var(--accent); font-size: var(--text-xl-size); }
 .safety-readiness-ring span { color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .45px; }
-.safety-readiness-ring > div { height: 4px; overflow: hidden; background: var(--risk-none-bg); border-radius: var(--radius-full); }
+.safety-readiness-ring > div { height: 4px; overflow: hidden; background: var(--neutral-chip-bg); border-radius: var(--radius-full); }
 .safety-readiness-ring i { display: block; height: 100%; background: var(--accent); }
 .safety-check-list { display: flex; flex-direction: column; gap: 2px; padding: 0 7px 9px; }
 .safety-check-list > button { width: 100%; min-width: 0; display: grid; grid-template-columns: 16px minmax(0,1fr); align-items: start; gap: 5px; padding: 7px 6px; color: var(--text-secondary); text-align: left; background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); }

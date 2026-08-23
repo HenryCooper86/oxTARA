@@ -40,8 +40,13 @@ import type { ReportAudience, ReportStudioState, ReportWorkflowStatus, RiskValue
 // reach — it lives in a .tsx file, not a .css file). Reuses the same themed
 // risk-ramp tokens the rest of the app draws its risk color from, so this
 // heatmap now follows the active theme instead of a fixed dark palette.
+// Uses the "-heat-bg" variant, not the plain "-bg" chip token: Task 10 found
+// the heatmap read too pale in light mode, but the plain -bg alpha is also
+// what risk pills/badges use elsewhere and those were already legible — so
+// the heatmap gets its own, more saturated, alpha instead of raising the
+// shared one (see tokens.css).
 function riskColor(risk: RiskValue): string {
-  return `var(--risk-${RISK_LABELS[risk]}-bg)`;
+  return `var(--risk-${RISK_LABELS[risk]}-heat-bg)`;
 }
 
 function downloadInBrowser(filename: string, content: string, type: string) {

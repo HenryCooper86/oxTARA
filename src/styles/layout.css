@@ -23,7 +23,12 @@
 }
 .nav-item:hover { background: var(--surface-overlay); color: var(--text-primary); }
 .nav-item.active { background: var(--accent-subtle); color: var(--accent-text); border-color: var(--accent-border); }
-.nav-item:disabled { opacity: 0.34; cursor: not-allowed; }
+/* 0.34 measured ~1.7:1 in light mode (~1.9:1 in dark) — too faint for primary
+   nav, which stays readable (if clearly inactive) even while disabled. 0.66
+   clears the 3:1 UI-boundary threshold in both themes (light ~3.1:1, dark
+   ~4.0:1) while still reading as visibly de-emphasized next to the other,
+   full-opacity nav items. */
+.nav-item:disabled { opacity: 0.66; cursor: not-allowed; }
 .nav-item:disabled:hover { background: transparent; color: var(--text-secondary); }
 .nav-item .count { margin-left: auto; font-size: var(--text-2xs-size); color: var(--text-tertiary); }
 .nav-alert {

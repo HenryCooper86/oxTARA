@@ -82,6 +82,25 @@
   --risk-critical-bg: rgba(244, 89, 92, 0.12);
   --risk-critical-border: rgba(244, 89, 92, 0.38);
 
+  /* ---- risk heatmap: same ramp, tuned separately for the Report Studio risk-matrix
+     cells. Dark equals --risk-*-bg unchanged (Task 10 found the dark heatmap read
+     fine); light needs a higher alpha than the chip backgrounds because the same
+     wash reads far fainter composited over a near-white surface than over a
+     near-black one. Kept as its own token family (not a bump to --risk-*-bg
+     itself) so the risk-pill/badge chips elsewhere — already verified legible in
+     light — don't inherit a heavier alpha they don't need. ---- */
+  --risk-none-heat-bg: rgba(139, 151, 168, 0.1);
+  --risk-low-heat-bg: rgba(53, 194, 129, 0.11);
+  --risk-medium-heat-bg: rgba(240, 189, 46, 0.11);
+  --risk-high-heat-bg: rgba(250, 139, 52, 0.11);
+  --risk-critical-heat-bg: rgba(244, 89, 92, 0.12);
+
+  /* ---- neutral chip: quiet decorative track/badge fill (tab-count badge, safety
+     metric-strip and readiness-ring progress tracks). Was --risk-none-bg reused by
+     nearest-RGB match; split out so retuning the risk ramp (e.g. the heatmap alpha
+     above) never has a side effect on unrelated decorative chrome. ---- */
+  --neutral-chip-bg: rgba(139, 151, 168, 0.1);
+
   /* ---- status ---- */
   --status-success-fg: #35c281;
   --status-success-bg: rgba(53, 194, 129, 0.11);
@@ -357,7 +376,7 @@
   --accent-active: #125e59;
   --accent-subtle: rgba(26, 127, 119, 0.09);
   --accent-border: rgba(26, 127, 119, 0.28);
-  --accent-text: #14655f;
+  --accent-text: #104f4a;
 
   --risk-none-fg: #5b6878;
   --risk-none-bg: rgba(91, 104, 120, 0.08);
@@ -374,6 +393,14 @@
   --risk-critical-fg: #c02026;
   --risk-critical-bg: rgba(192, 32, 38, 0.08);
   --risk-critical-border: rgba(192, 32, 38, 0.3);
+
+  --risk-none-heat-bg: rgba(91, 104, 120, 0.14);
+  --risk-low-heat-bg: rgba(21, 122, 77, 0.15);
+  --risk-medium-heat-bg: rgba(138, 98, 6, 0.17);
+  --risk-high-heat-bg: rgba(177, 80, 11, 0.18);
+  --risk-critical-heat-bg: rgba(192, 32, 38, 0.19);
+
+  --neutral-chip-bg: rgba(91, 104, 120, 0.08);
 
   --status-success-fg: #157a4d;
   --status-success-bg: rgba(21, 122, 77, 0.08);
@@ -450,7 +477,7 @@
     --accent-active: #125e59;
     --accent-subtle: rgba(26, 127, 119, 0.09);
     --accent-border: rgba(26, 127, 119, 0.28);
-    --accent-text: #14655f;
+    --accent-text: #104f4a;
 
     --risk-none-fg: #5b6878;
     --risk-none-bg: rgba(91, 104, 120, 0.08);
@@ -467,6 +494,14 @@
     --risk-critical-fg: #c02026;
     --risk-critical-bg: rgba(192, 32, 38, 0.08);
     --risk-critical-border: rgba(192, 32, 38, 0.3);
+
+    --risk-none-heat-bg: rgba(91, 104, 120, 0.14);
+    --risk-low-heat-bg: rgba(21, 122, 77, 0.15);
+    --risk-medium-heat-bg: rgba(138, 98, 6, 0.17);
+    --risk-high-heat-bg: rgba(177, 80, 11, 0.18);
+    --risk-critical-heat-bg: rgba(192, 32, 38, 0.19);
+
+    --neutral-chip-bg: rgba(91, 104, 120, 0.08);
 
     --status-success-fg: #157a4d;
     --status-success-bg: rgba(21, 122, 77, 0.08);
