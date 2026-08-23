@@ -110,7 +110,7 @@ export function ClaimsPanel({ project }: { project: Project }) {
                   >
                     <span className="assurance-record-row-copy">
                       <b>{claim.statement.trim() || "Untitled claim"}</b>
-                      <small>{goal ? goal.statement.trim() || "Untitled goal" : "No goal linked"}</small>
+                      <small>{goal ? goal.statement.trim() || "Untitled goal" : claim.goalId ? "Missing goal (deleted)" : "No goal linked"}</small>
                     </span>
                     <span className="assurance-record-row-meta">
                       <Pill tone={statusTone(claim.status)}>{STATUS_LABELS[claim.status]}</Pill>
