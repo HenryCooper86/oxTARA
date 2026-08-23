@@ -298,10 +298,10 @@
      dark/light toggle), so — like --radius-none above — they live in the bare
      :root only; the lint gate's symmetry check compares the two light blocks
      to each other, not to :root, so this doesn't need to appear there. */
-  --text-print-2xs-size: 7px;   --text-print-2xs-line: 10px;
-  --text-print-xs-size: 8px;    --text-print-xs-line: 11px;
-  --text-print-sm-size: 9px;    --text-print-sm-line: 13px;
-  --text-print-base-size: 10px; --text-print-base-line: 14px;
+  --text-print-2xs-size: 7px;
+  --text-print-xs-size: 8px;
+  --text-print-sm-size: 9px;
+  --text-print-base-size: 10px;
 
   /* ---- weight ---- */
   --weight-regular: 400;
