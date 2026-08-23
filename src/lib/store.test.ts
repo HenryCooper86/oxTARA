@@ -81,17 +81,16 @@ function harness() {
   const historyRef = { current: createHistory() };
   const redoBufferRef: { current: Project[] } = { current: [] };
   const currentRef: { current: Project | null } = { current: project("original") };
-  const setCurrent: ProjectMutationPorts["setCurrent"] = (next) => {
-    currentRef.current = typeof next === "function" ? next(currentRef.current) : next;
-  };
-  // setCurrent above already assigns currentRef.current for a plain value,
-  // so applyCurrent can just delegate -- this harness doesn't model React's
-  // queuing gap at all (see reactHarness() below, which does).
-  const applyCurrent: ProjectMutationPorts["applyCurrent"] = (next) => setCurrent(next);
+  // applyCurrent is now the only way any of these functions assign
+  // `current` -- there is no functional-updater form left to simulate, so
+  // this can just write the ref directly (see reactHarness() below for the
+  // harness that models the queuing gap a real AppProvider still has
+  // between applyCurrent's ref write and the next render).
+  const applyCurrent: ProjectMutationPorts["applyCurrent"] = (next) => { currentRef.current = next; };
   const scheduleSave = vi.fn<(next: Project) => void>();
   const syncHistoryFlags = vi.fn<() => void>();
   const mutators = createProjectMutators({
-    currentRef, historyRef, redoBufferRef, setCurrent, applyCurrent, scheduleSave, syncHistoryFlags,
+    currentRef, historyRef, redoBufferRef, applyCurrent, scheduleSave, syncHistoryFlags,
   });
   return { mutators, historyRef, redoBufferRef, currentRef, scheduleSave, syncHistoryFlags };
 }
@@ -250,58 +249,64 @@ describe("createProjectMutators", () => {
     expect(historyRef.current.undo()?.snapshot.name).toBe("original");
   });
 
-  it("records only one history entry even if the setCurrent updater runs twice", () => {
+  // This test used to construct a fake `setCurrent` port, capture the
+  // function updateProject passed it, and invoke that function twice to
+  // simulate React StrictMode double-invoking a state updater -- proving
+  // that history was only pushed once regardless. That's no longer
+  // something this code can do: updateProject was rewritten (see the
+  // comment on applyCurrent in store.tsx) to compute `next` itself and pass
+  // the plain *value* to applyCurrent, never a function to any state
+  // setter. There is nothing left for React (or a test) to invoke twice --
+  // ProjectMutationPorts doesn't even expose a raw setCurrent anymore, so
+  // this is now a type-level guarantee, not just a runtime-proven one. What
+  // replaces it: a direct check that updateProject calls applyCurrent
+  // exactly once, with a plain value, per call.
+  it("passes applyCurrent a plain value, once, never a function to invoke", () => {
     const historyRef = { current: createHistory() };
     const redoBufferRef: { current: Project[] } = { current: [] };
     const currentRef: { current: Project | null } = { current: project("original") };
-    let capturedUpdater: ((prev: Project | null) => Project | null) | undefined;
-    const setCurrent: ProjectMutationPorts["setCurrent"] = (next) => {
-      if (typeof next === "function") capturedUpdater = next;
+    const applyCurrentCalls: Array<Project | null> = [];
+    const applyCurrent: ProjectMutationPorts["applyCurrent"] = (next) => {
+      applyCurrentCalls.push(next);
+      currentRef.current = next;
     };
-    // Never exercised here -- this test only calls updateProject, which
-    // uses setCurrent's functional-updater form, never applyCurrent.
     const mutators = createProjectMutators({
-      currentRef, historyRef, redoBufferRef, setCurrent, applyCurrent: vi.fn(),
+      currentRef, historyRef, redoBufferRef, applyCurrent,
       scheduleSave: vi.fn(), syncHistoryFlags: vi.fn(),
     });
 
-    // Far enough apart that two pushes at the same label would NOT coalesce
-    // into one entry -- otherwise a buggy implementation that pushed twice
-    // could still pass this test by accident, via history.ts's own 500ms
-    // coalescing window, rather than because it only pushed once. This is
-    // what makes the assertion below actually distinguish the two.
-    let now = 1_000;
-    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => { const t = now; now += 10_000; return t; });
-    try {
-      mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Rename");
-      expect(capturedUpdater).toBeDefined();
-      // Simulate React StrictMode invoking the captured updater a second time.
-      capturedUpdater?.(currentRef.current);
-      capturedUpdater?.(currentRef.current);
+    mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Rename");
 
-      expect(historyRef.current.size()).toBe(1);
-    } finally {
-      nowSpy.mockRestore();
-    }
+    expect(applyCurrentCalls).toHaveLength(1);
+    expect(applyCurrentCalls[0]).toEqual(expect.objectContaining({ name: "renamed" }));
+    expect(historyRef.current.size()).toBe(1);
   });
 });
 
-// harness() above applies every setCurrent(...) synchronously and refreshes
+// harness() above applies applyCurrent(...) synchronously and refreshes
 // currentRef in the same call -- accurate enough for the single-mutator
-// tests above, but not what React actually does: setCurrent(...) only
-// *queues* an update, and store.tsx's currentRef.current only refreshes on
-// the next render (`currentRef.current = current;`, assigned in the render
-// body). reactHarness() below models that gap explicitly: setCurrent pushes
-// onto a queue, and only an explicit render() call applies it and refreshes
-// currentRef -- so a test can express "no render happened between these two
-// calls" instead of that being silently impossible to represent.
+// tests above, but not what React actually does: AppProvider's real
+// setCurrent(...) only *queues* an update, and currentRef.current only
+// refreshes at the next render's render-body assignment
+// (`currentRef.current = current;`) -- applyCurrent's own eager write closes
+// most of that gap, but a *render* still has to happen before `current`
+// itself (as opposed to the ref) reflects a queued update. reactHarness()
+// below models the queuing explicitly: setCurrent pushes onto a queue, and
+// only an explicit render() call applies it -- so a test can express "no
+// render happened between these two calls" instead of that being silently
+// impossible to represent. (Nothing in createProjectMutators passes a
+// function to setCurrent any more -- applyCurrent is plain-value-only, see
+// its type -- but this harness keeps the general queue model anyway, since
+// it stands in for AppProvider's real setCurrent, which is an ordinary
+// React dispatch function capable of either form.)
 //
 // This is what actually proves the Critical fix: without every direct
-// setCurrent call site in store.tsx *also* assigning currentRef.current
-// immediately (openProject/closeProject/createProject/deleteProject, and
-// undo/redo above), a same-tick sequence with no render in between reads a
-// stale ref -- exactly Dashboard.tsx's "load sample project", where
-// createProject's setCurrent(p) is immediately followed by a synchronous
+// assignment to `current` in store.tsx (openProject/closeProject/
+// createProject/deleteProject, undo/redo, and updateProject) going through
+// applyCurrent, which writes currentRef.current immediately, a same-tick
+// sequence with no render in between reads a stale ref -- exactly
+// Dashboard.tsx's "load sample project", where createProject's
+// applyCurrent(p) is immediately followed by a synchronous
 // mutateProject(seed) call, and in the packaged Tauri build the `await`s
 // inside createProject resume from a microtask that runs before the next
 // render.
@@ -311,7 +316,7 @@ function reactHarness(initial: Project | null) {
   const currentRef: { current: Project | null } = { current: initial };
   let state: Project | null = initial;
   const queue: Array<Project | null | ((prev: Project | null) => Project | null)> = [];
-  const setCurrent: ProjectMutationPorts["setCurrent"] = (next) => { queue.push(next); };
+  const setCurrent = (next: Project | null | ((prev: Project | null) => Project | null)) => { queue.push(next); };
   // Applies whatever's queued, in order, then refreshes currentRef -- the
   // same two things a real React commit followed by store.tsx's render-body
   // `currentRef.current = current;` do together.
@@ -324,15 +329,16 @@ function reactHarness(initial: Project | null) {
   };
   // Mirrors AppProvider's real applyCurrent: update the ref immediately, in
   // addition to the (queued) setCurrent -- never rely on the next render to
-  // do it. Passed to createProjectMutators below (so undo()/redo() use it,
-  // same as production) and also returned directly, standing in for
-  // openProject/createProject/closeProject/deleteProject's own applyCurrent
-  // calls, which live in AppProvider and can't be invoked directly here.
-  const applyCurrent = (next: Project | null) => { currentRef.current = next; setCurrent(next); };
+  // do it. Passed to createProjectMutators below (so undo()/redo()/
+  // updateProject all use it, same as production) and also returned
+  // directly, standing in for openProject/createProject/closeProject/
+  // deleteProject's own applyCurrent calls, which live in AppProvider and
+  // can't be invoked directly here.
+  const applyCurrent: ProjectMutationPorts["applyCurrent"] = (next) => { currentRef.current = next; setCurrent(next); };
   const scheduleSave = vi.fn<(next: Project) => void>();
   const syncHistoryFlags = vi.fn<() => void>();
   const mutators = createProjectMutators({
-    currentRef, historyRef, redoBufferRef, setCurrent, applyCurrent, scheduleSave, syncHistoryFlags,
+    currentRef, historyRef, redoBufferRef, applyCurrent, scheduleSave, syncHistoryFlags,
   });
   return {
     mutators, historyRef, redoBufferRef, currentRef, scheduleSave, syncHistoryFlags,
@@ -408,39 +414,84 @@ describe("createProjectMutators against React's actual setCurrent timing", () =>
     h.render();
     expect(h.getState()?.name).toBe("b");
   });
+
+  it("two mutateProject calls in one tick, with distinct labels, push different snapshots (Task 7 arms this)", () => {
+    // updateProject reads currentRef.current for the history snapshot. Two
+    // synchronous updateProject calls with NO render in between -- exactly
+    // what a handler calling mutateProject twice in a row does -- must each
+    // see the *other's* result, not the same stale "before" state twice.
+    // Today (before this round's fix) both calls read S0 -- React's queued
+    // functional updaters still thread the *project value* through
+    // correctly (state ends up S2, asserted below), but history ends up
+    // with two entries that both hold S0, so undo lands on S0 twice and S1
+    // is unreachable. It's currently masked because every real call site
+    // uses the same default label, and same-label same-millisecond pushes
+    // coalesce into one entry, which happens to hold the right thing (S0)
+    // by accident. Distinct labels -- which Task 7 introduces so its undo
+    // toast can name the action -- remove that mask.
+    const h = reactHarness(project("S0"));
+    h.mutators.updateProject((p) => ({ ...p, name: "S1" }), "Step 1");
+    h.mutators.updateProject((p) => ({ ...p, name: "S2" }), "Step 2");
+    h.render();
+
+    // The live project value is correct either way -- this alone would not
+    // catch the bug.
+    expect(h.getState()?.name).toBe("S2");
+    expect(h.historyRef.current.size()).toBe(2);
+
+    // This is what catches it: undo must walk S2 -> S1 -> S0, not S0 twice.
+    h.mutators.undo();
+    h.render();
+    expect(h.getState()?.name).toBe("S1");
+    h.mutators.undo();
+    h.render();
+    expect(h.getState()?.name).toBe("S0");
+  });
 });
 
 // The applyCurrent rule (see its definition and the comment on
-// ProjectMutationPorts in store.tsx) can't be enforced by types alone --
-// setCurrent and applyCurrent have different signatures, but nothing stops
-// a future direct-assignment call site (a project-import path, a
-// revert-to-revision, anything) from calling the raw setCurrent closure
-// the way openProject/closeProject/createProject/deleteProject used to
-// before this was introduced, silently reopening the Critical bug this
-// fixed. Types can't catch that -- it's a shape-of-the-source property, not
-// a type property -- so it's pinned by reading the actual source, the same
-// technique scripts/lint-styles.mjs uses to enforce "no raw color literals
-// outside tokens.css".
+// ProjectMutationPorts in store.tsx) is now a type-level guarantee inside
+// createProjectMutators -- there is no `setCurrent` port left for
+// updateProject/undo/redo to call even if someone wanted to. It is *not* a
+// type-level guarantee inside AppProvider itself: AppProvider still holds
+// the real `setCurrent` closure from useState (applyCurrent needs it), so
+// nothing in the type system stops a future direct-assignment call site
+// there (a project-import path, a revert-to-revision, anything) from
+// calling it directly instead of going through applyCurrent, the way
+// openProject/closeProject/createProject/deleteProject used to before this
+// was introduced -- silently reopening the Critical bug this fixed. That's
+// a shape-of-the-source property, not a type property, so it's pinned by
+// reading the actual source, the same technique scripts/lint-styles.mjs
+// uses to enforce "no raw color literals outside tokens.css".
 describe("store.tsx applyCurrent invariant", () => {
   it("has no direct setCurrent(...) call for the current project outside applyCurrent", () => {
     const source = storeSource;
-    // Strip line comments first -- this file's own comments mention
-    // "setCurrent(...)" several times in prose (explaining the rule this
-    // test pins), which would otherwise count as false matches. There is no
-    // "//" inside a string literal anywhere in store.tsx (no URLs, no
-    // comment-like content in a template string) to worry about cutting off
-    // mid-statement; if that ever changes this heuristic needs revisiting.
+    // Strip comments first -- both styles, `//` lines and `/** ... */`
+    // blocks -- since this file's own comments (including this test's, and
+    // the docblocks on ProjectMutationPorts/applyCurrent) mention
+    // "setCurrent(...)" several times in prose explaining the rule this
+    // test pins, which would otherwise count as false matches. (The first
+    // version of this test only stripped `//` lines and missed a
+    // `/** */` docblock occurrence -- caught immediately by this test
+    // itself going red with 2 matches instead of 1 the first time a
+    // docblock mentioned "setCurrent(" -- which is exactly the kind of
+    // self-correcting feedback this test is supposed to provide.) There is
+    // no "//" or "/*" inside a string literal anywhere in store.tsx (no
+    // URLs, no comment-like content in a template string) to worry about
+    // cutting off mid-statement; if that ever changes this heuristic needs
+    // revisiting.
     const codeOnly = source
+      .replace(/\/\*[\s\S]*?\*\//g, "")
       .split("\n")
       .map((line) => line.split("//")[0])
       .join("\n");
 
-    // A bare call to the `setCurrent` closure itself -- NOT `ports.setCurrent(...)`
-    // (createProjectMutators' functional-updater path used only by
-    // updateProject, a different and intentionally exempt mechanism -- see
-    // the ProjectMutationPorts comment) and not the
+    // A bare call to the `setCurrent` closure itself -- not the
     // `const [current, setCurrent] = useState(...)` declaration, which has
-    // no "(" immediately after the identifier and so never matches.
+    // no "(" immediately after the identifier and so never matches, and not
+    // a call through some other object (nothing currently has one, but the
+    // (?<![.\w]) guard means a hypothetical `ports.setCurrent(...)` still
+    // wouldn't count as a bare call either).
     const bareCallPattern = /(?<![.\w])setCurrent\(/g;
     const allBareCalls = codeOnly.match(bareCallPattern) ?? [];
     expect(allBareCalls.length).toBe(1);

@@ -8,6 +8,21 @@ import { DEFAULT_AI_SETTINGS, normalizeAiSettings } from "./providers";
 import { applyAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference, type ThemePreference } from "./theme";
 
 export type View = "dashboard" | "tara" | "architecture" | "safety" | "assurance" | "library" | "reports" | "settings";
+
+// Runtime-enumerable companion to the `View` union above -- see commands.ts
+// (Task 5), which iterates this to build one navigation command per
+// workspace. A TypeScript union has no runtime representation, so this array
+// is the only thing an exhaustiveness check (below) or a for-loop can walk.
+export const VIEWS = [
+  "dashboard", "tara", "architecture", "safety",
+  "assurance", "library", "reports", "settings",
+] as const satisfies readonly View[];
+
+// A new View member that is missing from VIEWS is a type error here, not a silent gap.
+type AllViewsListed = Exclude<View, typeof VIEWS[number]> extends never ? true : never;
+const _allViewsListed: AllViewsListed = true;
+void _allViewsListed;
+
 export type SaveState = "idle" | "saving" | "saved" | "error";
 export type ToastKind = "info" | "success" | "error";
 // The command palette, global search and the shortcut reference sheet --
@@ -114,30 +129,43 @@ export function mergeAppearance<K extends "theme" | "density">(
  * to mount a real React tree against at all.
  *
  * `ports` is exactly what these functions close over in AppProvider: refs
- * for the live project, its history, and the redo buffer (see below); the
- * real `setCurrent` state setter; a callback that (re)schedules the
+ * for the live project, its history, and the redo buffer (see below);
+ * `applyCurrent` (AppProvider's single, eagerly-ref-syncing way to assign
+ * `current` -- see its own definition); a callback that (re)schedules the
  * debounced autosave; and a callback that refreshes the canUndo/canRedo
  * state React re-renders on. A test can substitute plain objects and
- * functions for all of these -- including a `setCurrent` stand-in that,
- * unlike React's, can be told to invoke the updater it receives more than
- * once. That's what lets store.test.ts prove the placement below matters,
- * and it has to prove it that way rather than by relying on
- * React.StrictMode (src/main.tsx) to demonstrate the failure: StrictMode's
- * two invocations of a state updater are synchronous, carry the same label,
- * and land in the same millisecond, so history.ts's own 500ms coalescing
- * window collapses them into one entry regardless of where the push lives
- * -- a naive implementation would pass in development by accident, not by
- * correctness. The real reason the push has to live outside the updater is
- * not "StrictMode only double-invokes in development": React does not
- * promise a function passed to a state setter runs exactly once even in
- * production (React 19 evaluates it eagerly at dispatch and can evaluate it
- * again during render), so a side effect placed inside one is unsound in
- * principle, not merely a development-mode inconvenience. Here the push
- * happens in updateProject itself, synchronously, before setCurrent is ever
- * called -- never inside the updater -- so it runs exactly once no matter
- * how many times React invokes what it was handed, a guarantee that does
- * not depend on coalescing, StrictMode, or any other incidental property to
- * hold.
+ * functions for all of these.
+ *
+ * Every one of these functions -- updateProject included -- reads
+ * currentRef.current and writes through applyCurrent, never a functional
+ * setCurrent((prev) => ...) updater. That wasn't always true: updateProject
+ * originally read currentRef.current for the history snapshot but wrote
+ * back via setCurrent's functional-updater form, on the theory that React
+ * supplies the true queued prevState there regardless of ref timing. That
+ * was correct in isolation but wrong as an invariant: it meant
+ * currentRef.current could still lag one call behind `current` itself, and
+ * two updateProject calls in the same tick (no render in between -- exactly
+ * what two mutateProject calls in a row from the same handler do) would
+ * both read the *same* stale prev and both push the *same* "before"
+ * snapshot into history, even though the live project ends up correct
+ * (React's queued updaters still thread prevState through properly). The
+ * result: history holds two entries for two different edits, both holding
+ * the state from *before the first one* -- undo lands on it twice and the
+ * intermediate state is unreachable. It was invisible in practice only
+ * because every real call site used the same default label, so the two
+ * pushes -- same label, same millisecond -- coalesced into one entry, which
+ * happened to hold the right thing by accident. See store.test.ts's "two
+ * mutateProject calls in one tick, with distinct labels" test, which
+ * reproduces exactly this against distinct labels (which don't coalesce).
+ *
+ * Now that every direct assignment to `current` -- including this one --
+ * goes through applyCurrent, currentRef.current is authoritative the
+ * instant any of these functions returns, not just eventually at the next
+ * render: reading it and computing from it here is not a race, it is
+ * simply correct, and two same-tick updateProject calls correctly thread
+ * through each other via the ref exactly the way React's functional
+ * updater form used to promise (see applyCurrent's own comment for why
+ * dropping that form here loses nothing).
  *
  * Why there's a `redoBufferRef` alongside `historyRef`: history.push only
  * ever records the snapshot from *before* a change (see updateProject
@@ -163,22 +191,18 @@ export interface ProjectMutationPorts {
   currentRef: { current: Project | null };
   historyRef: { current: History };
   redoBufferRef: { current: Project[] };
-  // For updateProject's functional-updater form only (see below) -- React
-  // supplies the true, queued prevState there regardless of ref timing, so
-  // that path is intentionally exempt from the applyCurrent rule below and
-  // stays backstopped by the render-body assignment at AppProvider's
-  // `currentRef.current = current;`.
-  setCurrent: (next: Project | null | ((prev: Project | null) => Project | null)) => void;
-  // The *only* sanctioned way to assign a plain (non-updater) value to
-  // `current`: it must also write currentRef.current in the same call, so
-  // the ref is never behind React's queued state -- not even for one
-  // microtask. A convention of "remember to also assign the ref" at each
-  // call site is exactly the kind of thing that rots when a future call
-  // site is added; routing every direct assignment through one function
-  // makes it structurally impossible to forget instead. See AppProvider's
-  // `applyCurrent` for the implementation, and store.test.ts's source-level
-  // guard, which asserts no other direct setCurrent(...) call for the
-  // current project exists in store.tsx.
+  // The *only* sanctioned way to assign `current`: it must also write
+  // currentRef.current in the same call, so the ref is never behind React's
+  // queued state -- not even for one microtask. A convention of "remember
+  // to also assign the ref" at each call site is exactly the kind of thing
+  // that rots when a future call site is added; routing every assignment
+  // through one function makes it structurally impossible to forget
+  // instead. See AppProvider's `applyCurrent` for the implementation, and
+  // store.test.ts's source-level guard, which asserts no other direct
+  // setCurrent(...) call for the current project exists in store.tsx --
+  // there is no other port here that can reach the raw setCurrent closure
+  // at all, so that guard is now also a type-level guarantee, not just a
+  // pinned one.
   applyCurrent: (next: Project | null) => void;
   scheduleSave: (next: Project) => void;
   syncHistoryFlags: () => void;
@@ -190,21 +214,17 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
   function updateProject(fn: (p: Project) => Project, label: string = DEFAULT_EDIT_LABEL): void {
     const prev = ports.currentRef.current;
     if (!prev) return;
-    // Snapshot *before* the change, outside the setCurrent updater -- see
-    // the ProjectMutationPorts comment above for why that placement is load
-    // bearing.
+    // Snapshot *before* the change -- see the ProjectMutationPorts comment
+    // above for why reading currentRef.current here is safe now.
     ports.historyRef.current.push(structuredClone(prev), label, Date.now());
     // Any new change invalidates redo, same as history.push does to its own
     // redoStack -- keep the two in lockstep.
     ports.redoBufferRef.current = [];
     ports.syncHistoryFlags();
-    ports.setCurrent((prevState) => {
-      if (!prevState) return prevState;
-      const next = fn(prevState);
-      next.updatedAt = new Date().toISOString();
-      ports.scheduleSave(next);
-      return next;
-    });
+    const next = fn(prev);
+    next.updatedAt = new Date().toISOString();
+    ports.applyCurrent(next);
+    ports.scheduleSave(next);
   }
 
   // undo/redo restore by calling setCurrent directly, bypassing
@@ -384,11 +404,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // restore the old one.
   const currentRef = useRef<Project | null>(null);
   currentRef.current = current;
-  // The single sanctioned way to assign `current` outside of updateProject's
-  // functional-updater form (which stays backstopped by the render-body
-  // assignment just above): every direct setCurrent(...) call for the
-  // current project -- openProject, closeProject, createProject,
-  // deleteProject, and undo/redo inside createProjectMutators -- goes
+  // The single sanctioned way to assign `current`: every direct assignment
+  // -- openProject, closeProject, createProject, deleteProject,
+  // updateProject, and undo/redo inside createProjectMutators -- goes
   // through this, never `setCurrent` directly, so the ref can never lag the
   // queued state, not even for one microtask. A rule that has to be
   // remembered separately at each call site is exactly the kind of thing
@@ -398,6 +416,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // instead of merely documented. store.test.ts has a source-level guard
   // asserting no other direct setCurrent(...) call for the current project
   // exists in this file.
+  //
+  // updateProject did not always go through this -- it originally kept
+  // React's functional setCurrent((prev) => ...) form, reasoning that only
+  // React can supply the true, queued prevState. That stopped being true
+  // the moment every *other* write started going through applyCurrent:
+  // currentRef.current became authoritative -- refreshed synchronously,
+  // immediately, on every assignment, not just eventually at the next
+  // render -- so reading it is no longer a race with anything. The
+  // functional-updater form is not lost for free, though: it exists so
+  // that N updates queued in the same React batch each see the *previous
+  // update's* result rather than N stale copies of the same prevState.
+  // applyCurrent's plain-value assignment reproduces that exactly, because
+  // the ref write happens synchronously inside each caller (updateProject,
+  // undo, redo, ...) before that caller returns -- so a second same-tick
+  // caller reads the *first caller's result* via the ref, the same
+  // threading React's queued updaters provided, just done in plain JS
+  // instead of relying on React's internal reducer chain. What's genuinely
+  // different: React's plain-value setState semantics mean only the last
+  // setCurrent(...) call in an unrendered batch is ever actually rendered
+  // (each direct value replaces the pending one, rather than composing) --
+  // but since every value passed to it here is *already* fully computed
+  // from the correctly-threaded ref, the last one is always the correct
+  // final state, so this makes no observable difference. One more thing
+  // this removal buys for free: a plain value passed to setState is never
+  // double-invoked by React.StrictMode (only *functions* passed to a state
+  // setter are -- see useState's docs) -- updateProject no longer has an
+  // updater function for StrictMode, or React 19's eager-at-dispatch
+  // reducer evaluation, to invoke more than once at all, which is a
+  // stronger guarantee than "coalescing means it wouldn't matter if it did"
+  // (the reasoning this file used to rely on, before this comment).
   const applyCurrent = useCallback((next: Project | null) => {
     currentRef.current = next;
     setCurrent(next);
@@ -538,7 +586,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const { updateProject, undo, redo, clearHistory } = useMemo(
     () => createProjectMutators({
-      currentRef, historyRef, redoBufferRef, setCurrent, applyCurrent, scheduleSave, syncHistoryFlags,
+      currentRef, historyRef, redoBufferRef, applyCurrent, scheduleSave, syncHistoryFlags,
     }),
     [scheduleSave, syncHistoryFlags, applyCurrent],
   );
