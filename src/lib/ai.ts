@@ -241,7 +241,13 @@ function normThreat(t: unknown) {
 }
 
 /** Build the JSON-only prompt for a structured generation request. */
-function buildStructuredPrompt(kind: GenKind, ctx: GenContext): string {
+/**
+ * Exported for ai.test.ts. The feasibility-direction paragraph below is load-bearing: the five
+ * metric names all read as attacker effort, so a model given a bare "1-5" range will happily
+ * apply the attack-potential convention and return inverted ratings, which land in the project
+ * via `parseGenerated` and flow straight into risk. The test pins that paragraph in place.
+ */
+export function buildStructuredPrompt(kind: GenKind, ctx: GenContext): string {
   const asset = ctx.assetName ? `Asset: ${ctx.assetName} — ${ctx.assetDescription}` : "";
   const item = ctx.itemName ? `Item: ${ctx.itemName} — ${ctx.itemDescription}` : "";
   const threat = ctx.threatTitle ? `Threat scenario: ${ctx.threatTitle}` : "";
@@ -274,6 +280,7 @@ Reply with one JSON object using this envelope:
     "evidence": [string]
   }
 }
+Feasibility scale — read this before rating anything. Each of the five feasibility metrics runs 1 = very low feasibility (the attack is hard to mount) to 5 = very high feasibility (the attack is easy to mount). Rate each metric by how much it HELPS an attacker, not by how much work it represents: a long elapsed time, rare specialist expertise, deep insider knowledge, a narrow window or specialised equipment all make an attack harder, so they score LOW. This is the opposite of an attack-potential scale — do not invert it. Higher feasibility means higher risk.
 Evidence may reference only the supplied context or general automotive engineering knowledge. Do not invent document names, standards clauses, test results, or implementation facts. Always name at least one item in notChecked.
 Reply with ONLY that JSON. No markdown, no commentary.`;
 }

@@ -268,14 +268,48 @@ function clauseMatches(clause: FlowRuleClause, flow: DataFlow, source: ArchEleme
   return true;
 }
 
+/**
+ * Attack-feasibility value a generated threat starts from, keyed by its rule's TMT priority.
+ *
+ * DIRECTION — this is the thing to get right. These are ISO/SAE 21434 *feasibility* values, not
+ * attacker effort. A 5 means the attack is easy to mount, which is why `RISK_MATRIX`'s rows
+ * ascend in feasibility (row 5 carries the highest risks) and `FEAS_LEVEL_LABELS[5]` reads
+ * "very high". A `critical` rule must therefore score HIGH here, not low. This table previously
+ * ran the other way -- it was written on the attacker-effort convention that the five metric
+ * names ("elapsed time", "specialist expertise", "equipment") naturally suggest -- which
+ * inverted the risk of every generated threat.
+ *
+ * The value is the priority's own rank, so it lines up with `TMT_PRIORITY_LABELS` in engine.ts,
+ * where risk 5 is Critical and risk 1 is Informational.
+ *
+ * `feasibilityFor` writes this one value into all five metrics rather than varying them. Two
+ * reasons, both deliberate:
+ *   - `attackFeasibility` aggregates by `max` or `average` depending on a Settings toggle.
+ *     Uniform metrics give the same answer either way, so a generated rating cannot change
+ *     meaning when a user flips that switch.
+ *   - This is a placeholder for an engineer to refine, not an assessment. Generated threats are
+ *     created with status "needsInvestigation". Varying the five metrics would dress the guess
+ *     up as knowledge the generator does not have.
+ *
+ * dfd.test.ts holds a literal duplicate of this table, so a change here cannot pass silently.
+ */
+export const GENERATED_FEASIBILITY: Record<TmtPriority, number> = {
+  critical: 5,
+  high: 4,
+  medium: 3,
+  low: 2,
+  informational: 1,
+};
+
 function feasibilityFor(priority: TmtPriority): FeasibilityMetrics {
-  switch (priority) {
-    case "critical": return { elapsedTime: 2, specialistExpertise: 2, knowledge: 2, windowOfOpportunity: 4, equipment: 2 };
-    case "high": return { elapsedTime: 3, specialistExpertise: 3, knowledge: 3, windowOfOpportunity: 4, equipment: 2 };
-    case "medium": return { elapsedTime: 3, specialistExpertise: 3, knowledge: 3, windowOfOpportunity: 3, equipment: 2 };
-    case "low": return { elapsedTime: 4, specialistExpertise: 3, knowledge: 3, windowOfOpportunity: 3, equipment: 2 };
-    default: return { elapsedTime: 4, specialistExpertise: 4, knowledge: 4, windowOfOpportunity: 3, equipment: 2 };
-  }
+  const value = GENERATED_FEASIBILITY[priority];
+  return {
+    elapsedTime: value,
+    specialistExpertise: value,
+    knowledge: value,
+    windowOfOpportunity: value,
+    equipment: value,
+  };
 }
 
 function render(template: string, values: Record<string, string>): string {

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  AUTOMOTIVE_RULE_PACK, elementKindFor, flowSecurityCoverage,
+  AUTOMOTIVE_RULE_PACK, elementKindFor, flowSecurityCoverage, GENERATED_FEASIBILITY,
   generateThreatsFromArchitecture, protocolClasses, validateArchitecture,
 } from "./dfd";
+import { attackFeasibility } from "./engine";
+import type { TmtPriority } from "./dfd";
 import type { Architecture } from "./types";
 
 /** Cloud -> TCU over mTLS, crossing the vehicle perimeter. */
@@ -91,6 +93,75 @@ describe("generateThreatsFromArchitecture", () => {
       for (const value of Object.values(threat.feasibility)) {
         expect(value).toBeGreaterThanOrEqual(1);
         expect(value).toBeLessThanOrEqual(5);
+      }
+    }
+  });
+});
+
+describe("GENERATED_FEASIBILITY", () => {
+  // A literal duplicate, in the same style as engine.test.ts's RISK_MATRIX/ASIL_TABLE tests and
+  // treatment.test.ts's CAL table. Do not "fix" this by importing GENERATED_FEASIBILITY and
+  // comparing it to itself -- the duplicate is the whole point: it forces a deliberate edit here
+  // before a change to the generated ratings can pass.
+  const EXPECTED: Record<string, number> = {
+    critical: 5,
+    high: 4,
+    medium: 3,
+    low: 2,
+    informational: 1,
+  };
+
+  const PRIORITIES: TmtPriority[] = ["critical", "high", "medium", "low", "informational"];
+
+  it.each(PRIORITIES)("maps %s to its expected feasibility value", (priority) => {
+    expect(GENERATED_FEASIBILITY[priority]).toBe(EXPECTED[priority]);
+  });
+
+  it("covers every priority and adds none", () => {
+    expect(Object.keys(GENERATED_FEASIBILITY).sort()).toEqual(
+      ["critical", "high", "informational", "low", "medium"],
+    );
+  });
+
+  // The bug this file exists to prevent: the table used to run the other way, so a critical
+  // rule produced a LOWER feasibility -- and therefore a lower risk -- than an informational
+  // one. Assert the direction explicitly rather than trusting the per-cell values above.
+  it("rates a critical rule as more feasible than an informational one", () => {
+    expect(GENERATED_FEASIBILITY.critical).toBeGreaterThan(GENERATED_FEASIBILITY.informational);
+  });
+
+  it("is strictly decreasing from critical down to informational", () => {
+    const values = PRIORITIES.map((priority) => GENERATED_FEASIBILITY[priority]);
+    for (let index = 1; index < values.length; index++) {
+      expect(values[index]).toBeLessThan(values[index - 1]);
+    }
+  });
+});
+
+describe("generated feasibility survives the aggregation method", () => {
+  // attackFeasibility aggregates by `max` or `average` depending on a Settings toggle. The old
+  // table was not monotonic under `max` -- critical, high, low and informational all collapsed
+  // to 4 while medium yielded 3, so an informational threat outranked a medium one. Uniform
+  // metrics make both methods agree, which is what keeps the generated rating meaningful.
+  const PRIORITIES: TmtPriority[] = ["critical", "high", "medium", "low", "informational"];
+
+  it.each(PRIORITIES)("gives %s the same value under max and average", (priority) => {
+    const threats = generateThreatsFromArchitecture(crossBoundaryArchitecture())
+      .filter((threat) => threat.priority === priority);
+    for (const threat of threats) {
+      expect(attackFeasibility(threat.feasibility, "max"))
+        .toBe(attackFeasibility(threat.feasibility, "average"));
+      expect(attackFeasibility(threat.feasibility, "max")).toBe(GENERATED_FEASIBILITY[priority]);
+    }
+  });
+
+  it("orders generated threats by priority under both methods", () => {
+    const threats = generateThreatsFromArchitecture(crossBoundaryArchitecture());
+    expect(threats.length).toBeGreaterThan(0);
+    for (const method of ["max", "average"] as const) {
+      for (const threat of threats) {
+        expect(attackFeasibility(threat.feasibility, method))
+          .toBe(GENERATED_FEASIBILITY[threat.priority]);
       }
     }
   });
