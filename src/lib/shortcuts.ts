@@ -5,8 +5,15 @@
 // `preventDefault`) so it stays trivially unit-testable — the caller (a
 // `document`-level listener, e.g. `OverlayHost`) decides what to do with the
 // result. `SHORTCUTS` is the discoverability surface (the shortcut sheet,
-// Task 7) and is generated from the same `DEFS` table `matchShortcut` reads,
-// so the two can never drift apart.
+// Task 7): most of it is generated from the same `DEFS` table `matchShortcut`
+// reads, so those rows can never drift from what actually fires. It also
+// carries a handful of display-only rows (`CANVAS_DISPLAY_ONLY`, Task 9
+// review C2) for bindings that live entirely inside a component's own
+// keydown handler rather than through `matchShortcut` -- the Architecture
+// canvas's roving-focus arrows, Enter and Alt+Arrow nudge. Those rows are
+// hand-authored, not generated, so unlike the DEFS-backed ones they carry
+// no structural guarantee against drifting from ArchitectureCanvas.tsx's
+// actual behavior; keeping them in sync is a discipline, not a mechanism.
 import { NAV } from "./nav";
 
 export type ShortcutId =
@@ -78,9 +85,35 @@ const DEFS: ShortcutDef[] = [
   { id: "view8", key: "8", mods: "mod", keys: "⌘8", label: `Go to ${NAV[7].label}`, group: "Workspace" },
 ];
 
-export const SHORTCUTS: { id: ShortcutId; keys: string; label: string; group: string }[] = DEFS.map(
-  ({ id, keys, label, group }) => ({ id, keys, label, group }),
-);
+// The Architecture canvas's own keyboard path (Spec §4.5, Task 9 review C2):
+// plain Arrow keys move the roving focus stop between elements and flows,
+// Enter selects the focused one, and Alt+Arrow repositions a selected
+// element. None of this goes through `matchShortcut` -- it's read directly
+// off native keydown events inside ArchitectureCanvas.tsx's own buttons, the
+// same way a text input's own arrow-key caret movement is never a global
+// shortcut either -- so before this it had no discoverability surface
+// anywhere in the product; Alt+Arrow in particular existed only in a source
+// comment and a commit message, which turned it into a silently rebound key
+// (a keyboard-only user's old "arrow nudges the focused node" muscle memory
+// now does nothing, or moves focus instead, with zero explanation reachable
+// in the app). Listed here, in DEFS' own row shape, purely so the sheet
+// (ShortcutSheet.tsx) renders them alongside every other binding --
+// deliberately a SEPARATE array from DEFS, never merged into it, so
+// `matchShortcut`'s loop (which reads only DEFS, shortcuts.ts:157) can never
+// treat one of these as an event to match. A parallel `matchable: false`
+// flag on DEFS itself was the other option; a separate array makes "this
+// can never fire" a structural fact instead of a flag every future DEFS
+// entry has to remember to check.
+const CANVAS_DISPLAY_ONLY: { id: string; keys: string; label: string; group: string }[] = [
+  { id: "canvas-focus", keys: "Arrow keys", label: "Move focus between elements and flows", group: "Architecture canvas" },
+  { id: "canvas-select", keys: "Enter", label: "Select the focused element or flow", group: "Architecture canvas" },
+  { id: "canvas-nudge", keys: "Alt+Arrow", label: "Move the selected element", group: "Architecture canvas" },
+];
+
+export const SHORTCUTS: { id: string; keys: string; label: string; group: string }[] = [
+  ...DEFS.map(({ id, keys, label, group }) => ({ id, keys, label, group })),
+  ...CANVAS_DISPLAY_ONLY,
+];
 
 // <input> types that take no keyboard text -- a checkbox or radio (e.g.
 // GoalsPanel.tsx's checkbox, Settings.tsx's radios) is a click target, not a

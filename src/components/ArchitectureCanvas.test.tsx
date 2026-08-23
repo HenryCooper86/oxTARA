@@ -7,16 +7,19 @@
 // config runs a "node" environment with no real DOM (see store.test.ts's
 // harness() comment), so arrow-key-driven focus movement itself (the
 // keydown handler calling `itemRefs.current[next]?.focus()`) cannot be
-// exercised here. What CAN be pinned, and is below: the pure ordering and
-// index-stepping functions the keydown handler calls into, the markup's
-// static tabindex assignment (exactly one stop, on the right item), and
-// the live region's exact present-and-empty markup. The actual DOM focus
-// transfer was verified visually instead (screenshots, driven by real CDP
-// key events) -- see task-9-report.md.
+// exercised here. What CAN be pinned, and is below: the pure ordering,
+// index-stepping and key->effect functions the keydown handler calls into
+// (`focusOrder`, `nextCanvasFocusIndex`, `canvasKeyEffect`), the markup's
+// static tabindex assignment (exactly one stop, on the right item, and
+// still exactly one even with a broken flow selected -- Task 9 review C1),
+// and the live region's exact present-and-empty markup. The actual DOM
+// focus transfer was verified visually instead (screenshots, driven by
+// real CDP key events) -- see task-9-report.md.
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   ArchitectureCanvas,
+  canvasKeyEffect,
   focusOrder,
   nextCanvasFocusIndex,
   selectionAnnouncement,
@@ -77,16 +80,90 @@ describe("focusOrder", () => {
     expect(focusOrder(architecture).map((item) => item.id)).toEqual(["second", "first"]);
   });
 
-  it("falls back to the same default layout the canvas renders with, for elements with no explicit position", () => {
-    // Both left unpositioned: defaultPosition places every element on one
-    // row for a total this small, ordered by column -- so array order
-    // (a, b) is preserved by the fallback's own x placement, not by
-    // focusOrder leaving them unsorted.
+  // M1 (Task 9 review): this used to leave both elements unpositioned, which
+  // can't actually distinguish `defaultPosition` from a stub fallback like a
+  // constant `{x:0,y:0}` -- with *every* element unpositioned, defaultPosition
+  // is row-major monotonic in index, so the reading order equals array order
+  // no matter what the fallback returns; the assertion could never bite, even
+  // though its own text claimed it was pinning the fallback's real layout.
+  // Mixing one explicit position with one fallback makes it bite: "explicit"
+  // sits at {x:10,y:100} (well above y:205, the row every all-default layout
+  // this small uses); "unpositioned" falls back to defaultPosition(1,2) =
+  // {x:794,y:205}. Real defaultPosition places "explicit" first (y:100 <
+  // y:205); a constant {0,0} fallback would place "unpositioned" first
+  // instead (y:0 < y:100), inverting the order and reddening this test.
+  it("uses the canvas's own defaultPosition for an unpositioned element, not a stand-in fallback", () => {
     const architecture: Architecture = {
-      elements: [el("a", "A"), el("b", "B")],
+      elements: [el("explicit", "Explicit", { x: 10, y: 100 }), el("unpositioned", "Unpositioned")],
       flows: [],
     };
-    expect(focusOrder(architecture).map((item) => item.id)).toEqual(["a", "b"]);
+    expect(focusOrder(architecture).map((item) => item.id)).toEqual(["explicit", "unpositioned"]);
+  });
+
+  // C1 (Task 9 review): validateArchitecture's "Broken data flow" message
+  // (dfd.ts) models a flow whose sourceId/targetId no longer resolves to an
+  // element -- reachable in one click from ModelMessages. The render skips
+  // such a flow entirely (`if (!source || !target) return null`), so
+  // `focusOrder` must skip it too, or `order` lists more stops than the
+  // canvas renders: an index with no button behind it, which strands the
+  // tab stop the moment it's selected (see the markup-level regression test
+  // below) and dead-ends arrow navigation the moment focus reaches it.
+  it("excludes a flow whose endpoints no longer resolve to an element", () => {
+    const architecture: Architecture = {
+      elements: [el("a", "A", { x: 0, y: 0 }), el("b", "B", { x: 200, y: 0 })],
+      flows: [flow("ok", "a", "b"), flow("ghost", "a", "missing")],
+    };
+    expect(focusOrder(architecture).map((item) => item.id)).toEqual(["a", "b", "ok"]);
+  });
+});
+
+describe("canvasKeyEffect", () => {
+  it("treats a plain ArrowRight/ArrowDown as roving-focus 'move' forward, regardless of canMove", () => {
+    expect(canvasKeyEffect("ArrowRight", false, true)).toEqual({ kind: "move", delta: 1 });
+    expect(canvasKeyEffect("ArrowDown", false, false)).toEqual({ kind: "move", delta: 1 });
+  });
+
+  it("treats a plain ArrowLeft/ArrowUp as roving-focus 'move' backward, regardless of canMove", () => {
+    expect(canvasKeyEffect("ArrowLeft", false, true)).toEqual({ kind: "move", delta: -1 });
+    expect(canvasKeyEffect("ArrowUp", false, false)).toEqual({ kind: "move", delta: -1 });
+  });
+
+  // I1 (Task 9 review): removing the Alt gate entirely -- treating Alt+Arrow
+  // the same as a plain arrow -- left 683/683 tests green. Pinned directly:
+  // the same key, with Alt held on a movable item, must produce a
+  // *different* effect ("nudge") than without Alt ("move").
+  it("nudges instead of moving the roving focus when Alt is held on a movable item", () => {
+    expect(canvasKeyEffect("ArrowRight", true, true)).toEqual({ kind: "nudge", dx: 1, dy: 0 });
+  });
+
+  // I2 (Task 9 review): inverting the arrow->delta mapping (Right/Down
+  // stepping backward) left 683/683 tests green. Pinned directly for all
+  // four directions, both for the nudge dx/dy and the roving-focus delta.
+  it("maps every arrow key to its own direction, not an inverted one", () => {
+    expect(canvasKeyEffect("ArrowLeft", true, true)).toEqual({ kind: "nudge", dx: -1, dy: 0 });
+    expect(canvasKeyEffect("ArrowRight", true, true)).toEqual({ kind: "nudge", dx: 1, dy: 0 });
+    expect(canvasKeyEffect("ArrowUp", true, true)).toEqual({ kind: "nudge", dx: 0, dy: -1 });
+    expect(canvasKeyEffect("ArrowDown", true, true)).toEqual({ kind: "nudge", dx: 0, dy: 1 });
+    expect(canvasKeyEffect("ArrowLeft", false, true)).toEqual({ kind: "move", delta: -1 });
+    expect(canvasKeyEffect("ArrowRight", false, true)).toEqual({ kind: "move", delta: 1 });
+    expect(canvasKeyEffect("ArrowUp", false, true)).toEqual({ kind: "move", delta: -1 });
+    expect(canvasKeyEffect("ArrowDown", false, true)).toEqual({ kind: "move", delta: 1 });
+  });
+
+  // I3 (Task 9 review): Alt+Arrow on an item that can't be nudged (a flow,
+  // always; an element outside interactive Design mode) must never fall
+  // through to roving navigation -- before this, a flow's Alt+Arrow
+  // silently navigated focus, inconsistent with an element's Alt+Arrow,
+  // which did nothing and leaked to the browser's Back/Forward. "blocked"
+  // is what the caller keys its unconditional `preventDefault()` off of, so
+  // the keystroke is consumed either way instead of reaching the webview.
+  it("blocks Alt+Arrow rather than falling through to navigation when the item can't move", () => {
+    expect(canvasKeyEffect("ArrowRight", true, false)).toEqual({ kind: "blocked" });
+  });
+
+  it("ignores a non-arrow key regardless of Alt", () => {
+    expect(canvasKeyEffect("a", false, true)).toEqual({ kind: "none" });
+    expect(canvasKeyEffect("Enter", true, true)).toEqual({ kind: "none" });
   });
 });
 
@@ -188,5 +265,35 @@ describe("ArchitectureCanvas (rendered markup)", () => {
   it("embeds the selection live region unconditionally -- present and empty with nothing selected", () => {
     const markup = renderCanvas();
     expect(markup).toContain('<span class="sr-only" aria-live="polite" aria-atomic="true"></span>');
+  });
+});
+
+// C1 (Task 9 review), reproduced at the markup level exactly as the review
+// proved it: a broken flow (endpoints that no longer resolve) is skipped by
+// the render but was still counted by `focusOrder`, so `order` outran the
+// buttons actually on the page. Selecting that flow seeded `rovingIndex` at
+// an index with no button behind it, and with every OTHER index also
+// failing `orderPos === effectiveRovingIndex`, not one button on the whole
+// canvas carried tabindex="0" -- Tab could no longer enter the canvas at
+// all, a strict regression from before this task (when every node had no
+// tabIndex and was a natural tab stop regardless of model state).
+describe("ArchitectureCanvas (rendered markup) -- broken data flow", () => {
+  const architecture: Architecture = {
+    elements: [el("a", "A", { x: 0, y: 0 }), el("b", "B", { x: 200, y: 0 })],
+    flows: [flow("ok", "a", "b"), flow("ghost", "a", "missing")],
+  };
+
+  it("still renders exactly one tabindex=0 stop when `selected` points at the broken flow", () => {
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas architecture={architecture} selected={{ kind: "flow", id: "ghost" }} onSelect={() => {}} />,
+    );
+    expect(markup.match(/tabindex="0"/g) ?? []).toHaveLength(1);
+  });
+
+  it("renders no button at all for the broken flow -- only the two elements and the one resolvable flow", () => {
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas architecture={architecture} selected={null} onSelect={() => {}} />,
+    );
+    expect(markup.match(/<button/g) ?? []).toHaveLength(3);
   });
 });

@@ -48,6 +48,20 @@ describe("matchShortcut", () => {
   it("treats ? as unmodified", () => {
     expect(matchShortcut(key({ key: "?" }), "mac")).toBe("shortcuts");
   });
+
+  // Task 9 review, C2: the Architecture canvas's own bindings (plain Arrow
+  // keys, Enter, Alt+Arrow) are listed in SHORTCUTS purely for
+  // discoverability -- they must stay unreachable through matchShortcut,
+  // which reads only DEFS, never SHORTCUTS' display-only rows. A bare Enter
+  // or a bare arrow key matching something here would be a real regression:
+  // every text field and button on every other view relies on those keys
+  // doing nothing at the document level.
+  it("never matches a canvas display-only row's key -- Arrow keys, Enter and Alt+Arrow stay unreachable", () => {
+    expect(matchShortcut(key({ key: "ArrowRight" }), "mac")).toBeUndefined();
+    expect(matchShortcut(key({ key: "ArrowLeft" }), "mac")).toBeUndefined();
+    expect(matchShortcut(key({ key: "Enter" }), "mac")).toBeUndefined();
+    expect(matchShortcut(key({ key: "ArrowRight", altKey: true }), "mac")).toBeUndefined();
+  });
 });
 
 describe("SHORTCUTS", () => {
@@ -88,6 +102,18 @@ describe("SHORTCUTS", () => {
     workspace.forEach((shortcut, index) => {
       expect(shortcut.label).toBe(`Go to ${NAV[index].label}`);
     });
+  });
+
+  // C2 (Task 9 review): the Architecture canvas's own keyboard path had no
+  // discoverability surface anywhere in the product -- the sheet listed 15
+  // global bindings and none of the canvas's, and Alt+Arrow in particular
+  // existed only in a source comment and a commit message. This pins that
+  // the sheet now carries all three, grouped together and separately from
+  // every document-level binding above.
+  it("documents the Architecture canvas's own bindings in their own group", () => {
+    const canvasGroup = SHORTCUTS.filter((s) => s.group === "Architecture canvas");
+    expect(canvasGroup.map((s) => s.keys)).toEqual(["Arrow keys", "Enter", "Alt+Arrow"]);
+    expect(canvasGroup.some((s) => /Alt\+Arrow/.test(s.keys) && /selected element/.test(s.label))).toBe(true);
   });
 });
 

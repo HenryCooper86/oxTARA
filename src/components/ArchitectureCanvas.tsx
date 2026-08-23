@@ -19,6 +19,11 @@ interface ArchitectureCanvasProps {
   compact?: boolean;
   onSelect: (selection: ArchitectureSelection) => void;
   onMove?: (elementId: string, position: CanvasPosition) => void;
+  /** Id of an element elsewhere in the page describing the canvas's keyboard
+   *  path (Task 9 review, C2) -- wired onto the root as `aria-describedby`
+   *  when given. Optional and omitted by the read-only Analyze-mode canvas
+   *  (Architecture.tsx), which has no Alt+Arrow nudge to describe. */
+  describedById?: string;
 }
 
 const CANVAS_WIDTH = 1000;
@@ -101,14 +106,34 @@ function boundaryRegions(elements: ArchElement[], positions: Map<string, CanvasP
 // array order would tab around the screen unpredictably, since that array
 // order is creation order, not layout order. Positions that tie (two
 // elements pinned to the exact same spot) break on the element's original
-// array index, so the order is a deterministic function of the
-// architecture and never reshuffles from one render to the next.
+// array index via the explicit `|| a.index - b.index` below. Correction
+// (Task 9 review, M2): that explicit tie-break is belt-and-braces, not what
+// makes the order deterministic on its own -- `Array.prototype.sort` has
+// been a stable sort since ES2019, so equal-position entries would already
+// keep their relative input order (and therefore this same result) without
+// it. It stays because it pins the contract explicitly rather than leaning
+// on an engine guarantee the reader has to already know to trust, and
+// because `focusOrder`'s own test suite asserts on it directly.
 //
 // Flows are left in their given array order rather than sorted by their
 // endpoints' positions: unlike elements they have no single x/y of their
 // own (their label floats at the midpoint of two elements that can each
 // move independently), so there is no reading-order coordinate to sort
 // them by that wouldn't itself be arbitrary.
+//
+// A flow whose sourceId/targetId no longer resolves to an element (Task 9
+// review, C1 -- validateArchitecture's "Broken data flow" message models
+// exactly this) is excluded here, matching the render below (`if (!source
+// || !target) return null`) element for element. Without this filter,
+// `order` could list more stops than the canvas actually renders --
+// tabindex="0" landing on an index with no button behind it, and arrowing
+// onto that index becoming a dead end that no key press can leave, since
+// `itemRefs.current[next]?.focus()` is a no-op against a slot that was
+// never assigned. `elementIds` (not `positions`) is the source of truth for
+// "does this flow's endpoint still exist": positions always has an entry
+// for every element in `architecture.elements` (defaultPosition never
+// fails), so `elementIds.has(id)` and the render's `positions.get(id)`
+// agree exactly on which flows are renderable.
 export function focusOrder(architecture: Architecture): FocusableRef[] {
   const total = architecture.elements.length;
   const orderedElements: FocusableRef[] = architecture.elements
@@ -119,7 +144,10 @@ export function focusOrder(architecture: Architecture): FocusableRef[] {
     }))
     .sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x || a.index - b.index)
     .map((entry) => ({ kind: "element", id: entry.id }));
-  const flowRefs: FocusableRef[] = architecture.flows.map((flow) => ({ kind: "flow", id: flow.id }));
+  const elementIds = new Set(architecture.elements.map((element) => element.id));
+  const flowRefs: FocusableRef[] = architecture.flows
+    .filter((flow) => elementIds.has(flow.sourceId) && elementIds.has(flow.targetId))
+    .map((flow) => ({ kind: "flow", id: flow.id }));
   return [...orderedElements, ...flowRefs];
 }
 
@@ -131,6 +159,40 @@ export function focusOrder(architecture: Architecture): FocusableRef[] {
 export function nextCanvasFocusIndex(total: number, current: number, delta: 1 | -1): number {
   if (total <= 0) return current;
   return (current + delta + total) % total;
+}
+
+// The canvas's key -> effect decision (Task 9 review, I1/I2/I3): what a
+// keydown on an element or flow button should do, extracted the same way
+// listbox.tsx's own `listboxKeyEffect` extracts its key->decision, so it's
+// directly unit-testable without a DOM. Before this, the decision lived
+// split across two closures wired together by hand inside the keydown
+// handler -- removing the Alt gate entirely, or inverting the arrow->delta
+// mapping below, both left the full suite green, because nothing exercised
+// the decision on its own, independent of the closures that acted on it.
+//
+// `canMove` is the caller's "can Alt+Arrow actually reposition this item"
+// fact -- true only for an element button in interactive Design mode with
+// `onMove` wired; always false for a flow button, since a flow has no x/y
+// of its own to nudge (its label floats at the midpoint of two elements
+// that can each move independently). When Alt is held but the item can't
+// move, this returns "blocked" rather than falling through to "move":
+// Alt+Arrow must never drive roving-focus navigation (before this, a
+// flow's Alt+Arrow silently navigated focus instead, while an element's
+// did nothing and leaked to the browser's Back/Forward) -- the caller
+// still calls `preventDefault()` for a "blocked" effect, so the keystroke
+// never reaches the webview either way.
+export type CanvasKeyEffect =
+  | { kind: "nudge"; dx: -1 | 0 | 1; dy: -1 | 0 | 1 }
+  | { kind: "move"; delta: 1 | -1 }
+  | { kind: "blocked" }
+  | { kind: "none" };
+
+export function canvasKeyEffect(key: string, altKey: boolean, canMove: boolean): CanvasKeyEffect {
+  const dx = key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : 0;
+  const dy = key === "ArrowUp" ? -1 : key === "ArrowDown" ? 1 : 0;
+  if (dx === 0 && dy === 0) return { kind: "none" };
+  if (altKey) return canMove ? { kind: "nudge", dx, dy } : { kind: "blocked" };
+  return { kind: "move", delta: dx === 1 || dy === 1 ? 1 : -1 };
 }
 
 // The text an aria-live region announces on selection (Spec §4.5). A flow
@@ -169,6 +231,7 @@ export function ArchitectureCanvas({
   compact = false,
   onSelect,
   onMove,
+  describedById,
 }: ArchitectureCanvasProps) {
   const [drag, setDrag] = useState<{ id: string; startX: number; startY: number; origin: CanvasPosition } | null>(null);
   const [draftPosition, setDraftPosition] = useState<CanvasPosition | null>(null);
@@ -196,17 +259,43 @@ export function ArchitectureCanvas({
   const effectiveRovingIndex = order.length === 0 ? 0 : Math.min(rovingIndex, order.length - 1);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
-  const focusNav = (event: React.KeyboardEvent<HTMLButtonElement>, orderPos: number) => {
+  // Executes a `canvasKeyEffect` decision against the DOM/model. The parts
+  // of this that are genuinely unpinnable under this repo's DOM-less
+  // "node" test environment -- the literal `element.focus()` call, the
+  // `onMove` model write -- live only here; the decision itself (which
+  // effect a given keydown should produce) is the pure, fully-unit-tested
+  // `canvasKeyEffect` above. Shared by both element and flow buttons
+  // (`nudgeTarget` omitted for flows, which can never be nudged) so
+  // Alt+Arrow's "blocked" case can't drift between the two button types
+  // (Task 9 review, I3).
+  const onCanvasKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    orderPos: number,
+    nudgeTarget?: { element: ArchElement; position: CanvasPosition },
+  ) => {
     if (orderPos < 0) return;
-    const delta: 1 | -1 | null =
-      event.key === "ArrowRight" || event.key === "ArrowDown" ? 1
-      : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1
-      : null;
-    if (delta === null) return;
+    const canMove = Boolean(nudgeTarget && interactive && onMove);
+    const effect = canvasKeyEffect(event.key, event.altKey, canMove);
+    if (effect.kind === "none") return;
+    // Every other case -- move, nudge, or an Alt+Arrow this item can't act
+    // on -- must never reach the browser: Alt+Left/Right is Back/Forward on
+    // Chromium/WebView2, and plain arrows must not scroll the page.
     event.preventDefault();
-    const next = nextCanvasFocusIndex(order.length, orderPos, delta);
-    setRovingIndex(next);
-    itemRefs.current[next]?.focus();
+    if (effect.kind === "move") {
+      const next = nextCanvasFocusIndex(order.length, orderPos, effect.delta);
+      setRovingIndex(next);
+      itemRefs.current[next]?.focus();
+      return;
+    }
+    if (effect.kind === "nudge" && nudgeTarget && onMove) {
+      const step = event.shiftKey ? 20 : 8;
+      onMove(nudgeTarget.element.id, constrain({
+        x: nudgeTarget.position.x + effect.dx * step,
+        y: nudgeTarget.position.y + effect.dy * step,
+      }));
+    }
+    // "blocked": already prevented above; there is nothing left to do --
+    // deliberately not falling through to roving navigation (I3).
   };
 
   const positions = useMemo(() => {
@@ -223,25 +312,6 @@ export function ArchitectureCanvas({
   const threatElementIds = highlightedThreat
     ? new Set([highlightedThreat.interaction.sourceId, highlightedThreat.interaction.targetId].filter((value): value is string => Boolean(value)))
     : null;
-
-  // Nudges a focused element's x/y with the arrow keys -- gated on Alt so it
-  // doesn't collide with the plain arrow keys now used for the roving-focus
-  // navigation below (Spec §4.5). Before this task, a focused node moved on
-  // a bare arrow key; that read was never pinned by a test or referenced in
-  // spec, and once plain arrows became the documented way to move between
-  // elements and flows, the two meanings couldn't coexist on the same key.
-  const moveSelected = (event: React.KeyboardEvent<HTMLButtonElement>, element: ArchElement, position: CanvasPosition) => {
-    if (!interactive || !onMove || !event.altKey || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
-    event.preventDefault();
-    const step = event.shiftKey ? 20 : 8;
-    const delta = {
-      ArrowLeft: { x: -step, y: 0 },
-      ArrowRight: { x: step, y: 0 },
-      ArrowUp: { x: 0, y: -step },
-      ArrowDown: { x: 0, y: step },
-    }[event.key] ?? { x: 0, y: 0 };
-    onMove(element.id, constrain({ x: position.x + delta.x, y: position.y + delta.y }));
-  };
 
   const pointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!drag) return;
@@ -262,6 +332,7 @@ export function ArchitectureCanvas({
     <div
       className={`architecture-canvas${compact ? " architecture-canvas-compact" : ""}${drag ? " is-dragging" : ""}`}
       data-testid="architecture-canvas"
+      aria-describedby={describedById}
       onPointerMove={pointerMove}
       onPointerUp={finishDrag}
       onPointerCancel={finishDrag}
@@ -326,7 +397,7 @@ export function ArchitectureCanvas({
             style={{ left: `${midpoint.x / 10}%`, top: `${midpoint.y / 5}%` }}
             onClick={(event) => { event.stopPropagation(); onSelect({ kind: "flow", id: flow.id }); }}
             onFocus={() => setRovingIndex(orderPos)}
-            onKeyDown={(event) => focusNav(event, orderPos)}
+            onKeyDown={(event) => onCanvasKeyDown(event, orderPos)}
             tabIndex={orderPos === effectiveRovingIndex ? 0 : -1}
             aria-pressed={active}
             title={`${byId.get(flow.sourceId)?.name ?? "Unknown"} to ${byId.get(flow.targetId)?.name ?? "Unknown"}`}
@@ -359,10 +430,7 @@ export function ArchitectureCanvas({
               setDraftPosition(position);
             }}
             onFocus={() => setRovingIndex(orderPos)}
-            onKeyDown={(event) => {
-              if (event.altKey) { moveSelected(event, element, position); return; }
-              focusNav(event, orderPos);
-            }}
+            onKeyDown={(event) => onCanvasKeyDown(event, orderPos, { element, position })}
             tabIndex={orderPos === effectiveRovingIndex ? 0 : -1}
             aria-pressed={active}
             aria-label={`${element.name}, ${KIND_LABELS[element.kind]}`}

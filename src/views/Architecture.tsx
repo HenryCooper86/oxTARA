@@ -423,7 +423,19 @@ export function Architecture() {
         <div className="architecture-design-workbench">
           <StencilPalette architecture={architecture} onAdd={addStencil} />
           <section className="architecture-design-center">
-            <ArchitectureCanvas architecture={architecture} selected={selection} interactive onSelect={setSelection} onMove={moveElement} />
+            {/* The design canvas's keyboard path (Spec §4.5, Task 9 review C2)
+                was previously undocumented anywhere in the product -- Alt+Arrow
+                existed only in a source comment and a commit message, so a
+                keyboard-only user hitting a plain arrow's changed meaning had
+                no way to learn what actually moves a node now. This is the
+                visible half of the fix (see shortcuts.ts's own "Architecture
+                canvas" group for the shortcut-sheet half); `id` here is also
+                what the canvas's own `aria-describedby` points at below, so a
+                screen reader hears it even if the sighted hint is skipped over. */}
+            <div className="architecture-panel-head architecture-canvas-panel-head">
+              <div><b>Data-flow diagram</b><span id="architecture-canvas-hint">Tab in, then Arrow keys move between elements and flows, Enter selects, and Alt+Arrow repositions the selected element.</span></div>
+            </div>
+            <ArchitectureCanvas architecture={architecture} selected={selection} interactive onSelect={setSelection} onMove={moveElement} describedById="architecture-canvas-hint" />
             <ModelMessages messages={messages} onSelect={setSelection} />
           </section>
           <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} />
