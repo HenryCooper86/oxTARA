@@ -1,10 +1,9 @@
 /* ---------- overlay stack ----------
    Shared chrome for the command palette, global search and shortcut sheet
-   (src/components/overlay/OverlayHost.tsx). The command palette's (Task 5)
-   and global search's (Task 6) own styles are below; the shortcut sheet
-   (Task 7) still uses the generic placeholder body. No @media block belongs
-   in this file -- see src/styles.css's import order, responsive.css stays
-   last. */
+   (src/components/overlay/OverlayHost.tsx). The command palette's (Task 5),
+   global search's (Task 6) and shortcut sheet's (Task 7) own styles are
+   below. No @media block belongs in this file -- see src/styles.css's
+   import order, responsive.css stays last. */
 .overlay-backdrop {
   /* z-index deliberately above .modal-backdrop's 100 (primitives.css), not
      equal to it -- a tie would leave stacking to DOM order if the two ever
@@ -91,3 +90,32 @@
   font-size: var(--text-xs-size); color: var(--text-tertiary);
 }
 .gsearch-option.active .gsearch-option-context { color: inherit; opacity: .75; }
+
+/* ---------- shortcut sheet (Task 7) ----------
+   The `?` / palette "Keyboard shortcuts" / Settings body -- a static
+   reference list, not an interactive combobox, so it has none of
+   .cmdpal's input-row/listbox/aria-activedescendant machinery to share.
+   Reuses .overlay-panel-title/.overlay-panel-hint (above) for its own
+   header instead of a near-duplicate title/hint pair; those need an
+   explicit margin reset here since they're applied to a real <h2>/<p> in
+   ShortcutSheet.tsx (both carry browser default margins) rather than the
+   plain <div>s OverlayPlaceholder above uses. */
+.shortcut-sheet { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+.shortcut-sheet-head { padding: var(--space-5) var(--space-5) var(--space-3); border-bottom: 1px solid var(--border-subtle); }
+.shortcut-sheet-head .overlay-panel-title { margin: 0 0 var(--space-1); }
+.shortcut-sheet-head .overlay-panel-hint { margin: 0; }
+.shortcut-sheet-body { padding: var(--space-4) var(--space-5) var(--space-5); display: flex; flex-direction: column; gap: var(--space-5); }
+.shortcut-sheet-group-label {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xs-size); font-weight: 700; letter-spacing: .5px;
+  text-transform: uppercase; color: var(--text-tertiary);
+}
+.shortcut-sheet-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-1); }
+.shortcut-sheet-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.shortcut-sheet-label { color: var(--text-primary); font-size: var(--text-sm-size); }
+.shortcut-sheet-keys {
+  flex-shrink: 0; padding: var(--space-05) var(--space-2);
+  background: var(--surface-overlay); border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm); color: var(--text-secondary);
+  font-family: var(--font-mono); font-size: var(--text-xs-size);
+}

@@ -112,6 +112,12 @@ export function Settings() {
         <AppearanceControls />
       </Card>
 
+      <Card
+        title="Keyboard shortcuts"
+        subtitle="Every binding in Tara, grouped by what it does — also reachable any time by pressing ? or from the command palette."
+        actions={<Button variant="subtle" onClick={() => app.openOverlay("shortcuts")}>View shortcuts</Button>}
+      />
+
       <div className="settings-heading">
         <div>
           <div className="eyebrow">Intelligence runtime</div>

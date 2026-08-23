@@ -63,9 +63,17 @@ interface AppCtx {
   createProject: (data: { name: string; vehicleType: string; description: string }) => Promise<Project>;
   deleteProject: (id: string) => Promise<void>;
   updateProject: (fn: (p: Project) => Project, label?: string) => void;
-  mutateProject: (mutate: (p: Project) => void) => void;
-  undo: () => void;
-  redo: () => void;
+  // `label` is optional (defaults to updateProject's own "Edit") for every
+  // pre-Task-7 call site, which still passes none -- see commands.ts's
+  // add:asset/damage/threat/attack-path commands (Task 7) for the ones that
+  // now do, and why: a toast naming what was undone (below) needs a label
+  // more specific than "Edit" to actually say anything.
+  mutateProject: (mutate: (p: Project) => void, label?: string) => void;
+  // Returns the label of the change just undone/redone, or undefined when
+  // there was nothing to undo/redo -- see createProjectMutators' undo/redo
+  // for why (spec §4.2's toast).
+  undo: () => string | undefined;
+  redo: () => string | undefined;
   canUndo: boolean;
   canRedo: boolean;
   saveNow: () => Promise<void>;
@@ -240,9 +248,16 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
   // updateProject entirely, so the restore is never itself pushed as a new
   // history entry. They still need to schedule the autosave, same as any
   // other change to `current`.
-  function undo(): void {
+  //
+  // Both return the label of the change that was just undone/redone (or
+  // undefined when there was nothing to undo/redo) -- spec §4.2: "a toast
+  // confirms what was undone, naming the action" (Task 7). history.ts's own
+  // HistoryEntry already carries that label back from every push(); this is
+  // just the first place downstream of it actually surfaces it, rather than
+  // discarding it the way both functions did before Task 7.
+  function undo(): string | undefined {
     const entry = ports.historyRef.current.undo();
-    if (!entry) { ports.syncHistoryFlags(); return; }
+    if (!entry) { ports.syncHistoryFlags(); return undefined; }
     // Stash what's about to be overwritten so a later redo() can bring it
     // back -- see the ProjectMutationPorts comment for why history.ts alone
     // can't hold onto this.
@@ -251,19 +266,21 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
     ports.syncHistoryFlags();
     ports.applyCurrent(entry.snapshot);
     ports.scheduleSave(entry.snapshot);
+    return entry.label;
   }
 
-  function redo(): void {
+  function redo(): string | undefined {
     // Called for its bookkeeping side effect (moving the entry back onto
     // history's undo stack, so a further undo() still works correctly) --
     // its returned snapshot is deliberately not what's restored below.
     const entry = ports.historyRef.current.redo();
-    if (!entry) { ports.syncHistoryFlags(); return; }
+    if (!entry) { ports.syncHistoryFlags(); return undefined; }
     const restored = ports.redoBufferRef.current.pop();
     ports.syncHistoryFlags();
-    if (restored === undefined) return;
+    if (restored === undefined) return undefined;
     ports.applyCurrent(restored);
     ports.scheduleSave(restored);
+    return entry.label;
   }
 
   // Called on project open and close so one project's undo stack never
@@ -275,6 +292,33 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
   }
 
   return { updateProject, undo, redo, clearHistory };
+}
+
+/**
+ * `mutateProject`'s actual behavior: wraps an in-place `mutate` callback
+ * into `updateProject`'s clone-then-replace form, threading `label` straight
+ * through unchanged (including straight through as `undefined` when the
+ * caller doesn't supply one, so `updateProject`'s own "Edit" default still
+ * applies). Extracted (Task 7) for the same reason `createProjectMutators`
+ * and `createOverlayMutators` are: AppProvider's real `mutateProject` is a
+ * thin `useCallback` around this, but there is no DOM under vitest to mount
+ * AppProvider and observe it there directly. Before this existed,
+ * `mutateProject` silently dropped any label a caller passed it (it took no
+ * second parameter at all) -- a one-character-sized regression (deleting
+ * `label` from the call below) would have passed every test in this file,
+ * because nothing called the real `mutateProject` and inspected what label
+ * reached history. See store.test.ts's `mutateProjectVia` tests.
+ */
+export function mutateProjectVia(
+  updateProject: (fn: (p: Project) => Project, label?: string) => void,
+  mutate: (p: Project) => void,
+  label?: string,
+): void {
+  updateProject((prev) => {
+    const clone = structuredClone(prev);
+    mutate(clone);
+    return clone;
+  }, label);
 }
 
 /** Anything `createOverlayMutators` can hand focus back to. Real callers pass
@@ -606,13 +650,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const mutateProject = useCallback(
-    (mutate: (p: Project) => void) => {
-      updateProject((prev) => {
-        const clone = structuredClone(prev);
-        mutate(clone);
-        return clone;
-      });
-    },
+    (mutate: (p: Project) => void, label?: string) => mutateProjectVia(updateProject, mutate, label),
     [updateProject],
   );
 

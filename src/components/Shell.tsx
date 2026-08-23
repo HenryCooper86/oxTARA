@@ -1,10 +1,12 @@
 // App shell: product navigation, project pulse and contextual actions
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { useApp, type View } from "../lib/store";
 import { NAV } from "../lib/nav";
 import { projectReadiness, summarizeProject } from "../lib/engine";
 import { safetySummary } from "../lib/safety";
 import { activeProvider, providerLabel as protocolLabel } from "../lib/providers";
+import { detectPlatform, runShortcut, shouldSkipForTextEntry, type AppContext } from "../lib/commands";
+import { matchShortcut } from "../lib/shortcuts";
 import { AppearanceControls } from "./AppearanceControls";
 import {
   IconArrowLeft, IconBadgeCheck, IconBrain, IconCar, IconDashboard, IconFile, IconFlow,
@@ -27,6 +29,57 @@ const NAV_ICON: Record<View, React.ReactNode> = {
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const app = useApp();
+
+  // The global keyboard shortcut listener (Task 7: ⌘S/⌘Z/⌘⇧Z/⌘1-8/⌘\\/?/⌘K/⌘F)
+  // lives here, not inside OverlayHost (or App.tsx's OverlayShell that wraps
+  // it in an ErrorBoundary). Shell mounts once, directly under AppProvider,
+  // as Router's parent -- not a descendant of OverlayShell's boundary -- so
+  // a crash caught there (a bad render inside the palette, search or
+  // shortcut sheet) can never take this listener down with it.
+  //
+  // That matters concretely for Escape below, which this listener also
+  // handles as a safety net alongside matchShortcut's own bindings:
+  // OverlayHost owns Escape too, and normally handles it first (see its own
+  // comment), but that listener dies the instant OverlayHost itself throws
+  // -- and since `app.overlay` never changes on its own, nothing remounts
+  // OverlayShell's boundary either, leaving the crashed overlay stuck open
+  // forever with no working Esc. Calling closeOverlay() unconditionally
+  // from here -- harmless and idempotent when nothing is open, or already
+  // closed -- is what still gets a crashed overlay closed: it changes
+  // `app.overlay`, which is exactly what remounts the boundary and lets
+  // OverlayHost render fresh (with nothing open) instead of crashing again.
+  //
+  // appRef mirrors `app` eagerly on every render (the same pattern
+  // store.tsx's settingsRef/overlayRef/currentRef use, for the same reason:
+  // reading it from a stable, mount-once effect must never see a stale
+  // closure over the `app` object from whichever render registered the
+  // listener) so the effect itself can have empty deps and register the
+  // `keydown` listener exactly once for Shell's lifetime, instead of
+  // tearing it down and re-adding it on every render `app` changes.
+  const appRef = useRef<AppContext>(app);
+  appRef.current = app;
+  useEffect(() => {
+    const platform = detectPlatform();
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        appRef.current.closeOverlay();
+        return;
+      }
+      const id = matchShortcut(event, platform);
+      if (!id) return;
+      // Spec §4.2's text-input rule: while focus is on a text-entry target,
+      // ⌘Z/⌘⇧Z belong to that field's own native undo/redo entirely -- skip
+      // both preventDefault and the app-level action for it completely (see
+      // shouldSkipForTextEntry's own doc for why this is the honest
+      // fallback, not a best-effort guess).
+      if (shouldSkipForTextEntry(id, event.target)) return;
+      event.preventDefault();
+      runShortcut(id, appRef.current);
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const hasProject = !!app.current;
   const readiness = app.current ? projectReadiness(app.current) : null;
   const summary = app.current ? summarizeProject(app.current) : null;

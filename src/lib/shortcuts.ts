@@ -83,7 +83,13 @@ const NON_TEXT_INPUT_TYPES = new Set([
 // HTMLElement` so the test suite's plain-object event targets (there is no
 // DOM under vitest's "node" environment) exercise the exact same code path
 // production events do.
-function isTextEntryTarget(target: EventTarget | null): boolean {
+//
+// Exported (Task 7): commands.ts's `shouldSkipForTextEntry` reuses this
+// exact predicate for the ⌘Z/⌘⇧Z text-input rule (spec §4.2) instead of
+// duplicating the tag/type/contenteditable duck-typing a second time — a
+// second copy is exactly the kind of thing that silently drifts the day
+// NON_TEXT_INPUT_TYPES above gains or loses an entry.
+export function isTextEntryTarget(target: EventTarget | null): boolean {
   if (target === null || typeof target !== "object") return false;
   const el = target as { tagName?: unknown; isContentEditable?: unknown; type?: unknown };
   if (el.isContentEditable === true) return true;

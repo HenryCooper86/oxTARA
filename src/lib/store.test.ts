@@ -3,6 +3,7 @@ import {
   createOverlayMutators,
   createProjectMutators,
   mergeAppearance,
+  mutateProjectVia,
   type Focusable,
   type OverlayId,
   type OverlayMutationPorts,
@@ -249,6 +250,33 @@ describe("createProjectMutators", () => {
     expect(historyRef.current.undo()?.snapshot.name).toBe("original");
   });
 
+  // Task 7's undo/redo toast (spec §4.2: "a toast confirms what was undone,
+  // naming the action") reads these return values directly -- before this
+  // round both functions returned void, so the label a change was pushed
+  // with reached nowhere past history.ts itself.
+  it("undo returns the label of the change it just reverted", () => {
+    const { mutators } = harness();
+    mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Add asset");
+    expect(mutators.undo()).toBe("Add asset");
+  });
+
+  it("undo returns undefined when there is nothing to undo", () => {
+    const { mutators } = harness();
+    expect(mutators.undo()).toBeUndefined();
+  });
+
+  it("redo returns the label of the change it just reapplied", () => {
+    const { mutators } = harness();
+    mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Add asset");
+    mutators.undo();
+    expect(mutators.redo()).toBe("Add asset");
+  });
+
+  it("redo returns undefined when there is nothing to redo", () => {
+    const { mutators } = harness();
+    expect(mutators.redo()).toBeUndefined();
+  });
+
   // This test used to construct a fake `setCurrent` port, capture the
   // function updateProject passed it, and invoke that function twice to
   // simulate React StrictMode double-invoking a state updater -- proving
@@ -280,6 +308,54 @@ describe("createProjectMutators", () => {
     expect(applyCurrentCalls).toHaveLength(1);
     expect(applyCurrentCalls[0]).toEqual(expect.objectContaining({ name: "renamed" }));
     expect(historyRef.current.size()).toBe(1);
+  });
+});
+
+// mutateProjectVia is what AppProvider's real mutateProject is a thin
+// useCallback wrapper around -- there is no DOM under vitest to mount
+// AppProvider and observe mutateProject itself, so this is the only place
+// its label-forwarding and clone-not-mutate-in-place behavior are pinned
+// directly. commands.test.ts separately proves commands.ts *passes* the
+// right label to app.mutateProject; this proves the store's own plumbing
+// actually forwards what it's given instead of dropping it on the floor.
+describe("mutateProjectVia", () => {
+  it("forwards the label to updateProject unchanged", () => {
+    const calls: Array<{ label: string | undefined }> = [];
+    const updateProject = (_fn: (p: Project) => Project, label?: string) => { calls.push({ label }); };
+
+    mutateProjectVia(updateProject, (p) => { p.name = "mutated"; }, "Add asset");
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].label).toBe("Add asset");
+  });
+
+  // Not "defaults to Edit" -- updateProject itself already owns that
+  // default (see store.test.ts's "defaults the label when updateProject is
+  // called without one" above). Pinning that mutateProjectVia passes
+  // `undefined` through, rather than substituting its own default, is what
+  // keeps the two functions from disagreeing about what "no label" means.
+  it("passes label through as undefined when the caller supplies none", () => {
+    const calls: Array<{ label: string | undefined }> = [];
+    const updateProject = (_fn: (p: Project) => Project, label?: string) => { calls.push({ label }); };
+
+    mutateProjectVia(updateProject, (p) => { p.name = "mutated"; });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].label).toBeUndefined();
+  });
+
+  it("hands updateProject a function that mutates a clone, leaving the original project object untouched", () => {
+    const original = project("original");
+    const capturedFns: Array<(p: Project) => Project> = [];
+    const updateProject = (fn: (p: Project) => Project) => { capturedFns.push(fn); };
+
+    mutateProjectVia(updateProject, (p) => { p.name = "changed"; });
+
+    expect(capturedFns).toHaveLength(1);
+    const produced = capturedFns[0](original);
+    expect(original.name).toBe("original");
+    expect(produced.name).toBe("changed");
+    expect(produced).not.toBe(original);
   });
 });
 

@@ -9,12 +9,13 @@
 // from `useApp`'s own return type, so this file can never drift from the real
 // shape of the store's context without a type error, and never needs to touch
 // store.tsx to get it (store.tsx already exports `useApp`; that's enough).
-import type { useApp } from "./store";
+import type { useApp, View } from "./store";
 import { isTauri } from "./store";
 import { newAsset, newAttackPath, newDamage, newThreat, generateReport } from "./engine";
 import { reportExport, reportStudioState } from "./reporting";
 import { downloadInBrowser, slugify } from "./download";
 import { NAV, type NavDescriptor } from "./nav";
+import { isTextEntryTarget, type Platform, type ShortcutId } from "./shortcuts";
 import type { Project } from "./types";
 import type { ThemePreference } from "./theme";
 
@@ -41,6 +42,114 @@ function navCommand(app: AppContext, item: NavDescriptor): Command {
   };
   if (item.projectRequired) cmd.enabled = () => !!app.current;
   return cmd;
+}
+
+// ---------------------------------------------------------------------------
+// Keyboard shortcut dispatch (Task 7) -- Shell.tsx owns the single global
+// `keydown` listener and matchShortcut() (shortcuts.ts) turns a raw event
+// into a ShortcutId, but neither of those files is a place that can be
+// exercised without a real DOM (there is none under vitest's "node"
+// environment -- see store.test.ts's header comment). Every piece of logic
+// past "which id fired" lives here instead, as plain functions over a
+// stubbable AppContext, so it's pinned the same way the rest of this file
+// already is (see commands.test.ts's stubApp()).
+// ---------------------------------------------------------------------------
+
+/**
+ * "mac" if the runtime's own navigator identifies as one, "other" for
+ * Windows/Linux -- matchShortcut's Cmd-vs-Ctrl branch keys off exactly this.
+ * Takes an optional nav-shaped object (only the two fields read) so a test
+ * can pin the result without a real `navigator` global to depend on, the
+ * same reason shortcuts.ts's `isTextEntryTarget` duck-types its DOM target
+ * instead of using `instanceof`. With no argument and no `navigator` at all
+ * (there isn't one under vitest), falls back to "other" -- never throws.
+ */
+export function detectPlatform(nav?: { platform?: string; userAgent?: string }): Platform {
+  const source = nav ?? (typeof navigator === "undefined" ? {} : navigator);
+  const signal = `${source.platform ?? ""} ${source.userAgent ?? ""}`;
+  return /Mac|iPhone|iPad|iPod/.test(signal) ? "mac" : "other";
+}
+
+// view1..view8, in NAV's own declaration order -- see shortcuts.ts's header
+// comment on DEFS, which documents ⌘1..⌘8 as following exactly this order.
+const VIEW_SHORTCUT_IDS: readonly ShortcutId[] = [
+  "view1", "view2", "view3", "view4", "view5", "view6", "view7", "view8",
+];
+
+/**
+ * The `View` a workspace-switch shortcut (`view1`..`view8`) targets, via
+ * NAV -- the single shared list Shell.tsx's sidebar and this file's own
+ * "Go to ..." commands above already build from, so ⌘-digit navigation
+ * can't drift onto a different label/order than either of those (see
+ * nav.ts's header comment for the bug two independent copies of this data
+ * once caused). Returns undefined for a non-view id, or for a
+ * project-required workspace while no project is open -- the same gate the
+ * sidebar's disabled nav-item and this file's own `navCommand` `enabled`
+ * check already apply, so a shortcut can't jump the app somewhere its own
+ * UI simultaneously shows as unreachable.
+ */
+export function navTargetForShortcut(id: ShortcutId, hasProject: boolean): View | undefined {
+  const index = VIEW_SHORTCUT_IDS.indexOf(id);
+  if (index === -1) return undefined;
+  const item = NAV[index];
+  if (!item) return undefined;
+  if (item.projectRequired && !hasProject) return undefined;
+  return item.id;
+}
+
+/**
+ * True only for `undo`/`redo` while focus sits on a text-entry target --
+ * the ⌘Z/⌘⇧Z rule from spec §4.2: the browser's native undo owns the
+ * field's own history first, and app-level undo takes over only once that's
+ * exhausted. There is no reliable, cross-engine (WebKit/WebView2/
+ * WebKitGTK) way to ask "is the field's native undo history exhausted yet"
+ * -- see the Task 7 report for what was actually checked versus assumed.
+ * The honest fallback implemented here is the one the brief calls for: while
+ * a text-entry target has focus, this input owns ⌘Z/⌘⇧Z entirely, so
+ * Shell.tsx's listener must skip `preventDefault` and app-level undo/redo
+ * for it completely rather than guess wrong and eat a keystroke. Every
+ * other shortcut is unaffected -- including bare `?`, which matchShortcut
+ * itself already suppresses over a text field for an unrelated reason (not
+ * stealing a literal "?" keystroke).
+ */
+export function shouldSkipForTextEntry(id: ShortcutId, target: EventTarget | null): boolean {
+  return (id === "undo" || id === "redo") && isTextEntryTarget(target);
+}
+
+/**
+ * What a matched `ShortcutId` actually does. Kept separate from Shell.tsx's
+ * listener (which only matches, gates on shouldSkipForTextEntry, calls
+ * preventDefault, and hands off here) so the mapping itself is directly
+ * testable against a stub AppContext.
+ */
+export function runShortcut(id: ShortcutId, app: AppContext): void {
+  switch (id) {
+    case "palette":
+    case "search":
+    case "shortcuts":
+      app.openOverlay(id);
+      return;
+    case "save":
+      void app.saveNow();
+      return;
+    case "undo": {
+      const label = app.undo();
+      if (label) app.toast(`Undo: ${label}`, "info");
+      return;
+    }
+    case "redo": {
+      const label = app.redo();
+      if (label) app.toast(`Redo: ${label}`, "info");
+      return;
+    }
+    case "assistant":
+      app.setAssistantOpen(!app.assistantOpen);
+      return;
+    default: {
+      const view = navTargetForShortcut(id, !!app.current);
+      if (view) app.setView(view);
+    }
+  }
 }
 
 /** First item that already has at least one asset, and that asset's id. */
@@ -171,7 +280,7 @@ export function baseCommands(app: AppContext): Command[] {
       if (!project || !itemId) return;
       app.mutateProject((p) => {
         p.items.find((item) => item.id === itemId)?.assets.push(newAsset());
-      });
+      }, "Add asset");
       app.setView("tara");
       app.toast("Asset added", "success");
     },
@@ -189,7 +298,7 @@ export function baseCommands(app: AppContext): Command[] {
       app.mutateProject((p) => {
         const asset = p.items.find((item) => item.id === location.itemId)?.assets.find((a) => a.id === location.assetId);
         asset?.damageScenarios.push(newDamage());
-      });
+      }, "Add damage scenario");
       app.setView("tara");
       app.toast("Damage scenario added", "success");
     },
@@ -207,7 +316,7 @@ export function baseCommands(app: AppContext): Command[] {
       app.mutateProject((p) => {
         const asset = p.items.find((item) => item.id === location.itemId)?.assets.find((a) => a.id === location.assetId);
         asset?.threatScenarios.push(newThreat());
-      });
+      }, "Add threat scenario");
       app.setView("tara");
       app.toast("Threat scenario added", "success");
     },
@@ -228,7 +337,7 @@ export function baseCommands(app: AppContext): Command[] {
           ?.assets.find((a) => a.id === location.assetId)
           ?.threatScenarios.find((t) => t.id === location.threatId);
         threat?.attackPaths.push(newAttackPath());
-      });
+      }, "Add attack path");
       app.setView("tara");
       app.toast("Attack path added", "success");
     },
@@ -287,6 +396,24 @@ export function baseCommands(app: AppContext): Command[] {
       if (typeof window !== "undefined") {
         setTimeout(() => window.dispatchEvent(new Event(PRINT_REPORT_EVENT)), 150);
       }
+    },
+  });
+
+  commands.push({
+    id: "help:shortcuts",
+    label: "Keyboard shortcuts",
+    group: "Help",
+    run: () => {
+      // CommandPalette.tsx's runIfEnabled always calls onClose() (==
+      // closeOverlay) immediately after run() returns, in the same
+      // synchronous handler -- calling app.openOverlay("shortcuts")
+      // synchronously here would have its state update overwritten, in the
+      // same React batch, by that same-tick closeOverlay() (React only
+      // commits the *last* of two same-tick calls to the same setter; see
+      // store.tsx's openOverlay/closeOverlay). Deferred one tick past it,
+      // the same pattern report:print above already uses to run after the
+      // current render pass instead of during it.
+      setTimeout(() => app.openOverlay("shortcuts"), 0);
     },
   });
 

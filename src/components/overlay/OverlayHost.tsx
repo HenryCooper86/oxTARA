@@ -1,8 +1,6 @@
 // OverlayHost — mounts whichever of the command palette, global search, or
 // shortcut sheet is active, and owns the single document-level Esc listener
-// that closes it. The command palette (Task 5) and global search (Task 6)
-// are real; the shortcut sheet (Task 7) still renders a placeholder so the
-// stack stays exercisable end to end before that content exists.
+// that closes it. All three (Tasks 5, 6 and 7) are real now.
 //
 // Esc ordering: closes the topmost (and only) overlay and nothing else. When
 // no overlay is open this component renders nothing and its listener no-ops,
@@ -11,12 +9,21 @@
 // carries `aria-modal="true"`, so it borrows `useFocusTrap` from modal.tsx
 // for entry focus and Tab/Shift+Tab cycling -- the same mechanics `Modal`
 // uses, kept in one place rather than reinvented here.
-import { useEffect, useRef } from "react";
+//
+// This Esc listener is deliberately NOT the only way to close an overlay
+// (Task 7): Shell.tsx carries a second one, living outside App.tsx's
+// OverlayShell ErrorBoundary that wraps this component, specifically so a
+// crash in here (a bad render inside the palette, search or shortcut sheet)
+// can't take overlay-closing down with it too -- see Shell.tsx's own
+// comment for why that matters. The two listeners don't conflict: both call
+// the same idempotent `closeOverlay` (a no-op once nothing is open).
+import { useEffect, useMemo, useRef } from "react";
 import { useApp, type OverlayId } from "../../lib/store";
 import { useFocusTrap } from "../ui/modal";
-import { baseCommands } from "../../lib/commands";
+import { baseCommands, detectPlatform } from "../../lib/commands";
 import { CommandPalette } from "./CommandPalette";
 import { GlobalSearch } from "./GlobalSearch";
+import { ShortcutSheet } from "./ShortcutSheet";
 import type { SearchHit } from "../../lib/search";
 
 const OVERLAY_TITLES: Record<OverlayId, string> = {
@@ -29,6 +36,11 @@ export function OverlayHost() {
   const app = useApp();
   const { overlay, closeOverlay } = app;
   const panelRef = useRef<HTMLDivElement | null>(null);
+  // Computed once per mount, not per render -- the runtime's platform never
+  // changes mid-session, and this is shared with Shell.tsx's own listener
+  // only in spirit (both call the same pure detectPlatform()), not by
+  // reference, since the two live in separate component trees.
+  const platform = useMemo(() => detectPlatform(), []);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -58,24 +70,21 @@ export function OverlayHost() {
         {overlay === "search" && (
           // GlobalSearch takes a real Project, not `Project | null` -- when
           // no project is open there is nothing to search, so this falls
-          // back to the same placeholder shape the shortcut sheet still
-          // uses below, with search-specific copy instead of "Coming soon."
+          // back to OverlayPlaceholder's generic shape, with search-specific
+          // copy instead of its own default "Coming soon." hint.
           app.current
             ? <GlobalSearch project={app.current} onSelect={(hit: SearchHit) => app.setView(hit.view)} onClose={closeOverlay} />
             : <OverlayPlaceholder title={OVERLAY_TITLES.search} hint="Open a project to search it." />
         )}
-        {overlay === "shortcuts" && <OverlayPlaceholder title={OVERLAY_TITLES.shortcuts} />}
+        {overlay === "shortcuts" && <ShortcutSheet platform={platform} />}
       </div>
     </div>
   );
 }
 
-// Stands in for the shortcut sheet (Task 7) -- proves the overlay stack's
-// open/close, Esc, focus-trap and focus round trip end to end without
-// depending on content that doesn't exist yet. It has no focusable content
-// of its own, which exercises useFocusTrap's zero-focusables fallback
-// (focus pins to the panel surface). Also doubles as global search's own
-// "no project open" body above -- same empty shape, different copy.
+// Global search's own "no project open" body above -- there is nothing to
+// search with no project, so this stands in with search-specific copy
+// instead of the empty listbox GlobalSearch would otherwise render.
 function OverlayPlaceholder({ title, hint = "Coming soon." }: { title: string; hint?: string }) {
   return (
     <div className="overlay-panel-placeholder">

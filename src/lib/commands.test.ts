@@ -3,15 +3,23 @@
 // wire-up between the two (e.g. an option nobody can select, or an
 // `aria-activedescendant` pointing at an id nothing renders).
 import { createElement } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { baseCommands, type AppContext } from "./commands";
+import {
+  baseCommands,
+  detectPlatform,
+  navTargetForShortcut,
+  runShortcut,
+  shouldSkipForTextEntry,
+  type AppContext,
+  type Command,
+} from "./commands";
 import { VIEWS } from "./store";
 import { fuzzyRank } from "./fuzzy";
 import { DEFAULT_AI_SETTINGS } from "./providers";
 import { makeProject, makeThreat } from "./__fixtures__/project";
 import type { ProjectMeta } from "./types";
-import type { Command } from "./commands";
+import type { ShortcutId } from "./shortcuts";
 import {
   activeCommand,
   CommandPalette,
@@ -47,8 +55,8 @@ function stubApp(overrides: Partial<AppContext> = {}): AppContext {
       mutate(clone);
       app.current = clone;
     },
-    undo: () => {},
-    redo: () => {},
+    undo: () => undefined,
+    redo: () => undefined,
     canUndo: false,
     canRedo: false,
     saveNow: async () => {},
@@ -258,6 +266,200 @@ describe("baseCommands", () => {
 
     const open = stubApp({ assistantOpen: true });
     expect(findCommand(baseCommands(open), "pref:assistant").label).toBe("Hide AI assistant");
+  });
+
+  // Task 7: mutateProject's second parameter exists specifically so the
+  // undo toast can name the action -- add:asset et al. must actually pass
+  // it, not just have it available. A stub mutateProject that ignores its
+  // second argument (this repo's plain-object AppContext.mutateProject
+  // override, unlike the real store.tsx one, has no way to "forget" it
+  // structurally) would still catch a caller that never passes one.
+  it("labels each add:* command's undo entry with its own action name, not the generic default", () => {
+    const cases: Array<{ id: string; label: string }> = [
+      { id: "add:asset", label: "Add asset" },
+      { id: "add:damage", label: "Add damage scenario" },
+      { id: "add:threat", label: "Add threat scenario" },
+      { id: "add:attack-path", label: "Add attack path" },
+    ];
+    for (const { id, label } of cases) {
+      const project = makeProject();
+      project.items[0].assets[0].threatScenarios.push(makeThreat()); // so add:attack-path is enabled too
+      const labels: (string | undefined)[] = [];
+      const app = stubApp({
+        current: project,
+        mutateProject: (mutate, passedLabel) => {
+          labels.push(passedLabel);
+          if (!app.current) return;
+          const clone = structuredClone(app.current);
+          mutate(clone);
+          app.current = clone;
+        },
+      });
+      findCommand(baseCommands(app), id).run();
+      expect(labels).toEqual([label]);
+    }
+  });
+
+  it("includes a Keyboard shortcuts command, not gated on a project being open", () => {
+    const command = findCommand(baseCommands(stubApp({ current: null })), "help:shortcuts");
+    expect(command.label).toBe("Keyboard shortcuts");
+    expect(command.enabled).toBeUndefined();
+  });
+
+  // CommandPalette.tsx's runIfEnabled always calls onClose() (== closeOverlay)
+  // immediately after run() returns, in the same synchronous handler -- see
+  // this command's own comment in commands.ts. Calling openOverlay
+  // synchronously would have that same-tick closeOverlay() win (React only
+  // commits the last of two same-tick calls to the same setter), so this
+  // pins the deferral directly: not yet called synchronously, called after
+  // the deferred tick runs.
+  it("defers opening the shortcut sheet past the current tick, so the palette's own onClose can't immediately undo it", () => {
+    vi.useFakeTimers();
+    try {
+      const opened: string[] = [];
+      const app = stubApp({ openOverlay: (id) => opened.push(id) });
+      findCommand(baseCommands(app), "help:shortcuts").run();
+      expect(opened).toEqual([]);
+      vi.runAllTimers();
+      expect(opened).toEqual(["shortcuts"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("detectPlatform", () => {
+  it("identifies a mac from navigator.platform", () => {
+    expect(detectPlatform({ platform: "MacIntel" })).toBe("mac");
+  });
+
+  it("identifies a mac from userAgent alone when platform is absent", () => {
+    expect(detectPlatform({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" })).toBe("mac");
+  });
+
+  it("treats Windows as other", () => {
+    expect(detectPlatform({ platform: "Win32" })).toBe("other");
+  });
+
+  it("treats Linux as other", () => {
+    expect(detectPlatform({ platform: "Linux x86_64" })).toBe("other");
+  });
+
+  it("falls back to other for an empty/unknown source", () => {
+    expect(detectPlatform({})).toBe("other");
+  });
+});
+
+describe("navTargetForShortcut", () => {
+  it("maps view1 (dashboard, not project-required) to its View regardless of whether a project is open", () => {
+    expect(navTargetForShortcut("view1", false)).toBe("dashboard");
+    expect(navTargetForShortcut("view1", true)).toBe("dashboard");
+  });
+
+  it("maps view2 (tara, project-required) to its View only once a project is open", () => {
+    expect(navTargetForShortcut("view2", false)).toBeUndefined();
+    expect(navTargetForShortcut("view2", true)).toBe("tara");
+  });
+
+  it("maps every view1..view8 id to NAV's own declaration order", () => {
+    const expected = ["dashboard", "tara", "architecture", "safety", "assurance", "library", "reports", "settings"];
+    for (let i = 0; i < 8; i++) {
+      expect(navTargetForShortcut(`view${i + 1}` as ShortcutId, true)).toBe(expected[i]);
+    }
+  });
+
+  it("returns undefined for a non-view id", () => {
+    expect(navTargetForShortcut("save", true)).toBeUndefined();
+    expect(navTargetForShortcut("undo", true)).toBeUndefined();
+  });
+});
+
+describe("shouldSkipForTextEntry", () => {
+  function target(init: { tagName: string; type?: string }): EventTarget {
+    return init as unknown as EventTarget;
+  }
+  const textInput = target({ tagName: "INPUT" });
+  const checkbox = target({ tagName: "INPUT", type: "checkbox" });
+  const plainDiv = target({ tagName: "DIV" });
+
+  it("skips undo while a text input has focus", () => {
+    expect(shouldSkipForTextEntry("undo", textInput)).toBe(true);
+  });
+
+  it("skips redo while a text input has focus", () => {
+    expect(shouldSkipForTextEntry("redo", textInput)).toBe(true);
+  });
+
+  it("does not skip undo outside a text-entry target", () => {
+    expect(shouldSkipForTextEntry("undo", plainDiv)).toBe(false);
+  });
+
+  it("does not skip undo while a checkbox (not a text field) has focus", () => {
+    expect(shouldSkipForTextEntry("undo", checkbox)).toBe(false);
+  });
+
+  it("never skips a non-undo/redo id, even over a text input", () => {
+    expect(shouldSkipForTextEntry("save", textInput)).toBe(false);
+    expect(shouldSkipForTextEntry("palette", textInput)).toBe(false);
+  });
+});
+
+describe("runShortcut", () => {
+  it("opens the palette/search/shortcuts overlay for their own ids", () => {
+    for (const id of ["palette", "search", "shortcuts"] as const) {
+      const opened: string[] = [];
+      runShortcut(id, stubApp({ openOverlay: (o) => opened.push(o) }));
+      expect(opened).toEqual([id]);
+    }
+  });
+
+  it("calls saveNow for the save id", () => {
+    let called = false;
+    runShortcut("save", stubApp({ saveNow: async () => { called = true; } }));
+    expect(called).toBe(true);
+  });
+
+  it("toggles the assistant open state for the assistant id", () => {
+    let assistantOpen = false;
+    runShortcut("assistant", stubApp({ assistantOpen: false, setAssistantOpen: (b) => { assistantOpen = b; } }));
+    expect(assistantOpen).toBe(true);
+  });
+
+  it("navigates for a view id, respecting navTargetForShortcut's project gate", () => {
+    let view = "dashboard";
+    runShortcut("view3", stubApp({ current: makeProject(), setView: (v) => { view = v; } }));
+    expect(view).toBe("architecture");
+  });
+
+  it("does not navigate for a project-required view id when no project is open", () => {
+    let view = "dashboard";
+    runShortcut("view3", stubApp({ current: null, setView: (v) => { view = v; } }));
+    expect(view).toBe("dashboard"); // setView never called
+  });
+
+  // spec §4.2: "a toast confirms what was undone, naming the action".
+  it("toasts naming the action when undo actually undoes something", () => {
+    const toasts: string[] = [];
+    runShortcut("undo", stubApp({ undo: () => "Add asset", toast: (msg) => toasts.push(msg) }));
+    expect(toasts).toEqual(["Undo: Add asset"]);
+  });
+
+  it("does not toast when undo has nothing to undo", () => {
+    const toasts: string[] = [];
+    runShortcut("undo", stubApp({ undo: () => undefined, toast: (msg) => toasts.push(msg) }));
+    expect(toasts).toEqual([]);
+  });
+
+  it("toasts naming the action when redo actually redoes something", () => {
+    const toasts: string[] = [];
+    runShortcut("redo", stubApp({ redo: () => "Add asset", toast: (msg) => toasts.push(msg) }));
+    expect(toasts).toEqual(["Redo: Add asset"]);
+  });
+
+  it("does not toast when redo has nothing to redo", () => {
+    const toasts: string[] = [];
+    runShortcut("redo", stubApp({ redo: () => undefined, toast: (msg) => toasts.push(msg) }));
+    expect(toasts).toEqual([]);
   });
 });
 
