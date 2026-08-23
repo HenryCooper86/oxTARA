@@ -87,7 +87,33 @@ export const AUTOMOTIVE_RULE_PACK: {
   manifest: {
     id: "tara-automotive-dfd",
     name: "Tara Automotive DFD",
-    version: "1.0.0",
+    // 1.1.0 — the generated attack-feasibility ratings were corrected (see GENERATED_FEASIBILITY
+    // below). The version is rendered as "Deterministic provenance" and stamped on every finding,
+    // so it has to move whenever the same rule on the same flow would now produce a different
+    // rating; otherwise two projects both stamped v1.0.0 could hold contradictory ratings.
+    // Bump this in the same commit as any change to a rule, a priority or GENERATED_FEASIBILITY.
+    //
+    // WHAT A BUMP COSTS TODAY, AND WHY THE NEXT ONE IS BLOCKED ON A FIX. The version is a
+    // component of `generatedThreatId` (`${version}:${ruleId}:flow:${flowId}`), and
+    // Architecture.tsx builds `insertedThreatIds` from it at :305 and reads that set at :371,
+    // :382, :451 and :467. So after a bump, re-importing into a project that already holds
+    // findings from the previous version inserts corrected copies ALONGSIDE the stale ones.
+    //
+    // That is worse than "a visible duplicate the engineer can delete", which is how it was
+    // justified when 1.1.0 landed. `summarizeProject` (engine.ts:212-217) walks every
+    // threatScenario on every asset, so a duplicated finding is counted twice in `threatCount`,
+    // `attackPathCount`, `mitigationCount` AND `riskCounts` -- the report's headline counts and
+    // its whole risk distribution shift. Report sections 2 and 3 then print two rows for the same
+    // rule on the same flow, carrying two different ratings. The choice was also never between
+    // "duplicate" and "silently stale": NEITHER branch removes a stale rating from a project that
+    // has already imported it, so the bump alone leaves the old value in place either way.
+    //
+    // Before the next bump: give the dedupe a version-agnostic identity key
+    // (rulePackId + ruleId + scope + entityId), and put a "stale rule pack version" indicator on
+    // any imported threat whose architectureSource.rulePackVersion is behind this one, with a
+    // replace action. That indicator is a precondition for the next bump, not an optional
+    // follow-up -- without it every bump adds another double-counted copy per project.
+    version: "1.1.0",
     methodology: "STRIDE per interaction with automotive protocol and trust-boundary context",
   },
   rules: [
@@ -268,14 +294,77 @@ function clauseMatches(clause: FlowRuleClause, flow: DataFlow, source: ArchEleme
   return true;
 }
 
+/**
+ * Attack-feasibility value a generated threat starts from, keyed by its rule's TMT priority.
+ *
+ * DIRECTION — this is the thing to get right. These are ISO/SAE 21434 *feasibility* values, not
+ * attacker effort. A 5 means the attack is easy to mount, which is why `RISK_MATRIX`'s rows
+ * ascend in feasibility (row 5 carries the highest risks) and `FEAS_LEVEL_LABELS[5]` reads
+ * "very high". A `critical` rule must therefore score HIGH here, not low. This table previously
+ * ran the other way -- it was written on the attacker-effort convention that the five metric
+ * names ("elapsed time", "specialist expertise", "equipment") naturally suggest -- which
+ * inverted the risk of every generated threat.
+ *
+ * The value is the priority's own rank, used as a PROXY pending engineer refinement -- generated
+ * threats are created with status "needsInvestigation" precisely because nobody has rated them
+ * yet. It is not an alignment with `TMT_PRIORITY_LABELS`, and an earlier version of this comment
+ * was wrong to argue from that table: `TMT_PRIORITY_LABELS` is `Record<RiskValue, string>`, a
+ * RISK label table. Feasibility and risk are different axes. Tying a feasibility value to a risk
+ * rank double-counts severity, because `riskValue(af, impact)` folds impact in afterwards. The
+ * rank is used here only because it is a defensible ordering to start an engineer from, not
+ * because the two scales mean the same thing.
+ *
+ * `feasibilityFor` writes this one value into all five metrics rather than varying them. Two
+ * reasons, both deliberate:
+ *   - `attackFeasibility` aggregates by `max` or `average` depending on a Settings toggle.
+ *     Uniform metrics give the same answer either way, so a generated rating cannot change
+ *     meaning when a user flips that switch.
+ *   - The report reads the two aggregations from different places. `engine.ts` renders attack
+ *     feasibility with the Settings method in report sections 2 and 3 (`engine.ts:468`, `:522`),
+ *     while `attackPathRisk` (`:193`) -- and so `threatRisk` and every treatment gate --
+ *     hardcodes `"max"`. Under `average`, varied metrics would let one generated finding print
+ *     risk 4 in section 2 and risk 2 in section 3 of the same signed document.
+ *
+ *     Naming only the section-2-vs-section-3 case understates it: the contradiction also lands
+ *     WITHIN section 3, and there the two numbers are adjacent. The threat header at
+ *     `engine.ts:512` prints `threatRisk` -- max-based, always -- and the attack-path table
+ *     directly beneath it prints a per-path `rv` computed from the Settings method at `:529`.
+ *     Under `average` a reader sees "risk value 4" on the threat line and "2" on the only row
+ *     under it, four lines apart on the same page. Uniform metrics collapse both contradictions.
+ *
+ * What uniformity is NOT is epistemic modesty. Writing `5` into all five for `critical` asserts
+ * `equipment: 5` ("no specialised equipment") and `knowledge: 5` ("no insider knowledge") -- a
+ * STRONGER unearned claim than a varied table would make, not a weaker one. The justification is
+ * the aggregation consistency above; the placeholder status is carried by
+ * status "needsInvestigation", not by the numbers.
+ *
+ * `informational: 1` is the one entry that needs a caveat. `RISK_MATRIX`'s first row is
+ * [1, 1, 1, 2, 2] -- every cell acceptable -- so a finding rated 1 can never require a treatment
+ * decision, not even against a damage scenario at impact 5. That is the right behaviour for a
+ * priority meaning "this is a note, not a risk", and no rule in AUTOMOTIVE_RULE_PACK declares it,
+ * so nothing reaches it today. It is kept at 1 rather than bumped to 2, which would collide with
+ * `low` and force the strictly-decreasing invariant to be relaxed. If a rule ever starts emitting
+ * `informational`, dfd.test.ts fails and that decision has to be revisited deliberately.
+ *
+ * dfd.test.ts holds a literal duplicate of this table, so a change here cannot pass silently.
+ */
+export const GENERATED_FEASIBILITY: Record<TmtPriority, number> = {
+  critical: 5,
+  high: 4,
+  medium: 3,
+  low: 2,
+  informational: 1,
+};
+
 function feasibilityFor(priority: TmtPriority): FeasibilityMetrics {
-  switch (priority) {
-    case "critical": return { elapsedTime: 2, specialistExpertise: 2, knowledge: 2, windowOfOpportunity: 4, equipment: 2 };
-    case "high": return { elapsedTime: 3, specialistExpertise: 3, knowledge: 3, windowOfOpportunity: 4, equipment: 2 };
-    case "medium": return { elapsedTime: 3, specialistExpertise: 3, knowledge: 3, windowOfOpportunity: 3, equipment: 2 };
-    case "low": return { elapsedTime: 4, specialistExpertise: 3, knowledge: 3, windowOfOpportunity: 3, equipment: 2 };
-    default: return { elapsedTime: 4, specialistExpertise: 4, knowledge: 4, windowOfOpportunity: 3, equipment: 2 };
-  }
+  const value = GENERATED_FEASIBILITY[priority];
+  return {
+    elapsedTime: value,
+    specialistExpertise: value,
+    knowledge: value,
+    windowOfOpportunity: value,
+    equipment: value,
+  };
 }
 
 function render(template: string, values: Record<string, string>): string {
