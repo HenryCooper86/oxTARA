@@ -212,40 +212,44 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
   const [mitigationDraft, setMitigationDraft] = useState<string>("");
   const [mitigationThreatId, setMitigationThreatId] = useState<string | null>(null);
 
-  const mutate = (fn: (a: Asset) => void) => {
+  const mutate = (fn: (a: Asset) => void, label: string) => {
     app.mutateProject((p) => {
       const item = p.items.find((i) => i.id === itemId);
       const a = item?.assets.find((x) => x.id === asset.id);
       if (a) fn(a);
-    });
+    }, label);
   };
 
   const saveDamage = (d: DamageScenario) => {
     mutate((a) => {
       const idx = a.damageScenarios.findIndex((x) => x.id === d.id);
       if (idx >= 0) a.damageScenarios[idx] = d; else a.damageScenarios.push(d);
-    });
+    }, editingDamage ? "Edit damage scenario" : "Add damage scenario");
   };
   const saveThreat = (t: ThreatScenario) => {
     mutate((a) => {
       const idx = a.threatScenarios.findIndex((x) => x.id === t.id);
       if (idx >= 0) a.threatScenarios[idx] = t; else a.threatScenarios.push(t);
-    });
+    }, editingThreat ? "Edit threat scenario" : "Add threat scenario");
   };
   const savePath = (threatId: string, p: AttackPath) => {
+    // `editingPath.path.id` is the sentinel "" set by the "Add attack path" button
+    // (below) until PathModal's own Save assigns a real uid — so this is "" only when
+    // the modal opened on a fresh path, never once a real path is being edited.
+    const isNew = editingPath?.path.id === "";
     mutate((a) => {
       const t = a.threatScenarios.find((x) => x.id === threatId);
       if (!t) return;
       const idx = t.attackPaths.findIndex((x) => x.id === p.id);
       if (idx >= 0) t.attackPaths[idx] = p; else t.attackPaths.push(p);
-    });
+    }, isNew ? "Add attack path" : "Edit attack path");
   };
-  const removeDamage = (id: string) => mutate((a) => { a.damageScenarios = a.damageScenarios.filter((x) => x.id !== id); });
-  const removeThreat = (id: string) => mutate((a) => { a.threatScenarios = a.threatScenarios.filter((x) => x.id !== id); });
+  const removeDamage = (id: string) => mutate((a) => { a.damageScenarios = a.damageScenarios.filter((x) => x.id !== id); }, "Delete damage scenario");
+  const removeThreat = (id: string) => mutate((a) => { a.threatScenarios = a.threatScenarios.filter((x) => x.id !== id); }, "Delete threat scenario");
   const removePath = (threatId: string, id: string) => mutate((a) => {
     const t = a.threatScenarios.find((x) => x.id === threatId);
     if (t) t.attackPaths = t.attackPaths.filter((x) => x.id !== id);
-  });
+  }, "Delete attack path");
 
   const toggleThreat = (id: string) => {
     setExpandedThreats((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -257,7 +261,7 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
     mutate((a) => {
       const t = a.threatScenarios.find((x) => x.id === threatId);
       if (t && !t.mitigations.includes(m)) t.mitigations.push(m);
-    });
+    }, "Add mitigation");
     setMitigationDraft("");
     setMitigationThreatId(null);
   };
@@ -356,7 +360,7 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
                   <Field label="Status">
                     <Select
                       value={t.status ?? "notStarted"}
-                      onChange={(e) => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.status = e.target.value as ThreatStatus; })}
+                      onChange={(e) => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.status = e.target.value as ThreatStatus; }, "Set threat status")}
                       options={Object.entries(THREAT_STATUS_LABELS).map(([v, l]) => ({ value: v, label: l }))}
                     />
                   </Field>
@@ -364,7 +368,7 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
                     <TextInput
                       value={t.attackMethod ?? ""}
                       placeholder="How an attacker could exploit this"
-                      onChange={(e) => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.attackMethod = e.target.value; })}
+                      onChange={(e) => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.attackMethod = e.target.value; }, "Edit attack method")}
                     />
                   </Field>
                 </div>
@@ -373,7 +377,7 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
                     <TextInput
                       value={t.justification ?? ""}
                       placeholder="Reason for this status"
-                      onChange={(e) => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.justification = e.target.value; })}
+                      onChange={(e) => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.justification = e.target.value; }, "Edit status justification")}
                     />
                   </Field>
                 )}
@@ -413,7 +417,7 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
                   {t.mitigations.map((m, i) => (
                     <li key={i} className="fs-sm">
                       {m}
-                      <button className="icon-btn mitigation-remove-btn" title="Remove" aria-label={`Remove mitigation: ${m}`} onClick={() => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.mitigations = th.mitigations.filter((_, j) => j !== i); })}>
+                      <button className="icon-btn mitigation-remove-btn" title="Remove" aria-label={`Remove mitigation: ${m}`} onClick={() => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.mitigations = th.mitigations.filter((_, j) => j !== i); }, "Remove mitigation")}>
                         <IconTrash size={12} />
                       </button>
                     </li>

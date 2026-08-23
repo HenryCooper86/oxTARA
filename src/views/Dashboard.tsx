@@ -96,7 +96,7 @@ export function Dashboard() {
             { id: uid("flw"), name: "Chassis control messages", sourceId: gateway, targetId: brakes, protocol: "CAN FD", crossesBoundary: true, authenticated: false, description: "Safety-relevant control and status frames." },
           ],
         };
-      });
+      }, "Build reference TARA");
       app.toast("Reference analysis ready — review its risk posture", "success");
     } finally {
       setCreatingSample(false);

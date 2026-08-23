@@ -21,23 +21,23 @@ export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset:
   const [sgDesc, setSgDesc] = useState("");
   const [sgAsil, setSgAsil] = useState<Asil>("A");
 
-  const mutate = (fn: (it: Item) => void) => {
+  const mutate = (fn: (it: Item) => void, label: string) => {
     app.mutateProject((p) => {
       const it = p.items.find((x) => x.id === item.id);
       if (it) fn(it);
-    });
+    }, label);
   };
 
   const saveMeta = () => {
     if (!name.trim()) return;
-    mutate((it) => { it.name = name.trim(); it.description = description.trim(); });
+    mutate((it) => { it.name = name.trim(); it.description = description.trim(); }, "Edit item details");
     setEditingMeta(false);
   };
 
   const addAsset = () => {
     if (!assetName.trim()) return;
     const a: Asset = newAsset({ name: assetName.trim(), description: assetDesc.trim() });
-    mutate((it) => { it.assets.push(a); });
+    mutate((it) => { it.assets.push(a); }, "Add asset");
     setAssetName(""); setAssetDesc("");
     setShowAddAsset(false);
     onSelectAsset(a.id);
@@ -45,7 +45,7 @@ export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset:
   };
 
   const removeAsset = (id: string) => {
-    mutate((it) => { it.assets = it.assets.filter((a) => a.id !== id); });
+    mutate((it) => { it.assets = it.assets.filter((a) => a.id !== id); }, "Delete asset");
   };
 
   const openSafetyGoal = (g?: SafetyGoal) => {
@@ -65,10 +65,10 @@ export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset:
       } else {
         it.safetyGoals.push({ id: uid("sg"), title: sgTitle.trim(), description: sgDesc.trim(), asil: sgAsil });
       }
-    });
+    }, editingSafetyGoal ? "Edit safety goal" : "Add safety goal");
     setShowSafetyGoal(false);
   };
-  const removeSafetyGoal = (id: string) => mutate((it) => { it.safetyGoals = (it.safetyGoals ?? []).filter((g) => g.id !== id); });
+  const removeSafetyGoal = (id: string) => mutate((it) => { it.safetyGoals = (it.safetyGoals ?? []).filter((g) => g.id !== id); }, "Delete safety goal");
 
   return (
     <div className="col">

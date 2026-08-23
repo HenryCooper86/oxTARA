@@ -41,7 +41,7 @@ export function TARAView() {
   const addItem = () => {
     if (!itemName.trim()) return;
     const it = newItem({ name: itemName.trim(), description: itemDesc.trim() });
-    app.mutateProject((p) => { p.items.push(it); });
+    app.mutateProject((p) => { p.items.push(it); }, "Add item");
     setItemName(""); setItemDesc("");
     setShowNewItem(false);
     setSelectedItemId(it.id);

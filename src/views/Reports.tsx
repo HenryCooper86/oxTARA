@@ -124,14 +124,14 @@ export function Reports() {
     );
   }
 
-  const updateStudio = (patch: Partial<ReportStudioState>) => {
+  const updateStudio = (patch: Partial<ReportStudioState>, label: string) => {
     app.mutateProject((current) => {
       current.reportStudio = {
         ...reportStudioState(current),
         ...patch,
         updatedAt: new Date().toISOString(),
       };
-    });
+    }, label);
   };
 
   const narrativeMatchesEdition = studio.narrative?.audience === studio.audience;
@@ -189,7 +189,7 @@ export function Reports() {
           narrative,
           updatedAt: new Date().toISOString(),
         };
-      });
+      }, "Draft report narrative");
       app.toast("Narrative draft ready for engineer review", "success");
     } catch (error) {
       app.toast(`Narrative generation failed: ${String(error)}`, "error");
@@ -208,7 +208,7 @@ export function Reports() {
         note: status === "accepted" ? "Accepted for this report revision by an engineer." : "Rejected during report review.",
       };
       current.reportStudio = { ...currentStudio, updatedAt: new Date().toISOString() };
-    });
+    }, status === "accepted" ? "Accept report narrative" : "Reject report narrative");
     app.toast(status === "accepted" ? "Narrative accepted into the report" : "Narrative rejected and retained for traceability", status === "accepted" ? "success" : "info");
   };
 
@@ -221,7 +221,7 @@ export function Reports() {
       status,
       baselineFingerprint: status === "approved" ? fingerprint : studio.baselineFingerprint,
       approvalNote: status === "approved" ? studio.approvalNote || "Approved against the recorded analysis baseline." : studio.approvalNote,
-    });
+    }, status === "approved" ? "Approve report" : status === "inReview" ? "Send report for review" : "Return report to draft");
     app.toast(`Report moved to ${statusLabel(status).toLowerCase()}`, status === "approved" ? "success" : "info");
   };
 
@@ -231,7 +231,7 @@ export function Reports() {
       status: "draft",
       baselineFingerprint: fingerprint,
       approvalNote: "",
-    });
+    }, "Create report revision");
     app.toast(`Report revision R${studio.revision + 1} created`, "success");
   };
 
@@ -278,7 +278,7 @@ export function Reports() {
             </div>
             <label className="report-edition-select">
               <span>Report audience</span>
-              <select className="select" value={studio.audience} disabled={reportLocked} onChange={(event) => updateStudio({ audience: event.target.value as ReportAudience, status: "draft" })}>
+              <select className="select" value={studio.audience} disabled={reportLocked} onChange={(event) => updateStudio({ audience: event.target.value as ReportAudience, status: "draft" }, "Set report edition")}>
                 {(Object.keys(REPORT_EDITIONS) as ReportAudience[]).map((audience) => <option value={audience} key={audience}>{REPORT_EDITIONS[audience].label}</option>)}
               </select>
               <small>{REPORT_EDITIONS[studio.audience].purpose}</small>
@@ -364,9 +364,9 @@ export function Reports() {
 
             <div className="report-inspector-section">
               <div className="report-inspector-section-head"><span>Document control</span><IconFile size={15} /></div>
-              <label className="field"><span className="field-label">Prepared by</span><input className="input" disabled={reportLocked} value={studio.owner ?? ""} placeholder="Name or team" onChange={(event) => updateStudio({ owner: event.target.value })} /></label>
-              <label className="field"><span className="field-label">Reviewer</span><input className="input" disabled={reportLocked} value={studio.reviewer ?? ""} placeholder="Reviewer name" onChange={(event) => updateStudio({ reviewer: event.target.value })} /></label>
-              <label className="field"><span className="field-label">Approval note</span><textarea className="input textarea" disabled={reportLocked} value={studio.approvalNote ?? ""} placeholder="Decision and conditions" onChange={(event) => updateStudio({ approvalNote: event.target.value })} /></label>
+              <label className="field"><span className="field-label">Prepared by</span><input className="input" disabled={reportLocked} value={studio.owner ?? ""} placeholder="Name or team" onChange={(event) => updateStudio({ owner: event.target.value }, "Edit report owner")} /></label>
+              <label className="field"><span className="field-label">Reviewer</span><input className="input" disabled={reportLocked} value={studio.reviewer ?? ""} placeholder="Reviewer name" onChange={(event) => updateStudio({ reviewer: event.target.value }, "Edit report reviewer")} /></label>
+              <label className="field"><span className="field-label">Approval note</span><textarea className="input textarea" disabled={reportLocked} value={studio.approvalNote ?? ""} placeholder="Decision and conditions" onChange={(event) => updateStudio({ approvalNote: event.target.value }, "Edit report approval note")} /></label>
               <div className="report-workflow-actions">
                 {studio.status === "draft" && <Button size="sm" variant="subtle" onClick={() => setWorkflowStatus("inReview")}>Send to review</Button>}
                 {studio.status === "inReview" && <Button size="sm" variant="primary" icon={<IconCheck size={13} />} onClick={() => setWorkflowStatus("approved")}>Approve baseline</Button>}

@@ -304,27 +304,33 @@ export function Architecture() {
   const effectiveTargetAsset = targetAssetId || targetAssets[0]?.id || "";
   const insertedThreatIds = new Set(project.items.flatMap((item) => item.assets.flatMap((asset) => asset.threatScenarios.map((threat) => threat.architectureSource?.generatedThreatId).filter((id): id is string => Boolean(id)))));
 
-  const mutateArchitecture = (mutate: (current: ArchitectureModel) => void) => {
+  const mutateArchitecture = (mutate: (current: ArchitectureModel) => void, label: string) => {
     app.mutateProject((currentProject) => {
       const current = currentProject.architecture ?? { elements: [], flows: [] };
       if (!current.template) current.template = { ...AUTOMOTIVE_RULE_PACK.manifest };
       if (!current.diagramName) current.diagramName = "Vehicle architecture";
       mutate(current);
       currentProject.architecture = current;
-    });
+    }, label);
   };
 
-  const saveElement = (element: ArchElement) => mutateArchitecture((current) => {
-    const index = current.elements.findIndex((entry) => entry.id === element.id);
-    if (index >= 0) current.elements[index] = element;
-    else current.elements.push(element);
-  });
+  const saveElement = (element: ArchElement) => {
+    const isNew = !architecture.elements.some((entry) => entry.id === element.id);
+    mutateArchitecture((current) => {
+      const index = current.elements.findIndex((entry) => entry.id === element.id);
+      if (index >= 0) current.elements[index] = element;
+      else current.elements.push(element);
+    }, isNew ? "Add architecture element" : "Edit architecture element");
+  };
 
-  const saveFlow = (flow: DataFlow) => mutateArchitecture((current) => {
-    const index = current.flows.findIndex((entry) => entry.id === flow.id);
-    if (index >= 0) current.flows[index] = flow;
-    else current.flows.push(flow);
-  });
+  const saveFlow = (flow: DataFlow) => {
+    const isNew = !architecture.flows.some((entry) => entry.id === flow.id);
+    mutateArchitecture((current) => {
+      const index = current.flows.findIndex((entry) => entry.id === flow.id);
+      if (index >= 0) current.flows[index] = flow;
+      else current.flows.push(flow);
+    }, isNew ? "Add data flow" : "Edit data flow");
+  };
 
   const addStencil = (name: string, kind: ElementKind) => {
     const id = uid("elm");
@@ -348,7 +354,7 @@ export function Architecture() {
       } else {
         current.flows = current.flows.filter((flow) => flow.id !== currentSelection.id);
       }
-    });
+    }, currentSelection.kind === "element" ? "Delete architecture element" : "Delete data flow");
     setSelection(null);
   };
 
@@ -360,7 +366,7 @@ export function Architecture() {
   const moveElement = (elementId: string, position: CanvasPosition) => mutateArchitecture((current) => {
     const element = current.elements.find((entry) => entry.id === elementId);
     if (element) element.position = position;
-  });
+  }, "Move architecture element");
 
   const chooseThreat = (threat: GeneratedThreat) => {
     setSelectedThreatId(threat.id);
@@ -373,7 +379,7 @@ export function Architecture() {
       const item = currentProject.items.find((entry) => entry.id === effectiveItemId);
       const asset = item?.assets.find((entry) => entry.id === effectiveTargetAsset);
       if (asset && !asset.threatScenarios.some((entry) => entry.architectureSource?.generatedThreatId === threat.id)) asset.threatScenarios.push(toThreat(threat));
-    });
+    }, "Insert architecture threat");
     app.toast("Architecture threat added to the TARA analysis", "success");
   };
 
@@ -385,7 +391,7 @@ export function Architecture() {
       const item = currentProject.items.find((entry) => entry.id === effectiveItemId);
       const asset = item?.assets.find((entry) => entry.id === effectiveTargetAsset);
       if (asset) asset.threatScenarios.push(...pending.map(toThreat));
-    });
+    }, "Insert all architecture threats");
     app.toast(`${pending.length} architecture threats added to the TARA analysis`, "success");
   };
 

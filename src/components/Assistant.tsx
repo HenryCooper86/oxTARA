@@ -99,7 +99,7 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
           if (project.id !== projectId) return;
           project.aiEvidence ??= [];
           project.aiEvidence.unshift(evidence);
-        });
+        }, "Record AI evidence");
       }
       setMessages((m) => [...m, {
         id: uid("m"), role: "bot", gen: res, genKind: kind,
@@ -148,13 +148,13 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
     app.mutateProject((project) => {
       const applied = applyGeneratedItems(project, kind, items, ctx);
       updateEvidenceDecision(project, msg.evidenceId, "accepted", applied.linkedEntities, "Accepted and inserted from TARA Copilot.");
-    });
+    }, "Insert Copilot results");
     setMessages((current) => current.map((item) => item.id === msg.id ? { ...item, decision: "accepted" } : item));
     app.toast(`Inserted ${items.length} generated result${items.length === 1 ? "" : "s"}`, "success");
   };
 
   const rejectSuggestion = (msg: Msg) => {
-    app.mutateProject((project) => updateEvidenceDecision(project, msg.evidenceId, "rejected", [], "Rejected by the engineer in TARA Copilot."));
+    app.mutateProject((project) => updateEvidenceDecision(project, msg.evidenceId, "rejected", [], "Rejected by the engineer in TARA Copilot."), "Reject Copilot suggestion");
     setMessages((current) => current.map((item) => item.id === msg.id ? { ...item, decision: "rejected" } : item));
     app.toast("Suggestion rejected and retained in the evidence ledger", "info");
   };
