@@ -6,7 +6,7 @@ import { newProject, projectMeta } from "./engine";
 import { DEFAULT_AI_SETTINGS, normalizeAiSettings } from "./providers";
 import { applyAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference, type ThemePreference } from "./theme";
 
-export type View = "dashboard" | "tara" | "architecture" | "safety" | "library" | "reports" | "settings";
+export type View = "dashboard" | "tara" | "architecture" | "safety" | "assurance" | "library" | "reports" | "settings";
 export type SaveState = "idle" | "saving" | "saved" | "error";
 export type ToastKind = "info" | "success" | "error";
 

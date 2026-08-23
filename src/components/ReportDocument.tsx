@@ -2,12 +2,16 @@ import React from "react";
 import { IconTaraMark } from "./icons";
 import { RISK_NAMES, summarizeProject, threatRisk } from "../lib/engine";
 import {
+  CAL_QUALIFIER,
   REPORT_EDITIONS,
   REPORT_TEMPLATE,
+  treatmentDecisionRows,
   type PriorityRiskRow,
   type ReportClaim,
   type ReportReadiness,
 } from "../lib/reporting";
+import { assuranceState, goalComplete } from "../lib/assurance";
+import { CAL_TABLE, TREATMENT_LABELS } from "../lib/treatment";
 import type { FeasibilityMethod, Project, ReportStudioState, RiskValue } from "../lib/types";
 import {
   ASIL_META,
@@ -17,6 +21,8 @@ import {
   safetyReadiness,
   safetySummary,
 } from "../lib/safety";
+
+const CAL_VECTOR_LABELS = { network: "Network", adjacent: "Adjacent", local: "Local", physical: "Physical" } as const;
 
 function dateLabel(value: string | undefined): string {
   if (!value) return "Not recorded";
@@ -40,6 +46,18 @@ function ClaimMarker({ id, active, onSelect }: { id: string; active: boolean; on
 
 function RiskBand({ risk }: { risk: RiskValue }) {
   return <span className={`report-risk-band risk-${risk}`}>{RISK_NAMES[risk]}</span>;
+}
+
+/** Every CAL surface in the report repeats this qualifier — never present a CAL as
+ * certified. See `CAL_QUALIFIER` (reporting.ts) and the doc comment on `CAL_TABLE`
+ * (treatment.ts). */
+function CalBadge({ cal }: { cal: string }) {
+  return (
+    <span className="report-cal-badge" title={CAL_QUALIFIER}>
+      <b>{cal}</b>
+      <small>Annex D style</small>
+    </span>
+  );
 }
 
 export function ReportDocument({
@@ -74,6 +92,8 @@ export function ReportDocument({
   const functionalSafety = functionalSafetyState(project);
   const safety = safetySummary(project);
   const safetyGate = safetyReadiness(project);
+  const assurance = assuranceState(project);
+  const treatmentRows = treatmentDecisionRows(project);
 
   return (
     <article className="report-document report-print-root" aria-label={`${edition.label} report preview`}>
@@ -290,6 +310,109 @@ export function ReportDocument({
             <p>{project.aiEvidence?.length ?? 0} structured AI generation record{project.aiEvidence?.length === 1 ? "" : "s"} are retained with provider, model, context and engineer decisions.</p>
             <ClaimMarker id="C-006" active={selectedClaimId === "C-006"} onSelect={onSelectClaim} />
           </div>
+        </section>
+      )}
+
+      {showAssurance && (
+        <section className="report-paper-section report-page-break">
+          <div className="report-section-heading">
+            <span>07 · Assurance case</span>
+            <h2>Cybersecurity goals, claims and treatment</h2>
+          </div>
+          <div className="report-evidence-summary">
+            <p>{assurance.goals.length} cybersecurity goal{assurance.goals.length === 1 ? "" : "s"} and {assurance.claims.length} cybersecurity claim{assurance.claims.length === 1 ? "" : "s"} are recorded, arguing coverage of the priority threat scenarios in section 03.</p>
+            <ClaimMarker id="C-009" active={selectedClaimId === "C-009"} onSelect={onSelectClaim} />
+          </div>
+
+          <div className="report-assurance-subhead"><h3>Cybersecurity goals · clause 9.4</h3></div>
+          <div className="report-goal-list">
+            {assurance.goals.length ? assurance.goals.map((goal) => (
+              <div className="report-goal-row" key={goal.id}>
+                <div>
+                  <b>{goal.statement.trim() || "Untitled goal"}</b>
+                  <small>{goal.threatScenarioIds.length} threat scenario{goal.threatScenarioIds.length === 1 ? "" : "s"} linked{goal.owner ? ` · ${goal.owner}` : ""}</small>
+                </div>
+                <div className="report-goal-meta">
+                  {goal.cal ? <CalBadge cal={goal.cal} /> : <span className="report-cal-badge is-unset"><small>CAL not set</small></span>}
+                  <span className={`report-completeness ${goalComplete(goal) ? "is-complete" : ""}`}>{goalComplete(goal) ? "Complete" : "Incomplete"}</span>
+                </div>
+              </div>
+            )) : <p className="report-empty-note">No cybersecurity goals are recorded.</p>}
+          </div>
+
+          <div className="report-assurance-subhead"><h3>Cybersecurity claims · clause 9.5</h3></div>
+          <div className="report-claim-list">
+            {assurance.claims.length ? assurance.claims.map((claim) => {
+              // Three-way, not two-way. A claim whose goal was deleted still *has* a
+              // goalId; collapsing that into "No linked goal" prints a severed trace as
+              // one that was never made — in the artifact an OEM signs off on. No
+              // readiness check catches a severed link, so this label is the only signal.
+              // Same distinction as ClaimsPanel's own list row.
+              const goal = claim.goalId ? assurance.goals.find((g) => g.id === claim.goalId) : undefined;
+              const severed = !goal && !!claim.goalId;
+              return (
+                <div className="report-claim-row" key={claim.id}>
+                  <div>
+                    <b>{claim.statement.trim() || "Untitled claim"}</b>
+                    <small className={severed ? "is-severed" : undefined}>
+                      {goal
+                        ? `Supports: ${goal.statement.trim() || "Untitled goal"}`
+                        : severed
+                          ? "Supported goal is missing — the linked cybersecurity goal has been deleted"
+                          : "No linked goal"}
+                    </small>
+                  </div>
+                  <span className={`report-claim-status ${claim.status}`}>{claim.status}</span>
+                </div>
+              );
+            }) : <p className="report-empty-note">No cybersecurity claims are recorded.</p>}
+          </div>
+
+          <div className="report-assurance-subhead"><h3>Risk treatment decisions</h3></div>
+          <table className="report-treatment-table">
+            <thead><tr><th>Threat / attack path</th><th>Risk (initial → residual)</th><th>Treatment decision</th></tr></thead>
+            <tbody>
+              {treatmentRows.length ? treatmentRows.map((row) => (
+                <tr key={row.pathId}>
+                  <td><b>{row.threatTitle}</b><small>{row.pathTitle}</small></td>
+                  <td>
+                    <RiskBand risk={row.initialRisk} />
+                    {row.hasDecision && <><span className="report-treatment-arrow">→</span><RiskBand risk={row.residualRisk} /></>}
+                  </td>
+                  <td>
+                    {row.option
+                      ? <><b>{TREATMENT_LABELS[row.option]}</b><small>{row.rationale || "No rationale recorded"}</small></>
+                      : <span className="report-treatment-state gap">Undecided</span>}
+                  </td>
+                </tr>
+              )) : <tr><td colSpan={3}>No attack paths currently exceed the acceptable risk threshold.</td></tr>}
+            </tbody>
+          </table>
+          <div className="report-table-note">
+            <span>Every risk requiring treatment (risk value &gt; 2) needs an explicit avoid / reduce / share / retain decision with rationale.</span>
+            <ClaimMarker id="C-008" active={selectedClaimId === "C-008"} onSelect={onSelectClaim} />
+          </div>
+
+          <div className="report-assurance-subhead"><h3>CAL determination table (ISO/SAE 21434 Annex D style)</h3></div>
+          <p className="report-cal-note">Cell values are transcribed in the style of ISO/SAE 21434 Annex D and have <b>not</b> been verified against the standard text. An engineer holding the standard must confirm every value before this report ships to a customer. Rendered directly from the single exported <code>CAL_TABLE</code> constant.</p>
+          <table className="report-cal-derivation-table">
+            <thead>
+              <tr>
+                <th>Impact band \ Attack vector</th>
+                {Object.values(CAL_VECTOR_LABELS).map((label) => <th key={label}>{label}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {Object.entries(CAL_TABLE).map(([band, row]) => (
+                <tr key={band}>
+                  <td>{band.charAt(0).toUpperCase()}{band.slice(1)}</td>
+                  {(Object.keys(CAL_VECTOR_LABELS) as (keyof typeof CAL_VECTOR_LABELS)[]).map((vector) => (
+                    <td key={vector}>{row[vector]}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </section>
       )}
 

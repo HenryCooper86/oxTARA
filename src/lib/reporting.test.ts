@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
-  deterministicNarrative, priorityRisks, reportClaims, reportFingerprint,
-  reportReadiness, reportStudioState,
+  deterministicNarrative, priorityRisks, reportClaims, reportExport, reportFingerprint,
+  reportReadiness, reportStudioState, treatmentDecisionRows,
 } from "./reporting";
+import { generateReport } from "./engine";
+import { assuranceState, newClaim, newGoal } from "./assurance";
+import { CAL_TABLE } from "./treatment";
 import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
+import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
+import type { Project } from "./types";
 
 /** A project that should clear the basic publication gates. */
 function completeProject() {
@@ -20,6 +25,19 @@ function completeProject() {
       })],
     })],
   });
+}
+
+/**
+ * A realistic pre-Phase-3 project (item, asset, damage scenarios, threat scenarios with
+ * attack paths, mitigations, architecture, functionalSafety and reportStudio) built from
+ * the real factories in __fixtures__/project.ts and serialized — see
+ * pre-phase-3-project.json. It carries no `assurance` field and no `treatment` on any
+ * attack path, exactly as a project saved before Phase 3 existed would.
+ *
+ * Returns a fresh deep clone every call so no test can leak a mutation into another.
+ */
+function loadPrePhase3Fixture(): Project {
+  return JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
 }
 
 describe("reportStudioState", () => {
@@ -52,6 +70,40 @@ describe("reportFingerprint", () => {
     const before = reportFingerprint(project, "max");
     project.updatedAt = new Date(Date.now() + 60_000).toISOString();
     expect(reportFingerprint(project, "max")).toBe(before);
+  });
+
+  // The assurance case gates publication, so a report approved while it passed must not keep
+  // reading as "approved, baseline current" once the case is edited out from under it.
+  it("changes when the assurance case changes", () => {
+    const project = completeProject();
+    project.assurance = assuranceState(project);
+    project.assurance.goals.push(newGoal({ statement: "The gateway shall reject unsigned firmware." }));
+    const before = reportFingerprint(project, "max");
+    project.assurance.goals[0].statement = "Rewritten goal statement.";
+    expect(reportFingerprint(project, "max")).not.toBe(before);
+  });
+
+  it("detects the whole assurance case being removed", () => {
+    const project = completeProject();
+    project.assurance = assuranceState(project);
+    project.assurance.claims.push(newClaim({ statement: "Reviewed.", rationale: "CR-2026-014." }));
+    const before = reportFingerprint(project, "max");
+    project.assurance = undefined;
+    expect(reportFingerprint(project, "max")).not.toBe(before);
+  });
+
+  // Migration safety, pinned to a golden value. A project written before the assurance case
+  // existed must keep the exact fingerprint it had, or Phase 3 silently demotes every report
+  // approved before it — `reportStudioState.baselineFingerprint` is compared against this.
+  // A literal is the only assertion that catches that: comparing two live calls passes whether
+  // the assurance key is included conditionally or unconditionally, since `canonicalJson`
+  // renders an absent field and an `undefined` one identically.
+  // If this value changes, the hashed payload changed for legacy projects. That is a migration
+  // event on already-signed reports, not a test to update casually.
+  it("is unchanged for a project written before the assurance case existed", () => {
+    const legacy = JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
+    expect(legacy.assurance).toBeUndefined();
+    expect(reportFingerprint(legacy, "max")).toBe("fp1-9d4f83727b483f10");
   });
 });
 
@@ -88,6 +140,153 @@ describe("reportReadiness", () => {
   it("attaches source references to each check so claims stay traceable", () => {
     const scope = reportReadiness(completeProject()).checks.find((check) => check.id === "scope");
     expect(scope?.sourceRefs.length).toBeGreaterThan(0);
+  });
+
+  const check = (project: Project, id: string) => reportReadiness(project).checks.find((c) => c.id === id)!;
+
+  /** completeProject() plus an assurance case that clears every clause 9.4–9.5 gate. */
+  function assuredProject(): Project {
+    const project = completeProject();
+    const threatId = project.items[0].assets[0].threatScenarios[0].id;
+    const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: [threatId] });
+    const claim = newClaim({
+      statement: "Secure boot enforces signature verification.",
+      goalId: goal.id,
+      rationale: "Verified on bench hardware against a tampered image.",
+    });
+    project.assurance = { goals: [goal], claims: [claim] };
+    return project;
+  }
+
+  /** A project whose only attack path is comfortably within the acceptable threshold. */
+  function lowRiskProject(): Project {
+    return makeProject({
+      items: [makeItem({
+        assets: [makeAsset({
+          damageScenarios: [makeDamage({ impact: IMPACT(0) })],
+          threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(1) })] })],
+        })],
+      })],
+    });
+  }
+
+  describe("treatment-decision completeness", () => {
+    it("blocks while an attack path above the threshold carries no decision, and names it", () => {
+      const project = completeProject();
+      const path = project.items[0].assets[0].threatScenarios[0].attackPaths[0];
+      const gate = check(project, "treatment-decisions");
+      expect(gate.state).toBe("blocking");
+      expect(gate.detail).toContain("1 of 1");
+      expect(gate.sourceRefs).toHaveLength(1);
+      expect(gate.sourceRefs[0].kind).toBe("attackPath");
+      expect(gate.sourceRefs[0].id).toBe(path.id);
+    });
+
+    it("stays blocking when a decision exists but its rationale is blank", () => {
+      // The distinction treatmentComplete draws: a recorded option with no rationale is
+      // not a decision an auditor can read. A gate reading `!!path.treatment` would pass here.
+      const project = completeProject();
+      project.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment = { option: "retain", rationale: "   " };
+      expect(check(project, "treatment-decisions").state).toBe("blocking");
+    });
+
+    it("passes once the decision carries a real rationale, still citing the path", () => {
+      const project = completeProject();
+      const path = project.items[0].assets[0].threatScenarios[0].attackPaths[0];
+      path.treatment = { option: "reduce", rationale: "Rollback-protected secure boot verified on bench hardware." };
+      const gate = check(project, "treatment-decisions");
+      expect(gate.state).toBe("passed");
+      expect(gate.detail).toContain("Every attack path above the acceptable risk threshold (1)");
+      expect(gate.sourceRefs.map((ref) => ref.id)).toEqual([path.id]);
+    });
+
+    it("passes with nothing to cite when no path exceeds the acceptable threshold", () => {
+      const gate = check(lowRiskProject(), "treatment-decisions");
+      expect(gate.state).toBe("passed");
+      expect(gate.detail).toMatch(/no formal risk-treatment decision is required/);
+      expect(gate.sourceRefs).toEqual([]);
+    });
+  });
+
+  describe("cybersecurity assurance case", () => {
+    it("blocks on an uncovered high or critical threat and cites that threat", () => {
+      const project = completeProject(); // one critical threat, no goals at all
+      const threatId = project.items[0].assets[0].threatScenarios[0].id;
+      const gate = check(project, "assurance-case");
+      expect(gate.state).toBe("blocking");
+      expect(gate.detail).toContain("Cybersecurity goal coverage");
+      expect(gate.sourceRefs.some((ref) => ref.kind === "threat" && ref.id === threatId)).toBe(true);
+    });
+
+    it("blocks on a goal with no supporting claim and cites that goal", () => {
+      const project = completeProject();
+      const threatId = project.items[0].assets[0].threatScenarios[0].id;
+      const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: [threatId] });
+      project.assurance = { goals: [goal], claims: [] };
+      const gate = check(project, "assurance-case");
+      expect(gate.state).toBe("blocking");
+      expect(gate.detail).toContain("Claim coverage");
+      expect(gate.sourceRefs).toEqual([
+        { kind: "cybersecurityGoal", id: goal.id, label: "The gateway shall reject unsigned firmware." },
+      ]);
+    });
+
+    it("blocks on an accepted claim with no rationale and cites that claim", () => {
+      // assuranceReadiness's "claim-acceptance" backstop: reachable only by data that did
+      // not go through acceptClaim (a direct mutation, an imported project).
+      const project = assuredProject();
+      const claim = project.assurance!.claims[0];
+      claim.status = "accepted";
+      claim.rationale = "";
+      const gate = check(project, "assurance-case");
+      expect(gate.state).toBe("blocking");
+      expect(gate.sourceRefs.some((ref) => ref.kind === "cybersecurityClaim" && ref.id === claim.id)).toBe(true);
+    });
+
+    it("is advisory, not blocking, when no assurance case has been started at all", () => {
+      // No high or critical threat, so nothing is uncovered and every assurance gate
+      // passes vacuously — but an empty case must not read as a satisfied one.
+      const gate = check(lowRiskProject(), "assurance-case");
+      expect(gate.state).toBe("warning");
+      expect(gate.detail).toMatch(/has not been started/);
+    });
+
+    it("passes once every clause 9.4–9.5 gate passes, citing the goals and claims it passed on", () => {
+      const project = assuredProject();
+      const gate = check(project, "assurance-case");
+      expect(gate.state).toBe("passed");
+      expect(gate.sourceRefs.map((ref) => ref.kind)).toEqual(["cybersecurityGoal", "cybersecurityClaim"]);
+      expect(gate.sourceRefs.map((ref) => ref.id))
+        .toEqual([project.assurance!.goals[0].id, project.assurance!.claims[0].id]);
+    });
+  });
+
+  describe("the report can no longer be approved over an open treatment decision", () => {
+    // Reports.tsx refuses an "approved" status while `readiness.blockers > 0`. Before
+    // these two gates existed, a project could reach zero blockers with every attack path
+    // undecided and the assurance case failing — section 06 would report every gate passed
+    // while section 07 printed "Undecided" rows immediately below it.
+    function reviewedProject(): Project {
+      const project = assuredProject();
+      project.reportStudio = { ...reportStudioState(project), reviewer: "K. Alvarez" };
+      return project;
+    }
+
+    it("leaves exactly the treatment-decision gate blocking when everything else is in order", () => {
+      const readiness = reportReadiness(reviewedProject());
+      expect(readiness.checks.filter((c) => c.state === "blocking").map((c) => c.id)).toEqual(["treatment-decisions"]);
+    });
+
+    it("clears the last blocker only once the decision is actually recorded", () => {
+      const project = reviewedProject();
+      project.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment = {
+        option: "reduce",
+        rationale: "Rollback-protected secure boot verified on bench hardware.",
+      };
+      const readiness = reportReadiness(project);
+      expect(readiness.checks.filter((c) => c.state === "blocking")).toEqual([]);
+      expect(readiness.blockers).toBe(0);
+    });
   });
 });
 
@@ -141,6 +340,329 @@ describe("reportClaims", () => {
   it("is deterministic for the same project", () => {
     const project = completeProject();
     expect(reportClaims(project)).toEqual(reportClaims(project));
+  });
+
+  it("includes the treatment-decision completeness and assurance-coverage claims", () => {
+    const ids = reportClaims(completeProject()).map((claim) => claim.id);
+    expect(ids).toContain("C-008");
+    expect(ids).toContain("C-009");
+  });
+
+  describe("C-008 treatment-decision completeness", () => {
+    it("is kind 'treatment' and references every attack path that requires treatment", () => {
+      const claim = reportClaims(completeProject()).find((c) => c.id === "C-008")!;
+      expect(claim.kind).toBe("treatment");
+      expect(claim.sourceRefs.length).toBeGreaterThan(0);
+      expect(claim.sourceRefs.every((ref) => ref.kind === "attackPath")).toBe(true);
+    });
+
+    it("reports the path as undecided when no risk-treatment decision is recorded", () => {
+      // completeProject() has a mitigation *string* but no formal RiskTreatmentDecision —
+      // C-007 tracks the former, C-008 tracks the latter; they must not read the same signal.
+      const claim = reportClaims(completeProject()).find((c) => c.id === "C-008")!;
+      expect(claim.statement).toContain("0 of 1");
+      expect(claim.statement).toContain("leaving 1 undecided");
+    });
+
+    it("reflects a recorded decision once one exists", () => {
+      const project = completeProject();
+      project.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment = {
+        option: "reduce",
+        rationale: "Rollback-protected secure boot verified in bench test.",
+      };
+      const claim = reportClaims(project).find((c) => c.id === "C-008")!;
+      expect(claim.statement).toContain("1 of 1");
+      expect(claim.statement).not.toContain("undecided");
+    });
+
+    it("states no treatment is required when every risk is acceptable", () => {
+      const project = makeProject({
+        items: [makeItem({
+          assets: [makeAsset({
+            damageScenarios: [makeDamage({ impact: IMPACT(0) })],
+            threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(1) })] })],
+          })],
+        })],
+      });
+      const claim = reportClaims(project).find((c) => c.id === "C-008")!;
+      expect(claim.statement).toMatch(/not required/);
+      expect(claim.sourceRefs).toEqual([]);
+    });
+  });
+
+  describe("C-009 assurance coverage", () => {
+    it("is kind 'assurance' and reports no goals or claims for a project with an empty assurance workspace", () => {
+      const claim = reportClaims(completeProject()).find((c) => c.id === "C-009")!;
+      expect(claim.kind).toBe("assurance");
+      expect(claim.statement).toMatch(/not yet been started/);
+      expect(claim.sourceRefs).toEqual([]);
+    });
+
+    it("references every recorded goal and claim once the assurance workspace has content", () => {
+      const project = completeProject();
+      const threatId = project.items[0].assets[0].threatScenarios[0].id;
+      const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: [threatId] });
+      const claim = newClaim({ statement: "Secure boot enforces signature verification.", goalId: goal.id, rationale: "Verified in bench test." });
+      project.assurance = { goals: [goal], claims: [claim] };
+
+      const reportClaim = reportClaims(project).find((c) => c.id === "C-009")!;
+      expect(reportClaim.statement).toContain("1 cybersecurity goal");
+      expect(reportClaim.statement).toContain("1 cybersecurity claim");
+      expect(reportClaim.sourceRefs).toHaveLength(2);
+      expect(reportClaim.sourceRefs.some((ref) => ref.kind === "cybersecurityGoal" && ref.id === goal.id)).toBe(true);
+      expect(reportClaim.sourceRefs.some((ref) => ref.kind === "cybersecurityClaim" && ref.id === claim.id)).toBe(true);
+    });
+
+    it("names an uncovered threat and an unclaimed goal in the statement", () => {
+      const project = completeProject();
+      // A goal that links to no threat scenario at all — so the one high/critical threat
+      // in completeProject() stays uncovered, and the goal itself carries no claim.
+      project.assurance = { goals: [newGoal({ statement: "Untargeted goal", threatScenarioIds: [] })], claims: [] };
+      const claim = reportClaims(project).find((c) => c.id === "C-009")!;
+      expect(claim.statement).toContain("1 high or critical threat scenario");
+      expect(claim.statement).toContain("still lacks a covering goal");
+      expect(claim.statement).toContain("1 goal still lacks a supporting claim");
+    });
+  });
+});
+
+describe("treatmentDecisionRows", () => {
+  it("returns one row per attack path whose initial risk exceeds the acceptable threshold", () => {
+    const rows = treatmentDecisionRows(completeProject());
+    expect(rows).toHaveLength(1);
+    expect(rows[0].initialRisk).toBe(5);
+    expect(rows[0].hasDecision).toBe(false);
+    expect(rows[0].decisionComplete).toBe(false);
+    // No treatment recorded — residualRisk falls back to the initial rating, per residualRisk's contract.
+    expect(rows[0].residualRisk).toBe(rows[0].initialRisk);
+  });
+
+  it("excludes attack paths within the acceptable risk threshold", () => {
+    const project = makeProject({
+      items: [makeItem({
+        assets: [makeAsset({
+          damageScenarios: [makeDamage({ impact: IMPACT(0) })],
+          threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(1) })] })],
+        })],
+      })],
+    });
+    expect(treatmentDecisionRows(project)).toEqual([]);
+  });
+
+  it("carries the recorded option, rationale and a lower residual risk once a decision improves the rating", () => {
+    const project = completeProject();
+    project.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment = {
+      option: "reduce",
+      rationale: "Signed firmware with rollback protection.",
+      residualFeasibility: FEAS(1),
+    };
+    const [row] = treatmentDecisionRows(project);
+    expect(row.hasDecision).toBe(true);
+    expect(row.decisionComplete).toBe(true);
+    expect(row.option).toBe("reduce");
+    expect(row.rationale).toBe("Signed firmware with rollback protection.");
+    expect(row.residualRisk).toBeLessThan(row.initialRisk);
+  });
+
+  it("is deterministic for the same project", () => {
+    const project = completeProject();
+    expect(treatmentDecisionRows(project)).toEqual(treatmentDecisionRows(project));
+  });
+});
+
+describe("reportExport", () => {
+  it("carries the assurance state and treatment decisions as explicit top-level fields", () => {
+    const project = completeProject();
+    const threatId = project.items[0].assets[0].threatScenarios[0].id;
+    project.assurance = { goals: [newGoal({ statement: "Goal", threatScenarioIds: [threatId] })], claims: [] };
+    const bundle = reportExport(project, "max");
+    expect(bundle.assurance.goals).toHaveLength(1);
+    expect(bundle.assurance.summary.goalCount).toBe(1);
+    expect(bundle.treatmentDecisions).toHaveLength(1);
+    expect(bundle.treatmentDecisions[0].initialRisk).toBe(5);
+  });
+
+  it("renders the CAL table from the exported CAL_TABLE constant, not a hand-copied duplicate", () => {
+    const bundle = reportExport(completeProject(), "max");
+    expect(bundle.calTable.table).toBe(CAL_TABLE);
+    expect(bundle.calTable.qualifier).toMatch(/Annex D/);
+    expect(bundle.calTable.qualifier).toMatch(/not.*verified/i);
+  });
+
+  it("is deterministic for the same project, ignoring the generation timestamp", () => {
+    const project = completeProject();
+    const a = reportExport(project, "max");
+    const b = reportExport(project, "max");
+    expect({ ...a, meta: { ...a.meta, generatedAt: "" } }).toEqual({ ...b, meta: { ...b.meta, generatedAt: "" } });
+  });
+});
+
+describe("generateReport — cybersecurity assurance case and CAL table", () => {
+  it("includes the assurance-case section with goals, claims and treatment decisions", () => {
+    const md = generateReport(completeProject(), "max");
+    expect(md).toContain("Cybersecurity assurance case");
+    expect(md).toContain("Cybersecurity goals");
+    expect(md).toContain("Cybersecurity claims");
+    expect(md).toContain("Risk treatment decisions");
+    expect(md).toContain("Firmware tampering");
+  });
+
+  it("prints the CAL table with every cell value from the exported CAL_TABLE constant", () => {
+    const md = generateReport(completeProject(), "max");
+    for (const row of Object.values(CAL_TABLE)) {
+      for (const cal of Object.values(row)) {
+        expect(md).toContain(cal);
+      }
+    }
+  });
+
+  it("carries the Annex D style qualifier and the not-yet-verified note near the CAL content", () => {
+    const md = generateReport(completeProject(), "max");
+    expect(md).toMatch(/Annex D/);
+    expect(md).toMatch(/not verified/i);
+  });
+
+  it("does not throw and stays informative for a project with no assurance data (pre-Phase-3 fixture)", () => {
+    const fixture = loadPrePhase3Fixture();
+    expect(() => generateReport(fixture, "max")).not.toThrow();
+    const md = generateReport(fixture, "max");
+    expect(md).toContain("No cybersecurity goals are recorded");
+    expect(md).toContain("No cybersecurity claims are recorded");
+  });
+
+  // Regression: the local `push` helper takes exactly one string argument, so
+  // `push(...someArray)` silently drops every element past the first — JS discards
+  // extra arguments to a fixed-arity function rather than erroring. That bug shipped
+  // in the first draft of this section: given 6 real attack paths where 5 exceed the
+  // acceptable risk threshold, only the first row ever reached the markdown. A
+  // substring check like `toContain("Risk treatment decisions")` cannot catch this —
+  // the heading is present either way — so this test counts actual data rows.
+  it("prints one Risk treatment decisions row per attack path requiring treatment, not just the first", () => {
+    const fixture = loadPrePhase3Fixture();
+    const rows = treatmentDecisionRows(fixture);
+    expect(rows.length).toBe(5); // sanity: the fixture really has 5, not 0 or 1
+    const md = generateReport(fixture, "max");
+    const start = md.indexOf("### Risk treatment decisions");
+    const end = md.indexOf("_Cybersecurity Assurance Levels above");
+    const section = md.slice(start, end);
+    for (const row of rows) {
+      expect(section).toContain(`${row.threatTitle} / ${row.pathTitle}`);
+    }
+    const lines = section.split("\n");
+    const separatorIndex = lines.findIndex((line) => line.startsWith("|---"));
+    const dataLines = lines.slice(separatorIndex + 1).filter((line) => line.startsWith("| "));
+    expect(dataLines.length).toBe(5);
+  });
+
+  // Same regression, same fixed-arity `push` bug, pre-existing in section 4 (not new
+  // to Task 9) but touched by this task's edits to the same function.
+  it("lists every open high/critical threat in section 4, not just the first", () => {
+    const project = makeProject({
+      items: [makeItem({
+        assets: [
+          makeAsset({
+            name: "Asset A",
+            damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+            threatScenarios: [makeThreat({ title: "Threat Alpha", attackPaths: [makeAttackPath({ feasibility: FEAS(5) })] })],
+          }),
+          makeAsset({
+            name: "Asset B",
+            damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+            threatScenarios: [makeThreat({ title: "Threat Beta", attackPaths: [makeAttackPath({ feasibility: FEAS(5) })] })],
+          }),
+        ],
+      })],
+    });
+    const md = generateReport(project, "max");
+    const start = md.indexOf("## 4. Risk treatment");
+    const end = md.indexOf("## 5. Cybersecurity assurance case");
+    const section = md.slice(start, end);
+    expect(section).toContain("Threat Alpha");
+    expect(section).toContain("Threat Beta");
+  });
+});
+
+describe("generateReport — a cybersecurity claim whose goal was deleted", () => {
+  /** The three link states a claim can be in: resolved, severed, never linked. */
+  function projectWithClaimLinkStates(): Project {
+    const project = completeProject();
+    const threatId = project.items[0].assets[0].threatScenarios[0].id;
+    const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: [threatId] });
+    project.assurance = {
+      goals: [goal],
+      claims: [
+        newClaim({ statement: "Linked claim", goalId: goal.id, rationale: "Bench tested." }),
+        // Points at a goal that is not in `goals` — the state an engineer leaves behind
+        // by deleting a cybersecurity goal that claims still reference.
+        newClaim({ statement: "Orphaned claim", goalId: "goal_deleted_by_an_engineer", rationale: "Bench tested." }),
+        newClaim({ statement: "Unlinked claim", rationale: "Bench tested." }),
+      ],
+    };
+    return project;
+  }
+
+  /** The "Supports goal" cell of one claim row in the exported markdown table. */
+  function supportsCell(md: string, statement: string): string {
+    const section = md.slice(md.indexOf("### Cybersecurity claims"), md.indexOf("### Risk treatment decisions"));
+    const row = section.split("\n").find((line) => line.startsWith(`| ${statement} |`));
+    expect(row, `no markdown row for claim "${statement}"`).toBeTruthy();
+    // | claim | status | supports goal | rationale |
+    return row!.split("|").map((cell) => cell.trim())[3];
+  }
+
+  it("names the goal when the link resolves", () => {
+    const md = generateReport(projectWithClaimLinkStates(), "max");
+    expect(supportsCell(md, "Linked claim")).toBe("The gateway shall reject unsigned firmware.");
+  });
+
+  it("prints an em dash only for a claim that never had a goal", () => {
+    const md = generateReport(projectWithClaimLinkStates(), "max");
+    expect(supportsCell(md, "Unlinked claim")).toBe("—");
+  });
+
+  it("flags a severed link instead of printing it as never linked", () => {
+    const md = generateReport(projectWithClaimLinkStates(), "max");
+    expect(supportsCell(md, "Orphaned claim")).toContain("Missing goal (deleted)");
+    expect(supportsCell(md, "Orphaned claim")).not.toBe(supportsCell(md, "Unlinked claim"));
+  });
+});
+
+describe("pre-Phase-3 project fixture — Task 9 exports stay additive", () => {
+  it("treatmentDecisionRows does not throw and reports every row as undecided", () => {
+    const fixture = loadPrePhase3Fixture();
+    const rows = treatmentDecisionRows(fixture);
+    expect(rows.length).toBe(5);
+    expect(rows.every((row) => row.hasDecision === false)).toBe(true);
+  });
+
+  it("reportExport does not throw and reports an empty assurance case", () => {
+    const fixture = loadPrePhase3Fixture();
+    const bundle = reportExport(fixture, "max");
+    expect(bundle.assurance.goals).toEqual([]);
+    expect(bundle.assurance.claims).toEqual([]);
+    expect(bundle.treatmentDecisions.length).toBeGreaterThan(0);
+  });
+
+  it("reportClaims still includes C-008 and C-009 with real, non-empty statements", () => {
+    const fixture = loadPrePhase3Fixture();
+    const claims = reportClaims(fixture);
+    const c008 = claims.find((c) => c.id === "C-008")!;
+    const c009 = claims.find((c) => c.id === "C-009")!;
+    expect(c008.statement.trim().length).toBeGreaterThan(0);
+    expect(c009.statement.trim().length).toBeGreaterThan(0);
+    expect(c009.statement).toMatch(/not yet been started/);
+  });
+
+  it("leaves the fixture deeply unchanged after every Task 9 function runs against it", () => {
+    const fixture = loadPrePhase3Fixture();
+    const before = JSON.parse(JSON.stringify(fixture));
+
+    reportClaims(fixture);
+    generateReport(fixture, "max");
+    reportExport(fixture, "max");
+    treatmentDecisionRows(fixture);
+
+    expect(fixture).toEqual(before);
   });
 });
 

@@ -583,3 +583,164 @@
 .safety-interface-table code { color: var(--accent-text); font: var(--text-2xs-size) var(--font-mono); white-space: nowrap; }
 .safety-goal-form { display: grid; grid-template-columns: minmax(0,1fr) 180px; gap: 11px; }
 
+/* ---------- assurance workbench ---------- */
+.view-content-assurance { overflow: hidden; padding: 16px 18px 18px; }
+.assurance-page { min-width: 0; height: 100%; display: flex; flex-direction: column; }
+.assurance-titlebar { display: flex; align-items: flex-end; justify-content: space-between; gap: 22px; margin-bottom: 13px; }
+.assurance-titlebar h1 { margin: 3px 0 2px; font-size: var(--text-2xl-size); letter-spacing: -.45px; }
+.assurance-titlebar p { max-width: 760px; margin: 0; color: var(--text-secondary); font-size: var(--text-xs-size); }
+.assurance-title-meta { min-width: 375px; display: grid; grid-template-columns: 1.4fr .7fr .8fr; overflow: hidden; background: var(--surface-raised); border: 1px solid var(--accent-border); border-radius: var(--radius-lg); }
+.assurance-title-meta > div { min-width: 0; display: flex; flex-direction: column; padding: 9px 11px; }
+.assurance-title-meta > div + div { border-left: 1px solid var(--border-subtle); }
+.assurance-title-meta span { color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .55px; }
+.assurance-title-meta b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; font-size: var(--text-2xs-size); }
+.assurance-status.status-success { color: var(--status-success-fg); }
+.assurance-status.status-warn { color: var(--status-warning-fg); }
+.assurance-status.status-danger { color: var(--status-danger-fg); }
+.assurance-toolbar { min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-right: 8px; background: var(--surface-canvas); border: 1px solid var(--border-subtle); border-top-left-radius: var(--radius-lg); border-top-right-radius: var(--radius-lg); }
+.assurance-toolbar .tabs { align-self: stretch; margin: 0; border: 0; }
+.assurance-toolbar .tab { padding-inline: 16px; }
+.assurance-metric-strip { min-height: 61px; display: grid; grid-template-columns: 1.25fr 1fr 1fr 1fr; background: var(--surface-canvas); border: 1px solid var(--border-subtle); border-top: 0; }
+.assurance-metric-strip > div { min-width: 0; display: grid; grid-template-columns: minmax(0,1fr) auto; align-content: center; gap: 2px 8px; padding: 8px 12px; }
+.assurance-metric-strip > div + div { border-left: 1px solid var(--border-subtle); }
+.assurance-metric-strip span { color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .5px; }
+.assurance-metric-strip b { grid-row: 1 / 3; grid-column: 2; align-self: center; color: var(--text-primary); font-size: var(--text-md-size); }
+.assurance-metric-strip small { color: var(--text-tertiary); font-size: var(--text-2xs-size); }
+.assurance-metric-strip i { grid-column: 1 / -1; height: 3px; margin-top: 4px; overflow: hidden; background: var(--neutral-chip-bg); border-radius: var(--radius-full); }
+.assurance-metric-strip em { display: block; height: 100%; background: var(--accent); border-radius: var(--radius-full); }
+.assurance-workbench { flex: 1; min-height: 0; display: grid; grid-template-columns: 235px minmax(540px,1fr) 305px; background: var(--surface-canvas); border: 1px solid var(--border-subtle); border-top: 0; }
+.assurance-nav, .assurance-inspector { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface-raised); }
+.assurance-nav { border-right: 1px solid var(--border-subtle); }
+.assurance-inspector { border-left: 1px solid var(--border-subtle); }
+.assurance-panel-head { min-height: 55px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 11px; border-bottom: 1px solid var(--border-subtle); }
+.assurance-panel-head > div { min-width: 0; display: flex; flex-direction: column; }
+.assurance-panel-head span { color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .55px; }
+.assurance-panel-head b { margin-top: 1px; font-size: var(--text-2xs-size); }
+.assurance-panel-head .pill { padding: 1px 6px; font-size: var(--text-2xs-size); }
+.assurance-nav-body { flex: 1; min-height: 0; overflow: auto; }
+.assurance-nav-body > .empty { height: 100%; border: 0; border-radius: var(--radius-none); }
+.assurance-editor { min-width: 0; min-height: 0; overflow: hidden; background: var(--surface-canvas); }
+.assurance-editor > .empty { height: 100%; border: 0; border-radius: var(--radius-none); }
+.assurance-inspector-scroll { flex: 1; min-height: 0; overflow: auto; }
+.assurance-readiness-ring { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 1px 10px; margin: 10px; padding: 10px; background: var(--surface-canvas); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.assurance-readiness-ring b { grid-row: 1 / 3; color: var(--accent); font-size: var(--text-xl-size); }
+.assurance-readiness-ring span { color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .45px; }
+.assurance-readiness-ring > div { height: 4px; overflow: hidden; background: var(--neutral-chip-bg); border-radius: var(--radius-full); }
+.assurance-readiness-ring i { display: block; height: 100%; background: var(--accent); }
+.assurance-check-list { display: flex; flex-direction: column; gap: 2px; padding: 0 7px 9px; }
+.assurance-check-list > div { width: 100%; min-width: 0; display: grid; grid-template-columns: 16px minmax(0,1fr); align-items: start; gap: 5px; padding: 7px 6px; color: var(--text-secondary); border-radius: var(--radius-md); }
+.assurance-check-list > div svg { margin-top: 1px; color: var(--status-warning-fg); }
+.assurance-check-list > div.passed svg { color: var(--status-success-fg); }
+.assurance-check-list > div.blocking svg { color: var(--status-danger-fg); }
+.assurance-check-list > div span { min-width: 0; display: flex; flex-direction: column; }
+.assurance-check-list > div b { font-size: var(--text-2xs-size); }
+.assurance-check-list > div small { margin-top: 1px; color: var(--text-tertiary); font-size: var(--text-2xs-size); line-height: 1.35; }
+.assurance-standard-note { display: flex; align-items: flex-start; gap: 7px; margin: 0 10px 12px; padding: 9px; color: var(--text-tertiary); background: var(--accent-subtle); border: 1px solid var(--accent-border); border-radius: var(--radius-md); }
+.assurance-standard-note svg { flex: 0 0 auto; margin-top: 1px; color: var(--accent-text); }
+.assurance-standard-note p { margin: 0; font-size: var(--text-2xs-size); line-height: 1.45; }
+.assurance-standard-note b { color: var(--text-secondary); }
+
+/* ---------- Treatment tab (Task 7): attack-path list, grouped by asset then threat ---------- */
+.treatment-list { flex: 1; min-height: 0; overflow: auto; padding: 6px; }
+.treatment-group-asset { margin: 10px 7px 2px; padding: 4px 4px 0; color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .5px; }
+.treatment-group-asset:first-child { margin-top: 4px; }
+.treatment-group-threat { display: flex; align-items: center; gap: 6px; margin: 2px 7px 4px; padding: 0 4px; color: var(--text-secondary); font-size: var(--text-2xs-size); font-weight: 600; }
+.treatment-group-threat .pill { padding: 1px 6px; font-size: var(--text-2xs-size); }
+.treatment-row { width: 100%; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 8px 7px; margin: 1px 0; color: var(--text-secondary); text-align: left; background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); }
+.treatment-row:hover { color: var(--text-primary); background: var(--surface-overlay); }
+.treatment-row.active { color: var(--text-primary); background: var(--accent-subtle); border-color: var(--accent-border); }
+.treatment-row-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.treatment-row-copy b, .treatment-row-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.treatment-row-copy b { font-size: var(--text-2xs-size); }
+.treatment-row-copy small { color: var(--text-tertiary); font-size: var(--text-2xs-size); }
+.treatment-row-risk { flex: 0 0 auto; display: flex; align-items: center; gap: 2px; }
+.treatment-row-risk svg { color: var(--text-tertiary); }
+.treatment-row .risk-pill { padding: 1px 6px; font-size: var(--text-2xs-size); }
+/* An attack path holding an edited-but-unsaved treatment decision. The flag replaces the
+   attack vector on the row's second line, so it cannot be missed at a glance. */
+.treatment-row.has-unsaved-draft { border-color: var(--status-warning-fg); }
+.treatment-row-copy small.treatment-unsaved-flag { color: var(--status-warning-fg); font-weight: 600; }
+.treatment-unsaved-note { min-width: 0; color: var(--status-warning-fg); font-size: var(--text-2xs-size); line-height: 1.35; }
+.treatment-decision-dot { flex: 0 0 auto; width: 6px; height: 6px; background: var(--status-warning-fg); border-radius: var(--radius-full); }
+.treatment-decision-dot.decision-complete { background: var(--status-success-fg); }
+
+/* ---------- Treatment tab: decision editor ---------- */
+.treatment-editor-scroll { height: 100%; overflow: auto; padding-bottom: 24px; }
+.treatment-editor-heading { position: sticky; top: 0; z-index: 5; display: flex; flex-direction: column; gap: 6px; padding: 14px 18px; background: var(--surface-chrome); border-bottom: 1px solid var(--border-subtle); backdrop-filter: blur(12px); }
+.treatment-editor-heading > span { color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .5px; }
+.treatment-editor-heading h3 { margin: 0; font-size: var(--text-md-size); }
+.treatment-editor-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.treatment-editor-section { margin: 0 18px; padding: 18px 0; border-bottom: 1px solid var(--border-subtle); }
+.treatment-editor-section:last-of-type { border-bottom: 0; }
+.treatment-section-title { display: flex; align-items: flex-start; gap: 9px; margin-bottom: 13px; }
+.treatment-section-title > span { min-width: 23px; color: var(--accent-text); font: var(--text-2xs-size) var(--font-mono); }
+.treatment-section-title > div { display: flex; flex-direction: column; }
+.treatment-section-title b { font-size: var(--text-2xs-size); }
+.treatment-section-title small { margin-top: 1px; color: var(--text-tertiary); font-size: var(--text-2xs-size); line-height: 1.4; }
+.treatment-risk-transition { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 10px 12px; background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.treatment-risk-transition svg { color: var(--text-tertiary); }
+.treatment-risk-step { display: flex; flex-direction: column; gap: 3px; }
+.treatment-risk-step span { color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .45px; }
+.treatment-residual-block { margin-top: 12px; padding: 10px; background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.treatment-residual-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.treatment-residual-head b { font-size: var(--text-2xs-size); }
+/* Scale-direction cue for the residual feasibility grid — these five numbers ascend in
+   feasibility, not in attacker effort. Same wording as the attack-path modal's own label. */
+.treatment-scale-hint { display: block; margin-top: 5px; color: var(--text-tertiary); font-size: var(--text-2xs-size); line-height: 1.4; }
+.treatment-residual-block .feas-grid, .treatment-residual-block .grid-2 { margin-top: 9px; }
+.treatment-editor-actions { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px; padding: 13px 18px 0; }
+
+/* ---------- Goals + Claims tabs (Task 8): shared record list ---------- */
+.assurance-record-list { flex: 1; min-height: 0; overflow: auto; padding: 6px; }
+.assurance-record-row { width: 100%; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 8px 7px; margin: 1px 0; color: var(--text-secondary); text-align: left; background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); }
+.assurance-record-row:hover { color: var(--text-primary); background: var(--surface-overlay); }
+.assurance-record-row.active { color: var(--text-primary); background: var(--accent-subtle); border-color: var(--accent-border); }
+.assurance-record-row-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.assurance-record-row-copy b, .assurance-record-row-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assurance-record-row-copy b { font-size: var(--text-2xs-size); }
+.assurance-record-row-copy small { color: var(--text-tertiary); font-size: var(--text-2xs-size); }
+.assurance-record-row-meta { flex: 0 0 auto; display: flex; align-items: center; gap: 5px; }
+.assurance-record-row-meta .pill { padding: 1px 6px; font-size: var(--text-2xs-size); }
+.assurance-record-dot { flex: 0 0 auto; width: 6px; height: 6px; background: var(--status-warning-fg); border-radius: var(--radius-full); }
+.assurance-record-dot.dot-complete { background: var(--status-success-fg); }
+
+/* ---------- Goals + Claims tabs: shared record editor scaffolding ---------- */
+.assurance-record-editor-scroll { height: 100%; overflow: auto; padding-bottom: 24px; }
+.assurance-record-heading { position: sticky; top: 0; z-index: 5; display: flex; flex-direction: column; gap: 6px; padding: 14px 18px; background: var(--surface-chrome); border-bottom: 1px solid var(--border-subtle); backdrop-filter: blur(12px); }
+.assurance-record-heading > span { color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .5px; }
+.assurance-record-heading h3 { margin: 0; font-size: var(--text-md-size); }
+.assurance-record-section { margin: 0 18px; padding: 18px 0; border-bottom: 1px solid var(--border-subtle); }
+.assurance-record-section:last-of-type { border-bottom: 0; }
+.assurance-record-section-title { display: flex; align-items: flex-start; gap: 9px; margin-bottom: 13px; }
+.assurance-record-section-title > span { min-width: 23px; color: var(--accent-text); font: var(--text-2xs-size) var(--font-mono); }
+.assurance-record-section-title > div { display: flex; flex-direction: column; }
+.assurance-record-section-title b { font-size: var(--text-2xs-size); }
+.assurance-record-section-title small { margin-top: 1px; color: var(--text-tertiary); font-size: var(--text-2xs-size); line-height: 1.4; }
+
+/* ---------- Goals tab: CAL badge, security-property toggles, threat-link picker ----------
+   Every CAL display carries the "Annex D style" qualifier (see treatment.ts CAL_TABLE) —
+   the compact badge shows it as visible text plus a full-disclaimer tooltip; the
+   suggestion box and field hint below carry the full sentence. */
+.cal-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; background: var(--accent-subtle); border: 1px solid var(--accent-border); border-radius: var(--radius-full); cursor: help; }
+.cal-badge b { font-size: var(--text-2xs-size); color: var(--accent-text); font-weight: 700; }
+.cal-badge small { font-size: var(--text-2xs-size); color: var(--text-tertiary); }
+.goal-prop-btn { padding: 4px 9px; color: var(--text-secondary); font-size: var(--text-2xs-size); background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-full); cursor: pointer; }
+.goal-prop-btn:hover { color: var(--text-primary); border-color: var(--border-strong); }
+.goal-prop-btn.active { color: var(--accent-text); font-weight: 600; background: var(--accent-subtle); border-color: var(--accent-border); }
+.goal-cal-suggestion { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-top: 10px; padding: 10px 12px; background: var(--surface-sunken); border: 1px solid var(--accent-border); border-radius: var(--radius-md); }
+.goal-cal-suggestion > div > span { color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .45px; }
+.goal-cal-suggestion > div > b { display: block; margin-top: 2px; color: var(--accent-text); font-size: var(--text-md-size); }
+.goal-cal-suggestion > div > small { display: block; margin-top: 4px; color: var(--text-secondary); font-size: var(--text-2xs-size); line-height: 1.4; }
+.goal-threat-picker { max-height: 260px; overflow: auto; padding: 4px; background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.goal-threat-picker-group { margin: 8px 4px 2px; padding: 2px 4px 0; color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .5px; }
+.goal-threat-picker-group:first-child { margin-top: 2px; }
+.goal-threat-row { display: flex; align-items: center; gap: 7px; padding: 6px 8px; color: var(--text-secondary); border-radius: var(--radius-md); cursor: pointer; }
+.goal-threat-row:hover { background: var(--surface-overlay); }
+.goal-threat-row.selected { color: var(--text-primary); background: var(--accent-subtle); }
+.goal-threat-row input[type="checkbox"] { accent-color: var(--accent); }
+.goal-threat-row-title { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-2xs-size); }
+.goal-threat-row .pill { padding: 1px 6px; font-size: var(--text-2xs-size); }
+
+/* ---------- Claims tab: acceptance guard ---------- */
+.claim-hint-danger { display: block; margin-top: 6px; color: var(--status-danger-fg); font-size: var(--text-2xs-size); }
+

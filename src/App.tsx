@@ -9,6 +9,7 @@ import { Library } from "./views/Library";
 import { Reports } from "./views/Reports";
 import { Settings } from "./views/Settings";
 import { FunctionalSafety } from "./views/FunctionalSafety";
+import { Assurance } from "./views/Assurance";
 
 function Router() {
   const app = useApp();
@@ -18,6 +19,7 @@ function Router() {
       {app.view === "tara" && <TARAView />}
       {app.view === "architecture" && <Architecture />}
       {app.view === "safety" && <FunctionalSafety />}
+      {app.view === "assurance" && <Assurance />}
       {app.view === "library" && <Library />}
       {app.view === "reports" && <Reports />}
       {app.view === "settings" && <Settings />}

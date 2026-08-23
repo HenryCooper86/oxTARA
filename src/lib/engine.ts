@@ -5,6 +5,7 @@ import type {
   SecProp, StrideCat, ThreatScenario,
 } from "./types";
 import { evidenceReviewStatus, GEN_KIND_LABELS } from "./evidence";
+import { CAL_TABLE, TREATMENT_LABELS, residualRisk, treatmentComplete, treatmentSummary } from "./treatment";
 
 // ---------- labels ----------
 export const SEC_PROP_LABELS: Record<SecProp, string> = {
@@ -251,7 +252,18 @@ export function projectReadiness(p: Project): ProjectReadiness {
     ? ratio(treated.length, treatmentRequired.length)
     : (threats.length > 0 ? 1 : 0);
 
-  const values = [scopeProgress, assetProgress, damageProgress, threatProgress, pathProgress, treatmentProgress];
+  // Decision coverage (ISO/SAE 21434): a distinct gate from control coverage above.
+  // A threat can have controls (treatmentProgress complete) and still have no recorded
+  // avoid/reduce/share/retain decision — this step tracks that separately, per attack path.
+  const decisions = treatmentSummary(p);
+  const treatmentDecisionProgress = decisions.required > 0
+    ? ratio(decisions.decided, decisions.required)
+    : (threats.length > 0 ? 1 : 0);
+
+  const values = [
+    scopeProgress, assetProgress, damageProgress, threatProgress, pathProgress, treatmentProgress,
+    treatmentDecisionProgress,
+  ];
   const definitions = [
     ["scope", "Item definition", "Define the system boundary and operating context."],
     ["assets", "Asset coverage", "Identify valuable assets and security properties."],
@@ -259,6 +271,7 @@ export function projectReadiness(p: Project): ProjectReadiness {
     ["threats", "Threat coverage", "Map credible STRIDE threat scenarios to every asset."],
     ["paths", "Attack paths", "Assess attack paths and feasibility for each threat."],
     ["treatment", "Risk treatment", "Add controls for every risk requiring treatment."],
+    ["treatmentDecision", "Treatment decisions", "Record an explicit avoid/reduce/share/retain decision, with rationale, for every risk above acceptable."],
   ] as const;
   const steps = definitions.map(([id, label, detail], index) => ({
     id,
@@ -544,10 +557,79 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
       }
     }
   }
-  if (open.length) push(...open);
+  // `push` (the local helper) takes exactly one string argument, so `push(...open)`
+  // would silently drop every element past the first — JS discards extra arguments to
+  // a fixed-arity function rather than erroring. Push straight onto `L` for a spread.
+  if (open.length) L.push(...open);
   else push("All risks are within acceptable range (risk value ≤ 2).");
   push();
-  push("## 5. Functional safety HARA and cybersecurity interface (ISO 26262)");
+  push("## 5. Cybersecurity assurance case (ISO/SAE 21434 clauses 9.4–9.5)");
+  push();
+  const goals = p.assurance?.goals ?? [];
+  const claims = p.assurance?.claims ?? [];
+  push(`${goals.length} cybersecurity goal(s) and ${claims.length} cybersecurity claim(s) are recorded.`);
+  push();
+  push("### Cybersecurity goals");
+  push();
+  if (goals.length === 0) {
+    push("_No cybersecurity goals are recorded._");
+  } else {
+    push("| Goal | CAL | Linked threats | Owner |");
+    push("|---|---|---|---|");
+    for (const goal of goals) {
+      push(`| ${esc(goal.statement || "Untitled goal")} | ${goal.cal ? `${goal.cal} (Annex D style)` : "—"} | ${goal.threatScenarioIds.length} | ${esc(goal.owner || "—")} |`);
+    }
+  }
+  push();
+  push("### Cybersecurity claims");
+  push();
+  if (claims.length === 0) {
+    push("_No cybersecurity claims are recorded._");
+  } else {
+    push("| Claim | Status | Supports goal | Rationale |");
+    push("|---|---|---|---|");
+    for (const claim of claims) {
+      // Three-way, not two-way: a claim still carrying a `goalId` that no longer resolves
+      // has a severed trace, which must not print as "—" (never linked). No readiness
+      // check catches a severed link, so this cell is the only signal an auditor reading
+      // the exported report gets. Same distinction as ClaimsPanel and ReportDocument.
+      const goal = claim.goalId ? goals.find((g) => g.id === claim.goalId) : undefined;
+      const supports = goal
+        ? esc(goal.statement || "Untitled goal")
+        : claim.goalId ? "⚠ Missing goal (deleted)" : "—";
+      push(`| ${esc(claim.statement || "Untitled claim")} | ${claim.status} | ${supports} | ${esc(claim.rationale || "—")} |`);
+    }
+  }
+  push();
+  push("### Risk treatment decisions");
+  push();
+  const treatmentRows: string[] = [];
+  for (const item of p.items) {
+    for (const asset of item.assets) {
+      for (const threat of asset.threatScenarios) {
+        for (const path of threat.attackPaths) {
+          const initial = attackPathRisk(asset, path);
+          if (isRiskAcceptable(initial)) continue;
+          const decided = treatmentComplete(path);
+          const residual = path.treatment ? residualRisk(asset, path) : undefined;
+          treatmentRows.push(
+            `| ${esc(threat.title)} / ${esc(path.title)} | ${initial} | ${path.treatment ? TREATMENT_LABELS[path.treatment.option] : "Undecided"} | ${decided ? "Yes" : "No"} | ${residual !== undefined ? residual : "—"} |`,
+          );
+        }
+      }
+    }
+  }
+  if (treatmentRows.length === 0) {
+    push("_No attack paths currently exceed the acceptable risk threshold (risk value ≤ 2)._");
+  } else {
+    push("| Threat / attack path | Initial risk | Treatment | Decision recorded | Residual risk |");
+    push("|---|---|---|---|---|");
+    L.push(...treatmentRows);
+  }
+  push();
+  push("_Cybersecurity Assurance Levels above are ISO/SAE 21434 Annex D style — transcribed, not verified against the standard text. An engineer holding the standard must confirm every value before this report ships to a customer; see the CAL determination table in Methodology below._");
+  push();
+  push("## 6. Functional safety HARA and cybersecurity interface (ISO 26262)");
   push();
   if (haraEvents.length) {
     push(`**Standard baseline:** ${functionalSafety?.standardVersion ?? "ISO 26262:2018"}  |  **Revision:** R${functionalSafety?.revision ?? 1}  |  **Status:** ${functionalSafety?.status ?? "draft"}`);
@@ -565,7 +647,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
     push("No formal HARA hazardous events are recorded. The functional-safety interface has not yet been assessed in the ISO 26262 workspace.");
   }
   push();
-  push("## 6. AI evidence ledger");
+  push("## 7. AI evidence ledger");
   push();
   const aiEvidence = p.aiEvidence ?? [];
   if (aiEvidence.length === 0) {
@@ -583,7 +665,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
     push("_Evidence fingerprints detect changes inside this project; they are traceability aids, not cryptographic signatures or independent validation._");
   }
   push();
-  push("## 7. Methodology");
+  push("## 8. Methodology");
   push();
   push("Risk value = f(impact value, attack feasibility value) using the 5×5 matrix below (ISO/SAE 21434 style).");
   push();
@@ -593,7 +675,17 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
     push(`| ${i + 1} | ${row.join(" | ")} |`);
   });
   push();
-  push("**Attack feasibility metrics (1 = very low effort … 5 = very high effort):** elapsed time, specialist expertise, knowledge of the item, window of opportunity, equipment. Impact categories (0–4): safety, financial, operational, privacy. Risk value: 1 none, 2 low, 3 medium, 4 high, 5 critical. Values ≤ 2 are considered acceptable.");
+  push("**Attack feasibility metrics (1 = very low feasibility — the attack is hard to execute … 5 = very high feasibility — the attack is easy to execute):** elapsed time, specialist expertise, knowledge of the item, window of opportunity, equipment. Impact categories (0–4): safety, financial, operational, privacy. Risk value: 1 none, 2 low, 3 medium, 4 high, 5 critical. Values ≤ 2 are considered acceptable.");
+  push();
+  push("### CAL (Cybersecurity Assurance Level) determination table");
+  push();
+  push("_ISO/SAE 21434 Annex D style — transcribed, not verified against the standard text. An engineer holding the standard must confirm every cell before this report ships to a customer. Rendered directly from the single exported `CAL_TABLE` constant so a correction is a one-place edit._");
+  push();
+  push("| Impact band \ Attack vector | Network | Adjacent | Local | Physical |");
+  push("|---|---|---|---|---|");
+  for (const [band, row] of Object.entries(CAL_TABLE)) {
+    push(`| ${band[0].toUpperCase()}${band.slice(1)} | ${row.network} | ${row.adjacent} | ${row.local} | ${row.physical} |`);
+  }
   push();
   push("---");
   push(`_Generated by TARA Agent${reportStudio ? ` using ${reportStudio.templateId} v${reportStudio.templateVersion}, revision ${reportStudio.revision}` : ""}._`);

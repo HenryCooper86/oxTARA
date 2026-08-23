@@ -14,7 +14,9 @@ import { SEC_PROP_LABELS } from "../../lib/engine";
 const SEC_PROPS: SecProp[] = ["confidentiality", "integrity", "availability", "authenticity", "authorization", "nonRepudiation"];
 const STRIDE: StrideCat[] = ["spoofing", "tampering", "repudiation", "informationDisclosure", "denialOfService", "elevationOfPrivilege"];
 
-function NumSelect({ value, max, onChange }: { value: number; max: number; onChange: (v: number) => void }) {
+// Exported so other TARA-adjacent editors (e.g. assurance/TreatmentPanel's residual
+// ratings) reuse the same rating controls instead of re-implementing them.
+export function NumSelect({ value, max, onChange }: { value: number; max: number; onChange: (v: number) => void }) {
   return (
     <select className="input select" value={value} onChange={(e) => onChange(Number(e.target.value))}>
       {Array.from({ length: max + 1 }, (_, i) => <option key={i} value={i}>{i}</option>)}
@@ -22,7 +24,7 @@ function NumSelect({ value, max, onChange }: { value: number; max: number; onCha
   );
 }
 
-function FeasGrid({ m, editable, onChange }: { m: FeasibilityMetrics; editable?: boolean; onChange?: (m: FeasibilityMetrics) => void }) {
+export function FeasGrid({ m, editable, onChange }: { m: FeasibilityMetrics; editable?: boolean; onChange?: (m: FeasibilityMetrics) => void }) {
   return (
     <div className="feas-grid">
       {FEAS_METRIC_LABELS.map((f) => (
@@ -191,7 +193,7 @@ function PathModal({ open, onClose, initial, damageOptions, onSave }: {
             options={[{ value: "", label: "— use max asset impact —" }, ...damageOptions]} />
         </Field>
       </div>
-      <Field label="Attack feasibility (1 = very low effort … 5 = very high effort)">
+      <Field label="Attack feasibility (1 = very low — hard to execute … 5 = very high — easy to execute)">
         <FeasGrid m={feas} editable onChange={setFeas} />
       </Field>
     </Modal>

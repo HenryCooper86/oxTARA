@@ -1,0 +1,108 @@
+// Assurance workbench — ISO/SAE 21434 clause 9.4 (cybersecurity goals), clause 9.5
+// (cybersecurity claims) and risk-treatment decisions, all traced to the TARA.
+//
+// This file is the shell: header, tab navigation, the readiness strip and the shared
+// case-readiness inspector. Each tab's editor is its own panel component
+// (GoalsPanel, ClaimsPanel, TreatmentPanel) rendered into the workbench's nav + editor
+// columns below; the inspector column is common to all three. Structure deliberately
+// mirrors views/FunctionalSafety.tsx so an engineer moving between the two workspaces
+// finds the same furniture in the same places.
+import React, { useState } from "react";
+import { useApp } from "../lib/store";
+import { assuranceReadiness, assuranceState, assuranceSummary } from "../lib/assurance";
+import { treatmentSummary } from "../lib/treatment";
+import { EmptyState, Pill, Tabs } from "../components/ui";
+import { GoalsPanel } from "../components/assurance/GoalsPanel";
+import { ClaimsPanel } from "../components/assurance/ClaimsPanel";
+import { TreatmentPanel } from "../components/assurance/TreatmentPanel";
+import { IconBadgeCheck, IconCheck, IconShield, IconWarning } from "../components/icons";
+
+type AssuranceTab = "goals" | "claims" | "treatment";
+
+export function Assurance() {
+  const app = useApp();
+  const project = app.current;
+  const [tab, setTab] = useState<AssuranceTab>("goals");
+
+  const state = project ? assuranceState(project) : null;
+  const readiness = project ? assuranceReadiness(project) : null;
+  const summary = project ? assuranceSummary(project) : null;
+  const treatment = project ? treatmentSummary(project) : null;
+
+  if (!project || !state || !readiness || !summary || !treatment) {
+    return (
+      <EmptyState
+        icon={<IconBadgeCheck size={24} />}
+        title="No project open"
+        hint="Open a project before building a cybersecurity assurance case."
+      />
+    );
+  }
+
+  const statusTone: "success" | "warn" | "danger" = readiness.blockers ? "danger" : readiness.warnings ? "warn" : "success";
+  const statusLabel = readiness.blockers ? "Blocked" : readiness.warnings ? "Needs attention" : "Ready";
+
+  return (
+    <div className="assurance-page">
+      <header className="assurance-titlebar">
+        <div>
+          <span className="eyebrow">ISO/SAE 21434 clause 9.4 – 9.5</span>
+          <h1>Assurance Workbench</h1>
+          <p>Define cybersecurity goals, argue claims with supporting rationale, and record risk-treatment decisions in one traceable case.</p>
+        </div>
+        <div className="assurance-title-meta">
+          <div><span>Standard</span><b>ISO/SAE 21434</b></div>
+          <div><span>Case</span><b>{summary.goalCount} goal{summary.goalCount === 1 ? "" : "s"}</b></div>
+          <div><span>Readiness</span><b className={`assurance-status status-${statusTone}`}>{statusLabel}</b></div>
+        </div>
+      </header>
+
+      <div className="assurance-toolbar">
+        <Tabs
+          tabs={[
+            { id: "goals", label: <>Goals <span className="tab-count">{summary.goalCount}</span></> },
+            { id: "claims", label: <>Claims <span className="tab-count">{summary.claimCount}</span></> },
+            { id: "treatment", label: <>Treatment <span className="tab-count">{treatment.required}</span></> },
+          ]}
+          active={tab}
+          onChange={(value) => setTab(value as AssuranceTab)}
+        />
+      </div>
+
+      <div className="assurance-metric-strip">
+        <div><span>Readiness</span><b>{readiness.score}%</b><i><em style={{ width: `${readiness.score}%` }} /></i></div>
+        <div><span>Claims accepted</span><b>{summary.acceptedClaimCount}/{summary.claimCount}</b><small>of recorded claims</small></div>
+        <div><span>Goals w/o claim</span><b>{summary.goalsWithoutClaimCount}</b><small>need coverage</small></div>
+        <div><span>Treatment</span><b>{treatment.decided}/{treatment.required}</b><small>decisions recorded</small></div>
+      </div>
+
+      <div className="assurance-workbench">
+        {tab === "goals" && <GoalsPanel project={project} />}
+        {tab === "claims" && <ClaimsPanel project={project} />}
+        {tab === "treatment" && <TreatmentPanel project={project} />}
+
+        <aside className="assurance-inspector">
+          <div className="assurance-panel-head">
+            <div><span>Case readiness</span><b>Publication gates</b></div>
+            <Pill tone={statusTone}>{readiness.blockers ? `${readiness.blockers} blocked` : "Ready"}</Pill>
+          </div>
+          <div className="assurance-inspector-scroll">
+            <div className="assurance-readiness-ring"><b>{readiness.score}%</b><span>assurance readiness</span><div><i style={{ width: `${readiness.score}%` }} /></div></div>
+            <div className="assurance-check-list">
+              {readiness.checks.map((check) => (
+                <div key={check.id} className={check.state}>
+                  {check.state === "passed" ? <IconCheck size={13} /> : <IconWarning size={13} />}
+                  <span><b>{check.label}</b><small>{check.detail}</small></span>
+                </div>
+              ))}
+            </div>
+            <div className="assurance-standard-note">
+              <IconShield size={14} />
+              <p><b>Human authority retained.</b> Tara assists with structure, consistency and traceability. Goal, claim and treatment decisions remain the responsible engineer&rsquo;s.</p>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}

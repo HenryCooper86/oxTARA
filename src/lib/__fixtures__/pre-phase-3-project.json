@@ -1,0 +1,432 @@
+{
+  "id": "prj_mt5idku4_jelzal",
+  "name": "Connected Passenger Vehicle — Telematics and Gateway TARA",
+  "description": "Threat analysis and risk assessment covering the telematics control unit's V2X/OTA connectivity and the central gateway's cross-domain CAN routing.",
+  "vehicleType": "Connected passenger vehicle (M1)",
+  "version": "0.9.0",
+  "standard": "ISO/SAE 21434",
+  "createdAt": "2026-08-23T07:51:35.356Z",
+  "updatedAt": "2026-08-23T07:51:35.356Z",
+  "items": [
+    {
+      "id": "itm_mt5idku4_xp8tvh",
+      "name": "Telematics Control Unit",
+      "description": "Connected vehicle module providing V2X, cellular telematics, and over-the-air update handling.",
+      "components": [
+        "V2X radio",
+        "Cellular modem",
+        "Application processor",
+        "Secure element"
+      ],
+      "assets": [
+        {
+          "id": "ast_mt5idku4_6955e5",
+          "name": "V2X Communication Module",
+          "description": "Handles reception and transmission of IEEE 802.11p / C-V2X basic safety messages.",
+          "securityProperties": [
+            "authenticity",
+            "integrity",
+            "confidentiality"
+          ],
+          "damageScenarios": [
+            {
+              "id": "dmg_mt5idku4_y2yvag",
+              "title": "Unauthorized long-term tracking of vehicle location via V2X beacons",
+              "description": "Persistent pseudonym reuse in broadcast basic safety messages lets an observer build a movement profile of the vehicle.",
+              "impact": {
+                "safety": 0,
+                "financial": 1,
+                "operational": 1,
+                "privacy": 4
+              }
+            },
+            {
+              "id": "dmg_mt5idku4_pth9qj",
+              "title": "Loss of integrity of received V2X safety messages",
+              "description": "A forged or replayed basic safety message causes the ADAS stack to react to a vehicle or hazard that is not really there.",
+              "impact": {
+                "safety": 3,
+                "financial": 1,
+                "operational": 3,
+                "privacy": 0
+              },
+              "hara": {
+                "severity": 3,
+                "exposure": 3,
+                "controllability": 2
+              }
+            }
+          ],
+          "threatScenarios": [
+            {
+              "id": "thr_mt5idku4_vuyx35",
+              "title": "Spoofed V2X basic safety messages accepted as genuine",
+              "description": "The V2X stack accepts unauthenticated or replayed basic safety messages, allowing false hazard or position data to reach ADAS.",
+              "stride": "spoofing",
+              "attackPaths": [
+                {
+                  "id": "atk_mt5idku4_dvza9k",
+                  "title": "Rogue roadside unit broadcasting forged basic safety messages",
+                  "description": "An attacker-controlled 802.11p transmitter impersonates a roadside unit and injects forged BSMs into range.",
+                  "vector": "adjacent network",
+                  "feasibility": {
+                    "elapsedTime": 3,
+                    "specialistExpertise": 3,
+                    "knowledge": 2,
+                    "windowOfOpportunity": 2,
+                    "equipment": 3
+                  },
+                  "damageScenarioId": "dmg_mt5idku4_pth9qj"
+                },
+                {
+                  "id": "atk_mt5idku4_5bjdyr",
+                  "title": "SDR-based BSM injection from a following vehicle",
+                  "description": "A software-defined radio in a trailing vehicle injects crafted BSMs directly into the V2X receiver's field of view.",
+                  "vector": "physical",
+                  "feasibility": {
+                    "elapsedTime": 2,
+                    "specialistExpertise": 4,
+                    "knowledge": 3,
+                    "windowOfOpportunity": 2,
+                    "equipment": 4
+                  },
+                  "damageScenarioId": "dmg_mt5idku4_pth9qj"
+                }
+              ],
+              "mitigations": [
+                "IEEE 1609.2 message signing and certificate chain validation",
+                "Plausibility filtering of received BSMs against onboard sensor fusion"
+              ],
+              "status": "notStarted"
+            },
+            {
+              "id": "thr_mt5idku4_ear1yx",
+              "title": "Passive tracking via persistent V2X pseudonym reuse",
+              "description": "Insufficiently frequent pseudonym rotation lets a passive observer correlate broadcasts and infer a movement profile.",
+              "stride": "informationDisclosure",
+              "attackPaths": [
+                {
+                  "id": "atk_mt5idku4_6rxg5g",
+                  "title": "Passive RF observation correlating repeated V2X pseudonyms",
+                  "description": "A stationary or roaming eavesdropper links successive V2X broadcasts back to the same vehicle by pseudonym reuse patterns.",
+                  "vector": "adjacent network",
+                  "feasibility": {
+                    "elapsedTime": 2,
+                    "specialistExpertise": 2,
+                    "knowledge": 1,
+                    "windowOfOpportunity": 1,
+                    "equipment": 2
+                  },
+                  "damageScenarioId": "dmg_mt5idku4_y2yvag"
+                }
+              ],
+              "mitigations": [
+                "Pseudonym rotation every 5 minutes or 5 km, whichever is sooner"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "ast_mt5idku4_r9vyet",
+          "name": "OTA Update Package",
+          "description": "The signed firmware bundle delivered to the telematics control unit over the air.",
+          "securityProperties": [
+            "integrity",
+            "authenticity"
+          ],
+          "damageScenarios": [
+            {
+              "id": "dmg_mt5idku4_bw7vrg",
+              "title": "Installation of tampered telematics firmware",
+              "description": "A modified firmware image is accepted and flashed, giving persistent attacker control of the telematics control unit.",
+              "impact": {
+                "safety": 2,
+                "financial": 3,
+                "operational": 3,
+                "privacy": 2
+              },
+              "hara": {
+                "severity": 2,
+                "exposure": 2,
+                "controllability": 2
+              }
+            }
+          ],
+          "threatScenarios": [
+            {
+              "id": "thr_mt5idku4_413nek",
+              "title": "Tampered firmware accepted by the OTA update client",
+              "description": "The OTA client installs a firmware image that did not originate from the OEM or that has been downgraded past a fixed vulnerability.",
+              "stride": "tampering",
+              "attackPaths": [
+                {
+                  "id": "atk_mt5idku4_iflzey",
+                  "title": "Man-in-the-middle substitution of the OTA firmware package",
+                  "description": "An attacker positioned on the update distribution path substitutes a malicious firmware image for the genuine one.",
+                  "vector": "network",
+                  "feasibility": {
+                    "elapsedTime": 4,
+                    "specialistExpertise": 4,
+                    "knowledge": 3,
+                    "windowOfOpportunity": 3,
+                    "equipment": 3
+                  },
+                  "damageScenarioId": "dmg_mt5idku4_bw7vrg"
+                },
+                {
+                  "id": "atk_mt5idku4_3c78ng",
+                  "title": "Forced rollback to a firmware version with a known vulnerability",
+                  "description": "The update client accepts an older, previously-patched firmware image because it does not enforce monotonic versioning.",
+                  "vector": "local",
+                  "feasibility": {
+                    "elapsedTime": 3,
+                    "specialistExpertise": 3,
+                    "knowledge": 3,
+                    "windowOfOpportunity": 2,
+                    "equipment": 2
+                  },
+                  "damageScenarioId": "dmg_mt5idku4_bw7vrg"
+                }
+              ],
+              "mitigations": [
+                "Signed firmware images with OEM root of trust",
+                "Monotonic version counter enforced before flashing"
+              ],
+              "status": "needsInvestigation"
+            }
+          ]
+        }
+      ],
+      "safetyGoals": []
+    },
+    {
+      "id": "itm_mt5idku4_p3kstf",
+      "name": "Central Gateway ECU",
+      "description": "Routes and filters CAN and Ethernet traffic between the vehicle's infotainment, body, and powertrain domains.",
+      "components": [
+        "CAN transceivers",
+        "Ethernet switch",
+        "Routing microcontroller"
+      ],
+      "assets": [
+        {
+          "id": "ast_mt5idku4_nnkshv",
+          "name": "CAN Gateway Routing Table",
+          "description": "Configuration controlling which CAN identifiers are forwarded between the infotainment, body, and powertrain domains.",
+          "securityProperties": [
+            "integrity",
+            "availability"
+          ],
+          "damageScenarios": [
+            {
+              "id": "dmg_mt5idku4_bqnki5",
+              "title": "Unauthorized CAN frame injection reaching the powertrain bus",
+              "description": "The gateway forwards frames from the infotainment domain onto the powertrain bus without filtering, letting a compromised infotainment unit inject arbitrary CAN traffic.",
+              "impact": {
+                "safety": 1,
+                "financial": 1,
+                "operational": 2,
+                "privacy": 0
+              },
+              "hara": {
+                "severity": 1,
+                "exposure": 3,
+                "controllability": 1
+              }
+            }
+          ],
+          "threatScenarios": [
+            {
+              "id": "thr_mt5idku4_77ehg8",
+              "title": "Cross-domain CAN routing without frame-ID filtering",
+              "description": "The gateway's routing table forwards frames between domains without an allowlist of expected CAN IDs per direction.",
+              "stride": "tampering",
+              "attackPaths": [
+                {
+                  "id": "atk_mt5idku4_01tazy",
+                  "title": "Cross-domain CAN injection from a compromised infotainment ECU",
+                  "description": "Malware on the infotainment ECU sends crafted frames that the gateway forwards onto the powertrain bus unfiltered.",
+                  "vector": "local",
+                  "feasibility": {
+                    "elapsedTime": 2,
+                    "specialistExpertise": 3,
+                    "knowledge": 2,
+                    "windowOfOpportunity": 1,
+                    "equipment": 1
+                  },
+                  "damageScenarioId": "dmg_mt5idku4_bqnki5"
+                }
+              ],
+              "mitigations": [],
+              "status": "notStarted",
+              "justification": "Filtering rule set is still being scoped with the powertrain team."
+            }
+          ]
+        }
+      ],
+      "safetyGoals": []
+    }
+  ],
+  "architecture": {
+    "diagramName": "Connected vehicle data-flow overview",
+    "elements": [
+      {
+        "id": "elt_rsu",
+        "name": "Roadside Unit",
+        "kind": "externalInteractor",
+        "description": "Infrastructure transmitter broadcasting V2X basic safety messages.",
+        "boundaries": []
+      },
+      {
+        "id": "elt_tcu",
+        "name": "Telematics Control Unit",
+        "kind": "process",
+        "description": "Receives V2X messages and cellular telematics; applies OTA updates.",
+        "assetId": "ast_mt5idku4_6955e5",
+        "boundaries": [
+          "Vehicle network"
+        ],
+        "security": {
+          "authenticated": true,
+          "secureBoot": true,
+          "encryptedAtRest": true
+        }
+      },
+      {
+        "id": "elt_gateway",
+        "name": "Central Gateway ECU",
+        "kind": "process",
+        "description": "Routes traffic between infotainment, body, and powertrain domains.",
+        "assetId": "ast_mt5idku4_nnkshv",
+        "boundaries": [
+          "Vehicle network"
+        ],
+        "security": {
+          "authenticated": true,
+          "secureBoot": true
+        }
+      },
+      {
+        "id": "elt_powertrain_bus",
+        "name": "Powertrain CAN bus",
+        "kind": "dataStore",
+        "description": "Safety-critical control bus for powertrain ECUs.",
+        "boundaries": [
+          "Vehicle network",
+          "Powertrain domain"
+        ],
+        "security": {
+          "safetyCritical": true
+        }
+      }
+    ],
+    "flows": [
+      {
+        "id": "flow_v2x_bsm",
+        "name": "V2X basic safety message broadcast",
+        "sourceId": "elt_rsu",
+        "targetId": "elt_tcu",
+        "protocol": "802.11p",
+        "crossesBoundary": true,
+        "authenticated": false,
+        "description": "Unauthenticated over-the-air broadcast received by the TCU's V2X radio."
+      },
+      {
+        "id": "flow_tcu_gateway",
+        "name": "TCU telemetry to gateway",
+        "sourceId": "elt_tcu",
+        "targetId": "elt_gateway",
+        "protocol": "Automotive Ethernet",
+        "crossesBoundary": true,
+        "authenticated": false,
+        "description": "Telemetry and diagnostic data forwarded from the TCU to the central gateway."
+      },
+      {
+        "id": "flow_gateway_powertrain",
+        "name": "Gateway to powertrain bus",
+        "sourceId": "elt_gateway",
+        "targetId": "elt_powertrain_bus",
+        "protocol": "CAN",
+        "crossesBoundary": true,
+        "authenticated": false,
+        "description": "Filtered (nominally) CAN traffic forwarded onto the powertrain bus."
+      }
+    ]
+  },
+  "aiEvidence": [],
+  "functionalSafety": {
+    "standardVersion": "ISO 26262:2018",
+    "status": "inReview",
+    "revision": 1,
+    "reviewer": "F. Nassar",
+    "hazardousEvents": [
+      {
+        "id": "hev_mt5idku4_3k3mmp",
+        "itemId": "itm_mt5idku4_xp8tvh",
+        "assetId": "ast_mt5idku4_6955e5",
+        "title": "Vehicle reacts to a forged V2X hazard warning",
+        "malfunctioningBehavior": "ADAS emergency braking or steering intervention triggered by a hazard that does not exist.",
+        "operationalSituation": "Highway or arterial road, moderate to high speed, following traffic present.",
+        "hazard": "Unintended hard braking or evasive steering in response to a spoofed basic safety message.",
+        "harm": "Rear-end collision or loss of vehicle control caused by the unintended maneuver.",
+        "affectedPersons": "Vehicle occupants and surrounding traffic",
+        "linkedDamageScenarioIds": [
+          "dmg_mt5idku4_pth9qj"
+        ],
+        "classification": {
+          "severity": 3,
+          "exposure": 3,
+          "controllability": 2,
+          "severityRationale": "Unintended hard braking or evasive steering at speed can cause a severe, life-threatening collision.",
+          "exposureRationale": "V2X coverage is present on a significant share of highway and arterial driving time.",
+          "controllabilityRationale": "Most drivers can partially counter-steer or brake but not reliably avoid the induced maneuver.",
+          "calculatedAsil": "B",
+          "source": "engineer",
+          "decision": {
+            "status": "accepted",
+            "decidedAt": "2026-05-12T09:00:00.000Z",
+            "note": "Reviewed with the ADAS safety team."
+          }
+        },
+        "createdAt": "2026-08-23T07:51:35.356Z",
+        "updatedAt": "2026-08-23T07:51:35.356Z"
+      },
+      {
+        "id": "hev_mt5idku4_epi8ya",
+        "itemId": "itm_mt5idku4_p3kstf",
+        "assetId": "ast_mt5idku4_nnkshv",
+        "title": "Unfiltered cross-domain CAN frame reaches a powertrain ECU",
+        "malfunctioningBehavior": "A powertrain ECU processes an unexpected CAN frame originating from the infotainment domain.",
+        "operationalSituation": "Any driving situation; independent of vehicle speed.",
+        "hazard": "Powertrain ECU enters an undefined state due to an out-of-spec CAN frame.",
+        "harm": "Potential loss of propulsion assistance or unexpected torque behavior.",
+        "affectedPersons": "Vehicle occupants",
+        "linkedDamageScenarioIds": [
+          "dmg_mt5idku4_bqnki5"
+        ],
+        "classification": {
+          "severity": 1,
+          "exposure": 3,
+          "controllability": 1,
+          "severityRationale": "Powertrain ECUs have independent plausibility checks that bound the resulting behavior to minor injury at most.",
+          "exposureRationale": "The infotainment domain is active on effectively every drive cycle.",
+          "controllabilityRationale": "The driver retains full brake and steering authority throughout.",
+          "calculatedAsil": "QM",
+          "source": "engineer",
+          "decision": {
+            "status": "pending"
+          }
+        },
+        "createdAt": "2026-08-23T07:51:35.356Z",
+        "updatedAt": "2026-08-23T07:51:35.356Z"
+      }
+    ]
+  },
+  "reportStudio": {
+    "audience": "engineering",
+    "status": "draft",
+    "revision": 1,
+    "templateId": "tara-professional-assessment",
+    "templateVersion": "1.0.0"
+  }
+}

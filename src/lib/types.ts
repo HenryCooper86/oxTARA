@@ -85,12 +85,25 @@ export interface Architecture {
 
 export type ThreatStatus = "notStarted" | "needsInvestigation" | "notApplicable" | "mitigated";
 
+/**
+ * The five ISO/SAE 21434 attack-feasibility metrics, each rated 1..5.
+ *
+ * The scale ascends in FEASIBILITY, not in attacker effort: 1 = very low feasibility (the
+ * attack is hard to execute), 5 = very high feasibility (it is easy to execute). A higher
+ * number is therefore a higher risk — `RISK_MATRIX`'s rows ascend in feasibility and row 5
+ * is its highest-risk row, and `FEAS_LEVEL_LABELS[5]` is "very high" (both engine.ts).
+ *
+ * Do not read the metric hints in `FEAS_METRIC_LABELS` ("Time the attacker needs", "Skill
+ * level required") as an effort scale: they say what each metric is about, not which end
+ * of it is worse. Every editor that takes these five numbers must state the direction —
+ * AssetEditor's attack-path modal and TreatmentPanel's residual grid both do.
+ */
 export interface FeasibilityMetrics {
-  elapsedTime: number; // 1..5  (very low .. very high attacker effort required)
-  specialistExpertise: number;
-  knowledge: number;
-  windowOfOpportunity: number;
-  equipment: number;
+  elapsedTime: number; // 1..5
+  specialistExpertise: number; // 1..5
+  knowledge: number; // 1..5
+  windowOfOpportunity: number; // 1..5
+  equipment: number; // 1..5
 }
 
 export interface ImpactRating {
@@ -166,6 +179,18 @@ export interface DamageScenario {
   safetyGoalId?: string; // link to a safety goal
 }
 
+export type RiskTreatmentOption = "avoid" | "reduce" | "share" | "retain";
+
+export interface RiskTreatmentDecision {
+  option: RiskTreatmentOption;
+  rationale: string;
+  decidedBy?: string;
+  decidedAt?: string;
+  /** Optional re-rating after treatment. Falls back to the initial rating when absent. */
+  residualImpact?: ImpactRating;
+  residualFeasibility?: FeasibilityMetrics;
+}
+
 export interface AttackPath {
   id: string;
   title: string;
@@ -173,6 +198,7 @@ export interface AttackPath {
   vector: string; // e.g. "adjacent network", "physical", "local", "remote"
   damageScenarioId?: string; // optional link to a damage scenario (else max impact of asset)
   feasibility: FeasibilityMetrics;
+  treatment?: RiskTreatmentDecision;
 }
 
 export interface ThreatScenario {
@@ -228,6 +254,7 @@ export interface Project {
   aiEvidence?: AiEvidenceRecord[];
   reportStudio?: ReportStudioState;
   functionalSafety?: FunctionalSafetyState;
+  assurance?: AssuranceState;
 }
 
 export interface FunctionalSafetyState {
@@ -240,6 +267,41 @@ export interface FunctionalSafetyState {
   updatedAt?: string;
   baselineFingerprint?: string;
   hazardousEvents: HazardousEvent[];
+}
+
+// ISO/SAE 21434 clause 9.4 (cybersecurity goals) and 9.5 (cybersecurity claims).
+// Distinct from mitigations: a goal is a required property of the item, a claim is
+// an argued assertion about the item supported by evidence and rationale.
+export type Cal = "CAL1" | "CAL2" | "CAL3" | "CAL4";
+export type AttackVector = "physical" | "local" | "adjacent" | "network";
+
+export interface CybersecurityGoal {
+  id: string;
+  statement: string;
+  securityProperties: SecProp[];
+  threatScenarioIds: string[];
+  cal?: Cal;
+  attackVector?: AttackVector;
+  owner?: string;
+  createdAt: string;
+}
+
+export type CybersecurityClaimStatus = "draft" | "accepted" | "rejected";
+
+export interface CybersecurityClaim {
+  id: string;
+  statement: string;
+  goalId?: string;
+  rationale: string;
+  status: CybersecurityClaimStatus;
+  decidedBy?: string;
+  decidedAt?: string;
+}
+
+export interface AssuranceState {
+  goals: CybersecurityGoal[];
+  claims: CybersecurityClaim[];
+  updatedAt?: string;
 }
 
 export type ReportAudience = "executive" | "engineering" | "audit" | "supplier";
@@ -255,7 +317,9 @@ export type ReportSourceKind =
   | "architecture"
   | "aiEvidence"
   | "hazardousEvent"
-  | "safetyGoal";
+  | "safetyGoal"
+  | "cybersecurityGoal"
+  | "cybersecurityClaim";
 
 export interface ReportSourceRef {
   kind: ReportSourceKind;
@@ -312,7 +376,7 @@ export interface ProjectMeta {
 }
 
 export interface ReadinessStep {
-  id: "scope" | "assets" | "damage" | "threats" | "paths" | "treatment";
+  id: "scope" | "assets" | "damage" | "threats" | "paths" | "treatment" | "treatmentDecision";
   label: string;
   detail: string;
   progress: number; // 0..1

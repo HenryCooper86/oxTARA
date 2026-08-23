@@ -29,6 +29,7 @@ import {
   REPORT_EDITIONS,
   REPORT_TEMPLATE,
   reportClaims,
+  reportExport,
   reportFingerprint,
   reportReadiness,
   reportStudioState,
@@ -136,7 +137,7 @@ export function Reports() {
     setExporting(true);
     const base = project.name.replace(/[^a-z0-9]+/gi, "-");
     const filename = kind === "markdown" ? `${base}-TARA-R${studio.revision}.md` : `${base}-TARA-R${studio.revision}.json`;
-    const content = kind === "markdown" ? report : JSON.stringify(project, null, 2);
+    const content = kind === "markdown" ? report : JSON.stringify(reportExport(project, app.feasibilityMethod), null, 2);
     try {
       if (isTauri()) {
         const [{ save }, { invoke }] = await Promise.all([
