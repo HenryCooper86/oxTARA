@@ -2,10 +2,27 @@ import { describe, expect, it } from "vitest";
 import {
   acceptClaim, assuranceReadiness, assuranceState, assuranceSummary, claimComplete, goalComplete, newClaim, newGoal,
 } from "./assurance";
+import { projectReadiness } from "./engine";
+import { reportClaims, reportReadiness } from "./reporting";
+import { residualRisk, treatmentSummary } from "./treatment";
 import {
   FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat,
 } from "./__fixtures__/project";
-import type { CybersecurityClaim } from "./types";
+import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
+import type { CybersecurityClaim, Project } from "./types";
+
+/**
+ * A realistic pre-Phase-3 project — item, asset, damage scenarios, threat scenarios with
+ * attack paths, mitigations, architecture, functionalSafety and reportStudio — built from
+ * the real factories in __fixtures__/project.ts and serialized to JSON (see
+ * pre-phase-3-project.json). No `assurance` field on the project, no `treatment` on any
+ * attack path: exactly the shape a project saved before Phase 3 existed would have.
+ *
+ * Returns a fresh deep clone every call so no test can leak a mutation into another.
+ */
+function loadPrePhase3Fixture(): Project {
+  return JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
+}
 
 describe("assuranceState", () => {
   it("initializes lazily for a project that has never used the assurance workspace", () => {
@@ -269,5 +286,78 @@ describe("assuranceSummary", () => {
     expect(summary.draftClaimCount).toBe(1);
     expect(summary.rejectedClaimCount).toBe(1);
     expect(summary.goalsWithoutClaimCount).toBe(1);
+  });
+});
+
+describe("pre-phase-3 project fixture — migration safety", () => {
+  // This task exists to prove — or disprove — that every Phase 3 model addition is
+  // additive against a project written before Phase 3 existed. The fixture has real,
+  // non-trivial TARA content (see pre-phase-3-project.json) but no `assurance` field on
+  // the project and no `treatment` on any attack path.
+  it("has non-trivial content and carries no assurance field", () => {
+    const fixture = loadPrePhase3Fixture();
+    expect(fixture.assurance).toBeUndefined();
+    const assets = fixture.items.flatMap((item) => item.assets);
+    const threats = assets.flatMap((asset) => asset.threatScenarios);
+    const paths = threats.flatMap((threat) => threat.attackPaths);
+    // Empty arrays everywhere would make every assertion below vacuously true.
+    expect(fixture.items.length).toBeGreaterThan(1);
+    expect(assets.length).toBeGreaterThan(1);
+    expect(threats.length).toBeGreaterThan(1);
+    expect(paths.length).toBeGreaterThan(1);
+    expect(fixture.functionalSafety?.hazardousEvents.length).toBeGreaterThan(0);
+    expect(fixture.reportStudio).toBeDefined();
+    expect(fixture.architecture?.elements.length).toBeGreaterThan(0);
+  });
+
+  it("assuranceState treats the missing field as an empty workspace", () => {
+    const fixture = loadPrePhase3Fixture();
+    const state = assuranceState(fixture);
+    expect(state.goals).toEqual([]);
+    expect(state.claims).toEqual([]);
+    expect(fixture.assurance).toBeUndefined();
+  });
+
+  it("projectReadiness returns the treatmentDecision step without throwing", () => {
+    const fixture = loadPrePhase3Fixture();
+    const readiness = projectReadiness(fixture);
+    const step = readiness.steps.find((s) => s.id === "treatmentDecision");
+    expect(step).toBeDefined();
+    expect(typeof step?.progress).toBe("number");
+    expect(typeof step?.complete).toBe("boolean");
+  });
+
+  it("reportClaims and reportReadiness still run against a pre-phase-3 project and return real content", () => {
+    const fixture = loadPrePhase3Fixture();
+    const claims = reportClaims(fixture);
+    const readiness = reportReadiness(fixture);
+    // Both are fixed-length lists of named checks/claims in this codebase (see
+    // reporting.ts), so a non-empty fixture always produces a non-empty result here —
+    // this is not a claim about fixture size, only that the calls actually ran.
+    expect(claims.length).toBeGreaterThan(0);
+    expect(readiness.checks.length).toBeGreaterThan(0);
+  });
+
+  it("leaves the fixture deeply unchanged after every Phase 3 accessor and reporting function runs against it", () => {
+    const fixture = loadPrePhase3Fixture();
+    const before = JSON.parse(JSON.stringify(fixture));
+
+    assuranceState(fixture);
+    for (const item of fixture.items) {
+      for (const asset of item.assets) {
+        for (const threat of asset.threatScenarios) {
+          for (const path of threat.attackPaths) residualRisk(asset, path);
+        }
+      }
+    }
+    treatmentSummary(fixture);
+    projectReadiness(fixture);
+    reportClaims(fixture);
+    reportReadiness(fixture);
+
+    // Full structural comparison against a snapshot taken before any call, not just a
+    // check that `assurance` is still undefined — a mutating accessor could touch any
+    // field, not only the one this task is centered on.
+    expect(fixture).toEqual(before);
   });
 });

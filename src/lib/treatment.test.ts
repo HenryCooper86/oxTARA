@@ -1,8 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { CAL_TABLE, calOf, residualRisk, treatmentComplete, treatmentSummary } from "./treatment";
+import { attackPathRisk, projectReadiness } from "./engine";
 import {
   FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat,
 } from "./__fixtures__/project";
+import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
+import type { Project } from "./types";
+
+/**
+ * A realistic pre-Phase-3 project: item, asset, damage scenarios, threat scenarios with
+ * attack paths, mitigations, architecture, functionalSafety and reportStudio, all built
+ * from the real factories in __fixtures__/project.ts and then serialized — see
+ * pre-phase-3-project.json. It carries no `assurance` field and no `treatment` on any
+ * attack path, exactly as a project saved before Phase 3 existed would.
+ *
+ * Returns a fresh deep clone every call so no test can leak a mutation into another.
+ */
+function loadPrePhase3Fixture(): Project {
+  return JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
+}
 
 describe("residualRisk", () => {
   it("equals the initial risk when no treatment is recorded", () => {
@@ -170,6 +186,102 @@ describe("treatmentSummary", () => {
     const project = makeProject({ items: [makeItem({ assets: [asset] })] });
     const summary = treatmentSummary(project);
     expect(summary.required).toBe(1);
+    expect(summary.decided).toBe(0);
+  });
+
+  // The acceptability threshold boundary (Task 2 review gap): treatmentSummary skips a
+  // path with `attackPathRisk(asset, path) <= 2`, which is exactly isRiskAcceptable's own
+  // threshold (engine.ts: `r <= 2`; see engine.test.ts's "accepts 1 and 2, rejects 3 and
+  // above"). Every test above this point uses risk 1 or risk 5 — never exactly 2 or 3 — so
+  // an off-by-one to `< 2` (over-counts 2 as required) or `<= 3` (under-counts 3 as not
+  // required) would still pass the whole suite above. These two pin both sides.
+  it("does not require a decision when a path's risk lands exactly on the acceptable threshold (2)", () => {
+    const asset = makeAsset({
+      damageScenarios: [makeDamage({ impact: IMPACT(3) })], // impactValue = 3 + 1 = 4
+      threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(1) })] })],
+    });
+    const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+    const path = asset.threatScenarios[0].attackPaths[0];
+    // AF 1, impact 4 -> RISK_MATRIX[0][3] = 2 (row 0 = AF 1: [1, 1, 1, 2, 2]).
+    expect(attackPathRisk(asset, path)).toBe(2);
+    const summary = treatmentSummary(project);
+    expect(summary.required).toBe(0);
+    expect(summary.decided).toBe(0);
+  });
+
+  it("requires a decision when a path's risk is exactly one above the acceptable threshold (3)", () => {
+    const asset = makeAsset({
+      damageScenarios: [makeDamage({ impact: IMPACT(4) })], // impactValue = 4 + 1 = 5
+      threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(2) })] })],
+    });
+    const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+    const path = asset.threatScenarios[0].attackPaths[0];
+    // AF 2, impact 5 -> RISK_MATRIX[1][4] = 3 (row 1 = AF 2: [1, 1, 2, 2, 3]).
+    expect(attackPathRisk(asset, path)).toBe(3);
+    const summary = treatmentSummary(project);
+    expect(summary.required).toBe(1);
+    expect(summary.decided).toBe(0);
+  });
+});
+
+describe("projectReadiness — treatmentDecision step, the vacuously-complete case", () => {
+  // Task 2 review gap: projectReadiness's treatmentDecisionProgress is
+  //   decisions.required > 0 ? ratio(decided, required) : (threats.length > 0 ? 1 : 0)
+  // The existing empty-project characterization test (engine.test.ts, "scores an empty
+  // project at zero...") and makeProject()'s own default both have zero threat scenarios,
+  // so for both of them `threats.length > 0` is false and the ternary's two branches
+  // collapse to the same value (0) — the `threats.length > 0 ? 1 : 0` distinction is never
+  // actually exercised. This test has a real threat scenario (threats.length === 1) whose
+  // only attack path is low risk (decisions.required === 0), so it can only read complete
+  // via the `threats.length > 0 ? 1` branch specifically.
+  it("is complete for a project with threat scenarios that are all low risk, not just an empty project", () => {
+    const asset = makeAsset({
+      damageScenarios: [makeDamage({ impact: IMPACT(0) })],
+      threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(1) })] })],
+    });
+    const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+    // AF 1, impact 1 -> RISK_MATRIX[0][0] = 1, well under the threshold.
+    const summary = treatmentSummary(project);
+    expect(summary.required).toBe(0);
+
+    const step = projectReadiness(project).steps.find((s) => s.id === "treatmentDecision");
+    expect(step?.complete).toBe(true);
+    expect(step?.progress).toBe(1);
+  });
+});
+
+describe("pre-phase-3 project fixture — treatment.ts stays additive", () => {
+  it("residualRisk equals the initial attackPathRisk for every attack path, since none carries a treatment", () => {
+    const fixture = loadPrePhase3Fixture();
+    let checked = 0;
+    for (const item of fixture.items) {
+      for (const asset of item.assets) {
+        for (const threat of asset.threatScenarios) {
+          for (const path of threat.attackPaths) {
+            expect(path.treatment).toBeUndefined();
+            expect(residualRisk(asset, path)).toBe(attackPathRisk(asset, path));
+            checked++;
+          }
+        }
+      }
+    }
+    // Guards against the loop above silently checking nothing if the fixture were empty.
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it("treatmentSummary reports the correct required count and zero decided", () => {
+    const fixture = loadPrePhase3Fixture();
+    // Each attack path's AF (max of its five feasibility metrics) x impact (linked damage
+    // scenario's max category + 1) against RISK_MATRIX (engine.ts):
+    //   V2X spoofing / rogue RSU:         AF 3, impact 4 -> RISK_MATRIX[2][3] = 3 (required)
+    //   V2X spoofing / SDR injection:     AF 4, impact 4 -> RISK_MATRIX[3][3] = 3 (required)
+    //   V2X tracking / passive RF:        AF 2, impact 5 -> RISK_MATRIX[1][4] = 3 (required)
+    //   OTA tamper / MITM substitution:   AF 4, impact 4 -> RISK_MATRIX[3][3] = 3 (required)
+    //   OTA tamper / forced rollback:     AF 3, impact 4 -> RISK_MATRIX[2][3] = 3 (required)
+    //   CAN gateway / cross-domain flood: AF 3, impact 3 -> RISK_MATRIX[2][2] = 2 (acceptable)
+    // 5 of the fixture's 6 attack paths require a decision; none carries a `treatment`.
+    const summary = treatmentSummary(fixture);
+    expect(summary.required).toBe(5);
     expect(summary.decided).toBe(0);
   });
 });
