@@ -155,29 +155,46 @@ An uncaught render error currently unmounts the whole tree and leaves a blank wi
 
 - [ ] **Step 5: Write the failing test**
 
+**How this is tested, and why it is not tested the obvious way.** `@testing-library/react` is not a dependency and Global Constraints forbid adding one; vitest runs `environment: "node"` (`vitest.config.ts:5`), so there is no DOM. `renderToStaticMarkup` does **not** rescue this either — server rendering does not invoke error boundaries, it rethrows — so a "child throws" test written that way would never reach the fallback.
+
+Test the boundary as a **pure unit** instead: `getDerivedStateFromError` is a static method, so call it directly, and render the fallback element on its own by constructing it with error state already set.
+
 ```tsx
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
 import { ErrorBoundary } from "./ErrorBoundary";
 
-function Boom(): React.ReactElement { throw new Error("boom"); }
-
 describe("ErrorBoundary", () => {
-  it("renders its children when nothing throws", () => {
-    render(<ErrorBoundary fallbackLabel="Workspace"><p>fine</p></ErrorBoundary>);
-    expect(screen.getByText("fine")).toBeTruthy();
+  it("moves into the error state when a child throws", () => {
+    expect(ErrorBoundary.getDerivedStateFromError(new Error("boom"))).toEqual({ failed: true });
   });
 
-  it("shows a labelled fallback instead of unmounting the tree when a child throws", () => {
-    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    render(<ErrorBoundary fallbackLabel="Workspace"><Boom /></ErrorBoundary>);
-    expect(screen.getByRole("alert").textContent).toContain("Workspace");
-    spy.mockRestore();
+  it("renders its children while nothing has thrown", () => {
+    const markup = renderToStaticMarkup(
+      <ErrorBoundary fallbackLabel="Workspace"><p>fine</p></ErrorBoundary>,
+    );
+    expect(markup).toContain("fine");
+    expect(markup).not.toContain("role=\"alert\"");
+  });
+
+  it("names the failed region in the fallback so the user knows what broke", () => {
+    const boundary = new ErrorBoundary({ fallbackLabel: "Assurance workspace", children: null });
+    boundary.state = { failed: true };
+    const markup = renderToStaticMarkup(boundary.render() as React.ReactElement);
+    expect(markup).toContain("role=\"alert\"");
+    expect(markup).toContain("Assurance workspace");
+  });
+
+  // The fallback must not imply the work is gone -- it is still in memory, unsaved.
+  it("tells the user their unsaved work may still be recoverable", () => {
+    const boundary = new ErrorBoundary({ fallbackLabel: "Workspace", children: null });
+    boundary.state = { failed: true };
+    expect(renderToStaticMarkup(boundary.render() as React.ReactElement)).toContain("unsaved");
   });
 });
 ```
 
-If `@testing-library/react` is not already a devDependency, do **not** add it — instead render with `react-dom/server`'s `renderToStaticMarkup` the way `src/components/ReportDocument.test.tsx` already does, and assert on the markup string. Check first and say which you used.
+This leaves the boundary's integration with React's own error plumbing unverified by test — an accepted, recorded gap. The capture step in Task 5 exercises the real app, where a render failure is immediately visible.
 
 - [ ] **Step 6: See RED, implement, see GREEN**
 
@@ -423,6 +440,8 @@ describe("fuzzyRank", () => {
 
 - [ ] **Step 3: Implement.** A single left-to-right pass: walk the target, advance the query pointer on a match, and accumulate a score that rewards consecutive matches, matches at index 0, and matches right after a space or punctuation. Return 0 unless every query character was consumed. Keep it under 40 lines.
 
+**One trap worth naming, because the obvious implementation fails a stated test.** `fuzzyScore("", x)` is `0` — there is nothing to match, so there is nothing to score — but `fuzzyRank("", items)` must return **every** item, because the palette shows its full list before you type. If `fuzzyRank` simply filters on `score > 0` those two disagree and the empty-query rank test fails. Special-case the empty query in `fuzzyRank` explicitly.
+
 - [ ] **Step 4: Run and see GREEN.**
 
 - [ ] **Step 5: Verify and commit**
@@ -557,7 +576,23 @@ Spec §4.1's base set: navigate to each workspace; create, open (fuzzy over proj
 
 - [ ] **Step 1: Write the failing tests**
 
-Test `baseCommands` against a stub context — that every command has a unique `id`, a non-empty `label` and a `group`; that project-scoped commands report `enabled() === false` with no open project (a palette that offers "Add asset" with nothing open is a bug); and that navigation commands exist for all eight views in the `View` union, derived from the union rather than a hand-written list, so adding a ninth view fails the test.
+Test `baseCommands` against a stub context — that every command has a unique `id`, a non-empty `label` and a `group`; that project-scoped commands report `enabled() === false` with no open project (a palette that offers "Add asset" with nothing open is a bug); and that a navigation command exists for every view.
+
+**On that last one — a TypeScript union does not exist at runtime, so you cannot iterate `View`.** Getting the property we actually want ("adding a ninth view breaks something loudly") needs a runtime array with a compile-time guard. Add this next to the `View` union in `src/lib/store.tsx`:
+
+```ts
+export const VIEWS = [
+  "dashboard", "tara", "architecture", "safety",
+  "assurance", "library", "reports", "settings",
+] as const satisfies readonly View[];
+
+// A new View member that is missing from VIEWS is a type error here, not a silent gap.
+type AllViewsListed = Exclude<View, typeof VIEWS[number]> extends never ? true : never;
+const _allViewsListed: AllViewsListed = true;
+void _allViewsListed;
+```
+
+Then iterate `VIEWS` in the test. If `Shell.tsx`'s `NAV` array can cheaply derive its order from `VIEWS` too, do that; if it cannot without churn, leave `NAV` alone and say so.
 
 - [ ] **Step 2: See RED, implement, see GREEN.**
 
