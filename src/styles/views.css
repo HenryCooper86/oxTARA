@@ -640,3 +640,45 @@
 .assurance-standard-note p { margin: 0; font-size: var(--text-2xs-size); line-height: 1.45; }
 .assurance-standard-note b { color: var(--text-secondary); }
 
+/* ---------- Treatment tab (Task 7): attack-path list, grouped by asset then threat ---------- */
+.treatment-list { flex: 1; min-height: 0; overflow: auto; padding: 6px; }
+.treatment-group-asset { margin: 10px 7px 2px; padding: 4px 4px 0; color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .5px; }
+.treatment-group-asset:first-child { margin-top: 4px; }
+.treatment-group-threat { display: flex; align-items: center; gap: 6px; margin: 2px 7px 4px; padding: 0 4px; color: var(--text-secondary); font-size: var(--text-2xs-size); font-weight: 600; }
+.treatment-group-threat .pill { padding: 1px 6px; font-size: var(--text-2xs-size); }
+.treatment-row { width: 100%; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 8px 7px; margin: 1px 0; color: var(--text-secondary); text-align: left; background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); }
+.treatment-row:hover { color: var(--text-primary); background: var(--surface-overlay); }
+.treatment-row.active { color: var(--text-primary); background: var(--accent-subtle); border-color: var(--accent-border); }
+.treatment-row-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.treatment-row-copy b, .treatment-row-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.treatment-row-copy b { font-size: var(--text-2xs-size); }
+.treatment-row-copy small { color: var(--text-tertiary); font-size: var(--text-2xs-size); }
+.treatment-row-risk { flex: 0 0 auto; display: flex; align-items: center; gap: 2px; }
+.treatment-row-risk svg { color: var(--text-tertiary); }
+.treatment-row .risk-pill { padding: 1px 6px; font-size: var(--text-2xs-size); }
+.treatment-decision-dot { flex: 0 0 auto; width: 6px; height: 6px; background: var(--status-warning-fg); border-radius: var(--radius-full); }
+.treatment-decision-dot.decision-complete { background: var(--status-success-fg); }
+
+/* ---------- Treatment tab: decision editor ---------- */
+.treatment-editor-scroll { height: 100%; overflow: auto; padding-bottom: 24px; }
+.treatment-editor-heading { position: sticky; top: 0; z-index: 5; display: flex; flex-direction: column; gap: 6px; padding: 14px 18px; background: var(--surface-chrome); border-bottom: 1px solid var(--border-subtle); backdrop-filter: blur(12px); }
+.treatment-editor-heading > span { color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .5px; }
+.treatment-editor-heading h3 { margin: 0; font-size: var(--text-md-size); }
+.treatment-editor-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.treatment-editor-section { margin: 0 18px; padding: 18px 0; border-bottom: 1px solid var(--border-subtle); }
+.treatment-editor-section:last-of-type { border-bottom: 0; }
+.treatment-section-title { display: flex; align-items: flex-start; gap: 9px; margin-bottom: 13px; }
+.treatment-section-title > span { min-width: 23px; color: var(--accent-text); font: var(--text-2xs-size) var(--font-mono); }
+.treatment-section-title > div { display: flex; flex-direction: column; }
+.treatment-section-title b { font-size: var(--text-2xs-size); }
+.treatment-section-title small { margin-top: 1px; color: var(--text-tertiary); font-size: var(--text-2xs-size); line-height: 1.4; }
+.treatment-risk-transition { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 10px 12px; background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.treatment-risk-transition svg { color: var(--text-tertiary); }
+.treatment-risk-step { display: flex; flex-direction: column; gap: 3px; }
+.treatment-risk-step span { color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .45px; }
+.treatment-residual-block { margin-top: 12px; padding: 10px; background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.treatment-residual-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.treatment-residual-head b { font-size: var(--text-2xs-size); }
+.treatment-residual-block .feas-grid, .treatment-residual-block .grid-2 { margin-top: 9px; }
+.treatment-editor-actions { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px; padding: 13px 18px 0; }
+

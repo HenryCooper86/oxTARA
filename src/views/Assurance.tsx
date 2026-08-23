@@ -11,6 +11,7 @@ import { useApp } from "../lib/store";
 import { assuranceReadiness, assuranceState, assuranceSummary } from "../lib/assurance";
 import { treatmentSummary } from "../lib/treatment";
 import { EmptyState, Pill, Tabs } from "../components/ui";
+import { TreatmentPanel } from "../components/assurance/TreatmentPanel";
 import { IconBadgeCheck, IconCheck, IconShield, IconWarning } from "../components/icons";
 
 type AssuranceTab = "goals" | "claims" | "treatment";
@@ -84,7 +85,7 @@ export function Assurance() {
         <div className="assurance-title-meta">
           <div><span>Standard</span><b>ISO/SAE 21434</b></div>
           <div><span>Case</span><b>{summary.goalCount} goal{summary.goalCount === 1 ? "" : "s"}</b></div>
-          <div><span>Status</span><b className={`assurance-status status-${statusTone}`}>{statusLabel}</b></div>
+          <div><span>Readiness</span><b className={`assurance-status status-${statusTone}`}>{statusLabel}</b></div>
         </div>
       </header>
 
@@ -108,20 +109,26 @@ export function Assurance() {
       </div>
 
       <div className="assurance-workbench">
-        <aside className="assurance-nav">
-          <div className="assurance-panel-head"><div><span>{meta.navLabel}</span><b>{count} in analysis</b></div></div>
-          <div className="assurance-nav-body">
-            <EmptyState
-              icon={icon}
-              title="List view arrives in a later task"
-              hint={`Each ${meta.listNoun} will appear here once the ${tab} editor is built.`}
-            />
-          </div>
-        </aside>
+        {tab === "treatment" ? (
+          <TreatmentPanel project={project} />
+        ) : (
+          <>
+            <aside className="assurance-nav">
+              <div className="assurance-panel-head"><div><span>{meta.navLabel}</span><b>{count} in analysis</b></div></div>
+              <div className="assurance-nav-body">
+                <EmptyState
+                  icon={icon}
+                  title="List view arrives in a later task"
+                  hint={`Each ${meta.listNoun} will appear here once the ${tab} editor is built.`}
+                />
+              </div>
+            </aside>
 
-        <main className="assurance-editor">
-          <EmptyState icon={icon} title={meta.emptyTitle} hint={meta.emptyHint} />
-        </main>
+            <main className="assurance-editor">
+              <EmptyState icon={icon} title={meta.emptyTitle} hint={meta.emptyHint} />
+            </main>
+          </>
+        )}
 
         <aside className="assurance-inspector">
           <div className="assurance-panel-head">
