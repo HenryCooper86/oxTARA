@@ -153,6 +153,13 @@
   --text-2xl-size: 28px;   --text-2xl-line: 36px;  --text-2xl-track: -0.018em;
   --text-3xl-size: 36px;   --text-3xl-line: 44px;  --text-3xl-track: -0.022em;
 
+  /* Fluid hero heading — sits above the fixed 9-step scale. Endpoints match
+     --text-2xl-size (28px) / --text-3xl-size (36px) so it stays on-system while
+     restoring the pre-migration clamp's viewport responsiveness. Theme-invariant,
+     so this also appears identically in both light blocks below. */
+  --text-hero-size: clamp(28px, 2.35vw, 36px);
+  --text-hero-line: 1.12;
+
   /* ---- weight ---- */
   --weight-regular: 400;
   --weight-medium: 500;
@@ -218,6 +225,9 @@
   --text-tertiary: #6b7889;
   --text-inverse: #ffffff;
   --text-on-accent: #ffffff;
+
+  --text-hero-size: clamp(28px, 2.35vw, 36px);
+  --text-hero-line: 1.12;
 
   --accent-base: #1a7f77;
   --accent-hover: #16706a;
@@ -300,6 +310,9 @@
     --text-tertiary: #6b7889;
     --text-inverse: #ffffff;
     --text-on-accent: #ffffff;
+
+    --text-hero-size: clamp(28px, 2.35vw, 36px);
+    --text-hero-line: 1.12;
 
     --accent-base: #1a7f77;
     --accent-hover: #16706a;

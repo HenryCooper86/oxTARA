@@ -9,7 +9,7 @@
 .hero-copy { align-self: center; }
 .eyebrow { display: flex; align-items: center; gap: 8px; color: var(--accent-text); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: 1.05px; font-weight: 700; margin-bottom: 12px; }
 .eyebrow-dot { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--accent); box-shadow: 0 0 12px var(--accent-border); }
-.hero h1 { margin: 0 0 10px; max-width: 720px; font-size: var(--text-3xl-size); line-height: 1.12; letter-spacing: -.75px; }
+.hero h1 { margin: 0 0 10px; max-width: 720px; font-size: var(--text-hero-size); line-height: var(--text-hero-line); letter-spacing: -.75px; }
 .hero p { color: var(--text-secondary); margin: 0 0 22px; max-width: 720px; font-size: var(--text-base-size); line-height: 1.65; }
 .hero-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .hero-proof { display: flex; flex-direction: column; justify-content: center; gap: 2px; border-left: 1px solid var(--border-subtle); padding-left: 26px; }
