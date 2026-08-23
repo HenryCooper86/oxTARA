@@ -1,0 +1,105 @@
+// Renders the real ReportDocument to static markup (react-dom/server, no DOM needed) so
+// the assertions below are about what an OEM reviewer actually reads on the report sheet,
+// not about a helper the component might or might not call.
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ReportDocument } from "./ReportDocument";
+import { priorityRisks, reportClaims, reportReadiness, reportStudioState } from "../lib/reporting";
+import { newClaim, newGoal } from "../lib/assurance";
+import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "../lib/__fixtures__/project";
+import type { Project } from "../lib/types";
+
+function renderReport(project: Project): string {
+  // Only the "audit" edition renders section 07 (the assurance case), which is where the
+  // claim rows live.
+  const studio = { ...reportStudioState(project), audience: "audit" as const };
+  return renderToStaticMarkup(
+    <ReportDocument
+      project={project}
+      method="max"
+      studio={studio}
+      readiness={reportReadiness(project)}
+      claims={reportClaims(project)}
+      risks={priorityRisks(project)}
+      narrative="Deterministic narrative for the test."
+      selectedClaimId=""
+      onSelectClaim={() => {}}
+    />,
+  );
+}
+
+function occurrences(haystack: string, needle: string): number {
+  return haystack.split(needle).length - 1;
+}
+
+/** One asset carrying one high-risk attack path, plus the three claim link states. */
+function projectWithClaimLinkStates(): Project {
+  const project = makeProject({
+    items: [makeItem({
+      assets: [makeAsset({
+        name: "Central Gateway",
+        damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+        threatScenarios: [makeThreat({
+          title: "Firmware tampering",
+          attackPaths: [makeAttackPath({ feasibility: FEAS(5) })],
+          mitigations: ["Secure boot with rollback protection"],
+        })],
+      })],
+    })],
+  });
+  const threatId = project.items[0].assets[0].threatScenarios[0].id;
+  const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: [threatId] });
+  project.assurance = {
+    goals: [goal],
+    claims: [
+      newClaim({ statement: "Linked claim", goalId: goal.id, rationale: "Bench tested." }),
+      // The goal this one points at is not in `goals` — exactly the state left behind when
+      // an engineer deletes a cybersecurity goal that claims still reference.
+      newClaim({ statement: "Orphaned claim", goalId: "goal_deleted_by_an_engineer", rationale: "Bench tested." }),
+      newClaim({ statement: "Unlinked claim", rationale: "Bench tested." }),
+    ],
+  };
+  return project;
+}
+
+describe("ReportDocument — cybersecurity claim goal links", () => {
+  it("names the goal a claim supports when the link resolves", () => {
+    expect(renderReport(projectWithClaimLinkStates()))
+      .toContain("Supports: The gateway shall reject unsigned firmware.");
+  });
+
+  it("reports a claim with no goalId as never linked", () => {
+    const html = renderReport(projectWithClaimLinkStates());
+    expect(occurrences(html, "No linked goal")).toBe(1);
+  });
+
+  it("reports a claim whose goal was deleted as a severed link, not as never linked", () => {
+    const html = renderReport(projectWithClaimLinkStates());
+    // The orphan must produce its own label...
+    expect(html).toContain("the linked cybersecurity goal has been deleted");
+    // ...and must NOT be absorbed into the "never linked" wording, which is the defect:
+    // three claims, exactly one of which never had a goal.
+    expect(occurrences(html, "No linked goal")).toBe(1);
+  });
+
+  it("gives the severed claim a different label from the unlinked one", () => {
+    // The rendering-level statement of the invariant: the two states must be
+    // distinguishable on the sheet. Both claims carry identical text apart from the
+    // goal link, so any label that treats them the same collapses these two rows.
+    const html = renderReport(projectWithClaimLinkStates());
+    const orphanRow = html.slice(html.indexOf("Orphaned claim"), html.indexOf("Unlinked claim"));
+    const unlinkedRow = html.slice(html.indexOf("Unlinked claim"));
+    const label = (row: string) => row.slice(row.indexOf("<small"), row.indexOf("</small>"));
+    expect(label(orphanRow)).not.toBe(label(unlinkedRow));
+    expect(label(orphanRow)).toContain("deleted");
+    expect(label(unlinkedRow)).toContain("No linked goal");
+  });
+
+  it("still renders every claim row when no goal is deleted", () => {
+    // Guards the tests above from passing because the claim list failed to render at all.
+    const html = renderReport(projectWithClaimLinkStates());
+    for (const statement of ["Linked claim", "Orphaned claim", "Unlinked claim"]) {
+      expect(occurrences(html, statement)).toBeGreaterThan(0);
+    }
+  });
+});

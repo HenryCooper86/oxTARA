@@ -589,8 +589,15 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
     push("| Claim | Status | Supports goal | Rationale |");
     push("|---|---|---|---|");
     for (const claim of claims) {
-      const goal = goals.find((g) => g.id === claim.goalId);
-      push(`| ${esc(claim.statement || "Untitled claim")} | ${claim.status} | ${goal ? esc(goal.statement || "Untitled goal") : "—"} | ${esc(claim.rationale || "—")} |`);
+      // Three-way, not two-way: a claim still carrying a `goalId` that no longer resolves
+      // has a severed trace, which must not print as "—" (never linked). No readiness
+      // check catches a severed link, so this cell is the only signal an auditor reading
+      // the exported report gets. Same distinction as ClaimsPanel and ReportDocument.
+      const goal = claim.goalId ? goals.find((g) => g.id === claim.goalId) : undefined;
+      const supports = goal
+        ? esc(goal.statement || "Untitled goal")
+        : claim.goalId ? "⚠ Missing goal (deleted)" : "—";
+      push(`| ${esc(claim.statement || "Untitled claim")} | ${claim.status} | ${supports} | ${esc(claim.rationale || "—")} |`);
     }
   }
   push();

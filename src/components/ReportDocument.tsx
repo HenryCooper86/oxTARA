@@ -343,12 +343,24 @@ export function ReportDocument({
           <div className="report-assurance-subhead"><h3>Cybersecurity claims · clause 9.5</h3></div>
           <div className="report-claim-list">
             {assurance.claims.length ? assurance.claims.map((claim) => {
-              const goal = assurance.goals.find((g) => g.id === claim.goalId);
+              // Three-way, not two-way. A claim whose goal was deleted still *has* a
+              // goalId; collapsing that into "No linked goal" prints a severed trace as
+              // one that was never made — in the artifact an OEM signs off on. No
+              // readiness check catches a severed link, so this label is the only signal.
+              // Same distinction as ClaimsPanel's own list row.
+              const goal = claim.goalId ? assurance.goals.find((g) => g.id === claim.goalId) : undefined;
+              const severed = !goal && !!claim.goalId;
               return (
                 <div className="report-claim-row" key={claim.id}>
                   <div>
                     <b>{claim.statement.trim() || "Untitled claim"}</b>
-                    <small>{goal ? `Supports: ${goal.statement.trim() || "Untitled goal"}` : "No linked goal"}</small>
+                    <small className={severed ? "is-severed" : undefined}>
+                      {goal
+                        ? `Supports: ${goal.statement.trim() || "Untitled goal"}`
+                        : severed
+                          ? "Supported goal is missing — the linked cybersecurity goal has been deleted"
+                          : "No linked goal"}
+                    </small>
                   </div>
                   <span className={`report-claim-status ${claim.status}`}>{claim.status}</span>
                 </div>

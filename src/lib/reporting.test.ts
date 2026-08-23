@@ -401,6 +401,51 @@ describe("generateReport — cybersecurity assurance case and CAL table", () => 
   });
 });
 
+describe("generateReport — a cybersecurity claim whose goal was deleted", () => {
+  /** The three link states a claim can be in: resolved, severed, never linked. */
+  function projectWithClaimLinkStates(): Project {
+    const project = completeProject();
+    const threatId = project.items[0].assets[0].threatScenarios[0].id;
+    const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: [threatId] });
+    project.assurance = {
+      goals: [goal],
+      claims: [
+        newClaim({ statement: "Linked claim", goalId: goal.id, rationale: "Bench tested." }),
+        // Points at a goal that is not in `goals` — the state an engineer leaves behind
+        // by deleting a cybersecurity goal that claims still reference.
+        newClaim({ statement: "Orphaned claim", goalId: "goal_deleted_by_an_engineer", rationale: "Bench tested." }),
+        newClaim({ statement: "Unlinked claim", rationale: "Bench tested." }),
+      ],
+    };
+    return project;
+  }
+
+  /** The "Supports goal" cell of one claim row in the exported markdown table. */
+  function supportsCell(md: string, statement: string): string {
+    const section = md.slice(md.indexOf("### Cybersecurity claims"), md.indexOf("### Risk treatment decisions"));
+    const row = section.split("\n").find((line) => line.startsWith(`| ${statement} |`));
+    expect(row, `no markdown row for claim "${statement}"`).toBeTruthy();
+    // | claim | status | supports goal | rationale |
+    return row!.split("|").map((cell) => cell.trim())[3];
+  }
+
+  it("names the goal when the link resolves", () => {
+    const md = generateReport(projectWithClaimLinkStates(), "max");
+    expect(supportsCell(md, "Linked claim")).toBe("The gateway shall reject unsigned firmware.");
+  });
+
+  it("prints an em dash only for a claim that never had a goal", () => {
+    const md = generateReport(projectWithClaimLinkStates(), "max");
+    expect(supportsCell(md, "Unlinked claim")).toBe("—");
+  });
+
+  it("flags a severed link instead of printing it as never linked", () => {
+    const md = generateReport(projectWithClaimLinkStates(), "max");
+    expect(supportsCell(md, "Orphaned claim")).toContain("Missing goal (deleted)");
+    expect(supportsCell(md, "Orphaned claim")).not.toBe(supportsCell(md, "Unlinked claim"));
+  });
+});
+
 describe("pre-Phase-3 project fixture — Task 9 exports stay additive", () => {
   it("treatmentDecisionRows does not throw and reports every row as undecided", () => {
     const fixture = loadPrePhase3Fixture();
