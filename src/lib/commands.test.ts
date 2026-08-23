@@ -77,6 +77,13 @@ function stubApp(overrides: Partial<AppContext> = {}): AppContext {
     overlay: null,
     openOverlay: () => {},
     closeOverlay: () => {},
+    // Not exercised by any command below (nothing in commands.ts reads or
+    // writes it -- Task 11's pendingSelection is set by OverlayHost's
+    // GlobalSearch result handler, outside this file's scope) -- present
+    // only so this stub keeps satisfying AppContext's full shape.
+    pendingSelection: null,
+    setPendingSelection: (hit) => { app.pendingSelection = hit; },
+    consumePendingSelection: () => { const hit = app.pendingSelection; app.pendingSelection = null; return hit; },
   };
   return Object.assign(app, overrides);
 }

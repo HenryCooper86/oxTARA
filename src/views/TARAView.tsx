@@ -25,11 +25,27 @@ export function TARAView() {
   const summary = useMemo(() => (project ? summarizeProject(project) : null), [project]);
   const readiness = useMemo(() => (project ? projectReadiness(project) : null), [project]);
 
+  // Resets selection to the first item on mount/project-switch, the same as
+  // before Task 11 -- now also the one place a search result's pending
+  // selection is read: a search hit that lands here (kind "item" or
+  // "asset"; damage/threat/attack-path/mitigation are Task 12's tier) always
+  // carries `itemId`, and `assetId` too for an asset hit, so folding the
+  // read in here means one pending value drives both selectedItemId and
+  // selectedAssetId with no risk of a second, separately-declared effect
+  // racing this one for which write lands last in the same commit -- see
+  // this task's brief on why TARAView is the one view where that would be
+  // awkward. `app` is deliberately not a dependency: it's a fresh object
+  // every AppProvider render (see store.tsx), and consumePendingSelection
+  // reads a ref internally, so a closure over an older `app` still reads
+  // the live value -- adding it here would just make this effect refire on
+  // every keystroke elsewhere in the app.
   useEffect(() => {
+    const pending = app.consumePendingSelection();
     const firstItem = project?.items[0];
-    setSelectedItemId(firstItem?.id ?? null);
-    setSelectedAssetId(null);
+    setSelectedItemId(pending?.itemId ?? firstItem?.id ?? null);
+    setSelectedAssetId(pending?.assetId ?? null);
     setSelectedThreatId(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project?.id, project?.items[0]?.id]);
 
   if (!project) {

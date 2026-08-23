@@ -6,6 +6,9 @@ import { newProject, projectMeta } from "./engine";
 import { createHistory, type History } from "./history";
 import { DEFAULT_AI_SETTINGS, normalizeAiSettings } from "./providers";
 import { applyAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference, type ThemePreference } from "./theme";
+// Type-only -- search.ts imports `View` from here the same way, so neither
+// side of this pair pulls the other in at runtime (see pendingSelection below).
+import type { SearchHit } from "./search";
 
 export type View = "dashboard" | "tara" | "architecture" | "safety" | "assurance" | "library" | "reports" | "settings";
 
@@ -94,6 +97,17 @@ interface AppCtx {
   overlay: OverlayId | null;
   openOverlay: (id: OverlayId) => void;
   closeOverlay: () => void;
+  // Set by OverlayHost when a global-search result is chosen, alongside the
+  // `setView(hit.view)` call that navigates to it -- see
+  // createPendingSelectionMutators below for why this carries the whole
+  // SearchHit rather than a trimmed `{kind, id}`, and TARAView.tsx/
+  // Architecture.tsx/FunctionalSafety.tsx/GoalsPanel.tsx/ClaimsPanel.tsx for
+  // how each Tier-1 view reads it back out via consumePendingSelection in a
+  // mount effect (never in the render body -- see consumePendingSelection's
+  // own doc for why).
+  pendingSelection: SearchHit | null;
+  setPendingSelection: (hit: SearchHit | null) => void;
+  consumePendingSelection: () => SearchHit | null;
 }
 
 const Ctx = createContext<AppCtx | null>(null);
@@ -400,6 +414,65 @@ export function createOverlayMutators(ports: OverlayMutationPorts) {
   return { openOverlay, closeOverlay };
 }
 
+/**
+ * Ports for pendingSelection's read-and-clear pair, factored out the same
+ * way `createOverlayMutators` above is: directly unit-testable with no DOM.
+ * The ref is required, not optional the way `currentRef` mirroring is
+ * argued *against* above: `setPendingSelection`/`consumePendingSelection`
+ * are memoized once (`useMemo(..., [])`, see AppProvider), so a Tier-1
+ * view's mount effect can hold a stale closure over `app` (its own
+ * dependency array deliberately excludes `app` -- see TARAView.tsx) and
+ * still call the *current* function; that function must therefore read the
+ * live value off a ref kept in sync every render, not off a `pendingSelection`
+ * variable captured once at the render the memoized functions were built
+ * from. Same shape as `overlayRef`, different reason: overlay mirrors so
+ * `openOverlay` can check "is one already open" *before* writing; here it's
+ * so a caller several renders removed from this one still reads and clears
+ * the actual latest value instead of a snapshot frozen at first mount.
+ */
+export interface PendingSelectionPorts {
+  pendingRef: { current: SearchHit | null };
+  setPending: (next: SearchHit | null) => void;
+}
+
+/**
+ * pendingSelection carries the *whole* `SearchHit` a search result was
+ * chosen from, not a trimmed `{kind, id}` -- see `SearchHit`'s own doc
+ * (search.ts) for why `collectSearchHits` keeps ancestor ids (`itemId`,
+ * `assetId`, `threatId`) on the hit at all: they were already in scope at
+ * push time, and discarding them here would just push the re-traversal
+ * that prerequisite avoided back onto every Tier-1 view instead. Each view
+ * reads only what it needs -- `kind`+`id` for Architecture's element/flow
+ * selection, `id` alone for FunctionalSafety's hazardous event and
+ * GoalsPanel's/ClaimsPanel's goal/claim, `itemId`+`assetId` together for
+ * TARAView's item+asset pair -- but which fields matter is a per-view
+ * decision, not something the store should pre-narrow.
+ *
+ * Read-and-clear, not a plain read: `consumePendingSelection` clears the
+ * pending value on *every* call, including one with nothing to consume, so
+ * a Tier-1 view's mount effect can call it unconditionally with no separate
+ * "have I already handled this" flag of its own -- and a second call (a
+ * future effect added alongside the first, StrictMode's dev-only
+ * double-invoke of an effect body, ...) reliably gets `null` back rather
+ * than replaying the same selection a second time. See store.test.ts,
+ * including the case that pins the second call specifically.
+ */
+export function createPendingSelectionMutators(ports: PendingSelectionPorts) {
+  function setPendingSelection(hit: SearchHit | null): void {
+    ports.pendingRef.current = hit;
+    ports.setPending(hit);
+  }
+
+  function consumePendingSelection(): SearchHit | null {
+    const hit = ports.pendingRef.current;
+    ports.pendingRef.current = null;
+    ports.setPending(null);
+    return hit;
+  }
+
+  return { setPendingSelection, consumePendingSelection };
+}
+
 // ---- web fallback (plain browser dev): store projects in localStorage ----
 function webStore() {
   return {
@@ -472,6 +545,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         openerRef,
         getActiveElement: () => (document.activeElement instanceof HTMLElement ? document.activeElement : null),
         setOverlay: setOverlayState,
+      }),
+    [],
+  );
+  // Set by OverlayHost alongside setView(hit.view) when a search result is
+  // chosen; consumed by whichever Tier-1 view mounts as a result -- see
+  // pendingSelection's own doc on AppCtx and createPendingSelectionMutators
+  // above. Mirrored on every render the same way `overlayRef` is just above,
+  // for the same reason: setPendingSelection/consumePendingSelection are
+  // memoized once below, so they need the ref (not this state variable) to
+  // read the live value from a caller several renders removed.
+  const [pendingSelection, setPendingSelectionState] = useState<SearchHit | null>(null);
+  const pendingSelectionRef = useRef<SearchHit | null>(null);
+  pendingSelectionRef.current = pendingSelection;
+  const { setPendingSelection, consumePendingSelection } = useMemo(
+    () =>
+      createPendingSelectionMutators({
+        pendingRef: pendingSelectionRef,
+        setPending: setPendingSelectionState,
       }),
     [],
   );
@@ -758,6 +849,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     toasts, toast,
     assistantOpen, setAssistantOpen,
     overlay, openOverlay, closeOverlay,
+    pendingSelection, setPendingSelection, consumePendingSelection,
   };
 
   return <Ctx.Provider value={ctx}>{children}</Ctx.Provider>;

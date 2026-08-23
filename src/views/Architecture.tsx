@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ArchitectureCanvas, type ArchitectureSelection } from "../components/ArchitectureCanvas";
 import { useApp } from "../lib/store";
 import { getArchitecture, newAttackPath, newThreat, uid } from "../lib/engine";
@@ -284,6 +284,24 @@ export function Architecture() {
   const [targetAssetId, setTargetAssetId] = useState("");
   const [threatSearch, setThreatSearch] = useState("");
   const [strideFilter, setStrideFilter] = useState<"all" | StrideCat>("all");
+
+  // A search hit of kind "element" or "flow" maps 1:1 onto
+  // ArchitectureSelection's own discriminant, so its `kind`/`id` carry
+  // straight across; switching to design mode is what makes the inspector
+  // (which only renders there, see the mode==="design" branch below)
+  // visible for it. `[]`: this view fully unmounts/remounts on `app.view`
+  // switch (App.tsx's `app.view === "x" && <View />` chain), so a mount-only
+  // effect is exactly "runs once when this workspace is navigated to" --
+  // not `[app]`, which would refire on every store change (`app` is a fresh
+  // object every AppProvider render, see store.tsx).
+  useEffect(() => {
+    const pending = app.consumePendingSelection();
+    if (pending?.kind === "element" || pending?.kind === "flow") {
+      setSelection({ kind: pending.kind, id: pending.id });
+      setMode("design");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const architecture: ArchitectureModel = useMemo(() => project ? getArchitecture(project) : { elements: [], flows: [] }, [project]);
   const generated = useMemo(() => generateThreatsFromArchitecture(architecture), [architecture]);

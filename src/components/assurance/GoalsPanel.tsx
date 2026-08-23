@@ -77,6 +77,24 @@ export function GoalsPanel({ project }: { project: Project }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.goals.map((g) => g.id).join(","), selectedGoalId]);
 
+  // This panel only mounts when Assurance.tsx's `tab` is "goals" -- which,
+  // on this component's first render, Assurance's own lazy `useState`
+  // initializer already arranged to be true whenever the pending hit is
+  // kind "goal" (a plain read of app.pendingSelection there, not a consuming
+  // one -- see Assurance.tsx). So consuming here always gets the right hit
+  // when there is one for this panel: nothing else calls
+  // consumePendingSelection before this effect can. Declared after the
+  // reconcile effect above so its setSelectedGoalId call -- if any -- is the
+  // one that wins the same-commit race described on that effect's
+  // FunctionalSafety.tsx counterpart. `[]`: GoalsPanel mounts fresh each
+  // time `tab` becomes "goals" (a conditional `&&`, same unmount/remount
+  // shape as a top-level view), so a mount-only effect is correct here too.
+  useEffect(() => {
+    const pending = app.consumePendingSelection();
+    if (pending?.kind === "goal") setSelectedGoalId(pending.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const mutateAssurance = (mutate: (s: AssuranceState) => void, label: string) => {
     app.mutateProject((p) => {
       p.assurance = assuranceState(p);

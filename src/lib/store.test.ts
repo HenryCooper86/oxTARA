@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   createOverlayMutators,
+  createPendingSelectionMutators,
   createProjectMutators,
   mergeAppearance,
   mutateProjectVia,
@@ -8,12 +9,14 @@ import {
   type Focusable,
   type OverlayId,
   type OverlayMutationPorts,
+  type PendingSelectionPorts,
   type ProjectMutationPorts,
   type SaveState,
 } from "./store";
 import { DEFAULT_AI_SETTINGS } from "./providers";
 import { createHistory } from "./history";
 import type { Project } from "./types";
+import type { SearchHit } from "./search";
 // The literal text of store.tsx, for the source-level applyCurrent guard
 // below -- Vite's `?raw` suffix imports a module's file content as a
 // plain string (typed via vite/client, referenced from src/vite-env.d.ts;
@@ -720,5 +723,90 @@ describe("createOverlayMutators", () => {
 
     expect(overlayRef.current).toBeNull();
     expect(setOverlay).not.toHaveBeenCalled();
+  });
+});
+
+// createPendingSelectionMutators is setPendingSelection/consumePendingSelection's
+// real logic, extracted the same way createOverlayMutators is above (Task 11:
+// selecting a global-search result must land on the record itself, not just
+// its workspace -- spec §4.3; see store.tsx's pendingSelection doc for the
+// full design and why it carries the whole SearchHit). What's tested here is
+// the store field's read-and-clear semantics in isolation -- everything a
+// pure function under vitest's "node" environment (no DOM) can reach. Each
+// Tier-1 view's own consuming *effect* (TARAView.tsx, Architecture.tsx,
+// FunctionalSafety.tsx, GoalsPanel.tsx, ClaimsPanel.tsx) is not reachable
+// from here at all -- there is no DOM to mount a component against, so
+// nothing in this file exercises those effects; the visual capture is what
+// stands in for that (see this task's report).
+//
+// `pendingSelectionHarness()` mirrors `overlayHarness()` above: `setPending`
+// mirrors `pendingRef.current` synchronously the way a committed React
+// render would, so assertions can read `pendingRef.current` directly
+// without simulating React's own render timing.
+function pendingSelectionHarness() {
+  const pendingRef: { current: SearchHit | null } = { current: null };
+  const setPending = vi.fn((next: SearchHit | null) => { pendingRef.current = next; });
+  const mutators = createPendingSelectionMutators({ pendingRef, setPending });
+  return { mutators, pendingRef, setPending };
+}
+
+function hit(overrides: Partial<SearchHit> = {}): SearchHit {
+  return { kind: "item", id: "item-1", label: "Steering ECU", context: "No description", view: "tara", ...overrides };
+}
+
+describe("createPendingSelectionMutators", () => {
+  it("setPendingSelection stores the exact hit and notifies the setter", () => {
+    const { mutators, pendingRef, setPending } = pendingSelectionHarness();
+    const theHit = hit({ kind: "element", id: "elm-9", view: "architecture" });
+
+    mutators.setPendingSelection(theHit);
+
+    expect(pendingRef.current).toBe(theHit);
+    expect(setPending).toHaveBeenCalledWith(theHit);
+  });
+
+  it("consumePendingSelection returns the pending hit and clears it", () => {
+    const { mutators, pendingRef } = pendingSelectionHarness();
+    const theHit = hit({ assetId: "ast-1" });
+    mutators.setPendingSelection(theHit);
+
+    const consumed = mutators.consumePendingSelection();
+
+    expect(consumed).toBe(theHit);
+    expect(pendingRef.current).toBeNull();
+  });
+
+  // The property the whole design rests on: a Tier-1 view's mount effect
+  // calls consumePendingSelection unconditionally, with no separate "did I
+  // already handle this" flag of its own (see e.g. TARAView.tsx's or
+  // Architecture.tsx's consuming effect) -- so a second call, from
+  // anywhere, for any reason, must not replay the same selection a second
+  // time.
+  it("a second consumePendingSelection call returns null, not the same hit again", () => {
+    const { mutators } = pendingSelectionHarness();
+    mutators.setPendingSelection(hit());
+
+    const first = mutators.consumePendingSelection();
+    const second = mutators.consumePendingSelection();
+
+    expect(first).not.toBeNull();
+    expect(second).toBeNull();
+  });
+
+  it("consumePendingSelection returns null when nothing is pending, and still notifies null", () => {
+    const { mutators, setPending } = pendingSelectionHarness();
+
+    expect(mutators.consumePendingSelection()).toBeNull();
+    expect(setPending).toHaveBeenCalledWith(null);
+  });
+
+  it("setPendingSelection(null) clears a previously pending hit", () => {
+    const { mutators, pendingRef } = pendingSelectionHarness();
+    mutators.setPendingSelection(hit());
+
+    mutators.setPendingSelection(null);
+
+    expect(pendingRef.current).toBeNull();
+    expect(mutators.consumePendingSelection()).toBeNull();
   });
 });

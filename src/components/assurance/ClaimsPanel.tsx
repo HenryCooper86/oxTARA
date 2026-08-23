@@ -42,6 +42,16 @@ export function ClaimsPanel({ project }: { project: Project }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.claims.map((c) => c.id).join(","), selectedClaimId]);
 
+  // Mirrors GoalsPanel.tsx's pending-selection effect exactly, for "claim"
+  // instead of "goal" -- see its comment for the full reasoning (why reading
+  // here is safe without racing Assurance.tsx's tab choice, why this runs
+  // after the reconcile effect above, and why `[]`).
+  useEffect(() => {
+    const pending = app.consumePendingSelection();
+    if (pending?.kind === "claim") setSelectedClaimId(pending.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const mutateAssurance = (mutate: (s: AssuranceState) => void, label: string) => {
     app.mutateProject((p) => {
       p.assurance = assuranceState(p);

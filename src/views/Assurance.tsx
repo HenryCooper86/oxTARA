@@ -22,7 +22,18 @@ type AssuranceTab = "goals" | "claims" | "treatment";
 export function Assurance() {
   const app = useApp();
   const project = app.current;
-  const [tab, setTab] = useState<AssuranceTab>("goals");
+  // A pending search hit routes here for kind "goal" or "claim"; land on the
+  // tab that shows it so the right panel (GoalsPanel/ClaimsPanel below)
+  // mounts on this component's very first render, not a second one. This is
+  // a plain read of `app.pendingSelection` (the field), not a consuming
+  // `app.consumePendingSelection()` call -- the lazy initializer runs during
+  // render, and Task 11's read-and-clear must happen in an effect, never the
+  // render body (a render-path write loops against the 700ms autosave
+  // debounce). The panel that actually mounts as a result -- GoalsPanel or
+  // ClaimsPanel, whichever `tab` now selects -- is the one that calls
+  // consumePendingSelection itself, in its own mount effect, to read its
+  // record-level id and clear the pending value; see those files.
+  const [tab, setTab] = useState<AssuranceTab>(() => (app.pendingSelection?.kind === "claim" ? "claims" : "goals"));
 
   const state = project ? assuranceState(project) : null;
   const readiness = project ? assuranceReadiness(project) : null;

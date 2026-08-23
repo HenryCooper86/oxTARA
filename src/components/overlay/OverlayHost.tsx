@@ -73,7 +73,19 @@ export function OverlayHost() {
           // back to OverlayPlaceholder's generic shape, with search-specific
           // copy instead of its own default "Coming soon." hint.
           app.current
-            ? <GlobalSearch project={app.current} onSelect={(hit: SearchHit) => app.setView(hit.view)} onClose={closeOverlay} />
+            ? (
+              <GlobalSearch
+                project={app.current}
+                // setPendingSelection before setView: both are state updates in
+                // this one handler, so React batches them into a single render --
+                // the target view mounts (App.tsx's `app.view === "x" && <View />`
+                // chain unmounts the old one first) with pendingSelection already
+                // set, and its own mount effect consumes it. See store.tsx's
+                // pendingSelection doc and each Tier-1 view's consuming effect.
+                onSelect={(hit: SearchHit) => { app.setPendingSelection(hit); app.setView(hit.view); }}
+                onClose={closeOverlay}
+              />
+            )
             : <OverlayPlaceholder title={OVERLAY_TITLES.search} hint="Open a project to search it." />
         )}
         {overlay === "shortcuts" && <ShortcutSheet platform={platform} />}

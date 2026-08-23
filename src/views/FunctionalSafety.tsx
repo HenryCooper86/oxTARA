@@ -89,6 +89,30 @@ export function FunctionalSafety() {
 
   useEffect(() => { setDamageLinkDraft(""); }, [selectedEventId]);
 
+  // A search hit of kind "hazardousEvent" lands here with `id` the event's
+  // own id; jump to the tab that shows it and select it the same way
+  // clicking its title in the interface tab already does (line ~489's
+  // `setSelectedEventId(event.id); setTab("hara");` pair). Declared after
+  // the reconcile effect above on purpose: both run in the same
+  // mount-commit's effect flush and both may call setSelectedEventId with a
+  // stale `selectedEventId === null` closure, so whichever call happens
+  // last wins for that first render -- this one runs last, so a valid
+  // pending id survives. The reconcile effect's own re-run once selectedEventId
+  // updates then finds a real match (`events.some(...)` true) and does
+  // nothing further, which is what "only fires when the id is missing"
+  // above means in practice. `[]`: a mount-only effect, matching this view
+  // fully unmounting/remounting on `app.view` switch (see App.tsx) -- not
+  // `[app]`, which would refire on every store change since `app` is a
+  // fresh object every AppProvider render (store.tsx).
+  useEffect(() => {
+    const pending = app.consumePendingSelection();
+    if (pending?.kind === "hazardousEvent") {
+      setSelectedEventId(pending.id);
+      setTab("hara");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   if (!project || !state || !readiness || !summary) {
     return <EmptyState icon={<IconShield size={24} />} title="No project open" hint="Open a project before starting a functional-safety analysis." />;
   }
