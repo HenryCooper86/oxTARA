@@ -4,7 +4,7 @@ import {
   reportReadiness, reportStudioState, treatmentDecisionRows,
 } from "./reporting";
 import { generateReport } from "./engine";
-import { newClaim, newGoal } from "./assurance";
+import { assuranceState, newClaim, newGoal } from "./assurance";
 import { CAL_TABLE } from "./treatment";
 import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
@@ -70,6 +70,40 @@ describe("reportFingerprint", () => {
     const before = reportFingerprint(project, "max");
     project.updatedAt = new Date(Date.now() + 60_000).toISOString();
     expect(reportFingerprint(project, "max")).toBe(before);
+  });
+
+  // The assurance case gates publication, so a report approved while it passed must not keep
+  // reading as "approved, baseline current" once the case is edited out from under it.
+  it("changes when the assurance case changes", () => {
+    const project = completeProject();
+    project.assurance = assuranceState(project);
+    project.assurance.goals.push(newGoal({ statement: "The gateway shall reject unsigned firmware." }));
+    const before = reportFingerprint(project, "max");
+    project.assurance.goals[0].statement = "Rewritten goal statement.";
+    expect(reportFingerprint(project, "max")).not.toBe(before);
+  });
+
+  it("detects the whole assurance case being removed", () => {
+    const project = completeProject();
+    project.assurance = assuranceState(project);
+    project.assurance.claims.push(newClaim({ statement: "Reviewed.", rationale: "CR-2026-014." }));
+    const before = reportFingerprint(project, "max");
+    project.assurance = undefined;
+    expect(reportFingerprint(project, "max")).not.toBe(before);
+  });
+
+  // Migration safety, pinned to a golden value. A project written before the assurance case
+  // existed must keep the exact fingerprint it had, or Phase 3 silently demotes every report
+  // approved before it — `reportStudioState.baselineFingerprint` is compared against this.
+  // A literal is the only assertion that catches that: comparing two live calls passes whether
+  // the assurance key is included conditionally or unconditionally, since `canonicalJson`
+  // renders an absent field and an `undefined` one identically.
+  // If this value changes, the hashed payload changed for legacy projects. That is a migration
+  // event on already-signed reports, not a test to update casually.
+  it("is unchanged for a project written before the assurance case existed", () => {
+    const legacy = JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
+    expect(legacy.assurance).toBeUndefined();
+    expect(reportFingerprint(legacy, "max")).toBe("fp1-9d4f83727b483f10");
   });
 });
 

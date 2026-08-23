@@ -146,6 +146,12 @@ export function reportFingerprint(project: Project, method: FeasibilityMethod): 
       items: project.items,
       architecture: project.architecture,
       functionalSafety: project.functionalSafety,
+      // The assurance case gates publication (see the `assurance-case` check), so a change to it
+      // must demote an approved report the same way a change to the analysis does. Included only
+      // when present: `canonicalJson` renders `undefined` as a literal token rather than omitting
+      // the key, so adding this unconditionally would change the fingerprint of every project
+      // that predates the assurance case and demote reports approved before it existed.
+      ...(project.assurance ? { assurance: project.assurance } : {}),
       aiEvidence: (project.aiEvidence ?? []).map((record) => ({
         id: record.id,
         outputFingerprint: record.outputFingerprint,
