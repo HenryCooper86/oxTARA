@@ -18,6 +18,21 @@
 // fixing each caller's copy separately and leaving them free to diverge
 // again the next time one of them changes.
 //
+// A second review round found three more event-handler bodies that were
+// still bare closures rather than named, exported, directly-testable
+// functions -- `queryChanged`, `listboxKeyEffect` and `hoverActivate`
+// below. Each is a callback invoked with plain values and injectable
+// callback arguments (never a DOM/event object with no return value to
+// assert, which is the genuinely-unpinnable class `preventDefault`/
+// `scrollIntoView` fall into -- there is nothing about "call this callback
+// with this value" that requires a DOM to observe), which is exactly the
+// same shape `selectItem`, `nextActiveId` and `resolveActiveId` already
+// used below. Each closure that wraps one of these three now does nothing
+// but call it -- the residual risk (that the JSX handler really references
+// the extracted function, not a call-site wiring bug) is the same residual
+// already accepted for `selectItem`/`resolveActiveId`, not a new kind of
+// gap.
+//
 // Every piece here is generic in `T` (the option's own item type) via two
 // caller-supplied functions: `idOf` (derives a stable, unique DOM id from
 // the item -- CommandPalette derives it from `command.id`, GlobalSearch
@@ -128,6 +143,68 @@ export function selectItem<T>(
   onClose();
 }
 
+/** The input's `onChange` body: forward the new value, and reset
+ *  `rawActiveId` to null so `resolveActiveId` falls back to the top result
+ *  -- the way every mainstream palette/search box behaves, and without
+ *  which an option the user arrowed down to before typing more stays
+ *  "active" even after it re-ranks far from the top (or scrolls out of
+ *  view), so Enter could select something well below what's on screen.
+ *  Extracted so the reset itself is directly testable: mutation testing
+ *  found that dropping the `setRawActiveId(null)` call passed the whole
+ *  suite unnoticed when it lived only as an inline `onChange` body, since
+ *  nothing called it with a real DOM change event to observe the effect
+ *  of. */
+export function queryChanged(
+  value: string,
+  onQueryChange: (query: string) => void,
+  setRawActiveId: (id: string | null) => void,
+): void {
+  onQueryChange(value);
+  setRawActiveId(null);
+}
+
+/** What a keydown on the input should do, as plain data rather than a
+ *  side effect -- `onKeyDown` below does nothing but pattern-match this
+ *  result and act on it. Enter always resolves to a `"select"` effect
+ *  (never `"none"`), with `item` null when nothing is active, so the
+ *  caller still knows to call `event.preventDefault()` even when there's
+ *  nothing to select -- matching the original inline handler, which
+ *  called `preventDefault()` unconditionally on Enter regardless of
+ *  whether an item was active. Extracted so "Enter selects the active
+ *  item" is a fact about this function's return value, not about whether
+ *  a JSX closure happens to call `select`: mutation testing found that
+ *  replacing the inline `if (active) select(active)` with a no-op passed
+ *  the whole suite unnoticed, since nothing exercised the decision itself
+ *  independently of the closure that acted on it. */
+export type ListboxKeyEffect<T> =
+  | { type: "move"; delta: 1 | -1 }
+  | { type: "select"; item: T | null }
+  | { type: "none" };
+
+export function listboxKeyEffect<T>(
+  key: string,
+  navigable: T[],
+  activeId: string | null,
+  idOf: (item: T) => string,
+): ListboxKeyEffect<T> {
+  if (key === "ArrowDown") return { type: "move", delta: 1 };
+  if (key === "ArrowUp") return { type: "move", delta: -1 };
+  if (key === "Enter") return { type: "select", item: activeItem(navigable, activeId, idOf) ?? null };
+  return { type: "none" };
+}
+
+/** An option's `onMouseEnter` body: activate it, unless it's disabled --
+ *  hovering a disabled option must never move `aria-activedescendant`
+ *  (and therefore what Enter would select) onto it. Extracted for the same
+ *  reason as `queryChanged`: mutation testing found that deleting this
+ *  guard passed the whole suite unnoticed when it lived only inside the
+ *  `onMouseEnter` closure, and it's now a single, shared hole affecting
+ *  both overlays rather than one caller's own copy. */
+export function hoverActivate(id: string, disabled: boolean, setRawActiveId: (id: string | null) => void): void {
+  if (disabled) return;
+  setRawActiveId(id);
+}
+
 export interface OverlayListboxProps<T> {
   /** Already ranked (and, for GlobalSearch, tiered) by the caller -- this
    *  component only groups and navigates, it never ranks. */
@@ -200,17 +277,11 @@ export function OverlayListbox<T>({
     // Esc is handled by OverlayHost's single document-level listener --
     // deliberately not touched here, and this handler never stops it from
     // bubbling there.
-    if (event.key === "ArrowDown") {
-      event.preventDefault(); // must not also move the text caret
-      moveActive(1);
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      moveActive(-1);
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      const active = activeItem(navigable, activeId, idOf);
-      if (active) select(active);
-    }
+    const effect = listboxKeyEffect(event.key, navigable, activeId, idOf);
+    if (effect.type === "none") return;
+    event.preventDefault(); // ArrowDown/ArrowUp must not move the text caret; Enter must not submit anything
+    if (effect.type === "move") moveActive(effect.delta);
+    else if (effect.item) select(effect.item);
   };
 
   return (
@@ -227,16 +298,7 @@ export function OverlayListbox<T>({
           aria-activedescendant={activeId ?? undefined}
           placeholder={placeholder}
           value={query}
-          onChange={(event) => {
-            // Reset to the top result on every keystroke, the way every
-            // mainstream palette/search box does -- without this, an
-            // option the user arrowed down to before typing more stays
-            // "active" even after it re-ranks far from the top (or scrolls
-            // out of view), so Enter can select something well below
-            // what's on screen.
-            onQueryChange(event.target.value);
-            setRawActiveId(null);
-          }}
+          onChange={(event) => queryChanged(event.target.value, onQueryChange, setRawActiveId)}
           onKeyDown={onKeyDown}
           autoFocus
           autoComplete="off"
@@ -269,7 +331,7 @@ export function OverlayListbox<T>({
                   aria-disabled={disabled}
                   className={`${optionClassName(item)}${active ? " active" : ""}${disabled ? " disabled" : ""}`}
                   onClick={() => select(item)}
-                  onMouseEnter={() => { if (!disabled) setRawActiveId(id); }}
+                  onMouseEnter={() => hoverActivate(id, disabled, setRawActiveId)}
                 >
                   {renderOption(item)}
                 </div>

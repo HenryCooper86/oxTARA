@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { collectSearchHits, searchProject, SEARCH_KINDS, type SearchHit, type SearchKind } from "./search";
+import { collectSearchHits, rankSearchHits, searchProject, SEARCH_KINDS, type SearchHit, type SearchKind } from "./search";
 import {
   FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat,
 } from "./__fixtures__/project";
@@ -239,6 +239,29 @@ describe("searchProject", () => {
     expect(hits.map((hit) => hit.kind)).toEqual(["item", "hazardousEvent"]);
   });
 
+  // I5's defining property, not just its symptom: the two tests above
+  // pick fixtures where the label match also happens to score highest, so
+  // they can't tell "sorts strictly above" (tiered, correct) apart from
+  // "sorts first because it scores higher" (a single equal-weight pass
+  // over label+context -- the design the review explicitly ruled out).
+  // Replacing rankSearchHits's two-tier composition with the single pass
+  // `fuzzyRank(query, hits, h => `${h.label} ${h.context}`)` passes both
+  // of the tests above; it does not pass this one.
+  it("keeps a weak label match ahead of a much higher-scoring context-only match -- tiers beat raw score, not the other way around", () => {
+    // fuzzyScore("cat", "xcxaxtx") = 3: a scattered, unbonused subsequence
+    // match against the item's OWN label (tier 1). fuzzyScore("cat", "zzz
+    // cat is here") = 22: the same query against the second hit's
+    // label+context concatenation -- "cat" lands right after a word
+    // boundary and runs consecutive, but only because it's a CONTEXT match
+    // (the label "zzz" alone doesn't contain "cat" at all, so this hit is
+    // tier 2). A single equal-weight pass would rank the 22 above the 3;
+    // tiering must not.
+    const weakLabelMatch: SearchHit = { kind: "asset", id: "weak", label: "xcxaxtx", context: "nothing relevant", view: "tara" };
+    const strongContextMatch: SearchHit = { kind: "asset", id: "strong", label: "zzz", context: "cat is here", view: "tara" };
+    const ranked = rankSearchHits([strongContextMatch, weakLabelMatch], "cat");
+    expect(ranked.map((hit) => hit.id)).toEqual(["weak", "strong"]);
+  });
+
   it("drops a kind whose hits don't match the query in either label or context, not just fails to add the other one", () => {
     const project = makeProject({
       items: [makeItem({
@@ -291,6 +314,20 @@ describe("searchProject", () => {
 // wires real Project data through collectSearchHits/rankSearchHits
 // correctly, and that its two-span option content (label + context, unlike
 // the palette's single label span) actually renders.
+//
+// One thing deliberately NOT pinned here: that GlobalSearch actually ranks
+// its hits (calls `rankSearchHits`) rather than, say, passing
+// `collectSearchHits(project)` straight to `OverlayListbox` unranked.
+// `query` is `useState("")` with no prop seam into this component, so
+// every `renderSearch` call above renders with `query === ""` -- and
+// `rankSearchHits(hits, "")` equals `hits` unchanged (fuzzyRank's own
+// empty-query contract, composed twice -- see search.ts), so "ranked" and
+// "unranked" are indistinguishable at `query === ""`. This is a genuine
+// equivalent mutant under this suite, not an untested gap: no fixture
+// rendered through this file's `renderSearch` could ever tell the two
+// apart, and adding one would need a testing seam (a controlled-`query`
+// variant of `GlobalSearch`, or driving a real keystroke) this task's
+// no-new-dependencies, no-DOM-under-vitest constraints don't provide.
 describe("GlobalSearch", () => {
   function renderSearch(project: Project): string {
     return renderToStaticMarkup(createElement(GlobalSearch, { project, onSelect: () => {}, onClose: () => {} }));

@@ -29,13 +29,22 @@ const isDisabled = (command: Command) => command.enabled ? !command.enabled() : 
 
 export interface Group { name: string; commands: Command[] }
 
-/** The palette's full query -> visible-groups pipeline, in one place so it
- *  can be pinned by a direct test: filter+rank by `query` via `fuzzyRank`,
+/** The palette's query -> visible-groups pipeline as a standalone,
+ *  directly-testable composition: filter+rank by `query` via `fuzzyRank`,
  *  then bucket the survivors by group via listbox.tsx's `groupItems`. A
  *  query that matches nothing in a group must make that group (and its
  *  options) disappear from the result entirely, not just fail to reorder
  *  it -- mutation testing found a version of this composition that
- *  silently ignored `query` and returned every command, ranked or not. */
+ *  silently ignored `query` and returned every command, ranked or not.
+ *
+ *  NOT the live path the component below actually renders through --
+ *  `CommandPalette` calls `fuzzyRank` itself and hands the ranked, flat
+ *  list to `OverlayListbox`, which groups internally (via this same
+ *  `groupItems`, so the composition and its coverage are still real, just
+ *  reached one step indirectly). This export exists so `commands.test.ts`
+ *  (outside this round's file list) can keep pinning the ranking+grouping
+ *  composition by its original name and shape; a later reader should not
+ *  assume calling `rankedGroups` is what renders the palette. */
 export function rankedGroups(query: string, commands: Command[]): Group[] {
   const ranked = fuzzyRank(query, commands, (c) => c.label);
   return groupItems(ranked, (c) => ({ key: c.group, label: c.group }))

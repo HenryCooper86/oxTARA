@@ -7,8 +7,8 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-  activeItem, groupItems, nextActiveId, OverlayListbox, resolveActiveId, selectItem,
-  type OverlayListboxProps,
+  activeItem, groupItems, hoverActivate, listboxKeyEffect, nextActiveId, OverlayListbox,
+  queryChanged, resolveActiveId, selectItem, type OverlayListboxProps,
 } from "./listbox";
 
 interface Thing { id: string; group: string; label: string; disabled?: boolean }
@@ -159,6 +159,68 @@ describe("selectItem", () => {
     const t = thing({ id: "a" });
     selectItem(t, (item) => { selected = item; }, () => {});
     expect(selected).toBe(t);
+  });
+});
+
+describe("queryChanged", () => {
+  it("forwards the new value and resets rawActiveId to null", () => {
+    let queried: string | null = null;
+    let reset: string | null | "not-called" = "not-called";
+    queryChanged("gateway", (q) => { queried = q; }, (id) => { reset = id; });
+    expect(queried).toBe("gateway");
+    expect(reset).toBeNull();
+  });
+});
+
+describe("listboxKeyEffect", () => {
+  it("returns a move effect with delta 1 for ArrowDown", () => {
+    expect(listboxKeyEffect("ArrowDown", [], null, idOf)).toEqual({ type: "move", delta: 1 });
+  });
+
+  it("returns a move effect with delta -1 for ArrowUp", () => {
+    expect(listboxKeyEffect("ArrowUp", [], null, idOf)).toEqual({ type: "move", delta: -1 });
+  });
+
+  // Pins the decision itself, independently of whatever closure eventually
+  // acts on it: mutation testing found that replacing the inline
+  // `if (active) select(active)` with a no-op passed 577/577, since nothing
+  // exercised "what should Enter do" as a fact on its own.
+  it("returns a select effect naming the active item for Enter", () => {
+    const a = thing({ id: "a" });
+    const b = thing({ id: "b" });
+    expect(listboxKeyEffect("Enter", [a, b], idOf(b), idOf)).toEqual({ type: "select", item: b });
+  });
+
+  // Enter must still resolve to a "select" effect (never "none") when
+  // nothing is active, so the caller still knows to preventDefault --
+  // matching the original inline handler, which called preventDefault()
+  // on Enter unconditionally, whether or not anything was active.
+  it("returns a select effect with a null item for Enter when nothing is active", () => {
+    expect(listboxKeyEffect("Enter", [], null, idOf)).toEqual({ type: "select", item: null });
+  });
+
+  it("returns a none effect for any other key", () => {
+    expect(listboxKeyEffect("a", [], null, idOf)).toEqual({ type: "none" });
+    expect(listboxKeyEffect("Tab", [], null, idOf)).toEqual({ type: "none" });
+  });
+});
+
+describe("hoverActivate", () => {
+  it("activates the hovered item's id when it is not disabled", () => {
+    let activated: string | null | "not-called" = "not-called";
+    hoverActivate("thing-option-a", false, (id) => { activated = id; });
+    expect(activated).toBe("thing-option-a");
+  });
+
+  // Pins the guard directly: mutation testing found that deleting
+  // `if (disabled) return;` passed the whole suite unnoticed when this
+  // guard lived only inside the onMouseEnter closure -- and since both
+  // overlays now share this one function, the hole would have affected
+  // both, not just one caller's own copy.
+  it("does not activate a disabled item's id", () => {
+    let activated: string | null | "not-called" = "not-called";
+    hoverActivate("thing-option-a", true, (id) => { activated = id; });
+    expect(activated).toBe("not-called");
   });
 });
 
