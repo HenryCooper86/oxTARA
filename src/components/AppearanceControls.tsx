@@ -1,7 +1,7 @@
 // Theme and density selection. Both persist immediately through AiSettings —
 // see setTheme/setDensity in ../lib/store.tsx.
 import { useApp } from "../lib/store";
-import { Field, SegmentedControl } from "./ui";
+import { SegmentedControl } from "./ui";
 
 const THEME_OPTIONS = [
   { value: "light" as const, label: "Light" },
@@ -37,17 +37,31 @@ export function AppearanceControls({ compact = false }: { compact?: boolean }) {
 
   return (
     <div className="appearance-controls">
-      <Field label="Theme" hint="System follows your OS appearance and updates live.">
+      {/*
+        Not <Field>: Field renders a <label> with no `for`, which HTML implicitly
+        associates with its first labelable descendant — here, SegmentedControl's
+        first <button role="radio">. Clicking the "Theme"/"Density" text (or its
+        hint) would then synthesize a click on that first option ("Light" /
+        "Comfortable") regardless of the current selection. SegmentedControl
+        already carries its own `aria-label`, so it needs no label association at
+        all — a plain div reusing `.field` gives the same visual treatment without
+        the (illusory) label semantics.
+      */}
+      <div className="field">
+        <span className="field-label">Theme</span>
         {themeControl}
-      </Field>
-      <Field label="Density" hint="Compact tightens spacing across every workspace.">
+        <span className="field-hint">System follows your OS appearance and updates live.</span>
+      </div>
+      <div className="field">
+        <span className="field-label">Density</span>
         <SegmentedControl
           aria-label="Density"
           value={app.density}
           onChange={app.setDensity}
           options={DENSITY_OPTIONS}
         />
-      </Field>
+        <span className="field-hint">Compact tightens spacing across every workspace.</span>
+      </div>
     </div>
   );
 }
