@@ -70,11 +70,36 @@ export function detectPlatform(nav?: { platform?: string; userAgent?: string }):
   return /Mac|iPhone|iPad|iPod/.test(signal) ? "mac" : "other";
 }
 
+// Every "view<N>" member of ShortcutId -- computed from the type itself
+// (not hand-listed) purely so the exhaustiveness guard just below has
+// something to check the hand-written VIEW_SHORTCUT_IDS array against.
+type ViewShortcutId = Extract<ShortcutId, `view${number}`>;
+
 // view1..view8, in NAV's own declaration order -- see shortcuts.ts's header
 // comment on DEFS, which documents ⌘1..⌘8 as following exactly this order.
-const VIEW_SHORTCUT_IDS: readonly ShortcutId[] = [
+// `as const satisfies readonly ShortcutId[]` -- deliberately NOT an explicit
+// `: readonly ShortcutId[]` annotation -- so the array's own inferred type
+// stays the narrow literal tuple of exactly what's listed. An explicit
+// widening annotation here would make the completeness guard right below
+// vacuously true no matter what's actually in the array (`Exclude<X,
+// ShortcutId>` is `never` for any `X` that's itself a subset of
+// `ShortcutId`) -- see nav.ts's own header comment on `AllViewsInNav` for
+// the identical trap, already caught there once; `satisfies` still checks
+// every listed string really is a ShortcutId, same as the plain annotation
+// did.
+const VIEW_SHORTCUT_IDS = [
   "view1", "view2", "view3", "view4", "view5", "view6", "view7", "view8",
-];
+] as const satisfies readonly ShortcutId[];
+
+// M1 (Task 7 review): a ViewShortcutId missing from VIEW_SHORTCUT_IDS above
+// is a type error here, not a silent gap -- the same "loud failure"
+// contract nav.ts's AllViewsInNav and store.tsx's AllViewsListed already
+// use for their own hand-written lists. Without this, a future `view9`
+// added to ShortcutId (and to NAV) would compile cleanly here and simply
+// never resolve to a View.
+type AllViewShortcutIdsListed = Exclude<ViewShortcutId, typeof VIEW_SHORTCUT_IDS[number]> extends never ? true : never;
+const _allViewShortcutIdsListed: AllViewShortcutIdsListed = true;
+void _allViewShortcutIdsListed;
 
 /**
  * The `View` a workspace-switch shortcut (`view1`..`view8`) targets, via
@@ -89,7 +114,12 @@ const VIEW_SHORTCUT_IDS: readonly ShortcutId[] = [
  * UI simultaneously shows as unreachable.
  */
 export function navTargetForShortcut(id: ShortcutId, hasProject: boolean): View | undefined {
-  const index = VIEW_SHORTCUT_IDS.indexOf(id);
+  // Widened to `readonly string[]` only for this lookup: VIEW_SHORTCUT_IDS'
+  // own type is deliberately the narrow literal tuple above (that's what
+  // makes its completeness guard mean anything), but `id` here is the full
+  // ShortcutId union -- most calls into this function are for a non-view
+  // id, which this simply won't find (`-1`, same as before).
+  const index = (VIEW_SHORTCUT_IDS as readonly string[]).indexOf(id);
   if (index === -1) return undefined;
   const item = NAV[index];
   if (!item) return undefined;
@@ -121,6 +151,16 @@ export function shouldSkipForTextEntry(id: ShortcutId, target: EventTarget | nul
  * listener (which only matches, gates on shouldSkipForTextEntry, calls
  * preventDefault, and hands off here) so the mapping itself is directly
  * testable against a stub AppContext.
+ *
+ * M1 (Task 7 review): deliberately no `default:` case. Every non-view id has
+ * its own case above and returns, so TypeScript narrows `id` after the
+ * switch to exactly the remaining members of ShortcutId -- assigning that to
+ * `ViewShortcutId` below is a compile error, not a silent no-op at runtime,
+ * the moment any ShortcutId (view or otherwise) exists that isn't handled by
+ * a case above and isn't a recognized workspace id. The previous `default:`
+ * catch-all had no such check: any unrecognized id -- current or future --
+ * silently fell into navTargetForShortcut, which returns undefined for a
+ * non-view id, and the shortcut simply did nothing.
  */
 export function runShortcut(id: ShortcutId, app: AppContext): void {
   switch (id) {
@@ -145,11 +185,10 @@ export function runShortcut(id: ShortcutId, app: AppContext): void {
     case "assistant":
       app.setAssistantOpen(!app.assistantOpen);
       return;
-    default: {
-      const view = navTargetForShortcut(id, !!app.current);
-      if (view) app.setView(view);
-    }
   }
+  const view: ViewShortcutId = id;
+  const target = navTargetForShortcut(view, !!app.current);
+  if (target) app.setView(target);
 }
 
 /** First item that already has at least one asset, and that asset's id. */

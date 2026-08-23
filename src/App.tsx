@@ -84,7 +84,14 @@ function OverlayShell() {
     // on `overlay` remounts the boundary (and clears its `failed` state)
     // the moment the overlay closes or changes, which is the one thing
     // that reliably changes after a throw here -- the user dismissing it.
-    <ErrorBoundary key={app.overlay ?? "none"} fallbackLabel="Command palette">
+    //
+    // presentation="overlay" (Task 7 review, C1): OverlayHost renders
+    // nothing in normal flow while healthy (null, or a position: fixed
+    // backdrop), so the DEFAULT "inline" fallback -- correct for Router's
+    // boundary above, which sits inside an in-flow, scrollable <main> --
+    // would render into flow with nothing to anchor to and end up entirely
+    // off-screen. See ErrorBoundary.tsx's `presentation` doc comment.
+    <ErrorBoundary key={app.overlay ?? "none"} fallbackLabel="Command palette" presentation="overlay">
       <OverlayHost />
     </ErrorBoundary>
   );

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { matchShortcut, SHORTCUTS, type ShortcutId } from "./shortcuts";
+import { NAV } from "./nav";
 
 function key(init: Partial<KeyboardEvent> & { key: string }): KeyboardEvent {
   return { metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...init } as KeyboardEvent;
@@ -68,6 +69,25 @@ describe("SHORTCUTS", () => {
   it("lists no duplicate key combinations", () => {
     const keys = SHORTCUTS.map((s) => s.keys);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  // I3 (Task 7 review): the sheet must not teach a workspace name that
+  // disagrees with NAV -- the same list Shell.tsx's sidebar and commands.ts's
+  // "Go to ..." palette commands render. Before this, five of eight
+  // view1..view8 labels were a hand-written third copy that had already
+  // drifted ("Go to Reports" here vs. "Risk evidence" everywhere else), and
+  // typing "Reports" into the palette matched nothing (fuzzyRank is a strict
+  // subsequence matcher). This pins every workspace label to NAV's own, by
+  // position, so a future edit to either can't silently re-diverge.
+  it("names every workspace shortcut (view1..view8) after NAV's own label, in NAV's order", () => {
+    const workspace = SHORTCUTS.filter((s) => s.group === "Workspace");
+    expect(workspace.map((s) => s.id)).toEqual(
+      ["view1", "view2", "view3", "view4", "view5", "view6", "view7", "view8"],
+    );
+    expect(workspace).toHaveLength(NAV.length);
+    workspace.forEach((shortcut, index) => {
+      expect(shortcut.label).toBe(`Go to ${NAV[index].label}`);
+    });
   });
 });
 

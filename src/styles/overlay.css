@@ -101,6 +101,12 @@
    ShortcutSheet.tsx (both carry browser default margins) rather than the
    plain <div>s OverlayPlaceholder above uses. */
 .shortcut-sheet { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+/* tabIndex={0} in ShortcutSheet.tsx (I1) makes this the trap's real entry
+   focus target instead of .overlay-panel -- outline-offset is negative
+   (rather than :overlay-panel's positive 2px) so the ring draws inward and
+   stays visible instead of being clipped by .overlay-panel's own
+   overflow: hidden. */
+.shortcut-sheet:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
 .shortcut-sheet-head { padding: var(--space-5) var(--space-5) var(--space-3); border-bottom: 1px solid var(--border-subtle); }
 .shortcut-sheet-head .overlay-panel-title { margin: 0 0 var(--space-1); }
 .shortcut-sheet-head .overlay-panel-hint { margin: 0; }

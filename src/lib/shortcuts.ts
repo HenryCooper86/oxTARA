@@ -7,6 +7,7 @@
 // result. `SHORTCUTS` is the discoverability surface (the shortcut sheet,
 // Task 7) and is generated from the same `DEFS` table `matchShortcut` reads,
 // so the two can never drift apart.
+import { NAV } from "./nav";
 
 export type ShortcutId =
   | "palette"
@@ -44,9 +45,21 @@ interface ShortcutDef {
   group: string;
 }
 
-// view1..view8 map to store.tsx's `View` union in declaration order
-// (dashboard, tara, architecture, safety, assurance, library, reports,
-// settings) — Task 7 wires these to workspace navigation in that order.
+// view1..view8 map to store.tsx's `View` union in NAV's own declaration
+// order (dashboard, tara, architecture, safety, assurance, library, reports,
+// settings) — Task 7 wires these to workspace navigation in that order, and
+// commands.ts's `navTargetForShortcut` indexes into NAV the same way, so the
+// id/key/digit mapping below and the target it resolves to can't drift onto
+// different orders independently.
+//
+// Labels for the eight workspace entries are NOT hand-written here (Task 7
+// review, I3): they read `NAV[i].label` -- the exact same string Shell.tsx's
+// sidebar and commands.ts's "Go to ..." palette commands already render --
+// rather than a third, independent copy of workspace names. A hand-written
+// copy is exactly the failure nav.ts's own header comment documents: five of
+// eight once disagreed with NAV ("Go to Reports" here, "Risk evidence"
+// everywhere else), so the sheet taught a name the palette's own fuzzy
+// matcher (a strict subsequence matcher) couldn't find a workspace by.
 const DEFS: ShortcutDef[] = [
   { id: "palette", key: "k", mods: "mod", keys: "⌘K", label: "Open command palette", group: "General" },
   { id: "search", key: "f", mods: "mod", keys: "⌘F", label: "Search this project", group: "General" },
@@ -55,14 +68,14 @@ const DEFS: ShortcutDef[] = [
   { id: "save", key: "s", mods: "mod", keys: "⌘S", label: "Save now", group: "Edit" },
   { id: "undo", key: "z", mods: "mod", keys: "⌘Z", label: "Undo", group: "Edit" },
   { id: "redo", key: "z", mods: "mod-shift", keys: "⌘⇧Z", label: "Redo", group: "Edit" },
-  { id: "view1", key: "1", mods: "mod", keys: "⌘1", label: "Go to Dashboard", group: "Workspace" },
-  { id: "view2", key: "2", mods: "mod", keys: "⌘2", label: "Go to TARA", group: "Workspace" },
-  { id: "view3", key: "3", mods: "mod", keys: "⌘3", label: "Go to Architecture", group: "Workspace" },
-  { id: "view4", key: "4", mods: "mod", keys: "⌘4", label: "Go to Safety", group: "Workspace" },
-  { id: "view5", key: "5", mods: "mod", keys: "⌘5", label: "Go to Assurance", group: "Workspace" },
-  { id: "view6", key: "6", mods: "mod", keys: "⌘6", label: "Go to Library", group: "Workspace" },
-  { id: "view7", key: "7", mods: "mod", keys: "⌘7", label: "Go to Reports", group: "Workspace" },
-  { id: "view8", key: "8", mods: "mod", keys: "⌘8", label: "Go to Settings", group: "Workspace" },
+  { id: "view1", key: "1", mods: "mod", keys: "⌘1", label: `Go to ${NAV[0].label}`, group: "Workspace" },
+  { id: "view2", key: "2", mods: "mod", keys: "⌘2", label: `Go to ${NAV[1].label}`, group: "Workspace" },
+  { id: "view3", key: "3", mods: "mod", keys: "⌘3", label: `Go to ${NAV[2].label}`, group: "Workspace" },
+  { id: "view4", key: "4", mods: "mod", keys: "⌘4", label: `Go to ${NAV[3].label}`, group: "Workspace" },
+  { id: "view5", key: "5", mods: "mod", keys: "⌘5", label: `Go to ${NAV[4].label}`, group: "Workspace" },
+  { id: "view6", key: "6", mods: "mod", keys: "⌘6", label: `Go to ${NAV[5].label}`, group: "Workspace" },
+  { id: "view7", key: "7", mods: "mod", keys: "⌘7", label: `Go to ${NAV[6].label}`, group: "Workspace" },
+  { id: "view8", key: "8", mods: "mod", keys: "⌘8", label: `Go to ${NAV[7].label}`, group: "Workspace" },
 ];
 
 export const SHORTCUTS: { id: ShortcutId; keys: string; label: string; group: string }[] = DEFS.map(

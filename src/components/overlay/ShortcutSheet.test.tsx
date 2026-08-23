@@ -30,28 +30,16 @@ describe("groupShortcuts", () => {
     );
   });
 
-  // Pins "reuses the same group object for a repeated key" directly, since
-  // SHORTCUTS itself never exercises this path (its own groups are already
-  // contiguous) -- a version of groupShortcuts that opened a fresh group
-  // per differently-adjacent run would still pass every test built only
-  // from SHORTCUTS as input.
-  it("reuses one group for two entries sharing a group name even when a different group's entry sits between them", () => {
-    // Real ShortcutIds (relabeled into fictional groups "X"/"Y"), not
-    // SHORTCUTS itself -- SHORTCUTS' own groups are already contiguous, so
-    // this is the only way to exercise the "same key seen again after a
-    // different group interrupts it" path at all.
-    const fixture = [
-      { id: "save" as const, keys: "⌘S", label: "S", group: "X" },
-      { id: "undo" as const, keys: "⌘Z", label: "U", group: "Y" },
-      { id: "redo" as const, keys: "⌘⇧Z", label: "R", group: "X" },
-    ];
-    const groups = groupShortcuts(fixture);
-    expect(groups).toHaveLength(2);
-    expect(groups[0].name).toBe("X");
-    expect(groups[0].shortcuts.map((s) => s.id)).toEqual(["save", "redo"]);
-    expect(groups[1].name).toBe("Y");
-    expect(groups[1].shortcuts.map((s) => s.id)).toEqual(["undo"]);
-  });
+  // Task 7 review (I2): "reuses the same group object for a repeated key"
+  // used to be pinned directly here (a fictional-group fixture, since
+  // SHORTCUTS' own groups are already contiguous) because groupShortcuts was
+  // its own, independent implementation. Now that it delegates to
+  // listbox.tsx's `groupItems`, that exact property is already pinned once,
+  // directly against `groupItems` itself, in listbox.test.tsx ("reuses the
+  // same group for every item sharing a key, rather than creating one group
+  // per item") -- reasserting it here against groupShortcuts would only be
+  // testing that a two-line field-renaming wrapper still calls through to
+  // the function it wraps, not any real behavior of this file's own.
 
   it("returns nothing for an empty input", () => {
     expect(groupShortcuts([])).toEqual([]);
@@ -96,6 +84,17 @@ describe("ShortcutSheet", () => {
     return renderToStaticMarkup(createElement(ShortcutSheet, { platform }));
   }
 
+  // I1 (Task 7 review): the trap's entry focus needs to land on the real
+  // scroll container, not on .overlay-panel (overflow: hidden, a mere
+  // ancestor of this element) -- otherwise arrows/PageDown have nothing
+  // scrollable to act on. FOCUSABLE_SELECTOR (modal.tsx) only matches
+  // `[tabindex]:not([tabindex="-1"])`, so tabIndex={0} specifically (not
+  // any other value) is what makes this element reachable at all.
+  it("is itself focusable, so useFocusTrap's entry focus lands on the actual scroll container", () => {
+    const markup = render("mac");
+    expect(markup).toContain('<div class="shortcut-sheet" tabindex="0">');
+  });
+
   it("renders the label and mac-style keys for every entry in SHORTCUTS", () => {
     const markup = render("mac");
     for (const shortcut of SHORTCUTS) {
@@ -133,6 +132,6 @@ describe("ShortcutSheet", () => {
     expect(workspaceStart).toBeGreaterThan(editStart);
     const editSegment = markup.slice(editStart, workspaceStart);
     expect(editSegment).toContain("Undo");
-    expect(editSegment).not.toContain("Go to Dashboard");
+    expect(editSegment).not.toContain("Go to Command center"); // view1's label (NAV[0]), post-I3
   });
 });

@@ -17,6 +17,7 @@
 // under vitest's "node" environment).
 import { SHORTCUTS } from "../../lib/shortcuts";
 import type { Platform } from "../../lib/shortcuts";
+import { groupItems } from "./listbox";
 
 type ShortcutEntry = (typeof SHORTCUTS)[number];
 
@@ -25,28 +26,26 @@ export interface ShortcutGroup { name: string; shortcuts: ShortcutEntry[] }
 /**
  * Buckets `shortcuts` by `group`, preserving both the given order and each
  * entry's position within its group -- a group's position in the output is
- * its first entry's position, mirroring CommandPalette.tsx's `groupRanked`/
- * listbox.tsx's `groupItems`. `SHORTCUTS` itself already lists every group's
- * entries contiguously (see shortcuts.ts's `DEFS`), so in practice this
- * never needs to merge two separated runs of the same group back together
- * -- but a naive "new group object per differently-adjacent run" version
- * would still pass every test built only from that already-contiguous
- * input, which is exactly why the "same key reuses the same group" case is
- * pinned directly in ShortcutSheet.test.tsx rather than left implicit.
+ * its first entry's position.
+ *
+ * Task 7 review (I2): this used to be a third, hand-copied implementation of
+ * exactly the same bucketing algorithm as CommandPalette.tsx's own grouping
+ * and listbox.tsx's `groupItems` (same `Map`-keyed reuse, same
+ * order-preservation contract, differing only in field names) -- including a
+ * duplicate of `groupItems`' own "reuses the same group for a repeated key"
+ * test. It now delegates to `groupItems` directly and only renames the
+ * result's fields (`key`/`label`/`items` -> `name`/`shortcuts`) for this
+ * file's own vocabulary, so the group-reuse guarantee is inherited from
+ * `groupItems`' own tested behavior (listbox.test.tsx) rather than
+ * reasserted a second time. The static-list-not-a-combobox reasoning in this
+ * file's header comment is unaffected: reusing this one pure helper is not
+ * the same decision as reusing `OverlayListbox` itself, which this sheet
+ * still deliberately does not do.
  */
 export function groupShortcuts(shortcuts: ShortcutEntry[]): ShortcutGroup[] {
-  const groups: ShortcutGroup[] = [];
-  const byName = new Map<string, ShortcutGroup>();
-  for (const shortcut of shortcuts) {
-    let group = byName.get(shortcut.group);
-    if (!group) {
-      group = { name: shortcut.group, shortcuts: [] };
-      byName.set(shortcut.group, group);
-      groups.push(group);
-    }
-    group.shortcuts.push(shortcut);
-  }
-  return groups;
+  return groupItems(shortcuts, (shortcut) => ({ key: shortcut.group, label: shortcut.group })).map(
+    (group) => ({ name: group.label, shortcuts: group.items }),
+  );
 }
 
 /**
@@ -67,7 +66,22 @@ export function displayKeys(keys: string, platform: Platform): string {
 export function ShortcutSheet({ platform }: { platform: Platform }) {
   const groups = groupShortcuts(SHORTCUTS);
   return (
-    <div className="shortcut-sheet">
+    // tabIndex={0} (Task 7 review, I1): OverlayHost's useFocusTrap pins
+    // entry focus to .overlay-panel (tabIndex={-1}, overflow: hidden) --
+    // this div is the REAL scroll container (.shortcut-sheet is
+    // overflow-y: auto in overlay.css), a descendant of the focused panel,
+    // so with no focusable content of its own, arrows/PageDown previously
+    // had no scrollable ancestor to act on and did nothing. The sheet
+    // genuinely overflows .overlay-panel's max-height: 70vh (~695px of
+    // content), so at the app's configured minHeight (tauri.conf.json) part
+    // of the Workspace group was unreachable by keyboard entirely.
+    // FOCUSABLE_SELECTOR (modal.tsx) matches `[tabindex]:not([tabindex="-1"])`,
+    // so this becomes useFocusTrap's entry-focus target instead of the
+    // panel, and arrows now scroll the element that actually owns the
+    // scrollport. There is nothing else to Tab to inside the sheet, so Tab
+    // cycling degenerates to "stay put" cleanly (see useFocusTrap's own
+    // single-focusable handling).
+    <div className="shortcut-sheet" tabIndex={0}>
       <div className="shortcut-sheet-head">
         {/* The dialog's own accessible name already comes from OverlayHost's
             aria-label="Keyboard shortcuts" on the wrapping role="dialog" --
