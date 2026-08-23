@@ -281,7 +281,8 @@ function assuranceCheckRefs(project: Project, check: AssuranceReadinessCheck): R
       label: state.goals.find((goal) => goal.id === id)?.statement.trim() || "Untitled cybersecurity goal",
     }));
   }
-  // "claim-definition" and "claim-acceptance" — the remaining checks, both claim-scoped.
+  // "claim-definition", "claim-acceptance" and "claim-goal-link" — the remaining
+  // checks, all claim-scoped.
   return check.refIds.map((id) => ({
     kind: "cybersecurityClaim" as const,
     id,

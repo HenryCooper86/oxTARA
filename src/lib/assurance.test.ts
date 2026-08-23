@@ -250,6 +250,77 @@ describe("assuranceReadiness", () => {
     const acceptance = assuranceReadiness(project).checks.find((check) => check.id === "claim-acceptance");
     expect(acceptance?.state).toBe("passed");
   });
+
+  // "claim-goal-link": deleting a goal does not clear `goalId` on any claim that
+  // referenced it, so a claim can carry a `goalId` that resolves to nothing — a
+  // severed trace. Distinct from every other check above, which all pass on this data.
+  it("blocks the claim-goal link check when a claim's goalId points at a goal that no longer exists", () => {
+    const claim = newClaim({
+      goalId: "goal_deleted_by_someone_else",
+      statement: "Bench testing confirms rejection of unsigned images.",
+      rationale: "Verified against three firmware samples.",
+    });
+    const project = makeProject({ assurance: { goals: [], claims: [claim] } });
+    const readiness = assuranceReadiness(project);
+    const link = readiness.checks.find((check) => check.id === "claim-goal-link");
+    expect(link?.state).toBe("blocking");
+    expect(link?.refIds).toEqual([claim.id]);
+    for (const check of readiness.checks.filter((c) => c.id !== "claim-goal-link")) {
+      expect(check.state).toBe("passed");
+    }
+  });
+
+  it("does not block the claim-goal link check when every claim's goalId resolves to an existing goal", () => {
+    const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: ["thr_1"] });
+    const claim = newClaim({
+      goalId: goal.id,
+      statement: "Bench testing confirms rejection of unsigned images.",
+      rationale: "Verified against three firmware samples.",
+    });
+    const project = makeProject({ assurance: { goals: [goal], claims: [claim] } });
+    const link = assuranceReadiness(project).checks.find((check) => check.id === "claim-goal-link");
+    expect(link?.state).toBe("passed");
+    expect(link?.refIds).toEqual([]);
+  });
+
+  // A claim that never linked to a goal at all is not a severed trace — nothing was
+  // broken, because nothing was ever claimed. This is the distinction the whole check
+  // exists to draw, so it gets its own test rather than folding into the case above.
+  it("does not block the claim-goal link check when no claim has a goalId at all", () => {
+    const claim = newClaim({
+      statement: "Bench testing confirms rejection of unsigned images.",
+      rationale: "Verified against three firmware samples.",
+    });
+    const project = makeProject({ assurance: { goals: [], claims: [claim] } });
+    expect(claim.goalId).toBeUndefined();
+    const link = assuranceReadiness(project).checks.find((check) => check.id === "claim-goal-link");
+    expect(link?.state).toBe("passed");
+    expect(link?.refIds).toEqual([]);
+  });
+
+  it("names exactly the severed claims in refIds, leaving healthy and unlinked claims out", () => {
+    const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: ["thr_1"] });
+    const healthyClaim = newClaim({
+      goalId: goal.id,
+      statement: "Bench testing confirms rejection of unsigned images.",
+      rationale: "Verified against three firmware samples.",
+    });
+    const unlinkedClaim = newClaim({
+      statement: "Rate limiting holds under load.",
+      rationale: "Load test in progress; interim result.",
+    });
+    const severedClaim = newClaim({
+      goalId: "goal_deleted_by_someone_else",
+      statement: "Fuzzing did not surface a bypass.",
+      rationale: "Fuzz campaign complete; no crash found.",
+    });
+    const project = makeProject({
+      assurance: { goals: [goal], claims: [healthyClaim, unlinkedClaim, severedClaim] },
+    });
+    const link = assuranceReadiness(project).checks.find((check) => check.id === "claim-goal-link");
+    expect(link?.state).toBe("blocking");
+    expect(link?.refIds).toEqual([severedClaim.id]);
+  });
 });
 
 describe("assuranceSummary", () => {

@@ -141,8 +141,9 @@ export interface AssuranceReadiness {
  * mirrors `safetyReadiness`'s shape (`safety.ts`).
  *
  * Integrity checks: every high or critical threat scenario must be covered by a
- * cybersecurity goal ("goal-coverage"), and every cybersecurity goal must carry at
- * least one supporting claim ("goal-claim-coverage").
+ * cybersecurity goal ("goal-coverage"), every cybersecurity goal must carry at least
+ * one supporting claim ("goal-claim-coverage"), and every claim that links to a goal
+ * must link to one that still exists ("claim-goal-link").
  */
 export function assuranceReadiness(project: Project): AssuranceReadiness {
   const state = assuranceState(project);
@@ -168,6 +169,20 @@ export function assuranceReadiness(project: Project): AssuranceReadiness {
   // written" apart from "was accepted without justification".
   const unjustifiedAccepted = state.claims.filter(
     (claim) => claim.status === "accepted" && claim.rationale.trim().length === 0,
+  );
+
+  // `claim.goalId` records a link the engineer deliberately made. Nothing in this
+  // module walks that link back when the goal it points at is deleted — deleting a
+  // goal does not touch any claim that referenced it — so a claim can end up carrying
+  // a `goalId` that resolves to nothing: a severed trace. That is not the same gap as
+  // "no goal linked" (a claim that never claimed a link at all, which this check
+  // correctly leaves alone) and it is not caught by "claim-definition" (a claim can
+  // have a real statement and rationale and still point at a deleted goal). Left
+  // undetected, the UI's "Missing goal (deleted)" label sits next to a case that still
+  // reads as fully passing.
+  const goalIds = new Set(state.goals.map((goal) => goal.id));
+  const severedClaims = state.claims.filter(
+    (claim) => !!claim.goalId && !goalIds.has(claim.goalId),
   );
 
   const checks: AssuranceReadinessCheck[] = [
@@ -215,6 +230,20 @@ export function assuranceReadiness(project: Project): AssuranceReadiness {
         : "Every accepted cybersecurity claim carries a rationale.",
       state: unjustifiedAccepted.length ? "blocking" : "passed",
       refIds: unjustifiedAccepted.map((claim) => claim.id),
+    },
+    {
+      // A severed trace is not incomplete drafting: the engineer created the link, and
+      // it broke without anyone deciding to break it. That is closer to the integrity
+      // failure "claim-acceptance" backstops than to the completeness gaps
+      // "claim-definition" checks, so this is blocking like both of those, not a
+      // warning.
+      id: "claim-goal-link",
+      label: "Claim-goal link integrity",
+      detail: severedClaims.length
+        ? `${severedClaims.length} cybersecurity claim${severedClaims.length === 1 ? " links" : "s link"} to a cybersecurity goal that no longer exists.`
+        : "Every cybersecurity claim's goal link resolves to a goal that still exists.",
+      state: severedClaims.length ? "blocking" : "passed",
+      refIds: severedClaims.map((claim) => claim.id),
     },
   ];
 
