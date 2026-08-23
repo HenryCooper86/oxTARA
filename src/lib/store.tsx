@@ -199,10 +199,19 @@ export interface ProjectMutationPorts {
   // through one function makes it structurally impossible to forget
   // instead. See AppProvider's `applyCurrent` for the implementation, and
   // store.test.ts's source-level guard, which asserts no other direct
-  // setCurrent(...) call for the current project exists in store.tsx --
-  // there is no other port here that can reach the raw setCurrent closure
-  // at all, so that guard is now also a type-level guarantee, not just a
-  // pinned one.
+  // setCurrent(...) call for the current project exists in store.tsx.
+  //
+  // That guard remains necessary -- it is not superseded by types. Inside
+  // *this* module, ProjectMutationPorts not exposing a raw setCurrent does
+  // mean updateProject/undo/redo structurally cannot reach one; that half
+  // is now a type guarantee. But the Critical this whole file exists to
+  // fix originated in AppProvider, not here, and AppProvider still holds
+  // the real setCurrent closure from useState (applyCurrent needs it) in
+  // scope across its whole ~300-line body. Nothing in the type system
+  // stops a future call site there -- a project-import path, a
+  // revert-to-revision, anything -- from calling it directly instead of
+  // going through applyCurrent. The source-level guard is what catches
+  // that half; do not remove it as redundant with this one.
   applyCurrent: (next: Project | null) => void;
   scheduleSave: (next: Project) => void;
   syncHistoryFlags: () => void;
@@ -391,19 +400,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }),
     [],
   );
-  // Mirrors `current` on every render, same pattern as `settingsRef` above --
-  // but createProjectMutators also reads this ref *between* renders (see
-  // ProjectMutationPorts), where this line alone hasn't run yet. Without
-  // applyCurrent below keeping it in sync eagerly too, an `await` inside
-  // createProject followed synchronously by mutateProject (Dashboard.tsx's
-  // "load sample project") would read a stale ref: with nothing open, the
-  // guard in updateProject would wrongly treat the just-created project as
-  // "no project" and silently drop the seeding; with a project already
-  // open, it would push *that* project's snapshot into the history the new
-  // project just inherited, so an undo on the brand-new project would
-  // restore the old one.
+  // Deliberately NOT mirrored from `current` on every render the way
+  // `settingsRef`/`overlayRef` above are (`settingsRef.current = settings;`,
+  // `overlayRef.current = overlay;`). That pattern would be a bug here, not
+  // a redundancy: applyCurrent below already writes this ref eagerly and
+  // synchronously on every assignment to `current`, so a render-body
+  // `currentRef.current = current;` would either be a same-value no-op (the
+  // common case) or -- the only way this ref could ever move *backwards* --
+  // overwrite a value applyCurrent already set with an older one, if a
+  // render ever ran with a `current` that predates the latest applyCurrent
+  // call. That can't happen today: nothing in this codebase uses
+  // startTransition, useDeferredValue, or a Suspense boundary that could
+  // cause a render to commit an older `current` after a newer value was
+  // already assigned. It specifically *would* happen the day someone wraps
+  // a project update in a transition without knowing this comment exists,
+  // which is exactly why the line was deleted rather than left as
+  // (currently) harmless: there is nothing here left to silently reintroduce
+  // the staleness rounds 1-3 closed.
   const currentRef = useRef<Project | null>(null);
-  currentRef.current = current;
   // The single sanctioned way to assign `current`: every direct assignment
   // -- openProject, closeProject, createProject, deleteProject,
   // updateProject, and undo/redo inside createProjectMutators -- goes
@@ -643,13 +657,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         try { await invoke("delete_project", { id }); } catch { /* ignore */ }
       }
       webStore().remove(id);
-      if (current?.id === id) {
+      // currentRef.current, not `current`: deleteProject is async (the
+      // invoke above), so by the time this line runs, some other direct
+      // assignment (createProject, openProject, ...) may already have run
+      // in between and moved `current` on without a render yet -- exactly
+      // the same-tick gap applyCurrent exists to close everywhere else.
+      // Reading React state here instead would let this be the one
+      // project-write site in the file that still trusts a value that can
+      // lag the ref, and it would fail in both directions: it could
+      // "recognize" a project as current that a same-tick applyCurrent
+      // call already replaced (wiping out the *new* project's history by
+      // mistake), or fail to recognize one that just became current and
+      // is being deleted before its first render (leaving `current`
+      // pointed at a project that no longer exists, undo stack intact).
+      if (currentRef.current?.id === id) {
         clearHistory();
         applyCurrent(null);
       }
       await refreshProjects();
     },
-    [current, refreshProjects, clearHistory, applyCurrent],
+    [refreshProjects, clearHistory, applyCurrent],
   );
 
   const ctx: AppCtx = {

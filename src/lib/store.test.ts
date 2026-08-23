@@ -491,8 +491,13 @@ describe("store.tsx applyCurrent invariant", () => {
     // no "(" immediately after the identifier and so never matches, and not
     // a call through some other object (nothing currently has one, but the
     // (?<![.\w]) guard means a hypothetical `ports.setCurrent(...)` still
-    // wouldn't count as a bare call either).
-    const bareCallPattern = /(?<![.\w])setCurrent\(/g;
+    // wouldn't count as a bare call either). `\s*` before the paren, not a
+    // literal `(` -- the first version of this pattern required the paren
+    // immediately adjacent, so `setCurrent (null)` (one space) evaded it
+    // entirely: injected into deleteProject during review, it left this
+    // test green with the Critical live on that path. There is no
+    // ESLint/formatter in this project to rule the spacing out structurally.
+    const bareCallPattern = /(?<![.\w])setCurrent\s*\(/g;
     const allBareCalls = codeOnly.match(bareCallPattern) ?? [];
     expect(allBareCalls.length).toBe(1);
 
@@ -505,6 +510,17 @@ describe("store.tsx applyCurrent invariant", () => {
     );
     expect(applyCurrentBody).not.toBeNull();
     expect(applyCurrentBody?.[0].match(bareCallPattern)?.length).toBe(1);
+
+    // The body containing exactly one setCurrent(...) call proves nobody
+    // else *dispatches* current -- it does not prove applyCurrent actually
+    // keeps the ref in sync before doing so. Deleting
+    // `currentRef.current = next;` from applyCurrent reopens the Critical
+    // in full (currentRef.current would silently stop tracking `current`
+    // at all) while leaving this file's shape -- one setCurrent(...) call,
+    // inside applyCurrent -- completely unchanged, so every check above
+    // would still pass. This is the one line the entire round 1-3 fix
+    // rests on; pin it directly rather than trusting the shape around it.
+    expect(applyCurrentBody?.[0]).toContain("currentRef.current = next");
   });
 });
 
