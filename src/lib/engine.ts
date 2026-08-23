@@ -5,6 +5,7 @@ import type {
   SecProp, StrideCat, ThreatScenario,
 } from "./types";
 import { evidenceReviewStatus, GEN_KIND_LABELS } from "./evidence";
+import { treatmentSummary } from "./treatment";
 
 // ---------- labels ----------
 export const SEC_PROP_LABELS: Record<SecProp, string> = {
@@ -251,7 +252,18 @@ export function projectReadiness(p: Project): ProjectReadiness {
     ? ratio(treated.length, treatmentRequired.length)
     : (threats.length > 0 ? 1 : 0);
 
-  const values = [scopeProgress, assetProgress, damageProgress, threatProgress, pathProgress, treatmentProgress];
+  // Decision coverage (ISO/SAE 21434): a distinct gate from control coverage above.
+  // A threat can have controls (treatmentProgress complete) and still have no recorded
+  // avoid/reduce/share/retain decision — this step tracks that separately, per attack path.
+  const decisions = treatmentSummary(p);
+  const treatmentDecisionProgress = decisions.required > 0
+    ? ratio(decisions.decided, decisions.required)
+    : (threats.length > 0 ? 1 : 0);
+
+  const values = [
+    scopeProgress, assetProgress, damageProgress, threatProgress, pathProgress, treatmentProgress,
+    treatmentDecisionProgress,
+  ];
   const definitions = [
     ["scope", "Item definition", "Define the system boundary and operating context."],
     ["assets", "Asset coverage", "Identify valuable assets and security properties."],
@@ -259,6 +271,7 @@ export function projectReadiness(p: Project): ProjectReadiness {
     ["threats", "Threat coverage", "Map credible STRIDE threat scenarios to every asset."],
     ["paths", "Attack paths", "Assess attack paths and feasibility for each threat."],
     ["treatment", "Risk treatment", "Add controls for every risk requiring treatment."],
+    ["treatmentDecision", "Treatment decisions", "Record an explicit avoid/reduce/share/retain decision, with rationale, for every risk above acceptable."],
   ] as const;
   const steps = definitions.map(([id, label, detail], index) => ({
     id,

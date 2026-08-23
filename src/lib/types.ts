@@ -325,7 +325,7 @@ export interface ProjectMeta {
 }
 
 export interface ReadinessStep {
-  id: "scope" | "assets" | "damage" | "threats" | "paths" | "treatment";
+  id: "scope" | "assets" | "damage" | "threats" | "paths" | "treatment" | "treatmentDecision";
   label: string;
   detail: string;
   progress: number; // 0..1

@@ -366,6 +366,70 @@ describe("projectReadiness", () => {
     expect(score).toBeGreaterThanOrEqual(0);
     expect(score).toBeLessThanOrEqual(100);
   });
+
+  it("does not change the pre-existing controls-coverage 'treatment' step's semantics or values", () => {
+    // Guard against Task 2 accidentally repurposing the existing gate instead of adding
+    // a new one: same project as "closes the treatment gap once a mitigation exists"
+    // above, checked against the exact pre-task-2 step values.
+    const project = makeProject({
+      items: [makeItem({
+        assets: [makeAsset({
+          damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+          threatScenarios: [makeThreat({
+            attackPaths: [makeAttackPath({ feasibility: FEAS(5) })],
+            mitigations: ["Secure boot with rollback protection"],
+          })],
+        })],
+      })],
+    });
+    const step = projectReadiness(project).steps.find((s) => s.id === "treatment");
+    expect(step?.progress).toBe(1);
+    expect(step?.complete).toBe(true);
+  });
+});
+
+describe("projectReadiness — treatmentDecision step", () => {
+  it("adds a 'treatmentDecision' step distinct from the existing 'treatment' step", () => {
+    const ids = projectReadiness(makeProject()).steps.map((s) => s.id);
+    expect(ids).toContain("treatmentDecision");
+    expect(ids).toContain("treatment");
+  });
+
+  it("is incomplete when a high-risk attack path carries no recorded treatment decision", () => {
+    const project = makeProject({
+      items: [makeItem({
+        assets: [makeAsset({
+          damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+          threatScenarios: [makeThreat({
+            attackPaths: [makeAttackPath({ feasibility: FEAS(5) })],
+            mitigations: ["Secure boot with rollback protection"],
+          })],
+        })],
+      })],
+    });
+    const step = projectReadiness(project).steps.find((s) => s.id === "treatmentDecision");
+    // Controls exist (mitigations above), so the pre-existing 'treatment' step would be
+    // complete here — but no decision is recorded, so this new step must not be.
+    expect(step?.complete).toBe(false);
+  });
+
+  it("is complete once the high-risk attack path carries a recorded, non-blank decision", () => {
+    const project = makeProject({
+      items: [makeItem({
+        assets: [makeAsset({
+          damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+          threatScenarios: [makeThreat({
+            attackPaths: [makeAttackPath({
+              feasibility: FEAS(5),
+              treatment: { option: "retain", rationale: "Accepted by the OEM security board." },
+            })],
+          })],
+        })],
+      })],
+    });
+    const step = projectReadiness(project).steps.find((s) => s.id === "treatmentDecision");
+    expect(step?.complete).toBe(true);
+  });
 });
 
 describe("countByStride", () => {

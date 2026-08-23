@@ -1,6 +1,6 @@
 // TARA Agent — ISO/SAE 21434 risk treatment decisions and residual risk
-import { assetMaxImpact, attackFeasibility, impactValue, riskValue } from "./engine";
-import type { AttackPath, Asset, RiskTreatmentOption, RiskValue } from "./types";
+import { assetMaxImpact, attackFeasibility, attackPathRisk, impactValue, riskValue } from "./engine";
+import type { AttackPath, Asset, Project, RiskTreatmentOption, RiskValue } from "./types";
 
 export const TREATMENT_LABELS: Record<RiskTreatmentOption, string> = {
   avoid: "Avoid",
@@ -37,4 +37,37 @@ export function treatmentComplete(path: AttackPath): boolean {
   const treatment = path.treatment;
   if (!treatment) return false;
   return treatment.rationale.trim().length > 0;
+}
+
+export interface TreatmentSummary {
+  /** Attack paths whose initial risk exceeds the acceptable threshold (`isRiskAcceptable`). */
+  required: number;
+  /** Of those, how many already carry a complete decision (see `treatmentComplete`). */
+  decided: number;
+}
+
+/**
+ * Counts, across the whole project, how many attack paths require an explicit ISO/SAE
+ * 21434 risk-treatment decision (risk > 2, matching `isRiskAcceptable`) and how many of
+ * those already carry one.
+ *
+ * Granularity is the attack path, not the threat: risk is computed per path
+ * (`attackPathRisk`), so that is where the decision belongs — matching where Task 1 put
+ * `RiskTreatmentDecision` on `AttackPath`.
+ */
+export function treatmentSummary(project: Project): TreatmentSummary {
+  let required = 0;
+  let decided = 0;
+  for (const item of project.items) {
+    for (const asset of item.assets) {
+      for (const threat of asset.threatScenarios) {
+        for (const path of threat.attackPaths) {
+          if (attackPathRisk(asset, path) <= 2) continue;
+          required++;
+          if (treatmentComplete(path)) decided++;
+        }
+      }
+    }
+  }
+  return { required, decided };
 }
