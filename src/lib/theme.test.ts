@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { applyAppearance, resolveTheme } from "./theme";
+import { DEFAULT_AI_SETTINGS, normalizeAiSettings } from "./providers";
 
 describe("resolveTheme", () => {
   it("returns dark for an explicit dark preference regardless of the OS", () => {
@@ -84,5 +85,37 @@ describe("applyAppearance", () => {
     globalWithDocument.document = doc;
     applyAppearance("dark", "compact");
     expect(attrs.get("data-density")).toBe("compact");
+  });
+});
+
+// store.tsx's setTheme/setDensity persist by merging { theme } / { density } onto
+// the current AiSettings object and writing it out (localStorage, and the Tauri
+// `save_settings` command); on load that same object is round-tripped through
+// normalizeAiSettings before it reaches the store. If normalizeAiSettings ever
+// stopped passing theme/density through — as it silently did before a Phase 1
+// fix — a set would still "succeed" but the preference would vanish on the next
+// load. This locks the passthrough without needing to mount AppProvider's React
+// state at all: it exercises the exact merge-then-normalize shape setTheme/
+// setDensity produce.
+describe("theme and density round-trip through AiSettings normalization", () => {
+  it("preserves an explicit theme after a set-then-normalize round trip", () => {
+    for (const preference of ["dark", "light", "system"] as const) {
+      const saved = { ...DEFAULT_AI_SETTINGS, theme: preference };
+      expect(normalizeAiSettings(saved).theme).toBe(preference);
+    }
+  });
+
+  it("preserves an explicit density after a set-then-normalize round trip", () => {
+    for (const preference of ["comfortable", "compact"] as const) {
+      const saved = { ...DEFAULT_AI_SETTINGS, density: preference };
+      expect(normalizeAiSettings(saved).density).toBe(preference);
+    }
+  });
+
+  it("preserves both together, as a real setTheme call would merge them", () => {
+    const saved = { ...DEFAULT_AI_SETTINGS, theme: "light" as const, density: "compact" as const };
+    const normalized = normalizeAiSettings(saved);
+    expect(normalized.theme).toBe("light");
+    expect(normalized.density).toBe("compact");
   });
 });

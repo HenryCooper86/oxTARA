@@ -2,6 +2,7 @@
 import React, { useState } from "react";
 import { useApp } from "../lib/store";
 import { testProvider } from "../lib/ai";
+import { AppearanceControls } from "../components/AppearanceControls";
 import {
   OFFLINE_PROVIDER_ID,
   PROVIDER_PRESETS,
@@ -107,6 +108,10 @@ export function Settings() {
 
   return (
     <div className="settings-card col">
+      <Card title="Appearance" subtitle="Theme and density are per-device preferences — they save immediately, with no separate Save step.">
+        <AppearanceControls />
+      </Card>
+
       <div className="settings-heading">
         <div>
           <div className="eyebrow">Intelligence runtime</div>

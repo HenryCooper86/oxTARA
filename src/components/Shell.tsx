@@ -4,6 +4,7 @@ import { useApp, type View } from "../lib/store";
 import { projectReadiness, summarizeProject } from "../lib/engine";
 import { safetySummary } from "../lib/safety";
 import { activeProvider, providerLabel as protocolLabel } from "../lib/providers";
+import { AppearanceControls } from "./AppearanceControls";
 import {
   IconArrowLeft, IconBrain, IconCar, IconDashboard, IconFile, IconFlow,
   IconLibrary, IconSettings, IconShield, IconSparkle, IconTaraMark, IconWarning,
@@ -121,6 +122,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             {app.current && app.view !== "dashboard" && <span className="topbar-project">{app.current.name}</span>}
           </div>
           <div className="topbar-spacer" />
+          <AppearanceControls compact />
           {saveLabel && <span className={`save-ind ${app.saveState === "error" ? "save-error" : ""}`}>{saveLabel}</span>}
           {app.view === "tara" && (
             <button

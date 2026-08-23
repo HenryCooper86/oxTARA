@@ -61,6 +61,8 @@
 .topbar-spacer { flex: 1; }
 .save-ind { font-size: var(--text-xs-size); color: var(--text-tertiary); display: flex; align-items: center; gap: 6px; }
 .save-error { color: var(--status-danger-fg); }
+.appearance-controls { display: flex; align-items: flex-start; gap: var(--space-5); flex-wrap: wrap; }
+.appearance-controls-compact { align-items: center; }
 .view-content { flex: 1; overflow: auto; padding: 24px 28px 34px; }
 .view-content-tara { overflow: hidden; padding: 16px 18px 18px; }
 

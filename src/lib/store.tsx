@@ -103,6 +103,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<AiSettings>(() =>
     isTauri() ? DEFAULT_AI_SETTINGS : normalizeAiSettings(lsLoad<unknown>(LS_SETTINGS, DEFAULT_AI_SETTINGS)),
   );
+  // Mirrors `settings` on every render (same pattern as `currentRef` below) so
+  // setTheme/setDensity can read the latest value synchronously without making
+  // saveSettingsNow/persistSettings a dependency that changes on every keystroke.
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   const theme = settings.theme ?? DEFAULT_THEME;
   const density = settings.density ?? DEFAULT_DENSITY;
 
@@ -144,28 +149,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     void refreshProjects();
   }, [refreshProjects]);
 
-  const saveSettingsNow = useCallback(async () => {
-    lsSave(LS_SETTINGS, settings);
+  const persistSettings = useCallback(async (next: AiSettings) => {
+    lsSave(LS_SETTINGS, next);
     if (isTauri()) {
-      try { await invoke("save_settings", { settings }); } catch { /* ignore */ }
+      try { await invoke("save_settings", { settings: next }); } catch { /* ignore */ }
     }
-  }, [settings]);
+  }, []);
+
+  const saveSettingsNow = useCallback(async () => {
+    await persistSettings(settingsRef.current);
+  }, [persistSettings]);
 
   const updateSettings = useCallback((s: Partial<AiSettings>) => {
     setSettings((prev) => ({ ...prev, ...s }));
   }, []);
 
-  // NOTE — asymmetric persistence: unlike setFeasibilityMethod below (which calls
-  // lsSave directly), setTheme/setDensity only mutate React state via updateSettings.
-  // Persistence happens only when something later calls saveSettingsNow (today, only
-  // the explicit Save button in views/Settings.tsx). Nothing currently calls setTheme
-  // outside that flow, so this is not a live bug, but a future caller that expects
-  // setTheme to persist immediately (the way setFeasibilityMethod does) will silently
-  // lose the preference on reload. Phase 2 must either call saveSettingsNow from here
-  // or make all three setters symmetric — do not add a new caller of setTheme/
-  // setDensity that assumes it persists without checking this first.
-  const setTheme = useCallback((next: ThemePreference) => updateSettings({ theme: next }), [updateSettings]);
-  const setDensity = useCallback((next: DensityPreference) => updateSettings({ density: next }), [updateSettings]);
+  // Theme and density persist immediately, the same way setFeasibilityMethod
+  // does below — unlike the rest of AiSettings (providers, routing, prompt),
+  // which stays staged until the explicit Save button in views/Settings.tsx
+  // calls saveSettingsNow. Merging onto settingsRef.current (rather than calling
+  // updateSettings then saveSettingsNow) avoids persisting a stale value: setSettings
+  // is async, so a saveSettingsNow called right after updateSettings would still see
+  // the pre-update settings in its closure.
+  const setTheme = useCallback((next: ThemePreference) => {
+    const merged = { ...settingsRef.current, theme: next };
+    setSettings(merged);
+    void persistSettings(merged);
+  }, [persistSettings]);
+
+  const setDensity = useCallback((next: DensityPreference) => {
+    const merged = { ...settingsRef.current, density: next };
+    setSettings(merged);
+    void persistSettings(merged);
+  }, [persistSettings]);
 
   useEffect(() => {
     if (theme !== "system" || typeof window === "undefined") return;
