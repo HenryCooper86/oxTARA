@@ -153,6 +153,9 @@ describe("the ratings run in the feasibility direction, not the effort direction
     // `physical` has, by definition, to get something to the vehicle, so 5 is not available to
     // it. This also catches an inversion: flipping the scale turns the LiDAR spoofing rig's
     // lab-grade 1 into a 5 on a physical path.
+    // Guard against `allPaths()` returning empty, which would make the assertion below pass
+    // vacuously -- the same failure mode this branch exists to eliminate.
+    expect(allPaths()).toHaveLength(51);
     const offenders = allPaths()
       .filter((path) => path.vector === "physical" && path.feasibility.equipment === 5)
       .map((path) => path.title);
@@ -166,6 +169,9 @@ describe("no rating is a flat tuple", () => {
   // If a future entry genuinely lands on the same rung five times, this fails and the reason has
   // to be written down before the literal here is relaxed.
   it("gives every path at least two distinct metric values", () => {
+    // Guard against `allPaths()` returning empty, which would make the assertion below pass
+    // vacuously -- the same failure mode this branch exists to eliminate.
+    expect(allPaths()).toHaveLength(51);
     const flat = allPaths()
       .filter((path) => new Set(METRICS.map((metric) => path.feasibility[metric])).size === 1)
       .map((path) => `${path.asset} / ${path.title}`);

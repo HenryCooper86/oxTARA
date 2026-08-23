@@ -73,11 +73,13 @@ const F = (elapsedTime: number, specialistExpertise: number, knowledge: number, 
  * internet as standard equipment and software that must be specially produced as bespoke:
  *   5  nothing beyond a computer, phone or browser they already own, plus freely available tools:
  *      curl, Burp, a cloud CLI, a published PoC for a known CVE
- *   4  one cheap item bought for the job: a CAN dongle, a USB stick, a receive-only SDR, a
- *      HomePlug adapter, a JTAG/SWD probe, a rented booter, commodity phone spyware
- *   3  specialised commercial gear, or software that is not publicly available: a transmit-capable
- *      SDR, a workshop tester, a projector, an OEM seed-key algorithm, an exploit the attacker
- *      builds from published techniques against a common stack
+ *   4  one cheap item bought for the job: a CAN dongle, a USB stick, a receive-only SDR, a $30
+ *      CC1101/Flipper-class sub-GHz transceiver (transmit-capable, but not an SDR), a HomePlug
+ *      adapter, a JTAG/SWD probe, a rented commodity booter, commodity phone spyware
+ *   3  specialised commercial gear, or software that is not publicly available: a general-purpose
+ *      transmit-capable SDR (HackRF/USRP-class), a workshop tester, a projector, an OEM seed-key
+ *      algorithm, a booter able to beat CDN-grade scrubbing, an exploit the attacker builds from
+ *      published techniques against a common stack
  *   2  bespoke — hardware they must build, or an exploit that must be developed against this
  *      specific hardened target
  *   1  lab-grade — an optical bench, fault-injection or probe-station rigs, or several bespoke
@@ -612,6 +614,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
 ];
 
 // Generic fallback when nothing matches
+// Feasibility direction convention: see the anchor comment at the top of this file (line ~37).
 const GENERIC_ASSET: AssetTemplate = {
   name: "Generic ECU / Electronic Control Unit",
   keywords: [],
@@ -737,6 +740,12 @@ export function suggestAttackPaths(assetName: string, threatTitle: string): Atta
 
 export function suggestFeasibility(assetName: string): FeasibilityMetrics {
   const t = templateFor(assetName);
+  // Feasibility direction convention: see the anchor comment at the top of this file (line ~37).
+  // F(3,3,3,3,3) is a flat tuple, which the "AVOID FLAT TUPLES" rule above normally forbids -- but
+  // templateFor() always resolves to ASSET_TEMPLATES or GENERIC_ASSET, and every one of those has
+  // threats[0].attackPaths[0] set, so this `??` branch is unreachable. It is a type-safe default
+  // required by the optional-chain syntax, not a feasibility judgement, so it is exempt from that
+  // rule rather than in violation of it.
   const ap = t.threats[0]?.attackPaths[0]?.feasibility ?? F(3, 3, 3, 3, 3);
   return { ...ap };
 }
