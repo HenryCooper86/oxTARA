@@ -1,9 +1,15 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import type { Architecture, ArchElement, CanvasPosition, ElementKind } from "../lib/types";
 import type { GeneratedThreat } from "../lib/dfd";
 import { IconCar, IconFile, IconFlow, IconShield } from "./icons";
 
 export type ArchitectureSelection = { kind: "element" | "flow"; id: string } | null;
+
+// One entry in the canvas's documented keyboard order (Spec §4.5).
+export interface FocusableRef {
+  kind: "element" | "flow";
+  id: string;
+}
 
 interface ArchitectureCanvasProps {
   architecture: Architecture;
@@ -89,6 +95,72 @@ function boundaryRegions(elements: ArchElement[], positions: Map<string, CanvasP
   });
 }
 
+// Spec §4.5's "documented order": reading order, top-to-bottom then
+// left-to-right, with every flow placed after every element. Elements sit
+// at x/y positions on a canvas -- following `architecture.elements`' own
+// array order would tab around the screen unpredictably, since that array
+// order is creation order, not layout order. Positions that tie (two
+// elements pinned to the exact same spot) break on the element's original
+// array index, so the order is a deterministic function of the
+// architecture and never reshuffles from one render to the next.
+//
+// Flows are left in their given array order rather than sorted by their
+// endpoints' positions: unlike elements they have no single x/y of their
+// own (their label floats at the midpoint of two elements that can each
+// move independently), so there is no reading-order coordinate to sort
+// them by that wouldn't itself be arbitrary.
+export function focusOrder(architecture: Architecture): FocusableRef[] {
+  const total = architecture.elements.length;
+  const orderedElements: FocusableRef[] = architecture.elements
+    .map((element, index) => ({
+      id: element.id,
+      index,
+      position: element.position ?? defaultPosition(index, total),
+    }))
+    .sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x || a.index - b.index)
+    .map((entry) => ({ kind: "element", id: entry.id }));
+  const flowRefs: FocusableRef[] = architecture.flows.map((flow) => ({ kind: "flow", id: flow.id }));
+  return [...orderedElements, ...flowRefs];
+}
+
+// Roving-tabindex step for the canvas's single tab stop, mirroring
+// Shell.tsx's nextNavIndex. Unlike the sidebar nav, nothing on the canvas
+// is ever disabled -- every element and flow is always a valid stop -- so
+// there is no "keep looking" loop to bound in the first place: a wrapping
+// modulo already can't spin, because it never loops at all.
+export function nextCanvasFocusIndex(total: number, current: number, delta: 1 | -1): number {
+  if (total <= 0) return current;
+  return (current + delta + total) % total;
+}
+
+// The text an aria-live region announces on selection (Spec §4.5). A flow
+// is named by its endpoints -- source -> target -- rather than by its own
+// id or internal name, since "flow selected" alone tells a keyboard user
+// nothing they didn't already know.
+export function selectionAnnouncement(architecture: Architecture, selected: ArchitectureSelection): string {
+  if (!selected) return "";
+  if (selected.kind === "element") {
+    const element = architecture.elements.find((entry) => entry.id === selected.id);
+    return element ? `Selected element: ${element.name}` : "";
+  }
+  const flow = architecture.flows.find((entry) => entry.id === selected.id);
+  if (!flow) return "";
+  const source = architecture.elements.find((entry) => entry.id === flow.sourceId)?.name ?? "Unknown";
+  const target = architecture.elements.find((entry) => entry.id === flow.targetId)?.name ?? "Unknown";
+  return `Selected flow: ${source} to ${target}`;
+}
+
+// Screen-reader-only companion to the canvas: a live region only announces
+// *changes* to content already in the DOM (the same subtlety Shell.tsx's
+// SaveIndicator documents), so this mounts unconditionally and empty, and
+// only its text content ever changes -- there is no conditional wrapper to
+// silently swallow the first announcement. Exported (like SidebarNav /
+// SaveIndicator) so it is directly testable with `toBe()` on its exact
+// empty-state markup, independent of the rest of the canvas.
+export function SelectionAnnouncer({ architecture, selected }: { architecture: Architecture; selected: ArchitectureSelection }) {
+  return <span className="sr-only" aria-live="polite" aria-atomic="true">{selectionAnnouncement(architecture, selected)}</span>;
+}
+
 export function ArchitectureCanvas({
   architecture,
   selected,
@@ -100,6 +172,42 @@ export function ArchitectureCanvas({
 }: ArchitectureCanvasProps) {
   const [drag, setDrag] = useState<{ id: string; startX: number; startY: number; origin: CanvasPosition } | null>(null);
   const [draftPosition, setDraftPosition] = useState<CanvasPosition | null>(null);
+
+  // The canvas's roving tab stop (Spec §4.5): elements and flows are one
+  // stop, not dozens. Deliberately keyed to whichever item last *received
+  // DOM focus* rather than to `selected` -- see Shell.tsx's SidebarNav for
+  // why: syncing it to selection instead would mean arrowing to a
+  // different item and tabbing away and back lands on the *selected*
+  // item's button, not the one focus was actually left on.
+  const order = useMemo(() => focusOrder(architecture), [architecture]);
+  const orderIndexById = useMemo(() => {
+    const map = new Map<string, number>();
+    order.forEach((item, index) => map.set(`${item.kind}:${item.id}`, index));
+    return map;
+  }, [order]);
+  const [rovingIndex, setRovingIndex] = useState<number>(() => {
+    if (!selected) return 0;
+    const index = order.findIndex((item) => item.kind === selected.kind && item.id === selected.id);
+    return index === -1 ? 0 : index;
+  });
+  // If the item the roving stop points at has since been deleted (the
+  // canvas shrank), fall back to the last remaining item rather than
+  // pointing past the end of the array.
+  const effectiveRovingIndex = order.length === 0 ? 0 : Math.min(rovingIndex, order.length - 1);
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const focusNav = (event: React.KeyboardEvent<HTMLButtonElement>, orderPos: number) => {
+    if (orderPos < 0) return;
+    const delta: 1 | -1 | null =
+      event.key === "ArrowRight" || event.key === "ArrowDown" ? 1
+      : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1
+      : null;
+    if (delta === null) return;
+    event.preventDefault();
+    const next = nextCanvasFocusIndex(order.length, orderPos, delta);
+    setRovingIndex(next);
+    itemRefs.current[next]?.focus();
+  };
 
   const positions = useMemo(() => {
     const next = new Map<string, CanvasPosition>();
@@ -116,8 +224,14 @@ export function ArchitectureCanvas({
     ? new Set([highlightedThreat.interaction.sourceId, highlightedThreat.interaction.targetId].filter((value): value is string => Boolean(value)))
     : null;
 
+  // Nudges a focused element's x/y with the arrow keys -- gated on Alt so it
+  // doesn't collide with the plain arrow keys now used for the roving-focus
+  // navigation below (Spec §4.5). Before this task, a focused node moved on
+  // a bare arrow key; that read was never pinned by a test or referenced in
+  // spec, and once plain arrows became the documented way to move between
+  // elements and flows, the two meanings couldn't coexist on the same key.
   const moveSelected = (event: React.KeyboardEvent<HTMLButtonElement>, element: ArchElement, position: CanvasPosition) => {
-    if (!interactive || !onMove || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+    if (!interactive || !onMove || !event.altKey || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
     event.preventDefault();
     const step = event.shiftKey ? 20 : 8;
     const delta = {
@@ -153,6 +267,7 @@ export function ArchitectureCanvas({
       onPointerCancel={finishDrag}
       onClick={(event) => { if (event.target === event.currentTarget) onSelect(null); }}
     >
+      <SelectionAnnouncer architecture={architecture} selected={selected} />
       <div className="architecture-canvas-grid" aria-hidden />
 
       {boundaries.map((boundary) => (
@@ -201,13 +316,18 @@ export function ArchitectureCanvas({
           x: (source.x + target.x + NODE_WIDTH) / 2,
           y: (source.y + target.y + NODE_HEIGHT) / 2 + ((index % 3) - 1) * 18,
         };
+        const orderPos = orderIndexById.get(`flow:${flow.id}`) ?? -1;
         return (
           <button
             key={flow.id}
+            ref={(el) => { if (orderPos >= 0) itemRefs.current[orderPos] = el; }}
             type="button"
             className={`architecture-flow-label${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}`}
             style={{ left: `${midpoint.x / 10}%`, top: `${midpoint.y / 5}%` }}
             onClick={(event) => { event.stopPropagation(); onSelect({ kind: "flow", id: flow.id }); }}
+            onFocus={() => setRovingIndex(orderPos)}
+            onKeyDown={(event) => focusNav(event, orderPos)}
+            tabIndex={orderPos === effectiveRovingIndex ? 0 : -1}
             aria-pressed={active}
             title={`${byId.get(flow.sourceId)?.name ?? "Unknown"} to ${byId.get(flow.targetId)?.name ?? "Unknown"}`}
           >
@@ -222,9 +342,11 @@ export function ArchitectureCanvas({
         const active = selected?.kind === "element" && selected.id === element.id;
         const highlighted = threatElementIds?.has(element.id) ?? false;
         const dimmed = Boolean(threatElementIds && !highlighted);
+        const orderPos = orderIndexById.get(`element:${element.id}`) ?? -1;
         return (
           <button
             key={element.id}
+            ref={(el) => { if (orderPos >= 0) itemRefs.current[orderPos] = el; }}
             type="button"
             data-testid={`architecture-node-${element.id}`}
             className={`architecture-node architecture-node-${element.kind}${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${element.security?.outOfScope ? " is-out-of-scope" : ""}`}
@@ -236,7 +358,12 @@ export function ArchitectureCanvas({
               setDrag({ id: element.id, startX: event.clientX, startY: event.clientY, origin: position });
               setDraftPosition(position);
             }}
-            onKeyDown={(event) => moveSelected(event, element, position)}
+            onFocus={() => setRovingIndex(orderPos)}
+            onKeyDown={(event) => {
+              if (event.altKey) { moveSelected(event, element, position); return; }
+              focusNav(event, orderPos);
+            }}
+            tabIndex={orderPos === effectiveRovingIndex ? 0 : -1}
             aria-pressed={active}
             aria-label={`${element.name}, ${KIND_LABELS[element.kind]}`}
           >

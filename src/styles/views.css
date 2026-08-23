@@ -230,6 +230,19 @@
 .architecture-node.is-highlighted { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-border), 0 0 23px var(--accent-border); }
 .architecture-node.is-dimmed { opacity: .22; }
 .architecture-node.is-out-of-scope { opacity: .5; filter: grayscale(.65); }
+/* Focused (roving tab stop) is a distinct state from selected (Spec §4.5):
+   selection is the box-shadow ring above, in --accent-border; focus is this
+   inset outline, in the shared --border-focus token every other focusable
+   primitive in the app uses (primitives.css). Inset rather than the global
+   button:focus-visible rule's own offset -- the canvas clips with
+   `overflow: hidden`, and an outset ring on a node pinned near its edge
+   would be cut off. */
+.architecture-node:focus-visible,
+.architecture-flow-label:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+  z-index: 5;
+}
 .architecture-node-icon { width: 32px; height: 32px; display: grid; place-items: center; color: var(--accent); background: var(--accent-subtle); border: 1px solid var(--accent-border); border-radius: var(--radius-md); }
 .architecture-node-externalInteractor .architecture-node-icon { color: var(--status-warning-fg); background: var(--status-warning-bg); border-color: var(--status-warning-border); }
 .architecture-node-dataStore .architecture-node-icon { color: var(--status-info-fg); background: var(--status-info-bg); border-color: var(--status-info-border); }
