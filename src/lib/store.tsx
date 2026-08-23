@@ -1,8 +1,9 @@
 // TARA Agent — app state store with Tauri persistence (web fallback for plain vite dev)
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { AiSettings, FeasibilityMethod, Project, ProjectMeta } from "./types";
 import { newProject, projectMeta } from "./engine";
+import { createHistory, type History } from "./history";
 import { DEFAULT_AI_SETTINGS, normalizeAiSettings } from "./providers";
 import { applyAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference, type ThemePreference } from "./theme";
 
@@ -42,8 +43,12 @@ interface AppCtx {
   closeProject: () => void;
   createProject: (data: { name: string; vehicleType: string; description: string }) => Promise<Project>;
   deleteProject: (id: string) => Promise<void>;
-  updateProject: (fn: (p: Project) => Project) => void;
+  updateProject: (fn: (p: Project) => Project, label?: string) => void;
   mutateProject: (mutate: (p: Project) => void) => void;
+  undo: () => void;
+  redo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
   saveNow: () => Promise<void>;
   saveState: SaveState;
   settings: AiSettings;
@@ -91,6 +96,124 @@ export function mergeAppearance<K extends "theme" | "density">(
     memory: { ...memory, [key]: value },
     disk: { ...persisted, [key]: value },
   };
+}
+
+/**
+ * The core of updateProject/undo/redo, factored out for the same reason as
+ * mergeAppearance above: it's directly unit-testable without mounting
+ * AppProvider. That matters more here than it did for mergeAppearance --
+ * this project's tests run under vitest's "node" environment (see
+ * vitest.config.ts) with no jsdom/happy-dom dependency, so there is no DOM
+ * to mount a real React tree against at all.
+ *
+ * `ports` is exactly what these functions close over in AppProvider: refs
+ * for the live project, its history, and the redo buffer (see below); the
+ * real `setCurrent` state setter; a callback that (re)schedules the
+ * debounced autosave; and a callback that refreshes the canUndo/canRedo
+ * state React re-renders on. A test can substitute plain objects and
+ * functions for all of these -- including a `setCurrent` stand-in that,
+ * unlike React's, can be told to invoke the updater it receives more than
+ * once. That's what lets store.test.ts prove the StrictMode guard directly:
+ * React StrictMode deliberately invokes functions passed to a state setter
+ * twice in development (src/main.tsx wraps the app in React.StrictMode), so
+ * if the history push for a change lived inside the updater passed to
+ * setCurrent, every change would be recorded twice in development and once
+ * in production -- a dev-only bug. Here the push happens in updateProject
+ * itself, synchronously, before setCurrent is ever called -- never inside
+ * the updater -- so it runs exactly once no matter how many times React (or
+ * a test) invokes that updater afterward.
+ *
+ * Why there's a `redoBufferRef` alongside `historyRef`: history.push only
+ * ever records the snapshot from *before* a change (see updateProject
+ * below), never what the change produced -- current's post-change value is
+ * never written into `History` at all, by design (that's what keeps
+ * history.ts's coalescing pure and simple). So when undo() replaces current
+ * with an entry popped off history's undo stack, the value it's replacing
+ * (current's live value) would be lost forever unless something keeps it.
+ * historyRef's own redoStack can't be that something: History.push always
+ * clears it, and store.tsx has no way to place a value onto it directly (the
+ * only way onto a History stack is push(), which targets the *undo* side).
+ * redoBufferRef is a small parallel stack, pushed and popped in lockstep
+ * with historyRef's redo side (both empty at the same times, both gain one
+ * entry per undo(), both lose one per redo() or a new updateProject), that
+ * holds exactly the live values undo() has displaced -- so redo() can
+ * restore the value a change actually produced, not the value that was
+ * there before it. historyRef.current.redo() is still called on every
+ * redo() (see below) purely to keep its own undo/redo bookkeeping -- and so
+ * canUndo/canRedo -- correct across further undo/redo cycles; its returned
+ * snapshot is intentionally unused for the restore itself.
+ */
+export interface ProjectMutationPorts {
+  currentRef: { current: Project | null };
+  historyRef: { current: History };
+  redoBufferRef: { current: Project[] };
+  setCurrent: (next: Project | null | ((prev: Project | null) => Project | null)) => void;
+  scheduleSave: (next: Project) => void;
+  syncHistoryFlags: () => void;
+}
+
+const DEFAULT_EDIT_LABEL = "Edit";
+
+export function createProjectMutators(ports: ProjectMutationPorts) {
+  function updateProject(fn: (p: Project) => Project, label: string = DEFAULT_EDIT_LABEL): void {
+    const prev = ports.currentRef.current;
+    if (!prev) return;
+    // Snapshot *before* the change, outside the setCurrent updater -- see
+    // the ProjectMutationPorts comment above for why that placement is load
+    // bearing.
+    ports.historyRef.current.push(structuredClone(prev), label, Date.now());
+    // Any new change invalidates redo, same as history.push does to its own
+    // redoStack -- keep the two in lockstep.
+    ports.redoBufferRef.current = [];
+    ports.syncHistoryFlags();
+    ports.setCurrent((prevState) => {
+      if (!prevState) return prevState;
+      const next = fn(prevState);
+      next.updatedAt = new Date().toISOString();
+      ports.scheduleSave(next);
+      return next;
+    });
+  }
+
+  // undo/redo restore by calling setCurrent directly, bypassing
+  // updateProject entirely, so the restore is never itself pushed as a new
+  // history entry. They still need to schedule the autosave, same as any
+  // other change to `current`.
+  function undo(): void {
+    const entry = ports.historyRef.current.undo();
+    if (!entry) { ports.syncHistoryFlags(); return; }
+    // Stash what's about to be overwritten so a later redo() can bring it
+    // back -- see the ProjectMutationPorts comment for why history.ts alone
+    // can't hold onto this.
+    const displaced = ports.currentRef.current;
+    if (displaced) ports.redoBufferRef.current.push(displaced);
+    ports.syncHistoryFlags();
+    ports.setCurrent(entry.snapshot);
+    ports.scheduleSave(entry.snapshot);
+  }
+
+  function redo(): void {
+    // Called for its bookkeeping side effect (moving the entry back onto
+    // history's undo stack, so a further undo() still works correctly) --
+    // its returned snapshot is deliberately not what's restored below.
+    const entry = ports.historyRef.current.redo();
+    if (!entry) { ports.syncHistoryFlags(); return; }
+    const restored = ports.redoBufferRef.current.pop();
+    ports.syncHistoryFlags();
+    if (restored === undefined) return;
+    ports.setCurrent(restored);
+    ports.scheduleSave(restored);
+  }
+
+  // Called on project open and close so one project's undo stack never
+  // leaks into another's.
+  function clearHistory(): void {
+    ports.historyRef.current.clear();
+    ports.redoBufferRef.current = [];
+    ports.syncHistoryFlags();
+  }
+
+  return { updateProject, undo, redo, clearHistory };
 }
 
 // ---- web fallback (plain browser dev): store projects in localStorage ----
@@ -151,6 +274,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   currentRef.current = current;
   const saveTimer = useRef<number | null>(null);
   const toastId = useRef(1);
+  const historyRef = useRef<History>(createHistory());
+  const redoBufferRef = useRef<Project[]>([]);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  const syncHistoryFlags = useCallback(() => {
+    setCanUndo(historyRef.current.canUndo());
+    setCanRedo(historyRef.current.canRedo());
+  }, []);
 
   const toast = useCallback((msg: string, kind: ToastKind = "info") => {
     const id = toastId.current++;
@@ -264,21 +395,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await refreshProjects();
   }, [persistProject, refreshProjects]);
 
-  const updateProject = useCallback(
-    (fn: (p: Project) => Project) => {
-      setCurrent((prev) => {
-        if (!prev) return prev;
-        const next = fn(prev);
-        next.updatedAt = new Date().toISOString();
-        if (saveTimer.current) window.clearTimeout(saveTimer.current);
-        saveTimer.current = window.setTimeout(() => {
-          setSaveState("saving");
-          void persistProject(next).then(() => setSaveState("saved"));
-        }, 700);
-        return next;
-      });
+  const scheduleSave = useCallback(
+    (next: Project) => {
+      if (saveTimer.current) window.clearTimeout(saveTimer.current);
+      saveTimer.current = window.setTimeout(() => {
+        setSaveState("saving");
+        void persistProject(next).then(() => setSaveState("saved"));
+      }, 700);
     },
     [persistProject],
+  );
+
+  const { updateProject, undo, redo, clearHistory } = useMemo(
+    () => createProjectMutators({ currentRef, historyRef, redoBufferRef, setCurrent, scheduleSave, syncHistoryFlags }),
+    [scheduleSave, syncHistoryFlags],
   );
 
   const mutateProject = useCallback(
@@ -299,29 +429,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     if (!p) p = webStore().load(id);
     if (p) {
+      clearHistory();
       setCurrent(p);
       setView("tara");
     }
-  }, []);
+  }, [clearHistory]);
 
   const closeProject = useCallback(() => {
     if (saveTimer.current) { window.clearTimeout(saveTimer.current); saveTimer.current = null; }
     const p = currentRef.current;
     if (p) void persistProject(p).then(refreshProjects);
+    clearHistory();
     setCurrent(null);
     setView("dashboard");
-  }, [persistProject, refreshProjects]);
+  }, [persistProject, refreshProjects, clearHistory]);
 
   const createProject = useCallback(
     async (data: { name: string; vehicleType: string; description: string }) => {
       const p = newProject({ name: data.name, vehicleType: data.vehicleType, description: data.description });
       await persistProject(p);
       await refreshProjects();
+      clearHistory();
       setCurrent(p);
       setView("tara");
       return p;
     },
-    [persistProject, refreshProjects],
+    [persistProject, refreshProjects, clearHistory],
   );
 
   const deleteProject = useCallback(
@@ -330,17 +463,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         try { await invoke("delete_project", { id }); } catch { /* ignore */ }
       }
       webStore().remove(id);
-      if (current?.id === id) setCurrent(null);
+      if (current?.id === id) {
+        clearHistory();
+        setCurrent(null);
+      }
       await refreshProjects();
     },
-    [current, refreshProjects],
+    [current, refreshProjects, clearHistory],
   );
 
   const ctx: AppCtx = {
     view, setView,
     projects, refreshProjects,
     current, openProject, closeProject, createProject, deleteProject,
-    updateProject, mutateProject, saveNow, saveState,
+    updateProject, mutateProject, undo, redo, canUndo, canRedo, saveNow, saveState,
     settings, updateSettings, saveSettingsNow,
     feasibilityMethod, setFeasibilityMethod,
     theme, setTheme, density, setDensity,
