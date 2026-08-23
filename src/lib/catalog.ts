@@ -33,6 +33,31 @@ const F = (elapsedTime: number, specialistExpertise: number, knowledge: number, 
   ({ elapsedTime, specialistExpertise, knowledge, windowOfOpportunity, equipment });
 
 // ------------------------------------------------------------------ templates
+/**
+ * DIRECTION OF THE `F(...)` RATINGS — read this before adding or editing a template.
+ *
+ * Every number below is ISO/SAE 21434 attack *feasibility*, never attacker effort. A 5 means
+ * "very high feasibility — the attack is easy to mount"; a 1 means "very low feasibility — the
+ * attack is hard to mount". `engine.ts`'s `RISK_MATRIX` has rows ascending in feasibility (row 5
+ * carries the highest risks) and `FEAS_LEVEL_LABELS[5]` reads "very high", so a HIGH number here
+ * produces a HIGH risk in the report.
+ *
+ * The five metric names all read as attacker effort, which is the opposite convention and is how
+ * this table was first written. Rate each metric by how much it HELPS an attacker:
+ *   - elapsedTime          how quickly can it be done?     minutes 5 · hours 4 · days 3 · weeks 2 · months 1
+ *   - specialistExpertise  how little skill does it need?  layman 5 · proficient 4 · expert 3 · multiple experts 1-2
+ *   - knowledge            how little insider knowledge?   public 5 · restricted 4 · sensitive 3 · proprietary/keys 1-2
+ *   - windowOfOpportunity  how available is the target?    always reachable 5 · easy 4 · moderate 3 · narrow moment or teardown 1-2
+ *   - equipment            how ordinary is the kit?        laptop/phone/browser 5 · cheap commodity tool 4 ·
+ *                                                          specialised commercial (SDR, tester) 3 · bespoke build 2 · lab 1
+ *
+ * A long elapsed time, rare expertise, deep insider knowledge, a narrow window or specialised
+ * equipment all make an attack HARDER, so they score LOW. Do not invert.
+ *
+ * These templates feed `draftAsset`, `suggestAssetDrafts`, `suggestThreats`, `suggestAttackPaths`
+ * and `suggestFeasibility` — the Threat Library and the offline heuristic AI fallback — so an
+ * inverted value here reaches signed-off risk ratings.
+ */
 export const ASSET_TEMPLATES: AssetTemplate[] = [
 
   {
@@ -51,8 +76,8 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "elevationOfPrivilege",
         description: "A crafted audio/video file (USB stick or Bluetooth) exploits a media-parsing vulnerability and executes code on {A}.",
         attackPaths: [
-          { title: "USB drive with crafted media file", description: "Attacker hands over or leaves a USB stick with a malicious file; playback triggers code execution.", vector: "physical", feasibility: F(4, 3, 2, 5, 2) },
-          { title: "Bluetooth-paired phone streams crafted media", description: "A paired device streams a malicious media object over A2DP/BLE.", vector: "local wireless", feasibility: F(3, 3, 3, 4, 2) },
+          { title: "USB drive with crafted media file", description: "Attacker hands over or leaves a USB stick with a malicious file; playback triggers code execution.", vector: "physical", feasibility: F(3, 2, 3, 4, 4) },
+          { title: "Bluetooth-paired phone streams crafted media", description: "A paired device streams a malicious media object over A2DP/BLE.", vector: "local wireless", feasibility: F(3, 2, 3, 3, 4) },
         ],
         mitigations: ["Media parsers in sandboxed, memory-safe runtimes", "Fuzz testing of media decoders", "USB device authentication / allow-listing", "OS-level privilege separation and SELinux/AppArmor policies", "Auto-update mechanism for media stack"],
       },
@@ -61,8 +86,8 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "tampering",
         description: "An unsigned or forged update/app is installed on {A}, giving the attacker control over the unit.",
         attackPaths: [
-          { title: "Forged update package over the network", description: "Attacker performs a man-in-the-middle on the update channel or social-engineers sideloading of a fake package.", vector: "remote", feasibility: F(3, 3, 2, 3, 2) },
-          { title: "Side-loaded malicious app via USB", description: "Attacker with brief physical access installs an unsigned package.", vector: "physical", feasibility: F(2, 2, 1, 4, 1) },
+          { title: "Forged update package over the network", description: "Attacker performs a man-in-the-middle on the update channel or social-engineers sideloading of a fake package.", vector: "remote", feasibility: F(2, 2, 3, 3, 4) },
+          { title: "Side-loaded malicious app via USB", description: "Attacker with brief physical access installs an unsigned package.", vector: "physical", feasibility: F(5, 4, 4, 4, 4) },
         ],
         mitigations: ["Signed updates with verified chain of trust", "Hardware-backed secure boot and update verification (HSM)", "Trusted execution environment for keys", "Sideloading disabled on production units"],
       },
@@ -71,7 +96,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "denialOfService",
         description: "An attacker floods the infotainment's network interfaces, freezing the UI and blocking safety-relevant notifications.",
         attackPaths: [
-          { title: "Wi-Fi deauthentication and flood", description: "Repeated deauth frames and traffic floods on the vehicle Wi-Fi break the hotspot and starve the unit.", vector: "local wireless", feasibility: F(1, 2, 1, 4, 1) },
+          { title: "Wi-Fi deauthentication and flood", description: "Repeated deauth frames and traffic floods on the vehicle Wi-Fi break the hotspot and starve the unit.", vector: "local wireless", feasibility: F(5, 4, 5, 4, 4) },
         ],
         mitigations: ["Network rate limiting and traffic shaping", "Separation of infotainment from safety domains", "IDS/IPS on the in-vehicle network", "Watchdog-driven recovery and safe state"],
       },
@@ -80,7 +105,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "spoofing",
         description: "The head unit is impersonated towards backend services (or vice versa), enabling data theft or command injection.",
         attackPaths: [
-          { title: "Stolen device credentials replayed to backend", description: "Attacker extracts session tokens/device identity and impersonates the vehicle to cloud services.", vector: "remote", feasibility: F(2, 2, 3, 3, 2) },
+          { title: "Stolen device credentials replayed to backend", description: "Attacker extracts session tokens/device identity and impersonates the vehicle to cloud services.", vector: "remote", feasibility: F(2, 2, 2, 3, 4) },
         ],
         mitigations: ["Mutual TLS with per-vehicle certificates", "Hardware-backed key storage", "Certificate pinning and rotation", "Backend anomaly detection"],
       },
@@ -103,7 +128,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "spoofing",
         description: "A fake GSM/4G base station (IMSI catcher) impersonates the carrier and intercepts or injects traffic to/from the TCU.",
         attackPaths: [
-          { title: "IMSI catcher on the roadside", description: "Attacker operates a fake base station near the vehicle, downgrades the link and MITMs traffic.", vector: "remote", feasibility: F(2, 3, 1, 4, 2) },
+          { title: "IMSI catcher on the roadside", description: "Attacker operates a fake base station near the vehicle, downgrades the link and MITMs traffic.", vector: "remote", feasibility: F(4, 2, 4, 3, 2) },
         ],
         mitigations: ["Mutual TLS end-to-end to backend", "Reject 2G fallback / algorithm downgrade", "Certificate pinning in TCU", "Anomaly detection on radio parameters"],
       },
@@ -112,7 +137,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "tampering",
         description: "An attacker alters the TCU firmware during OTA transfer or injects a malicious image.",
         attackPaths: [
-          { title: "MITM on OTA download", description: "Traffic interception or DNS/APN manipulation redirects the TCU to a malicious update server.", vector: "remote", feasibility: F(3, 3, 2, 3, 2) },
+          { title: "MITM on OTA download", description: "Traffic interception or DNS/APN manipulation redirects the TCU to a malicious update server.", vector: "remote", feasibility: F(3, 2, 3, 2, 3) },
         ],
         mitigations: ["Signed and encrypted OTA images", "Secure boot with hardware root of trust", "Uptane-style meta-data signing", "Dual-bank flash with rollback protection"],
       },
@@ -121,8 +146,8 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "denialOfService",
         description: "Radio resource exhaustion or network flooding disables telematics and eCall functions.",
         attackPaths: [
-          { title: "SMS/PDU flood to the TCU", description: "Attacker mass-sends SMS/PDUs exploiting the TCU modem stack.", vector: "remote", feasibility: F(1, 2, 1, 4, 1) },
-          { title: "Congestion at the cellular edge", description: "Local jamming or congestion collapses the modem link.", vector: "local wireless", feasibility: F(1, 1, 1, 5, 1) },
+          { title: "SMS/PDU flood to the TCU", description: "Attacker mass-sends SMS/PDUs exploiting the TCU modem stack.", vector: "remote", feasibility: F(4, 3, 3, 4, 4) },
+          { title: "Congestion at the cellular edge", description: "Local jamming or congestion collapses the modem link.", vector: "local wireless", feasibility: F(5, 4, 5, 5, 3) },
         ],
         mitigations: ["Modem input validation and rate limiting", "eCall over independent channel", "Fail-safe fallback to legacy networks", "Network resilience design"],
       },
@@ -131,7 +156,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "informationDisclosure",
         description: "Telemetry (location, driving behaviour, voice) is intercepted or read from insecure storage on the TCU.",
         attackPaths: [
-          { title: "Debug port read-out of stored data", description: "Attacker with physical access reads telemetry/logs from debug interfaces.", vector: "physical", feasibility: F(3, 2, 3, 3, 1) },
+          { title: "Debug port read-out of stored data", description: "Attacker with physical access reads telemetry/logs from debug interfaces.", vector: "physical", feasibility: F(2, 2, 2, 2, 2) },
         ],
         mitigations: ["Encryption of data at rest", "Minimal data retention / pseudonymisation", "Secure debug access (authenticated, disabled in production)", "Data minimisation by design"],
       },
@@ -154,8 +179,8 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "tampering",
         description: "An attacker produces an update that passes verification (key compromise or verification flaw) and installs arbitrary code.",
         attackPaths: [
-          { title: "Compromised signing key in CI/CD", description: "Attacker exfiltrates the private signing key from the build pipeline and signs a malicious image.", vector: "remote", feasibility: F(4, 4, 4, 2, 3) },
-          { title: "Exploited verification bypass in updater", description: "CVE in the update verification logic (e.g. path traversal, hash confusion) lets unsigned images pass.", vector: "remote", feasibility: F(3, 4, 4, 3, 2) },
+          { title: "Compromised signing key in CI/CD", description: "Attacker exfiltrates the private signing key from the build pipeline and signs a malicious image.", vector: "remote", feasibility: F(1, 1, 1, 2, 2) },
+          { title: "Exploited verification bypass in updater", description: "CVE in the update verification logic (e.g. path traversal, hash confusion) lets unsigned images pass.", vector: "remote", feasibility: F(2, 1, 2, 3, 3) },
         ],
         mitigations: ["HSM-backed key management with separation of duties", "Multi-signature / Uptane metadata", "Short-lived signing certificates with rotation", "Independent verification in the vehicle (secure boot chain)", "Penetration testing of the update client"],
       },
@@ -164,7 +189,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "tampering",
         description: "An attacker replays an old, vulnerable update package to downgrade ECU firmware.",
         attackPaths: [
-          { title: "Replay of captured old package", description: "Attacker captures a legitimately signed older image and replays it, defeating anti-rollback.", vector: "remote", feasibility: F(3, 2, 2, 4, 1) },
+          { title: "Replay of captured old package", description: "Attacker captures a legitimately signed older image and replays it, defeating anti-rollback.", vector: "remote", feasibility: F(3, 3, 4, 3, 4) },
         ],
         mitigations: ["Anti-rollback version counters in secure storage", "Server-side update manifest with minimum versions", "Tamper-evident ECU state", "Blocked-list of known-bad versions"],
       },
@@ -173,8 +198,8 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "denialOfService",
         description: "Attacker takes the update backend down or compromises it to serve malicious packages.",
         attackPaths: [
-          { title: "DDoS on update CDN", description: "Update distribution endpoint is flooded, blocking legitimate updates.", vector: "remote", feasibility: F(2, 2, 1, 3, 2) },
-          { title: "Compromised backend admin panel", description: "Weak admin credentials / exposed tooling lets the attacker control campaigns.", vector: "remote", feasibility: F(4, 3, 3, 3, 1) },
+          { title: "DDoS on update CDN", description: "Update distribution endpoint is flooded, blocking legitimate updates.", vector: "remote", feasibility: F(5, 4, 5, 4, 4) },
+          { title: "Compromised backend admin panel", description: "Weak admin credentials / exposed tooling lets the attacker control campaigns.", vector: "remote", feasibility: F(4, 4, 3, 3, 5) },
         ],
         mitigations: ["Defence-in-depth on backend (MFA, network segmentation, logging)", "CDN resilience and caching", "Campaign approval workflows", "Monitoring and incident response"],
       },
@@ -197,8 +222,8 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "spoofing",
         description: "Attacker injects crafted CAN frames that are accepted as genuine by receivers (no sender authentication).",
         attackPaths: [
-          { title: "Malicious device attached to OBD-II port", description: "Attacker plugs a CAN injector into the diagnostic port.", vector: "physical", feasibility: F(1, 1, 2, 5, 1) },
-          { title: "Compromised low-security ECU forwards frames", description: "An ECU with a vulnerable external interface (e.g. head unit) is used to broadcast forged frames.", vector: "local network", feasibility: F(2, 2, 2, 4, 1) },
+          { title: "Malicious device attached to OBD-II port", description: "Attacker plugs a CAN injector into the diagnostic port.", vector: "physical", feasibility: F(5, 4, 3, 5, 4) },
+          { title: "Compromised low-security ECU forwards frames", description: "An ECU with a vulnerable external interface (e.g. head unit) is used to broadcast forged frames.", vector: "local network", feasibility: F(2, 2, 2, 3, 4) },
         ],
         mitigations: ["Message authentication (CANsec / MACs on critical signals)", "Gateway filtering and ID allow-lists", "Network segmentation (zones)", "IDS with anomaly detection", "Secure boot of all transmitting ECUs"],
       },
@@ -207,7 +232,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "tampering",
         description: "Captured frames are modified or replayed (e.g. rolling-coder bypass, spoofed sensor values).",
         attackPaths: [
-          { title: "Replay of captured unlock/door frames", description: "Attacker sniffs lock/unlock traffic and replays it later.", vector: "physical", feasibility: F(2, 1, 2, 4, 2) },
+          { title: "Replay of captured unlock/door frames", description: "Attacker sniffs lock/unlock traffic and replays it later.", vector: "physical", feasibility: F(4, 4, 4, 4, 4) },
         ],
         mitigations: ["Freshness values / rolling counters in signals", "Authenticated signalling with MACs", "Timestamped secure gateway logging"],
       },
@@ -216,7 +241,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "denialOfService",
         description: "Attacker floods the bus with high-priority frames, starving safety-relevant traffic (bus-off condition).",
         attackPaths: [
-          { title: "CAN bus flood from OBD-II device", description: "Device continuously transmits highest-priority arbitration IDs.", vector: "physical", feasibility: F(1, 1, 1, 5, 1) },
+          { title: "CAN bus flood from OBD-II device", description: "Device continuously transmits highest-priority arbitration IDs.", vector: "physical", feasibility: F(5, 5, 5, 5, 4) },
         ],
         mitigations: ["Gateway rate limiting and firewall rules", "Bus-off monitoring with fail-safe fallback", "Separation of safety-critical sub-networks", "IDS with arbitration monitoring"],
       },
@@ -238,8 +263,8 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "elevationOfPrivilege",
         description: "Attacker exploits a routing/filtering flaw to reach domains the gateway should isolate.",
         attackPaths: [
-          { title: "SOME/IP service discovery abuse", description: "Attacker publishes/consumes services across zones exploiting misconfigured SOME/IP firewall rules.", vector: "local network", feasibility: F(3, 3, 3, 4, 1) },
-          { title: "Diagnostic session routed to safety domain", description: "Extended diagnostic sessions (UDS 0x10 0x03) are allowed through the gateway to safety ECUs.", vector: "physical", feasibility: F(2, 2, 2, 4, 1) },
+          { title: "SOME/IP service discovery abuse", description: "Attacker publishes/consumes services across zones exploiting misconfigured SOME/IP firewall rules.", vector: "local network", feasibility: F(3, 2, 2, 2, 4) },
+          { title: "Diagnostic session routed to safety domain", description: "Extended diagnostic sessions (UDS 0x10 0x03) are allowed through the gateway to safety ECUs.", vector: "physical", feasibility: F(4, 3, 3, 4, 4) },
         ],
         mitigations: ["Deny-by-default zonal firewall", "SOME/IP service allow-lists per zone", "UDS session/security access enforcement at the gateway", "Intrusion detection on cross-domain traffic", "Regular security testing of filter rules"],
       },
@@ -248,7 +273,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "tampering",
         description: "Gateway is reflashed with attacker-controlled firmware (e.g. via bootloader unlock).",
         attackPaths: [
-          { title: "Bootloader exploit via debug interface", description: "Attacker with physical access exploits the bootloader or debug port to write custom firmware.", vector: "physical", feasibility: F(3, 3, 3, 3, 2) },
+          { title: "Bootloader exploit via debug interface", description: "Attacker with physical access exploits the bootloader or debug port to write custom firmware.", vector: "physical", feasibility: F(1, 1, 2, 1, 1) },
         ],
         mitigations: ["Secure boot with fused keys", "Debug interfaces disabled in production", "Authenticated reflashing (OEM tooling only)", "Tamper detection and logging"],
       },
@@ -270,9 +295,9 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "spoofing",
         description: "Attacker presents crafted physical or optical signals that the perception stack misinterprets (phantom objects, erased objects).",
         attackPaths: [
-          { title: "Optical projection attack on camera", description: "Projected images trick the camera (e.g. fake stop sign, obscured pedestrian).", vector: "physical", feasibility: F(2, 2, 2, 5, 1) },
-          { title: "Radar jamming / spoofing", description: "RF interference or spoofed radar returns create false targets or mask real ones.", vector: "local wireless", feasibility: F(2, 3, 2, 5, 2) },
-          { title: "LiDAR spoofing with replayed pulses", description: "Replayed LiDAR pulses inject ghost objects.", vector: "physical", feasibility: F(3, 3, 3, 5, 3) },
+          { title: "Optical projection attack on camera", description: "Projected images trick the camera (e.g. fake stop sign, obscured pedestrian).", vector: "physical", feasibility: F(4, 3, 3, 4, 3) },
+          { title: "Radar jamming / spoofing", description: "RF interference or spoofed radar returns create false targets or mask real ones.", vector: "local wireless", feasibility: F(4, 2, 3, 4, 2) },
+          { title: "LiDAR spoofing with replayed pulses", description: "Replayed LiDAR pulses inject ghost objects.", vector: "physical", feasibility: F(2, 1, 2, 2, 1) },
         ],
         mitigations: ["Multi-sensor fusion with consistency checks", "Sensor data authentication on the vehicle bus", "Out-of-distribution detection in perception", "Failsafe graceful degradation (limited op mode)", "Redundant sensors with diverse tech"],
       },
@@ -281,7 +306,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "tampering",
         description: "Attacker modifies sensor frames between the sensor and the perception ECU.",
         attackPaths: [
-          { title: "Injection of forged sensor frames", description: "Once on the bus, attacker broadcasts forged object lists.", vector: "local network", feasibility: F(3, 3, 2, 4, 1) },
+          { title: "Injection of forged sensor frames", description: "Once on the bus, attacker broadcasts forged object lists.", vector: "local network", feasibility: F(3, 3, 2, 3, 4) },
         ],
         mitigations: ["Authenticated sensor links (MACs)", "Plausibility checks on object data", "Secure boot and integrity of perception ECUs"],
       },
@@ -303,8 +328,8 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "elevationOfPrivilege",
         description: "Attacker executes code on the safety ECU (via chain: infotainment → gateway → ECU) and controls actuators.",
         attackPaths: [
-          { title: "Multi-hop attack from telematics/infotainment", description: "Attacker pivots through compromised domains to flash or exploit the control ECU.", vector: "local network", feasibility: F(4, 4, 4, 3, 2) },
-          { title: "Direct diagnostic flash with forged session", description: "Security access (UDS 0x27) bypass lets attacker reflash the ECU via OBD-II.", vector: "physical", feasibility: F(3, 3, 3, 3, 1) },
+          { title: "Multi-hop attack from telematics/infotainment", description: "Attacker pivots through compromised domains to flash or exploit the control ECU.", vector: "local network", feasibility: F(1, 1, 1, 2, 3) },
+          { title: "Direct diagnostic flash with forged session", description: "Security access (UDS 0x27) bypass lets attacker reflash the ECU via OBD-II.", vector: "physical", feasibility: F(2, 2, 2, 4, 4) },
         ],
         mitigations: ["Defence-in-depth network segmentation", "Signed firmware + secure boot", "Strong UDS security access (challenge-response, rate-limited)", "Intrusion detection on safety domains", "Fail-safe/safe-state design (ASIL requirements)"],
       },
@@ -313,7 +338,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "spoofing",
         description: "Attacker injects forged commands that the control unit accepts as genuine.",
         attackPaths: [
-          { title: "Bus injection from OBD-II", description: "CAN injection device sends fake torque/brake requests.", vector: "physical", feasibility: F(2, 1, 2, 5, 1) },
+          { title: "Bus injection from OBD-II", description: "CAN injection device sends fake torque/brake requests.", vector: "physical", feasibility: F(3, 4, 3, 5, 4) },
         ],
         mitigations: ["Message authentication (MACs) on safety signals", "Plausibility checks (request vs. vehicle state)", "Gateway filtering", "Secure hardware modules (HSM) in the ECU"],
       },
@@ -335,8 +360,8 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "tampering",
         description: "Attacker alters the charging conversation (PLC/ISO 15118) to push unsafe charge profiles or fake metering.",
         attackPaths: [
-          { title: "Malicious EVSE at public charger", description: "Attacker-controlled charger sends crafted ISO 15118 messages.", vector: "local network", feasibility: F(3, 3, 3, 4, 2) },
-          { title: "Firmware tampering via diagnostic port", description: "Physical access reflashes BMS firmware or calibration.", vector: "physical", feasibility: F(3, 3, 3, 3, 1) },
+          { title: "Malicious EVSE at public charger", description: "Attacker-controlled charger sends crafted ISO 15118 messages.", vector: "local network", feasibility: F(3, 2, 3, 3, 2) },
+          { title: "Firmware tampering via diagnostic port", description: "Physical access reflashes BMS firmware or calibration.", vector: "physical", feasibility: F(2, 2, 2, 2, 3) },
         ],
         mitigations: ["Authenticated ISO 15118 (TLS + signed contracts)", "Charge profile validation and limits in BMS", "Signed BMS firmware + secure boot", "Plausibility checks on cell measurements"],
       },
@@ -345,7 +370,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "denialOfService",
         description: "Attacker blocks charging or forces the vehicle into an unsafe charging state.",
         attackPaths: [
-          { title: "CAN flood on the battery domain", description: "Bus flooding starves BMS communication.", vector: "physical", feasibility: F(2, 2, 2, 5, 1) },
+          { title: "CAN flood on the battery domain", description: "Bus flooding starves BMS communication.", vector: "physical", feasibility: F(5, 5, 4, 4, 4) },
         ],
         mitigations: ["Domain isolation and gateway filtering", "Independent safety monitoring (ASIL)", "Fail-safe state on communication loss"],
       },
@@ -367,7 +392,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "spoofing",
         description: "Two attackers relay RF between the key and the car, authenticating as the legitimate key holder.",
         attackPaths: [
-          { title: "Two-person relay over the air", description: "Relay device near the owner's home forwards signals to a device near the car.", vector: "local wireless", feasibility: F(1, 2, 2, 4, 2) },
+          { title: "Two-person relay over the air", description: "Relay device near the owner's home forwards signals to a device near the car.", vector: "local wireless", feasibility: F(5, 5, 5, 4, 3) },
         ],
         mitigations: ["UWB ranging to defeat relay (distance bounding)", "BLE with secure pairing and challenge-response", "Motion detection in the key (sleep mode)", "Remote disable of lost keys"],
       },
@@ -376,7 +401,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "tampering",
         description: "Captured lock/unlock RF frames are replayed later (rolling-code bypass).",
         attackPaths: [
-          { title: "Sniff and replay of rolling code", description: "Attacker captures several frames and exploits weak counters to predict the next code.", vector: "local wireless", feasibility: F(3, 3, 3, 3, 2) },
+          { title: "Sniff and replay of rolling code", description: "Attacker captures several frames and exploits weak counters to predict the next code.", vector: "local wireless", feasibility: F(3, 2, 3, 3, 3) },
         ],
         mitigations: ["Cryptographic rolling codes with wide counters", "AES-128 authenticated fob protocol", "Fob hardware secure element"],
       },
@@ -398,7 +423,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "spoofing",
         description: "Attacker broadcasts forged CAM/DENM messages accepted by nearby vehicles.",
         attackPaths: [
-          { title: "Software-defined radio broadcasts fake CAMs", description: "SDR emits valid-looking messages with stolen/forged certificates.", vector: "local wireless", feasibility: F(2, 3, 2, 4, 2) },
+          { title: "Software-defined radio broadcasts fake CAMs", description: "SDR emits valid-looking messages with stolen/forged certificates.", vector: "local wireless", feasibility: F(2, 2, 2, 3, 3) },
         ],
         mitigations: ["PKI with short-lived certificates and revocation", "Message plausibility checks (physical world consistency)", "Position verification techniques", "Misbehaviour detection and reporting"],
       },
@@ -407,7 +432,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "denialOfService",
         description: "Attacker jams the V2X channel, disabling cooperative safety functions.",
         attackPaths: [
-          { title: "Jamming on the ITS band", description: "Continuous interference on 5.9 GHz blocks V2X reception.", vector: "local wireless", feasibility: F(1, 2, 1, 5, 1) },
+          { title: "Jamming on the ITS band", description: "Continuous interference on 5.9 GHz blocks V2X reception.", vector: "local wireless", feasibility: F(5, 5, 5, 5, 3) },
         ],
         mitigations: ["Graceful degradation to on-board sensing", "Multi-channel redundancy", "Monitoring of channel availability"],
       },
@@ -429,8 +454,8 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "elevationOfPrivilege",
         description: "Attacker bypasses security access (UDS 0x27) to enter extended sessions and issue privileged services.",
         attackPaths: [
-          { title: "Security access brute force / bypass", description: "Weak seed-key algorithm or unlimited retries lets the attacker unlock privileged services.", vector: "physical", feasibility: F(2, 2, 3, 5, 1) },
-          { title: "DoIP exposed on vehicle Ethernet", description: "Remote tester access via exposed DoIP (e.g. via infotainment Wi-Fi bridge) with weak auth.", vector: "local network", feasibility: F(3, 2, 2, 4, 1) },
+          { title: "Security access brute force / bypass", description: "Weak seed-key algorithm or unlimited retries lets the attacker unlock privileged services.", vector: "physical", feasibility: F(3, 3, 3, 5, 4) },
+          { title: "DoIP exposed on vehicle Ethernet", description: "Remote tester access via exposed DoIP (e.g. via infotainment Wi-Fi bridge) with weak auth.", vector: "local network", feasibility: F(4, 3, 3, 3, 5) },
         ],
         mitigations: ["Strong challenge-response security access with rate limiting", "Cryptographic authentication of testers", "DoIP firewalled and TLS-protected", "Audit logging of diagnostic sessions", "Role-based service restrictions"],
       },
@@ -439,7 +464,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "tampering",
         description: "Infected OBD tools (dongles, workshop equipment) push malicious frames while a legit session is active.",
         attackPaths: [
-          { title: "Infected workshop tester", description: "Workshop tool with malware performs unauthorized writes during routine service.", vector: "physical", feasibility: F(3, 3, 2, 3, 1) },
+          { title: "Infected workshop tester", description: "Workshop tool with malware performs unauthorized writes during routine service.", vector: "physical", feasibility: F(2, 2, 2, 2, 3) },
         ],
         mitigations: ["Authenticate and verify tester software", "Network isolation of diagnostic gateway", "Write-protection for non-service ECUs", "Endpoint security for workshop tooling"],
       },
@@ -461,8 +486,8 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "spoofing",
         description: "Attacker steals app credentials/tokens (phishing, malware, weak backend) and impersonates the user.",
         attackPaths: [
-          { title: "Phishing or credential stuffing", description: "User credentials obtained via phishing or reused passwords.", vector: "remote", feasibility: F(3, 1, 1, 3, 1) },
-          { title: "Token replay from compromised phone", description: "Malware on the user's phone exfiltrates session tokens.", vector: "remote", feasibility: F(3, 2, 2, 3, 1) },
+          { title: "Phishing or credential stuffing", description: "User credentials obtained via phishing or reused passwords.", vector: "remote", feasibility: F(4, 5, 5, 4, 5) },
+          { title: "Token replay from compromised phone", description: "Malware on the user's phone exfiltrates session tokens.", vector: "remote", feasibility: F(3, 3, 4, 3, 4) },
         ],
         mitigations: ["MFA / passkeys for vehicle accounts", "Short-lived tokens with rotation", "Device attestation and binding", "Backend anomaly detection (new device, geo)", "Secure storage (keystore/Keychain)"],
       },
@@ -471,7 +496,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "elevationOfPrivilege",
         description: "API bugs (IDOR, missing authZ) let attackers invoke vehicle commands for other users.",
         attackPaths: [
-          { title: "IDOR on vehicle command API", description: "Enumerating vehicle IDs in API calls controls other users' vehicles.", vector: "remote", feasibility: F(4, 3, 2, 3, 1) },
+          { title: "IDOR on vehicle command API", description: "Enumerating vehicle IDs in API calls controls other users' vehicles.", vector: "remote", feasibility: F(4, 4, 3, 4, 5) },
         ],
         mitigations: ["Object-level authorization checks", "Penetration testing of APIs", "Command rate limiting and risk checks", "Second factor for safety-relevant commands"],
       },
@@ -493,8 +518,8 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "elevationOfPrivilege",
         description: "Weak security in cloud infrastructure lets attackers control services or data.",
         attackPaths: [
-          { title: "Stolen admin credentials / misconfigured IAM", description: "Overprivileged service accounts or leaked keys compromise the platform.", vector: "remote", feasibility: F(4, 3, 3, 2, 1) },
-          { title: "Exploited web application vulnerability", description: "RCE in a web portal (e.g. SSRF, deserialisation) gives server access.", vector: "remote", feasibility: F(4, 4, 3, 2, 1) },
+          { title: "Stolen admin credentials / misconfigured IAM", description: "Overprivileged service accounts or leaked keys compromise the platform.", vector: "remote", feasibility: F(3, 3, 2, 2, 5) },
+          { title: "Exploited web application vulnerability", description: "RCE in a web portal (e.g. SSRF, deserialisation) gives server access.", vector: "remote", feasibility: F(2, 2, 3, 4, 5) },
         ],
         mitigations: ["Zero-trust IAM with MFA and short-lived credentials", "Secrets management (vault)", "Regular pen tests and bug bounty", "Network segmentation and egress control", "SIEM with 24/7 monitoring"],
       },
@@ -503,7 +528,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "informationDisclosure",
         description: "Attackers abuse open APIs to collect vehicle data or enumerate users.",
         attackPaths: [
-          { title: "Scraping of telemetry endpoints", description: "Missing rate limits allow bulk data collection.", vector: "remote", feasibility: F(2, 2, 1, 4, 1) },
+          { title: "Scraping of telemetry endpoints", description: "Missing rate limits allow bulk data collection.", vector: "remote", feasibility: F(4, 5, 4, 5, 5) },
         ],
         mitigations: ["API rate limiting and quotas", "Authentication on all endpoints", "Data minimisation and pseudonymisation", "Anomaly detection on access patterns"],
       },
@@ -525,7 +550,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "spoofing",
         description: "Attacker-controlled charger impersonates a legitimate one to negotiate unsafe or fraudulent sessions.",
         attackPaths: [
-          { title: "Rogue charger at public location", description: "Attacker modifies or builds an EVSE that sends crafted ISO 15118 messages.", vector: "physical", feasibility: F(3, 3, 3, 4, 3) },
+          { title: "Rogue charger at public location", description: "Attacker modifies or builds an EVSE that sends crafted ISO 15118 messages.", vector: "physical", feasibility: F(2, 2, 3, 3, 2) },
         ],
         mitigations: ["TLS with authenticated charger identity (contract certificates)", "Signed charge records (e-mobility protocols)", "Vehicle-side validation of charge profiles", "Certificate management for plug & charge"],
       },
@@ -534,7 +559,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
         stride: "informationDisclosure",
         description: "Attacker eavesdrops on the PLC link to harvest identity or session data.",
         attackPaths: [
-          { title: "Passive PLC tap at the charger", description: "Hardware tap or software radio captures the charging session.", vector: "physical", feasibility: F(3, 3, 3, 3, 3) },
+          { title: "Passive PLC tap at the charger", description: "Hardware tap or software radio captures the charging session.", vector: "physical", feasibility: F(3, 2, 3, 3, 2) },
         ],
         mitigations: ["Encrypted charging communication", "Minimal disclosure of identity data", "Session binding to the vehicle contract certificate"],
       },
@@ -558,7 +583,7 @@ const GENERIC_ASSET: AssetTemplate = {
       stride: "informationDisclosure",
       description: "Attacker dumps ECU firmware via debug or read-out services to find vulnerabilities.",
       attackPaths: [
-        { title: "Debug port (JTAG/SWD) read-out", description: "Physical access to the debug interface reads flash contents.", vector: "physical", feasibility: F(3, 2, 3, 3, 1) },
+        { title: "Debug port (JTAG/SWD) read-out", description: "Physical access to the debug interface reads flash contents.", vector: "physical", feasibility: F(2, 2, 2, 2, 2) },
       ],
       mitigations: ["Debug interfaces disabled in production", "Secure boot and encrypted firmware images", "Tamper-resistant packaging", "Code obfuscation for critical IP"],
     },
@@ -567,7 +592,7 @@ const GENERIC_ASSET: AssetTemplate = {
       stride: "tampering",
       description: "Attacker uses diagnostic services to write calibration or state data.",
       attackPaths: [
-        { title: "Security access bypass on UDS", description: "Weak seed-key algorithm allows session unlock.", vector: "physical", feasibility: F(3, 2, 3, 4, 1) },
+        { title: "Security access bypass on UDS", description: "Weak seed-key algorithm allows session unlock.", vector: "physical", feasibility: F(3, 3, 3, 4, 4) },
       ],
       mitigations: ["Strong security access", "Signed data entries", "Write audit logging", "ECU authentication of testers"],
     },
@@ -576,7 +601,7 @@ const GENERIC_ASSET: AssetTemplate = {
       stride: "tampering",
       description: "Attacker flashes attacker-controlled firmware onto the ECU.",
       attackPaths: [
-        { title: "Bootloader reflash via exploit", description: "Bootloader vulnerability allows unsigned code execution.", vector: "physical", feasibility: F(3, 3, 3, 3, 2) },
+        { title: "Bootloader reflash via exploit", description: "Bootloader vulnerability allows unsigned code execution.", vector: "physical", feasibility: F(1, 1, 2, 2, 2) },
       ],
       mitigations: ["Secure boot chain with fused root key", "Signed bootloader and application images", "Anti-rollback counters"],
     },
