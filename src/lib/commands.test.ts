@@ -316,19 +316,66 @@ describe("CommandPalette", () => {
     expect(optionTag).toContain('aria-selected="false"');
   });
 
-  it("groups options under their category label", () => {
+  // Was "groups options under their category label", asserting only
+  // `toContain("Navigate")` / `toContain("Preferences")` on the whole
+  // markup string -- passes whether or not grouping actually nests options
+  // under their own group (Navigate and Preferences would appear on the
+  // page regardless, since they're each still SOME command's group name
+  // somewhere), and passes even with role="group"/aria-label stripped
+  // entirely, since neither is asserted. Rewritten to isolate each group's
+  // own element and prove both properties instead.
+  it("gives each group its own role=\"group\" region named by aria-label, hides the visual label from assistive tech, and nests only that group's own options inside it", () => {
     const commands = [
       command({ id: "a", label: "Alpha command", group: "Navigate" }),
       command({ id: "b", label: "Bravo command", group: "Preferences" }),
     ];
     const markup = renderPalette(commands);
-    expect(markup).toContain("Navigate");
-    expect(markup).toContain("Preferences");
+
+    const navGroupTag = markup.match(/<div class="cmdpal-group"[^>]*aria-label="Navigate"[^>]*>/)?.[0];
+    const prefGroupTag = markup.match(/<div class="cmdpal-group"[^>]*aria-label="Preferences"[^>]*>/)?.[0];
+    expect(navGroupTag).toBeDefined();
+    expect(prefGroupTag).toBeDefined();
+    expect(navGroupTag).toContain('role="group"');
+    expect(prefGroupTag).toContain('role="group"');
+
+    const labelTag = markup.match(/<div class="cmdpal-group-label"[^>]*>Navigate<\/div>/)?.[0];
+    expect(labelTag).toBeDefined();
+    expect(labelTag).toContain('aria-hidden="true"');
+
+    // Isolate each group's own markup span (from its aria-label to the next
+    // group's, or the end of the string) so this can't pass the way a bare
+    // toContain on the whole markup could -- by the OTHER group's option
+    // text merely existing somewhere on the page, not specifically nested
+    // under THIS group's own role="group" element.
+    const navStart = markup.indexOf('aria-label="Navigate"');
+    const prefStart = markup.indexOf('aria-label="Preferences"');
+    expect(navStart).toBeGreaterThan(-1);
+    expect(prefStart).toBeGreaterThan(navStart);
+    const navSegment = markup.slice(navStart, prefStart);
+    const prefSegment = markup.slice(prefStart);
+    expect(navSegment).toContain("Alpha command");
+    expect(navSegment).not.toContain("Bravo command");
+    expect(prefSegment).toContain("Bravo command");
+    expect(prefSegment).not.toContain("Alpha command");
   });
 
-  it("renders an empty-results message when there are no commands to show", () => {
+  it("renders an empty-results message when there are no commands to show, as a role=\"status\" live region and NOT as a child of the listbox", () => {
     const markup = renderPalette([]);
     expect(markup).toContain("No matching commands");
+
+    const emptyTag = markup.match(/<div class="cmdpal-empty"[^>]*>/)?.[0];
+    expect(emptyTag).toBeDefined();
+    expect(emptyTag).toContain('role="status"');
+
+    // WAI-ARIA 1.2 permits only "option" and "group" as listbox's owned
+    // elements -- a role="status" row (or any other element) nested inside
+    // the listbox would still violate that, no matter what role it carries
+    // itself. With no results, the listbox must render with zero owned
+    // elements: this captures its own inner content directly (up to its
+    // first closing tag, which is safe here since an empty listbox has no
+    // nested divs to confuse the match) and asserts it's genuinely empty.
+    const listboxInner = markup.match(/<div[^>]*id="command-palette-listbox"[^>]*>([\s\S]*?)<\/div>/)?.[1];
+    expect(listboxInner).toBe("");
   });
 
   describe("rankedGroups", () => {

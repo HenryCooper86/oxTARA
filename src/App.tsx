@@ -56,15 +56,13 @@ export default function App() {
           project being open at all), not scoped to whichever view is
           currently routed. OverlayHost itself renders nothing while no
           overlay is open, so this costs nothing until something opens one.
-          The ErrorBoundary wrap below is a separate deliberate decision from
-          the mount position, not a consequence of it: every *routed* view
+          The ErrorBoundary wrap is a separate deliberate decision from the
+          mount position, not a consequence of it: every *routed* view
           already gets its own boundary (see Router below), but this sibling
           sits outside that tree entirely, so without its own boundary a
           throw inside baseCommands or CommandPalette would white-screen the
           whole app instead of just losing the overlay. */}
-      <ErrorBoundary fallbackLabel="Command palette">
-        <OverlayHost />
-      </ErrorBoundary>
+      <OverlayShell />
     </AppProvider>
   );
 }
@@ -72,4 +70,22 @@ export default function App() {
 function Toasts() {
   const app = useApp();
   return <ToastHost toasts={app.toasts} />;
+}
+
+function OverlayShell() {
+  const app = useApp();
+  return (
+    // Keyed on `overlay`, the same pattern Router's boundary uses keyed on
+    // `app.view` (:35): without a key, a caught throw's fallback replaces
+    // OverlayHost *permanently*, including its Esc listener and the
+    // closeOverlay path -- `app.overlay` stays "palette", "Try again"
+    // re-renders straight back into the same throw, and there is no way
+    // back to a working overlay short of reloading the whole app. Keying
+    // on `overlay` remounts the boundary (and clears its `failed` state)
+    // the moment the overlay closes or changes, which is the one thing
+    // that reliably changes after a throw here -- the user dismissing it.
+    <ErrorBoundary key={app.overlay ?? "none"} fallbackLabel="Command palette">
+      <OverlayHost />
+    </ErrorBoundary>
+  );
 }

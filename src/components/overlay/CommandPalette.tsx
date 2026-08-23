@@ -171,13 +171,15 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
           spellCheck={false}
         />
       </div>
+      {/* role="listbox" owns only role="group"/role="option" per WAI-ARIA
+          1.2 -- a roleless div and a bare informational row both broke that
+          previously. The empty-results message is a sibling of this element,
+          not a child of it (see below): with zero groups, this listbox
+          simply renders with zero owned elements, which is itself a valid,
+          strictly conforming empty listbox -- there's no third role (like
+          role="status") that's a permitted listbox child to smuggle it in
+          as instead. */}
       <div className="cmdpal-list" id={LISTBOX_ID} role="listbox" aria-label="Commands">
-        {/* role="status" -- WAI-ARIA 1.2's listbox only owns option (directly,
-            or nested in group), so a plain informational row doesn't belong
-            here as a bare div; role="status" makes it a live region instead,
-            which is also the right semantics for "the result set just
-            changed" text. */}
-        {groups.length === 0 && <div className="cmdpal-empty" role="status">No matching commands</div>}
         {groups.map((group) => (
           // role="group" + aria-label: WAI-ARIA 1.2 requires listbox's owned
           // elements to be option, or group-containing-option -- a roleless
@@ -209,6 +211,11 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
           </div>
         ))}
       </div>
+      {/* role="status": a live region, so assistive tech announces the
+          result count changing without the message needing focus -- and,
+          being a sibling of the listbox rather than a child, it doesn't
+          need to smuggle a third role into listbox's owned-element set. */}
+      {groups.length === 0 && <div className="cmdpal-empty" role="status">No matching commands</div>}
     </div>
   );
 }
