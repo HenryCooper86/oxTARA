@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  assuranceTabForPendingSelection,
   createOverlayMutators,
   createPendingSelectionMutators,
   createProjectMutators,
   mergeAppearance,
   mutateProjectVia,
+  resolveTaraSelectionOnEffect,
   runScheduledSave,
   type Focusable,
   type OverlayId,
@@ -808,5 +810,81 @@ describe("createPendingSelectionMutators", () => {
 
     expect(pendingRef.current).toBeNull();
     expect(mutators.consumePendingSelection()).toBeNull();
+  });
+});
+
+// resolveTaraSelectionOnEffect is TARAView.tsx's folded mount/project-switch/
+// pending-selection effect's own decision logic, extracted so it's directly
+// testable with no DOM (this task: selecting a search hit while already
+// sitting on TARAView must reselect, not just a hit that arrives via a fresh
+// navigation -- see store.tsx's own doc on this function for the three cases
+// it tells apart).
+describe("resolveTaraSelectionOnEffect", () => {
+  it("an item hit wins regardless of projectChanged, landing on its own itemId with no asset", () => {
+    const theHit = hit({ kind: "item", id: "item-2", itemId: "item-2" });
+
+    expect(resolveTaraSelectionOnEffect(theHit, false, "item-1")).toEqual({ itemId: "item-2", assetId: null });
+    expect(resolveTaraSelectionOnEffect(theHit, true, "item-1")).toEqual({ itemId: "item-2", assetId: null });
+  });
+
+  it("an asset hit carries both its parent itemId and its own assetId through", () => {
+    const theHit = hit({ kind: "asset", id: "asset-1", itemId: "item-2", assetId: "asset-1" });
+
+    expect(resolveTaraSelectionOnEffect(theHit, false, "item-1")).toEqual({ itemId: "item-2", assetId: "asset-1" });
+  });
+
+  it("a pending hit with no itemId of its own falls back to firstItemId, not null", () => {
+    // Exercises the `pending.itemId ?? firstItemId` fallback specifically --
+    // no SearchHit kind that routes to the "tara" view is actually missing
+    // itemId in practice (collectSearchHits sets it on every one), but the
+    // function itself must still degrade sensibly if that ever changes.
+    const theHit = hit({ kind: "item", id: "item-2", itemId: undefined });
+
+    expect(resolveTaraSelectionOnEffect(theHit, false, "item-1")).toEqual({ itemId: "item-1", assetId: null });
+  });
+
+  it("no pending hit and projectChanged=true resets to the first item, clearing any asset", () => {
+    expect(resolveTaraSelectionOnEffect(null, true, "item-9")).toEqual({ itemId: "item-9", assetId: null });
+  });
+
+  it("no pending hit and projectChanged=true with no items at all resets to null", () => {
+    expect(resolveTaraSelectionOnEffect(null, true, null)).toEqual({ itemId: null, assetId: null });
+  });
+
+  // The case this task's fix exists to add: without it, the pending value's
+  // own read-and-clear (hit -> null a moment after case 2 already applied
+  // it) would immediately clobber that selection back to the first item.
+  it("no pending hit and projectChanged=false is a true no-op, not a reset", () => {
+    expect(resolveTaraSelectionOnEffect(null, false, "item-9")).toBeNull();
+  });
+});
+
+// assuranceTabForPendingSelection is Assurance.tsx's tab-selection decision
+// for a pending search hit, shared by its lazy `useState` initializer and its
+// mount+update effect -- see store.tsx's own doc on this function.
+describe("assuranceTabForPendingSelection", () => {
+  it("a claim hit picks the claims tab", () => {
+    expect(assuranceTabForPendingSelection(hit({ kind: "claim", id: "claim-1", view: "assurance" }))).toBe("claims");
+  });
+
+  it("a goal hit picks the goals tab", () => {
+    expect(assuranceTabForPendingSelection(hit({ kind: "goal", id: "goal-1", view: "assurance" }))).toBe("goals");
+  });
+
+  it("no pending hit resolves to null, not a default tab", () => {
+    // The `null` result is what lets the effect leave `tab` exactly as the
+    // user left it; folding this onto a "goals" default here (instead of at
+    // each call site) would force the tab back to goals on every unrelated
+    // AppProvider re-render while Assurance is mounted, not just the ones
+    // that actually carry a pending hit.
+    expect(assuranceTabForPendingSelection(null)).toBeNull();
+  });
+
+  it("a kind that isn't goal or claim resolves to null, not a fallback tab", () => {
+    // Unreachable in practice from Assurance.tsx (only kind "goal"/"claim"
+    // ever carry view: "assurance" -- search.ts's collectSearchHits), but
+    // the function's own contract shouldn't silently pick a tab for a kind
+    // it wasn't told means anything to it.
+    expect(assuranceTabForPendingSelection(hit({ kind: "element", id: "elm-1", view: "architecture" }))).toBeNull();
   });
 });

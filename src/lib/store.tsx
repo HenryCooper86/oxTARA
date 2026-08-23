@@ -101,10 +101,12 @@ interface AppCtx {
   // `setView(hit.view)` call that navigates to it -- see
   // createPendingSelectionMutators below for why this carries the whole
   // SearchHit rather than a trimmed `{kind, id}`, and TARAView.tsx/
-  // Architecture.tsx/FunctionalSafety.tsx/GoalsPanel.tsx/ClaimsPanel.tsx for
-  // how each Tier-1 view reads it back out via consumePendingSelection in a
-  // mount effect (never in the render body -- see consumePendingSelection's
-  // own doc for why).
+  // Architecture.tsx/FunctionalSafety.tsx/Assurance.tsx/GoalsPanel.tsx/
+  // ClaimsPanel.tsx for how each Tier-1 view reads it back out via
+  // consumePendingSelection in an effect keyed on this field (never in the
+  // render body -- see consumePendingSelection's own doc for why), so a hit
+  // selected while already sitting on its target view still lands, not just
+  // one that arrives via a fresh navigation.
   pendingSelection: SearchHit | null;
   setPendingSelection: (hit: SearchHit | null) => void;
   consumePendingSelection: () => SearchHit | null;
@@ -420,8 +422,9 @@ export function createOverlayMutators(ports: OverlayMutationPorts) {
  * The ref is required, not optional the way `currentRef` mirroring is
  * argued *against* above: `setPendingSelection`/`consumePendingSelection`
  * are memoized once (`useMemo(..., [])`, see AppProvider), so a Tier-1
- * view's mount effect can hold a stale closure over `app` (its own
- * dependency array deliberately excludes `app` -- see TARAView.tsx) and
+ * view's consuming effect can hold a stale closure over `app` (its own
+ * dependency array deliberately excludes `app` itself, keying only on the
+ * `pendingSelection` field -- see TARAView.tsx) and
  * still call the *current* function; that function must therefore read the
  * live value off a ref kept in sync every render, not off a `pendingSelection`
  * variable captured once at the render the memoized functions were built
@@ -450,12 +453,19 @@ export interface PendingSelectionPorts {
  *
  * Read-and-clear, not a plain read: `consumePendingSelection` clears the
  * pending value on *every* call, including one with nothing to consume, so
- * a Tier-1 view's mount effect can call it unconditionally with no separate
- * "have I already handled this" flag of its own -- and a second call (a
- * future effect added alongside the first, StrictMode's dev-only
- * double-invoke of an effect body, ...) reliably gets `null` back rather
- * than replaying the same selection a second time. See store.test.ts,
- * including the case that pins the second call specifically.
+ * a Tier-1 view's consuming effect can call it unconditionally with no
+ * separate "have I already handled this" flag of its own -- and a second
+ * call (StrictMode's dev-only double-invoke of an effect body, a future
+ * effect added alongside the first, ...) reliably gets `null` back rather
+ * than replaying the same selection a second time. This matters beyond
+ * StrictMode now that each consuming effect is keyed on `[app.pendingSelection]`
+ * rather than mount-only `[]` (so a hit selected while already sitting on
+ * its target view still lands, not just one from a fresh navigation): the
+ * effect's own consuming call clears the value, which changes
+ * `pendingSelection` again (hit -> null), which the dependency array picks
+ * up as a second firing -- read-and-clear is exactly what makes that second,
+ * now-genuinely-expected firing a stable no-op instead of a loop. See
+ * store.test.ts, including the case that pins the second call specifically.
  */
 export function createPendingSelectionMutators(ports: PendingSelectionPorts) {
   function setPendingSelection(hit: SearchHit | null): void {
@@ -471,6 +481,73 @@ export function createPendingSelectionMutators(ports: PendingSelectionPorts) {
   }
 
   return { setPendingSelection, consumePendingSelection };
+}
+
+/**
+ * TARAView.tsx's mount/project-switch/pending-selection effect is folded
+ * into one effect rather than raced against a second, separately declared
+ * one (see that file's own comment for why) -- which means a single effect
+ * body has to tell apart three different reasons it might be firing:
+ *
+ *  1. A genuine mount or project switch -- reset to the first item, same as
+ *     always (the pre-Task-11 behavior).
+ *  2. A pending search hit arriving while already mounted on this same
+ *     project -- apply it (this task's fix: the gap where searching from
+ *     inside the workspace you're already on selected nothing).
+ *  3. The pending value's own read-and-clear finishing a moment later, once
+ *     case 2 has already run -- do nothing. Re-running case 1's fallback
+ *     here would immediately clobber the selection case 2 just applied: by
+ *     this point `pending` is back to null and nothing else this effect
+ *     depends on changed, so the *only* thing that fired this effect a
+ *     second time is `consumePendingSelection` itself clearing the value it
+ *     just returned.
+ *
+ * `projectChanged` is computed by the caller (TARAView.tsx), which is the
+ * only place that can compare "this render's project identity" against
+ * "the previous render's" -- that comparison has to survive across renders
+ * (a ref), not just within one call to this function. `pending` is read
+ * regardless of its `kind`, matching the behavior this replaces exactly:
+ * every "tara"-view SearchHit kind (item/asset, and the damage/threat/
+ * attack-path/mitigation kinds nested under them -- see search.ts's
+ * `collectSearchHits`) carries `itemId`, so a kind this view doesn't fully
+ * support yet still lands on the right item, which is deliberate and must
+ * not regress here.
+ *
+ * Extracted as a pure function for the same reason every other decision in
+ * this file is: directly testable with no DOM under vitest's "node"
+ * environment. See store.test.ts.
+ */
+export function resolveTaraSelectionOnEffect(
+  pending: SearchHit | null,
+  projectChanged: boolean,
+  firstItemId: string | null,
+): { itemId: string | null; assetId: string | null } | null {
+  if (pending) return { itemId: pending.itemId ?? firstItemId, assetId: pending.assetId ?? null };
+  if (projectChanged) return { itemId: firstItemId, assetId: null };
+  return null;
+}
+
+/**
+ * Assurance.tsx's tab-selection decision for a pending search hit, shared
+ * between two call sites: the lazy `useState` initializer (so the right
+ * panel -- GoalsPanel or ClaimsPanel -- mounts on Assurance's very first
+ * render instead of a second one, avoiding a mount-then-immediately-unmount
+ * flash between the two) and a mount+update effect that reacts to a hit
+ * arriving while Assurance is already mounted (this task's fix -- Task 11
+ * only handled a fresh navigation onto Assurance).
+ *
+ * Returns `null` when there's no tab-relevant pending hit: nothing pending
+ * at all, or -- in practice, unreachable, since only `kind: "goal"` and
+ * `kind: "claim"` ever carry `view: "assurance"` (search.ts's
+ * `collectSearchHits`) -- some other kind. The effect leaves `tab` exactly
+ * as the user left it on that `null`, rather than forcing a default; the
+ * initializer instead folds the `null` case onto its own `"goals"` default
+ * with `?? "goals"`, since `useState` always needs *some* initial value.
+ */
+export function assuranceTabForPendingSelection(hit: SearchHit | null): "goals" | "claims" | null {
+  if (hit?.kind === "claim") return "claims";
+  if (hit?.kind === "goal") return "goals";
+  return null;
 }
 
 // ---- web fallback (plain browser dev): store projects in localStorage ----

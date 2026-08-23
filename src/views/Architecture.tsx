@@ -289,11 +289,22 @@ export function Architecture() {
   // ArchitectureSelection's own discriminant, so its `kind`/`id` carry
   // straight across; switching to design mode is what makes the inspector
   // (which only renders there, see the mode==="design" branch below)
-  // visible for it. `[]`: this view fully unmounts/remounts on `app.view`
-  // switch (App.tsx's `app.view === "x" && <View />` chain), so a mount-only
-  // effect is exactly "runs once when this workspace is navigated to" --
-  // not `[app]`, which would refire on every store change (`app` is a fresh
-  // object every AppProvider render, see store.tsx).
+  // visible for it. Keyed on `app.pendingSelection` (the field), not `[]`:
+  // this view fully unmounts/remounts on `app.view` switch (App.tsx's
+  // `app.view === "x" && <View />` chain), so this still fires once on a
+  // fresh navigation the same as a mount-only `[]` effect would -- but
+  // keying on the field also fires it again when a hit is selected while
+  // already sitting on Architecture (searching from inside the workspace
+  // you're already on), which `[]` could never catch since nothing
+  // remounts in that case. Not `[app]`, which would refire on every store
+  // change (`app` is a fresh object every AppProvider render, see
+  // store.tsx) -- `consumePendingSelection` reads a ref internally, so a
+  // closure over an older `app` still reads the live value regardless. The
+  // no-op branch below (`pending` null or a kind this view doesn't handle)
+  // needs no extra guard: it simply sets nothing, so the second firing this
+  // produces once `consumePendingSelection` clears the value back to null
+  // is a stable no-op, not a loop (see store.tsx's own doc on
+  // consumePendingSelection's read-and-clear semantics for why).
   useEffect(() => {
     const pending = app.consumePendingSelection();
     if (pending?.kind === "element" || pending?.kind === "flow") {
@@ -301,7 +312,7 @@ export function Architecture() {
       setMode("design");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [app.pendingSelection]);
 
   const architecture: ArchitectureModel = useMemo(() => project ? getArchitecture(project) : { elements: [], flows: [] }, [project]);
   const generated = useMemo(() => generateThreatsFromArchitecture(architecture), [architecture]);

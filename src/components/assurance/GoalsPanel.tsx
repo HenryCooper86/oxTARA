@@ -86,14 +86,22 @@ export function GoalsPanel({ project }: { project: Project }) {
   // consumePendingSelection before this effect can. Declared after the
   // reconcile effect above so its setSelectedGoalId call -- if any -- is the
   // one that wins the same-commit race described on that effect's
-  // FunctionalSafety.tsx counterpart. `[]`: GoalsPanel mounts fresh each
-  // time `tab` becomes "goals" (a conditional `&&`, same unmount/remount
-  // shape as a top-level view), so a mount-only effect is correct here too.
+  // FunctionalSafety.tsx counterpart. Keyed on `app.pendingSelection` (the
+  // field), not `[]`: GoalsPanel mounts fresh each time `tab` becomes
+  // "goals" (a conditional `&&`, same unmount/remount shape as a top-level
+  // view), so this still fires once on a fresh mount the same as `[]`
+  // would -- but keying on the field also fires it again when a goal hit is
+  // selected while the goals tab is already showing (Assurance.tsx's own
+  // tab-switch effect has nothing to do in that case, since the tab doesn't
+  // need to change), which `[]` could never catch since GoalsPanel isn't
+  // remounting. No extra guard needed for the no-op branch: it sets
+  // nothing, so the second firing this produces once consumePendingSelection
+  // clears the value back to null is a stable no-op, not a loop.
   useEffect(() => {
     const pending = app.consumePendingSelection();
     if (pending?.kind === "goal") setSelectedGoalId(pending.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [app.pendingSelection]);
 
   const mutateAssurance = (mutate: (s: AssuranceState) => void, label: string) => {
     app.mutateProject((p) => {

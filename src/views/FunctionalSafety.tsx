@@ -93,17 +93,25 @@ export function FunctionalSafety() {
   // own id; jump to the tab that shows it and select it the same way
   // clicking its title in the interface tab already does (line ~489's
   // `setSelectedEventId(event.id); setTab("hara");` pair). Declared after
-  // the reconcile effect above on purpose: both run in the same
-  // mount-commit's effect flush and both may call setSelectedEventId with a
-  // stale `selectedEventId === null` closure, so whichever call happens
-  // last wins for that first render -- this one runs last, so a valid
-  // pending id survives. The reconcile effect's own re-run once selectedEventId
-  // updates then finds a real match (`events.some(...)` true) and does
-  // nothing further, which is what "only fires when the id is missing"
-  // above means in practice. `[]`: a mount-only effect, matching this view
-  // fully unmounting/remounting on `app.view` switch (see App.tsx) -- not
-  // `[app]`, which would refire on every store change since `app` is a
-  // fresh object every AppProvider render (store.tsx).
+  // the reconcile effect above on purpose: both run in the same commit's
+  // effect flush and both may call setSelectedEventId with a stale
+  // `selectedEventId === null` closure, so whichever call happens last wins
+  // for that render -- this one runs last, so a valid pending id survives.
+  // The reconcile effect's own re-run once selectedEventId updates then
+  // finds a real match (`events.some(...)` true) and does nothing further,
+  // which is what "only fires when the id is missing" above means in
+  // practice. Keyed on `app.pendingSelection` (the field), not `[]`: this
+  // view fully unmounts/remounts on `app.view` switch (see App.tsx), so
+  // this still fires once on a fresh navigation the same as mount-only `[]`
+  // would -- but keying on the field also fires it again when a hit is
+  // selected while already sitting on Functional Safety, which `[]` could
+  // never catch since nothing remounts in that case. Not `[app]`, which
+  // would refire on every store change since `app` is a fresh object every
+  // AppProvider render (store.tsx). No extra guard needed for the no-op
+  // branch (pending null or a different kind): it sets nothing, so the
+  // second firing this produces once consumePendingSelection clears the
+  // value back to null is a stable no-op, not a loop (see store.tsx's own
+  // doc on consumePendingSelection's read-and-clear semantics).
   useEffect(() => {
     const pending = app.consumePendingSelection();
     if (pending?.kind === "hazardousEvent") {
@@ -111,7 +119,7 @@ export function FunctionalSafety() {
       setTab("hara");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [app.pendingSelection]);
 
   if (!project || !state || !readiness || !summary) {
     return <EmptyState icon={<IconShield size={24} />} title="No project open" hint="Open a project before starting a functional-safety analysis." />;

@@ -7,8 +7,8 @@
 // columns below; the inspector column is common to all three. Structure deliberately
 // mirrors views/FunctionalSafety.tsx so an engineer moving between the two workspaces
 // finds the same furniture in the same places.
-import React, { useState } from "react";
-import { useApp } from "../lib/store";
+import React, { useEffect, useState } from "react";
+import { assuranceTabForPendingSelection, useApp } from "../lib/store";
 import { assuranceReadiness, assuranceState, assuranceSummary } from "../lib/assurance";
 import { treatmentSummary } from "../lib/treatment";
 import { EmptyState, Pill, Tabs } from "../components/ui";
@@ -33,7 +33,31 @@ export function Assurance() {
   // ClaimsPanel, whichever `tab` now selects -- is the one that calls
   // consumePendingSelection itself, in its own mount effect, to read its
   // record-level id and clear the pending value; see those files.
-  const [tab, setTab] = useState<AssuranceTab>(() => (app.pendingSelection?.kind === "claim" ? "claims" : "goals"));
+  // `assuranceTabForPendingSelection` (store.tsx) is the actual goal/claim ->
+  // tab decision, shared with the effect just below -- `?? "goals"` folds
+  // its "nothing pending" `null` onto useState's required initial value.
+  const [tab, setTab] = useState<AssuranceTab>(() => assuranceTabForPendingSelection(app.pendingSelection) ?? "goals");
+
+  // The initializer above only ever runs once, at this component's first
+  // render -- it can't catch a hit selected while Assurance is already
+  // mounted (searching from inside the workspace you're already on), since
+  // nothing here remounts in that case. This effect is what actually closes
+  // that gap: keyed on `app.pendingSelection` (the field), it re-fires
+  // whenever a new goal/claim hit arrives, even with `tab` already settled.
+  // Still a plain read, not a consuming call -- the same division of labor
+  // as the initializer: this only ever decides *which tab*, and the panel
+  // that mounts as a result is still the one that consumes the pending value
+  // for its own record-level id. `assuranceTabForPendingSelection` returns
+  // `null` for "nothing pending" (including the no-op second firing once
+  // GoalsPanel/ClaimsPanel's own consuming effect clears the value back to
+  // null a moment later), which this leaves untouched rather than forcing a
+  // default -- unlike the initializer, `tab` already has a real value here,
+  // and forcing it back to "goals" on every unrelated re-render would fight
+  // the user's own tab clicks.
+  useEffect(() => {
+    const next = assuranceTabForPendingSelection(app.pendingSelection);
+    if (next) setTab(next);
+  }, [app.pendingSelection]);
 
   const state = project ? assuranceState(project) : null;
   const readiness = project ? assuranceReadiness(project) : null;

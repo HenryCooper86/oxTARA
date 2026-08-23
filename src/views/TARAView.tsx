@@ -1,6 +1,6 @@
 // TARA Builder: item tree + detail editor + AI assistant
-import React, { useEffect, useMemo, useState } from "react";
-import { useApp } from "../lib/store";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { resolveTaraSelectionOnEffect, useApp } from "../lib/store";
 import { newItem, projectReadiness, summarizeProject } from "../lib/engine";
 import { ItemEditor } from "../components/builder/ItemEditor";
 import { AssetEditor } from "../components/builder/AssetEditor";
@@ -26,11 +26,11 @@ export function TARAView() {
   const readiness = useMemo(() => (project ? projectReadiness(project) : null), [project]);
 
   // Resets selection to the first item on mount/project-switch, the same as
-  // before Task 11 -- now also the one place a search result's pending
-  // selection is read: a search hit that lands here (kind "item" or
-  // "asset"; damage/threat/attack-path/mitigation are Task 12's tier) always
-  // carries `itemId`, and `assetId` too for an asset hit, so folding the
-  // read in here means one pending value drives both selectedItemId and
+  // before Task 11 -- also the one place a search result's pending selection
+  // is read: a search hit that lands here (kind "item" or "asset";
+  // damage/threat/attack-path/mitigation are Task 12's tier) always carries
+  // `itemId`, and `assetId` too for an asset hit, so folding the read in
+  // here means one pending value drives both selectedItemId and
   // selectedAssetId with no risk of a second, separately-declared effect
   // racing this one for which write lands last in the same commit -- see
   // this task's brief on why TARAView is the one view where that would be
@@ -38,15 +38,42 @@ export function TARAView() {
   // every AppProvider render (see store.tsx), and consumePendingSelection
   // reads a ref internally, so a closure over an older `app` still reads
   // the live value -- adding it here would just make this effect refire on
-  // every keystroke elsewhere in the app.
+  // every keystroke elsewhere in the app. `app.pendingSelection` (the field)
+  // *is* a dependency, though: it's what lets a hit selected while already
+  // sitting on TARAView reselect, not just one that arrives via a fresh
+  // navigation.
+  //
+  // That extra dependency is exactly what the fold above makes non-trivial:
+  // this effect also fires on every ordinary project switch, and its
+  // fallback branch there always resets to the first item. If the
+  // fallback ran unconditionally on *every* firing, the second firing this
+  // task's fix produces -- once consumePendingSelection's own read-and-clear
+  // flips `pendingSelection` from the hit back to null a moment after the
+  // first firing already applied it -- would immediately clobber that
+  // selection back to the first item, undoing the very thing this task
+  // exists to fix. `projectKeyRef` is what tells the two apart: it's
+  // compared each run against this run's own project identity (not read
+  // reactively -- a ref survives across renders without itself being a
+  // dependency), so `resolveTaraSelectionOnEffect` (store.tsx) can tell "the
+  // project actually changed, fall back to the first item" apart from "nothing
+  // about the project changed, this firing is just pendingSelection's own
+  // clearing echo -- do nothing". See store.test.ts for that decision
+  // covered directly with no DOM.
+  const projectKeyRef = useRef<string | null>(null);
   useEffect(() => {
+    const projectKey = project ? `${project.id}|${project.items[0]?.id ?? ""}` : null;
+    const projectChanged = projectKeyRef.current !== projectKey;
+    projectKeyRef.current = projectKey;
+
     const pending = app.consumePendingSelection();
-    const firstItem = project?.items[0];
-    setSelectedItemId(pending?.itemId ?? firstItem?.id ?? null);
-    setSelectedAssetId(pending?.assetId ?? null);
-    setSelectedThreatId(null);
+    const resolved = resolveTaraSelectionOnEffect(pending, projectChanged, project?.items[0]?.id ?? null);
+    if (resolved) {
+      setSelectedItemId(resolved.itemId);
+      setSelectedAssetId(resolved.assetId);
+      setSelectedThreatId(null);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project?.id, project?.items[0]?.id]);
+  }, [project?.id, project?.items[0]?.id, app.pendingSelection]);
 
   if (!project) {
     return (
