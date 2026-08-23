@@ -69,16 +69,30 @@ export const SHORTCUTS: { id: ShortcutId; keys: string; label: string; group: st
   ({ id, keys, label, group }) => ({ id, keys, label, group }),
 );
 
-// True for an <input>, <textarea>, <select>, or a contenteditable region — the
-// targets a bare-key shortcut must not steal a keystroke from. Reads
-// duck-typed fields rather than `instanceof HTMLElement` so the test suite's
-// plain-object event targets (there is no DOM under vitest's "node"
-// environment) exercise the exact same code path production events do.
+// <input> types that take no keyboard text -- a checkbox or radio (e.g.
+// GoalsPanel.tsx's checkbox, Settings.tsx's radios) is a click target, not a
+// text field, so a bare-key shortcut must fire normally while one has focus.
+const NON_TEXT_INPUT_TYPES = new Set([
+  "checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image", "hidden",
+]);
+
+// True for an <input> whose type takes keyboard text (including the default,
+// untyped <input>, which is type="text"), a <textarea>, a <select>, or a
+// contenteditable region — the targets a bare-key shortcut must not steal a
+// keystroke from. Reads duck-typed fields rather than `instanceof
+// HTMLElement` so the test suite's plain-object event targets (there is no
+// DOM under vitest's "node" environment) exercise the exact same code path
+// production events do.
 function isTextEntryTarget(target: EventTarget | null): boolean {
   if (target === null || typeof target !== "object") return false;
-  const el = target as { tagName?: unknown; isContentEditable?: unknown };
+  const el = target as { tagName?: unknown; isContentEditable?: unknown; type?: unknown };
   if (el.isContentEditable === true) return true;
-  return typeof el.tagName === "string" && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName.toUpperCase());
+  if (typeof el.tagName !== "string") return false;
+  const tag = el.tagName.toUpperCase();
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag !== "INPUT") return false;
+  const type = typeof el.type === "string" ? el.type.toLowerCase() : "text";
+  return !NON_TEXT_INPUT_TYPES.has(type);
 }
 
 function modsMatch(event: KeyboardEvent, platform: Platform, mods: ModSpec): boolean {

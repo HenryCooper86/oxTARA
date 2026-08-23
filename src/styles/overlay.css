@@ -5,7 +5,11 @@
    belongs in this file -- see src/styles.css's import order, responsive.css
    stays last. */
 .overlay-backdrop {
-  position: fixed; inset: 0; z-index: 100;
+  /* z-index deliberately above .modal-backdrop's 100 (primitives.css), not
+     equal to it -- a tie would leave stacking to DOM order if the two ever
+     coexist. The overlay stack (palette/search/shortcuts) wins: it's the
+     keyboard-driven layer a shortcut can summon on top of anything. */
+  position: fixed; inset: 0; z-index: 110;
   background: var(--overlay-backdrop); backdrop-filter: blur(3px);
   display: flex; justify-content: center; padding-top: 14vh;
 }

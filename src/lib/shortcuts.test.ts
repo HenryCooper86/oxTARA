@@ -24,6 +24,12 @@ describe("matchShortcut", () => {
     expect(matchShortcut(key({ key: "k" }), "mac")).toBeUndefined();
   });
 
+  // No binding uses Alt; holding it alongside the mod key must not still
+  // match the mod-only combo, or Alt+Cmd+K would silently open the palette.
+  it("ignores the mod key when Alt is also held", () => {
+    expect(matchShortcut(key({ key: "k", metaKey: true, altKey: true }), "mac")).toBeUndefined();
+  });
+
   it("distinguishes redo from undo by shift", () => {
     expect(matchShortcut(key({ key: "z", metaKey: true }), "mac")).toBe("undo");
     expect(matchShortcut(key({ key: "z", metaKey: true, shiftKey: true }), "mac")).toBe("redo");
@@ -66,9 +72,9 @@ describe("SHORTCUTS", () => {
 });
 
 // A fake DOM node shape -- there is no real DOM under vitest's "node"
-// environment (vitest.config.ts), so these stand in for the tagName/
+// environment (vitest.config.ts), so these stand in for the tagName/type/
 // isContentEditable duck-typing matchShortcut reads off `event.target`.
-function target(init: { tagName: string; isContentEditable?: boolean }): EventTarget {
+function target(init: { tagName: string; isContentEditable?: boolean; type?: string }): EventTarget {
   return init as unknown as EventTarget;
 }
 
@@ -77,6 +83,8 @@ const textarea = target({ tagName: "TEXTAREA" });
 const selectEl = target({ tagName: "SELECT" });
 const editableDiv = target({ tagName: "DIV", isContentEditable: true });
 const plainDiv = target({ tagName: "DIV", isContentEditable: false });
+const checkbox = target({ tagName: "INPUT", type: "checkbox" });
+const radio = target({ tagName: "INPUT", type: "radio" });
 
 // The text-input rule cuts both ways: a bare key must not fire while the user
 // is typing, but a modified shortcut must fire regardless -- a naive "ignore
@@ -100,6 +108,17 @@ describe("matchShortcut and text-entry focus", () => {
 
   it("still fires ? outside any text-entry target", () => {
     expect(matchShortcut(key({ key: "?", target: plainDiv }), "mac")).toBe("shortcuts");
+  });
+
+  // A checkbox or radio is a click target, not a text field -- GoalsPanel.tsx
+  // renders a checkbox and Settings.tsx renders radios, so a naive "any
+  // <input> is text entry" rule would silently swallow ? there too.
+  it("still fires ? while a checkbox has focus", () => {
+    expect(matchShortcut(key({ key: "?", target: checkbox }), "mac")).toBe("shortcuts");
+  });
+
+  it("still fires ? while a radio button has focus", () => {
+    expect(matchShortcut(key({ key: "?", target: radio }), "mac")).toBe("shortcuts");
   });
 
   // "?" is produced by Shift+/ on a US layout, so a real browser keydown for it

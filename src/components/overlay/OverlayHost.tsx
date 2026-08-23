@@ -7,10 +7,13 @@
 // Esc ordering: closes the topmost (and only) overlay and nothing else. When
 // no overlay is open this component renders nothing and its listener no-ops,
 // so it never intercepts Esc from a `Modal` open elsewhere in the app --
-// Modal owns its own Esc handling independently (see modal.tsx).
+// Modal owns its own Esc handling independently (see modal.tsx). The panel
+// carries `aria-modal="true"`, so it borrows `useFocusTrap` from modal.tsx
+// for entry focus and Tab/Shift+Tab cycling -- the same mechanics `Modal`
+// uses, kept in one place rather than reinvented here.
 import { useEffect, useRef } from "react";
 import { useApp, type OverlayId } from "../../lib/store";
-import { firstFocusable } from "../ui/modal";
+import { useFocusTrap } from "../ui/modal";
 
 const OVERLAY_TITLES: Record<OverlayId, string> = {
   palette: "Command palette",
@@ -32,18 +35,7 @@ export function OverlayHost() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [overlay, closeOverlay]);
 
-  // Move focus into the panel on open, unless something inside it already
-  // has focus (a future panel's own autofocused input, say) -- same
-  // deference `Modal` gives `autoFocus` children, kept independent here
-  // since OverlayHost owns its own focus lifecycle rather than delegating to
-  // Modal (see the file comment).
-  useEffect(() => {
-    if (!overlay) return;
-    const panel = panelRef.current;
-    if (panel && !panel.contains(document.activeElement)) {
-      (firstFocusable(panel) ?? panel).focus();
-    }
-  }, [overlay]);
+  useFocusTrap(panelRef, overlay !== null);
 
   if (!overlay) return null;
 
@@ -66,8 +58,10 @@ export function OverlayHost() {
 }
 
 // Stands in for CommandPalette / GlobalSearch / ShortcutSheet until Tasks
-// 5-7 add them -- proves the overlay stack's open/close, Esc and focus
-// round trip end to end without depending on content that doesn't exist yet.
+// 5-7 add them -- proves the overlay stack's open/close, Esc, focus-trap and
+// focus round trip end to end without depending on content that doesn't
+// exist yet. It has no focusable content of its own, which exercises
+// useFocusTrap's zero-focusables fallback (focus pins to the panel surface).
 function OverlayPlaceholder({ title }: { title: string }) {
   return (
     <div className="overlay-panel-placeholder">
