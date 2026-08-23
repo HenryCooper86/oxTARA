@@ -17,6 +17,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AppProvider } from "../lib/store";
 import { NAV } from "../lib/nav";
 import { Shell, SidebarNav, SaveIndicator, nextNavIndex } from "./Shell";
+// The literal text of Shell.tsx, for the source-level keydown-listener guard
+// below -- Vite's `?raw` suffix imports a module's file content as a plain
+// string (typed via vite/client, referenced from src/vite-env.d.ts). Same
+// technique as store.test.ts's "applyCurrent invariant" describe block.
+import shellSource from "./Shell.tsx?raw";
 
 function renderShell() {
   return renderToStaticMarkup(
@@ -147,5 +152,55 @@ describe("nextNavIndex", () => {
   it("returns the same (only enabled) index when it is the sole enabled item", () => {
     expect(nextNavIndex([true, false, true], 1, 1)).toBe(1);
     expect(nextNavIndex([true, false, true], 1, -1)).toBe(1);
+  });
+});
+
+// Shell's global keydown listener (registered in a `useEffect`) is what makes every
+// shortcut in SHORTCUTS actually do something -- but rendering under this vitest
+// config's DOM-less "node" environment (see the file header) never runs a `useEffect`,
+// so nothing above exercises it. Deleting the whole effect -- or just its
+// `matchShortcut`/`runShortcut`/`preventDefault` calls -- leaves every test above green.
+// This pins the effect's shape directly in source text instead, the same technique
+// store.test.ts's "applyCurrent invariant" and base.test.ts's ".sr-only /
+// .skip-link:focus" guards use.
+describe("Shell.tsx source — global keydown listener", () => {
+  it("imports real source text, not an empty stub", () => {
+    // Sanity check for the `?raw` import itself: Vitest stubs every `*.css` import to an
+    // empty module by default (see vitest.config.ts's `css.include` comment) -- nothing
+    // guards `.tsx?raw` the same way, and an empty (or truncated) import here would
+    // still make extractOnKeyDown below throw rather than silently pass, but this is
+    // the second, independent line of defense the task brief calls for, not the only one.
+    expect(shellSource.length).toBeGreaterThan(5000);
+  });
+
+  /** The body of Shell's `onKeyDown` handler, isolated so the `event.preventDefault()`
+   * check below can't be satisfied by one of this file's *other* preventDefault calls
+   * (the roving-tabindex sidebar nav has its own). Throws instead of matching nothing,
+   * so a renamed or deleted handler fails this test loudly rather than leaving
+   * `extractOnKeyDown` return "" and every `.toContain` below vacuously fail-into-pass.
+   */
+  function extractOnKeyDown(source: string): string {
+    const match = source.match(
+      /function onKeyDown\(event: KeyboardEvent\) \{[\s\S]*?document\.addEventListener\("keydown", onKeyDown\);/,
+    );
+    if (!match) {
+      throw new Error('Shell.tsx: no onKeyDown handler found, registered via document.addEventListener("keydown", ...)');
+    }
+    return match[0];
+  }
+
+  it("registers a document keydown listener that matches, then runs, a shortcut after preventDefault", () => {
+    const onKeyDown = extractOnKeyDown(shellSource);
+    expect(onKeyDown).toContain("matchShortcut(event, platform)");
+    expect(onKeyDown).toContain("event.preventDefault()");
+    expect(onKeyDown).toContain("runShortcut(id, appRef.current)");
+    // preventDefault must come before runShortcut, not after -- Shell claims the key
+    // unconditionally the moment matchShortcut resolves an id (see runShortcut's own
+    // doc comment for why), so the ordering itself is part of the contract this pins.
+    expect(onKeyDown.indexOf("event.preventDefault()")).toBeLessThan(onKeyDown.indexOf("runShortcut(id, appRef.current)"));
+  });
+
+  it("tears the listener down on unmount", () => {
+    expect(shellSource).toContain('document.removeEventListener("keydown", onKeyDown)');
   });
 });
