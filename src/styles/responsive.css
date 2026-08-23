@@ -10,6 +10,8 @@
 @media (max-width: 1450px) {
   .safety-workbench { grid-template-columns: 210px minmax(500px,1fr) 270px; }
   .safety-title-meta { min-width: 335px; }
+  .assurance-workbench { grid-template-columns: 210px minmax(500px,1fr) 270px; }
+  .assurance-title-meta { min-width: 335px; }
 }
 
 @media (max-width: 1500px) {
@@ -51,6 +53,13 @@
   .safety-inspector-scroll { display: grid; grid-template-columns: 1fr 1fr; }
   .safety-document-control, .safety-standard-note { align-self: start; }
   .safety-goal-grid { grid-template-columns: 1fr 1fr; }
+  .view-content-assurance { overflow: auto; }
+  .assurance-page { height: auto; }
+  .assurance-titlebar { align-items: stretch; flex-direction: column; gap: 10px; }
+  .assurance-title-meta { min-width: 0; width: 100%; }
+  .assurance-workbench { min-height: 780px; grid-template-columns: 205px minmax(0,1fr); }
+  .assurance-inspector { grid-column: 1 / -1; min-height: 340px; border-top: 1px solid var(--border-subtle); border-left: 0; }
+  .assurance-standard-note { align-self: start; }
 }
 @media (max-width: 900px) {
   .command-hero { grid-template-columns: 1fr; }
@@ -119,4 +128,11 @@
   .safety-interface-flow { grid-template-columns: minmax(0,1fr); gap: 7px; }
   .safety-interface-flow > i { width: 1px; height: 18px; margin: 0 auto; }
   .safety-goal-form { grid-template-columns: minmax(0,1fr); }
+  .assurance-toolbar { align-items: stretch; flex-direction: column; padding: 0 7px 7px; }
+  .assurance-metric-strip { grid-template-columns: 1fr 1fr; }
+  .assurance-metric-strip > div:nth-child(3) { border-left: 0; }
+  .assurance-workbench { min-height: 1050px; grid-template-columns: minmax(0,1fr); }
+  .assurance-nav { max-height: 260px; border-right: 0; border-bottom: 1px solid var(--border-subtle); }
+  .assurance-inspector { grid-column: auto; }
+  .assurance-inspector-scroll { display: block; }
 }

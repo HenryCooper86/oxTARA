@@ -6,7 +6,7 @@ import { safetySummary } from "../lib/safety";
 import { activeProvider, providerLabel as protocolLabel } from "../lib/providers";
 import { AppearanceControls } from "./AppearanceControls";
 import {
-  IconArrowLeft, IconBrain, IconCar, IconDashboard, IconFile, IconFlow,
+  IconArrowLeft, IconBadgeCheck, IconBrain, IconCar, IconDashboard, IconFile, IconFlow,
   IconLibrary, IconSettings, IconShield, IconSparkle, IconTaraMark, IconWarning,
 } from "./icons";
 
@@ -15,6 +15,7 @@ const NAV: { id: View; label: string; icon: React.ReactNode; projectRequired?: b
   { id: "tara", label: "TARA workspace", icon: <IconCar size={17} />, projectRequired: true },
   { id: "architecture", label: "Architecture", icon: <IconFlow size={17} />, projectRequired: true },
   { id: "safety", label: "Functional safety", icon: <IconWarning size={17} />, projectRequired: true },
+  { id: "assurance", label: "Assurance case", icon: <IconBadgeCheck size={17} />, projectRequired: true },
   { id: "library", label: "Threat library", icon: <IconLibrary size={17} /> },
   { id: "reports", label: "Risk evidence", icon: <IconFile size={17} />, projectRequired: true },
   { id: "settings", label: "Settings", icon: <IconSettings size={17} /> },
@@ -38,6 +39,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     tara: "TARA workspace",
     architecture: "Architecture & data flows",
     safety: "Functional safety & HARA",
+    assurance: "Cybersecurity assurance case",
     library: "Threat intelligence library",
     reports: "Evidence & reports",
     settings: "Workspace settings",
@@ -133,7 +135,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </button>
           )}
         </header>
-        <main className={`view-content ${app.view === "tara" ? "view-content-tara" : ""} ${app.view === "safety" ? "view-content-safety" : ""}`}>
+        <main className={`view-content ${app.view === "tara" ? "view-content-tara" : ""} ${app.view === "safety" ? "view-content-safety" : ""} ${app.view === "assurance" ? "view-content-assurance" : ""}`}>
           {children}
         </main>
       </div>

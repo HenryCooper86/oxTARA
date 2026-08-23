@@ -121,6 +121,10 @@ export interface AssuranceReadinessCheck {
   label: string;
   detail: string;
   state: "passed" | "warning" | "blocking";
+  // Named `refIds`, not `eventIds` (contrast `SafetyReadinessCheck` in safety.ts): an
+  // assurance check's failing records can be threat scenarios, cybersecurity goals, or
+  // claims depending on the check, whereas every safety check refers only to hazardous
+  // events. The generic name reflects that mixed reference space, not an inconsistency.
   refIds: string[];
 }
 
