@@ -4,6 +4,7 @@ import {
   generateThreatsFromArchitecture, protocolClasses, validateArchitecture,
 } from "./dfd";
 import { attackFeasibility } from "./engine";
+import { evidenceFingerprint } from "./evidence";
 import type { TmtPriority } from "./dfd";
 import type { Architecture } from "./types";
 
@@ -171,6 +172,24 @@ describe("AUTOMOTIVE_RULE_PACK", () => {
   it("declares an id and a version", () => {
     expect(AUTOMOTIVE_RULE_PACK.manifest.id).toBeTruthy();
     expect(AUTOMOTIVE_RULE_PACK.manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+
+  // The version is stamped onto every generated threat, persisted with the imported threat and
+  // rendered as "Deterministic provenance". A shape check alone cannot catch the failure that
+  // matters -- changing what a rule produces WITHOUT moving the version, which lets two projects
+  // both stamped the same version hold contradictory ratings for the same rule on the same flow.
+  //
+  // So pin the version as a literal and pin a fingerprint of everything that decides what a
+  // finding says: the rules and the feasibility table they draw from. Change either and this
+  // test goes red until the version is bumped and both literals are updated in the same commit.
+  // Bumping the version alone will not make it pass -- the fingerprint has to be re-pinned too,
+  // which is the point at which someone has to look at what actually changed.
+  it("pins the version to the behaviour of the rules it stamps", () => {
+    expect(AUTOMOTIVE_RULE_PACK.manifest.version).toBe("1.1.0");
+    expect(evidenceFingerprint({
+      rules: AUTOMOTIVE_RULE_PACK.rules,
+      feasibility: GENERATED_FEASIBILITY,
+    })).toBe("fp1-f814231793769c14");
   });
 
   it("gives every rule a unique id", () => {

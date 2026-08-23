@@ -87,7 +87,12 @@ export const AUTOMOTIVE_RULE_PACK: {
   manifest: {
     id: "tara-automotive-dfd",
     name: "Tara Automotive DFD",
-    version: "1.0.0",
+    // 1.1.0 — the generated attack-feasibility ratings were corrected (see GENERATED_FEASIBILITY
+    // below). The version is rendered as "Deterministic provenance" and stamped on every finding,
+    // so it has to move whenever the same rule on the same flow would now produce a different
+    // rating; otherwise two projects both stamped v1.0.0 could hold contradictory ratings.
+    // Bump this in the same commit as any change to a rule, a priority or GENERATED_FEASIBILITY.
+    version: "1.1.0",
     methodology: "STRIDE per interaction with automotive protocol and trust-boundary context",
   },
   rules: [
