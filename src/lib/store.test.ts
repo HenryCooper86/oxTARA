@@ -11,6 +11,11 @@ import {
 import { DEFAULT_AI_SETTINGS } from "./providers";
 import { createHistory } from "./history";
 import type { Project } from "./types";
+// The literal text of store.tsx, for the source-level applyCurrent guard
+// below -- Vite's `?raw` suffix imports a module's file content as a
+// plain string (typed via vite/client, referenced from src/vite-env.d.ts;
+// no node:fs needed, which this project has no @types/node to typecheck).
+import storeSource from "./store.tsx?raw";
 
 // setTheme/setDensity must not flush staged (unsaved) settings edits to disk.
 // The topbar's compact AppearanceControls is visible on every view, including
@@ -79,10 +84,14 @@ function harness() {
   const setCurrent: ProjectMutationPorts["setCurrent"] = (next) => {
     currentRef.current = typeof next === "function" ? next(currentRef.current) : next;
   };
+  // setCurrent above already assigns currentRef.current for a plain value,
+  // so applyCurrent can just delegate -- this harness doesn't model React's
+  // queuing gap at all (see reactHarness() below, which does).
+  const applyCurrent: ProjectMutationPorts["applyCurrent"] = (next) => setCurrent(next);
   const scheduleSave = vi.fn<(next: Project) => void>();
   const syncHistoryFlags = vi.fn<() => void>();
   const mutators = createProjectMutators({
-    currentRef, historyRef, redoBufferRef, setCurrent, scheduleSave, syncHistoryFlags,
+    currentRef, historyRef, redoBufferRef, setCurrent, applyCurrent, scheduleSave, syncHistoryFlags,
   });
   return { mutators, historyRef, redoBufferRef, currentRef, scheduleSave, syncHistoryFlags };
 }
@@ -249,8 +258,11 @@ describe("createProjectMutators", () => {
     const setCurrent: ProjectMutationPorts["setCurrent"] = (next) => {
       if (typeof next === "function") capturedUpdater = next;
     };
+    // Never exercised here -- this test only calls updateProject, which
+    // uses setCurrent's functional-updater form, never applyCurrent.
     const mutators = createProjectMutators({
-      currentRef, historyRef, redoBufferRef, setCurrent, scheduleSave: vi.fn(), syncHistoryFlags: vi.fn(),
+      currentRef, historyRef, redoBufferRef, setCurrent, applyCurrent: vi.fn(),
+      scheduleSave: vi.fn(), syncHistoryFlags: vi.fn(),
     });
 
     // Far enough apart that two pushes at the same label would NOT coalesce
@@ -310,18 +322,21 @@ function reactHarness(initial: Project | null) {
     queue.length = 0;
     currentRef.current = state;
   };
+  // Mirrors AppProvider's real applyCurrent: update the ref immediately, in
+  // addition to the (queued) setCurrent -- never rely on the next render to
+  // do it. Passed to createProjectMutators below (so undo()/redo() use it,
+  // same as production) and also returned directly, standing in for
+  // openProject/createProject/closeProject/deleteProject's own applyCurrent
+  // calls, which live in AppProvider and can't be invoked directly here.
+  const applyCurrent = (next: Project | null) => { currentRef.current = next; setCurrent(next); };
   const scheduleSave = vi.fn<(next: Project) => void>();
   const syncHistoryFlags = vi.fn<() => void>();
   const mutators = createProjectMutators({
-    currentRef, historyRef, redoBufferRef, setCurrent, scheduleSave, syncHistoryFlags,
+    currentRef, historyRef, redoBufferRef, setCurrent, applyCurrent, scheduleSave, syncHistoryFlags,
   });
-  // Mirrors the fix applied at every direct setCurrent call site in
-  // AppProvider: update the ref immediately, in addition to the (queued)
-  // setCurrent -- never rely on the next render to do it.
-  const directSetCurrent = (next: Project | null) => { currentRef.current = next; setCurrent(next); };
   return {
     mutators, historyRef, redoBufferRef, currentRef, scheduleSave, syncHistoryFlags,
-    render, directSetCurrent, getState: () => state,
+    render, applyCurrent, getState: () => state,
   };
 }
 
@@ -331,7 +346,7 @@ describe("createProjectMutators against React's actual setCurrent timing", () =>
     // project"). createProject's fixed sequence: eagerly sync the ref,
     // *then* the (queued) setCurrent -- no render runs before the seed.
     const h = reactHarness(null);
-    h.directSetCurrent(project("fresh"));
+    h.applyCurrent(project("fresh"));
 
     // Dashboard.tsx's seeding call, synchronous and immediate -- mutateProject
     // is just updateProject's clone-and-mutate wrapper.
@@ -349,7 +364,7 @@ describe("createProjectMutators against React's actual setCurrent timing", () =>
     // that so the scenario matches production exactly.
     h.historyRef.current.clear();
     h.redoBufferRef.current = [];
-    h.directSetCurrent(project("fresh"));
+    h.applyCurrent(project("fresh"));
 
     h.mutators.updateProject((p) => ({ ...p, name: "fresh+seeded" }), "Seed");
     h.render();
@@ -392,6 +407,53 @@ describe("createProjectMutators against React's actual setCurrent timing", () =>
     h.mutators.redo();
     h.render();
     expect(h.getState()?.name).toBe("b");
+  });
+});
+
+// The applyCurrent rule (see its definition and the comment on
+// ProjectMutationPorts in store.tsx) can't be enforced by types alone --
+// setCurrent and applyCurrent have different signatures, but nothing stops
+// a future direct-assignment call site (a project-import path, a
+// revert-to-revision, anything) from calling the raw setCurrent closure
+// the way openProject/closeProject/createProject/deleteProject used to
+// before this was introduced, silently reopening the Critical bug this
+// fixed. Types can't catch that -- it's a shape-of-the-source property, not
+// a type property -- so it's pinned by reading the actual source, the same
+// technique scripts/lint-styles.mjs uses to enforce "no raw color literals
+// outside tokens.css".
+describe("store.tsx applyCurrent invariant", () => {
+  it("has no direct setCurrent(...) call for the current project outside applyCurrent", () => {
+    const source = storeSource;
+    // Strip line comments first -- this file's own comments mention
+    // "setCurrent(...)" several times in prose (explaining the rule this
+    // test pins), which would otherwise count as false matches. There is no
+    // "//" inside a string literal anywhere in store.tsx (no URLs, no
+    // comment-like content in a template string) to worry about cutting off
+    // mid-statement; if that ever changes this heuristic needs revisiting.
+    const codeOnly = source
+      .split("\n")
+      .map((line) => line.split("//")[0])
+      .join("\n");
+
+    // A bare call to the `setCurrent` closure itself -- NOT `ports.setCurrent(...)`
+    // (createProjectMutators' functional-updater path used only by
+    // updateProject, a different and intentionally exempt mechanism -- see
+    // the ProjectMutationPorts comment) and not the
+    // `const [current, setCurrent] = useState(...)` declaration, which has
+    // no "(" immediately after the identifier and so never matches.
+    const bareCallPattern = /(?<![.\w])setCurrent\(/g;
+    const allBareCalls = codeOnly.match(bareCallPattern) ?? [];
+    expect(allBareCalls.length).toBe(1);
+
+    // And that one call must be the one inside applyCurrent's own body --
+    // not just "exactly one somewhere", which could pass by coincidence if
+    // a future edit moved the legitimate call and added a stray one
+    // elsewhere.
+    const applyCurrentBody = codeOnly.match(
+      /const applyCurrent = useCallback\(\(next: Project \| null\) => \{[\s\S]*?\}, \[\]\);/,
+    );
+    expect(applyCurrentBody).not.toBeNull();
+    expect(applyCurrentBody?.[0].match(bareCallPattern)?.length).toBe(1);
   });
 });
 

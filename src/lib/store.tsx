@@ -163,7 +163,23 @@ export interface ProjectMutationPorts {
   currentRef: { current: Project | null };
   historyRef: { current: History };
   redoBufferRef: { current: Project[] };
+  // For updateProject's functional-updater form only (see below) -- React
+  // supplies the true, queued prevState there regardless of ref timing, so
+  // that path is intentionally exempt from the applyCurrent rule below and
+  // stays backstopped by the render-body assignment at AppProvider's
+  // `currentRef.current = current;`.
   setCurrent: (next: Project | null | ((prev: Project | null) => Project | null)) => void;
+  // The *only* sanctioned way to assign a plain (non-updater) value to
+  // `current`: it must also write currentRef.current in the same call, so
+  // the ref is never behind React's queued state -- not even for one
+  // microtask. A convention of "remember to also assign the ref" at each
+  // call site is exactly the kind of thing that rots when a future call
+  // site is added; routing every direct assignment through one function
+  // makes it structurally impossible to forget instead. See AppProvider's
+  // `applyCurrent` for the implementation, and store.test.ts's source-level
+  // guard, which asserts no other direct setCurrent(...) call for the
+  // current project exists in store.tsx.
+  applyCurrent: (next: Project | null) => void;
   scheduleSave: (next: Project) => void;
   syncHistoryFlags: () => void;
 }
@@ -204,14 +220,7 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
     const displaced = ports.currentRef.current;
     if (displaced) ports.redoBufferRef.current.push(displaced);
     ports.syncHistoryFlags();
-    // Mirror into the ref immediately, not just via setCurrent -- React only
-    // refreshes currentRef.current (assigned in the render body) on the next
-    // render, so a same-tick undo()/redo()/updateProject() call would
-    // otherwise read a stale value here. See the ProjectMutationPorts
-    // comment and store.tsx's other direct setCurrent call sites, which all
-    // follow the same rule.
-    ports.currentRef.current = entry.snapshot;
-    ports.setCurrent(entry.snapshot);
+    ports.applyCurrent(entry.snapshot);
     ports.scheduleSave(entry.snapshot);
   }
 
@@ -224,9 +233,7 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
     const restored = ports.redoBufferRef.current.pop();
     ports.syncHistoryFlags();
     if (restored === undefined) return;
-    // See undo() above for why the ref is mirrored eagerly here too.
-    ports.currentRef.current = restored;
-    ports.setCurrent(restored);
+    ports.applyCurrent(restored);
     ports.scheduleSave(restored);
   }
 
@@ -366,20 +373,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
   // Mirrors `current` on every render, same pattern as `settingsRef` above --
   // but createProjectMutators also reads this ref *between* renders (see
-  // ProjectMutationPorts), where this line alone hasn't run yet. Every
-  // direct setCurrent(...) call below (openProject, closeProject,
-  // createProject, deleteProject, and undo/redo inside createProjectMutators)
-  // therefore also assigns currentRef.current immediately, right alongside
-  // the setCurrent call, so the ref is never behind React's queued state --
-  // not even for one microtask. Without that, an `await` inside
+  // ProjectMutationPorts), where this line alone hasn't run yet. Without
+  // applyCurrent below keeping it in sync eagerly too, an `await` inside
   // createProject followed synchronously by mutateProject (Dashboard.tsx's
-  // "load sample project") reads a stale ref: with nothing open, the guard
-  // in updateProject wrongly treats the just-created project as "no project"
-  // and silently drops the seeding; with a project already open, it pushes
-  // *that* project's snapshot into the history the new project just
-  // inherited, so an undo on the brand-new project restores the old one.
+  // "load sample project") would read a stale ref: with nothing open, the
+  // guard in updateProject would wrongly treat the just-created project as
+  // "no project" and silently drop the seeding; with a project already
+  // open, it would push *that* project's snapshot into the history the new
+  // project just inherited, so an undo on the brand-new project would
+  // restore the old one.
   const currentRef = useRef<Project | null>(null);
   currentRef.current = current;
+  // The single sanctioned way to assign `current` outside of updateProject's
+  // functional-updater form (which stays backstopped by the render-body
+  // assignment just above): every direct setCurrent(...) call for the
+  // current project -- openProject, closeProject, createProject,
+  // deleteProject, and undo/redo inside createProjectMutators -- goes
+  // through this, never `setCurrent` directly, so the ref can never lag the
+  // queued state, not even for one microtask. A rule that has to be
+  // remembered separately at each call site is exactly the kind of thing
+  // that rots when a future call site (a project-import path, a
+  // revert-to-revision, anything) is added without it; routing every
+  // assignment through one function makes that structurally impossible
+  // instead of merely documented. store.test.ts has a source-level guard
+  // asserting no other direct setCurrent(...) call for the current project
+  // exists in this file.
+  const applyCurrent = useCallback((next: Project | null) => {
+    currentRef.current = next;
+    setCurrent(next);
+  }, []);
   const saveTimer = useRef<number | null>(null);
   const toastId = useRef(1);
   const historyRef = useRef<History>(createHistory());
@@ -515,8 +537,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const { updateProject, undo, redo, clearHistory } = useMemo(
-    () => createProjectMutators({ currentRef, historyRef, redoBufferRef, setCurrent, scheduleSave, syncHistoryFlags }),
-    [scheduleSave, syncHistoryFlags],
+    () => createProjectMutators({
+      currentRef, historyRef, redoBufferRef, setCurrent, applyCurrent, scheduleSave, syncHistoryFlags,
+    }),
+    [scheduleSave, syncHistoryFlags, applyCurrent],
   );
 
   const mutateProject = useCallback(
@@ -538,21 +562,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!p) p = webStore().load(id);
     if (p) {
       clearHistory();
-      currentRef.current = p;
-      setCurrent(p);
+      applyCurrent(p);
       setView("tara");
     }
-  }, [clearHistory]);
+  }, [clearHistory, applyCurrent]);
 
   const closeProject = useCallback(() => {
     if (saveTimer.current) { window.clearTimeout(saveTimer.current); saveTimer.current = null; }
     const p = currentRef.current;
     if (p) void persistProject(p).then(refreshProjects);
     clearHistory();
-    currentRef.current = null;
-    setCurrent(null);
+    applyCurrent(null);
     setView("dashboard");
-  }, [persistProject, refreshProjects, clearHistory]);
+  }, [persistProject, refreshProjects, clearHistory, applyCurrent]);
 
   const createProject = useCallback(
     async (data: { name: string; vehicleType: string; description: string }) => {
@@ -560,12 +582,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await persistProject(p);
       await refreshProjects();
       clearHistory();
-      currentRef.current = p;
-      setCurrent(p);
+      applyCurrent(p);
       setView("tara");
       return p;
     },
-    [persistProject, refreshProjects, clearHistory],
+    [persistProject, refreshProjects, clearHistory, applyCurrent],
   );
 
   const deleteProject = useCallback(
@@ -576,12 +597,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       webStore().remove(id);
       if (current?.id === id) {
         clearHistory();
-        currentRef.current = null;
-        setCurrent(null);
+        applyCurrent(null);
       }
       await refreshProjects();
     },
-    [current, refreshProjects, clearHistory],
+    [current, refreshProjects, clearHistory, applyCurrent],
   );
 
   const ctx: AppCtx = {
