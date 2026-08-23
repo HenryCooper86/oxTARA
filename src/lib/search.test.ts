@@ -1,16 +1,14 @@
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { collectSearchHits, searchProject, type SearchHit, type SearchKind } from "./search";
+import { collectSearchHits, searchProject, SEARCH_KINDS, type SearchHit, type SearchKind } from "./search";
 import {
   FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat,
 } from "./__fixtures__/project";
 import { newGoal, newClaim } from "./assurance";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import type { Project } from "./types";
-import {
-  activeHit, GlobalSearch, nextActiveId, optionId, rankedGroups,
-} from "../components/overlay/GlobalSearch";
+import { GlobalSearch, optionId } from "../components/overlay/GlobalSearch";
 
 /** Returns a fresh deep clone every call so no test can leak a mutation into another —
  *  same convention as assurance.test.ts/reporting.test.ts/treatment.test.ts's own
@@ -20,17 +18,22 @@ function loadPrePhase3Fixture(): Project {
   return JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
 }
 
-const ALL_KINDS: SearchKind[] = [
-  "item", "asset", "damage", "threat", "attackPath", "mitigation",
-  "element", "flow", "hazardousEvent", "goal", "claim",
-];
+// Imported directly from search.ts (not hand-duplicated here) so this list
+// can never quietly fall one member behind SearchKind's own union -- a
+// twelfth kind added to the union and not to SEARCH_KINDS is a compile
+// error in search.ts itself (see its AllSearchKindsListed guard), not a
+// silent gap this test file could independently drift out of sync with.
+const ALL_KINDS: SearchKind[] = [...SEARCH_KINDS];
 
 /** A project with at least one real record of every one of the eleven kinds
  *  spec §4.3 requires, each with a distinctive label so a query can target
  *  it specifically. Built by hand (not `makeProject`'s one-item-one-asset
  *  default) because architecture, functional safety and the assurance case
  *  aren't covered by that fixture's shape at all. */
-function fullProject(): Project {
+function fullProject(): {
+  project: Project; item: ReturnType<typeof makeItem>; asset: ReturnType<typeof makeAsset>;
+  damage: ReturnType<typeof makeDamage>; threat: ReturnType<typeof makeThreat>; attackPath: ReturnType<typeof makeAttackPath>;
+} {
   const attackPath = makeAttackPath({ title: "Rogue diagnostic session hijack", feasibility: FEAS(3) });
   const threat = makeThreat({
     title: "Spoofed UDS diagnostic session",
@@ -83,7 +86,7 @@ function fullProject(): Project {
     },
   });
 
-  return project;
+  return { project, item, asset, damage, threat, attackPath };
 }
 
 describe("searchProject", () => {
@@ -91,7 +94,7 @@ describe("searchProject", () => {
     // Matching only `results.length > 0` here would pass even if ten of
     // eleven kinds were silently missing from the traversal — asserting the
     // *set* of kinds present is what actually pins all eleven.
-    const kinds = new Set(searchProject(fullProject(), "").map((hit) => hit.kind));
+    const kinds = new Set(searchProject(fullProject().project, "").map((hit) => hit.kind));
     expect(kinds).toEqual(new Set(ALL_KINDS));
   });
 
@@ -109,16 +112,16 @@ describe("searchProject", () => {
       goal: "Reject unsigned firmware images",
       claim: "Pen test found no signature bypass",
     };
-    const hits = searchProject(fullProject(), queryByKind[kind]);
+    const hits = searchProject(fullProject().project, queryByKind[kind]);
     expect(hits.some((hit) => hit.kind === kind)).toBe(true);
   });
 
-  it("returns [] for a query that matches nothing", () => {
-    expect(searchProject(fullProject(), "zzzznonexistentquery")).toEqual([]);
+  it("returns [] for a query that matches nothing in any label or context", () => {
+    expect(searchProject(fullProject().project, "zzzznonexistentquery")).toEqual([]);
   });
 
   it("carries the view each hit's record actually lives in", () => {
-    const byKind = new Map(searchProject(fullProject(), "").map((hit) => [hit.kind, hit] as const));
+    const byKind = new Map(searchProject(fullProject().project, "").map((hit) => [hit.kind, hit] as const));
     expect(byKind.get("item")?.view).toBe("tara");
     expect(byKind.get("asset")?.view).toBe("tara");
     expect(byKind.get("damage")?.view).toBe("tara");
@@ -130,6 +133,30 @@ describe("searchProject", () => {
     expect(byKind.get("hazardousEvent")?.view).toBe("safety");
     expect(byKind.get("goal")?.view).toBe("assurance");
     expect(byKind.get("claim")?.view).toBe("assurance");
+  });
+
+  // Prerequisite for record-level selection-on-navigate (out of this task's
+  // scope, see the report): collectSearchHits already has every ancestor id
+  // in scope at push time, so it keeps them on the hit rather than
+  // discarding them down to just the display breadcrumb in `context`.
+  it("carries ancestor ids where the record actually has them, and omits them where it doesn't", () => {
+    const { project, item, asset, threat } = fullProject();
+    const byKind = new Map(searchProject(project, "").map((hit) => [hit.kind, hit] as const));
+
+    expect(byKind.get("item")).toMatchObject({ itemId: item.id });
+    expect(byKind.get("asset")).toMatchObject({ itemId: item.id, assetId: asset.id });
+    expect(byKind.get("damage")).toMatchObject({ itemId: item.id, assetId: asset.id });
+    expect(byKind.get("threat")).toMatchObject({ itemId: item.id, assetId: asset.id, threatId: threat.id });
+    expect(byKind.get("attackPath")).toMatchObject({ itemId: item.id, assetId: asset.id, threatId: threat.id });
+    expect(byKind.get("mitigation")).toMatchObject({ itemId: item.id, assetId: asset.id, threatId: threat.id });
+    expect(byKind.get("hazardousEvent")).toMatchObject({ itemId: item.id });
+
+    // Architecture and the assurance case aren't scoped to a single item —
+    // no ancestor ids to carry.
+    expect(byKind.get("element")?.itemId).toBeUndefined();
+    expect(byKind.get("flow")?.itemId).toBeUndefined();
+    expect(byKind.get("goal")?.itemId).toBeUndefined();
+    expect(byKind.get("claim")?.itemId).toBeUndefined();
   });
 
   it("does not throw on a project with no assurance case, and surfaces no goal/claim hits", () => {
@@ -144,50 +171,127 @@ describe("searchProject", () => {
     expect(hits.some((hit) => hit.kind === "hazardousEvent")).toBe(true);
   });
 
-  it("an empty query returns every hit unranked, in fuzzyRank's documented order", () => {
-    // fuzzyRank("") returns every item unchanged and in order (fuzzy.ts) — asserted
-    // here against collectSearchHits' own output directly, not just a length check,
-    // so a version of searchProject that quietly re-sorted or dropped hits on an
-    // empty query would fail this rather than passing by coincidence.
-    const project = fullProject();
+  it("an empty query returns every hit unranked, in collectSearchHits' own traversal order", () => {
+    // fuzzyRank("") returns every item unchanged and in order (fuzzy.ts);
+    // rankSearchHits composes two fuzzyRank passes (see search.ts), and for
+    // an empty query the second pass contributes nothing (everything is
+    // already in the first pass's result) — asserted here against
+    // collectSearchHits' own output directly, not just a length check, so a
+    // version that quietly re-sorted or dropped hits on an empty query
+    // would fail this rather than passing by coincidence.
+    const { project } = fullProject();
     expect(searchProject(project, "")).toEqual(collectSearchHits(project));
   });
 
   it("ranks a hit whose label matches best above one that only fuzzy-matches loosely", () => {
-    const hits = searchProject(fullProject(), "spoofed uds");
+    const hits = searchProject(fullProject().project, "spoofed uds");
     expect(hits[0]?.label).toBe("Spoofed UDS diagnostic session");
   });
 
-  it("does not match a query found only in a hit's context, not its label", () => {
-    // "Central Gateway" is the *item* name and appears in several hits' context
-    // (breadcrumbs) but not in, e.g., the asset's own label — matching against
-    // context too would surface it there; this pins that only `label` is searched.
-    const hits = searchProject(fullProject(), "central gateway");
-    expect(hits.map((hit) => hit.kind)).toEqual(["item"]);
+  // I5: "central gateway" (the item's own label) also appears, via the
+  // breadcrumb, in the asset's, damage's, threat's, attack path's and
+  // mitigation's own `context` — matching label+context at EQUAL weight
+  // would let any of those outrank or interleave with the item depending
+  // on incidental score differences, drowning the one hit the user
+  // actually typed for underneath its own descendants. Demoted ranking
+  // still surfaces every context-only match (this isn't a drop -- see
+  // "drops a kind..." below for that, a genuinely different case), but
+  // every one of them must sort strictly after the item, which is the one
+  // hit whose own label matched.
+  it("ranks a label match first even when several other hits share an ancestor's name in their context", () => {
+    const hits = searchProject(fullProject().project, "central gateway");
+    expect(hits[0]?.kind).toBe("item");
+    const restKinds = hits.slice(1).map((hit) => hit.kind);
+    expect(restKinds.length).toBeGreaterThan(0);
+    expect(restKinds).not.toContain("item");
+  });
+
+  // The demotion itself: a hit that matches ONLY via context (never its own
+  // label) still surfaces, but strictly after every hit whose own label
+  // matched — this is the behaviour that replaces the old "context is never
+  // searched at all" version of this test (previously named "does not
+  // match a query found only in a hit's context, not its label"), rewritten
+  // deliberately rather than left describing behaviour this file no longer
+  // has.
+  it("demotes a hit that matches only in its context to strictly below every hit whose own label matches", () => {
+    const item = makeItem({ name: "Gateway ECU", assets: [] });
+    const project = makeProject({
+      items: [item],
+      functionalSafety: {
+        standardVersion: "1", status: "draft", revision: 1,
+        hazardousEvents: [{
+          id: "haz_x", itemId: item.id, title: "Unexpected sensor fault",
+          malfunctioningBehavior: "", operationalSituation: "", hazard: "", harm: "", affectedPersons: "",
+          linkedDamageScenarioIds: [],
+          classification: {
+            severity: 1, exposure: 1, controllability: 1,
+            severityRationale: "", exposureRationale: "", controllabilityRationale: "",
+            calculatedAsil: "QM", source: "engineer", decision: { status: "pending" },
+          },
+          createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
+        }],
+      },
+    });
+    // "gateway" is in the item's own label (tier 1) and, via the hazardous
+    // event's context (the owning item's name), in the event's context but
+    // NOT its own label "Unexpected sensor fault" (tier 2).
+    const hits = searchProject(project, "gateway");
+    expect(hits.map((hit) => hit.kind)).toEqual(["item", "hazardousEvent"]);
+  });
+
+  it("drops a kind whose hits don't match the query in either label or context, not just fails to add the other one", () => {
+    const project = makeProject({
+      items: [makeItem({
+        name: "Central Gateway",
+        assets: [makeAsset({ name: "Firmware Asset", threatScenarios: [makeThreat({ title: "Spoofed CAN frame" })] })],
+      })],
+    });
+    // "spoofed can frame" is the threat's own label; it appears nowhere —
+    // label or context — in the item or asset, so both must be genuinely
+    // absent, not just outranked.
+    const hits = searchProject(project, "spoofed can frame");
+    expect(hits.map((hit) => hit.kind)).toEqual(["threat"]);
+    expect(hits.some((hit) => hit.kind === "item")).toBe(false);
+    expect(hits.some((hit) => hit.kind === "asset")).toBe(false);
   });
 
   it("builds a breadcrumb context through the item/asset/threat ancestry for an attack path", () => {
-    const hit = searchProject(fullProject(), "Rogue diagnostic session hijack")[0];
+    const hit = searchProject(fullProject().project, "Rogue diagnostic session hijack")[0];
     expect(hit?.context).toBe("Central Gateway › Gateway ECU Firmware › Spoofed UDS diagnostic session");
+  });
+
+  // M3: the fallback strings a blank/missing field falls back to, each
+  // pinned directly rather than left to incidentally pass through some
+  // other assertion.
+  it("falls back to \"No description\" for an item with a blank description", () => {
+    const item = makeItem({ name: "Blank Item", description: "" });
+    const hit = searchProject(makeProject({ items: [item] }), "")[0];
+    expect(hit).toMatchObject({ kind: "item", context: "No description" });
+  });
+
+  it("falls back to \"Untitled goal\"/\"Untitled claim\" for a blank statement", () => {
+    const project = makeProject({
+      items: [],
+      assurance: {
+        goals: [newGoal({ id: "goal_blank", statement: "   ", threatScenarioIds: [] })],
+        claims: [newClaim({ id: "claim_blank", statement: "", rationale: "" })],
+      },
+    });
+    const hits = searchProject(project, "");
+    expect(hits.find((h) => h.kind === "goal")?.label).toBe("Untitled goal");
+    expect(hits.find((h) => h.kind === "claim")?.label).toBe("Untitled claim");
   });
 });
 
-// GlobalSearch.tsx's own pure helpers + a render-to-static-markup pass over
-// the component -- same split commands.test.ts uses for CommandPalette
-// (both live in one test file alongside the registry/traversal they
-// render, rather than a separate *.test.tsx for the component): the
-// describe block above pins searchProject/collectSearchHits, the traversal
-// spec §4.3 cares about; this one pins the panel's query -> visible-groups
-// pipeline and keyboard-navigation arithmetic, the part that can't be
-// exercised through search.ts alone. JSX needs a .tsx file (this file is
-// pinned to .test.ts, matching commands.test.ts), so the element is built
-// by hand with createElement -- identical output, renderToStaticMarkup
-// can't tell the difference.
+// GlobalSearch.tsx's own render-level wiring -- the generic ARIA shell,
+// keyboard-navigation arithmetic and selection guard it delegates to are
+// pinned once, generically, in listbox.test.tsx (both this component and
+// CommandPalette.tsx share that same tested code now, see listbox.tsx's own
+// header). What's left to pin here is specific to GlobalSearch: that it
+// wires real Project data through collectSearchHits/rankSearchHits
+// correctly, and that its two-span option content (label + context, unlike
+// the palette's single label span) actually renders.
 describe("GlobalSearch", () => {
-  function makeHit(over: Partial<SearchHit>): SearchHit {
-    return { kind: "item", id: "x", label: "X", context: "", view: "tara", ...over };
-  }
-
   function renderSearch(project: Project): string {
     return renderToStaticMarkup(createElement(GlobalSearch, { project, onSelect: () => {}, onClose: () => {} }));
   }
@@ -204,13 +308,34 @@ describe("GlobalSearch", () => {
     expect(markup).toContain("V2X Module");
   });
 
-  it("groups options under their kind's label", () => {
+  it("groups options under their kind's label, reusing one group for multiple hits of the same kind", () => {
     const project = makeProject({
-      items: [makeItem({ name: "Telematics Control Unit", assets: [makeAsset({ name: "V2X Module" })] })],
+      items: [makeItem({
+        name: "Telematics Control Unit",
+        assets: [makeAsset({ name: "V2X Module" }), makeAsset({ name: "Cellular Modem" })],
+      })],
     });
     const markup = renderSearch(project);
     expect(markup).toContain("Items");
     expect(markup).toContain("Assets");
+    // Two assets must render as ONE "Assets" role="group" region, not two —
+    // see listbox.test.tsx's groupItems/OverlayListbox tests for the
+    // generic version of this pin; this confirms it reaches real Project
+    // data through GlobalSearch's own wiring.
+    expect((markup.match(/aria-label="Assets"/g) ?? []).length).toBe(1);
+  });
+
+  // M2: deleting the context span passed the whole suite before this test
+  // existed — nothing referenced `hit.context` at all.
+  it("renders each option's context breadcrumb alongside its label", () => {
+    const project = makeProject({
+      items: [makeItem({ name: "Telematics Control Unit", assets: [makeAsset({ name: "V2X Module" })] })],
+    });
+    const markup = renderSearch(project);
+    const assetOptionTag = markup.match(/<div id="global-search-option-asset-[^"]*"[^>]*>([\s\S]*?)<\/div>/)?.[0];
+    expect(assetOptionTag).toBeDefined();
+    expect(assetOptionTag).toContain('<span class="gsearch-option-label">V2X Module</span>');
+    expect(assetOptionTag).toContain('<span class="gsearch-option-context">Telematics Control Unit</span>');
   });
 
   it("renders an empty-results message when there is nothing to show", () => {
@@ -229,90 +354,13 @@ describe("GlobalSearch", () => {
     expect(markup).toContain(`id="${activeId}"`);
   });
 
-  describe("rankedGroups", () => {
-    // The regression this guards against, same shape as CommandPalette.tsx's
-    // rankedGroups test: a version that dropped the searchProject/fuzzyRank
-    // call and returned every hit unranked/unfiltered would still make both
-    // group labels appear as static text -- so this asserts the OTHER
-    // kind's hit is genuinely absent, not just that this kind's label
-    // string is present.
-    it("drops a kind whose hits don't match the query entirely, not just fails to add the other one", () => {
-      const project = makeProject({
-        items: [makeItem({
-          name: "Central Gateway",
-          assets: [makeAsset({ name: "Firmware Asset", threatScenarios: [makeThreat({ title: "Spoofed CAN frame" })] })],
-        })],
-      });
-      const groups = rankedGroups("central gateway", project);
-      expect(groups.map((g) => g.kind)).toEqual(["item"]);
-      expect(groups.some((g) => g.kind === "threat")).toBe(false);
-    });
-
-    it("reproduces collectSearchHits' own traversal order for an empty query, per fuzzyRank's documented empty-query behaviour", () => {
-      const project = makeProject({
-        items: [makeItem({
-          name: "Central Gateway",
-          assets: [makeAsset({ name: "Firmware Asset", threatScenarios: [makeThreat({ title: "Spoofed CAN frame" })] })],
-        })],
-      });
-      const groups = rankedGroups("", project);
-      expect(groups.map((g) => g.kind)).toEqual(["item", "asset", "threat"]);
-    });
-  });
-
-  describe("nextActiveId", () => {
-    it("steps forward and backward through hits in order", () => {
-      const a = makeHit({ id: "a" });
-      const b = makeHit({ id: "b" });
-      const c = makeHit({ id: "c" });
-      const nav = [a, b, c];
-      expect(nextActiveId(nav, optionId(a), 1)).toBe(optionId(b));
-      expect(nextActiveId(nav, optionId(b), 1)).toBe(optionId(c));
-      expect(nextActiveId(nav, optionId(c), -1)).toBe(optionId(b));
-    });
-
-    // Pins the `+ navigable.length` wrap term directly -- see
-    // CommandPalette.tsx's `nextActiveId` test of the same name for the
-    // mutation this guards (dropping the term passes the suite unless
-    // wraparound at either end is actually exercised).
-    it("wraps from the last hit to the first going forward, and from the first to the last going backward", () => {
-      const a = makeHit({ id: "a" });
-      const b = makeHit({ id: "b" });
-      const c = makeHit({ id: "c" });
-      const nav = [a, b, c];
-      expect(nextActiveId(nav, optionId(c), 1)).toBe(optionId(a));
-      expect(nextActiveId(nav, optionId(a), -1)).toBe(optionId(c));
-    });
-
-    it("returns null when there is nothing to move to", () => {
-      expect(nextActiveId([], null, 1)).toBeNull();
-      expect(nextActiveId([], "global-search-option-item-a", -1)).toBeNull();
-    });
-  });
-
-  describe("activeHit", () => {
-    it("finds the hit whose option id matches activeId", () => {
-      const a = makeHit({ id: "a" });
-      const b = makeHit({ id: "b" });
-      expect(activeHit([a, b], optionId(b))).toBe(b);
-    });
-
-    it("returns undefined when activeId is null or matches nothing", () => {
-      const a = makeHit({ id: "a" });
-      expect(activeHit([a], null)).toBeUndefined();
-      expect(activeHit([a], "global-search-option-item-does-not-exist")).toBeUndefined();
-    });
-  });
-
-  describe("optionId", () => {
-    // Pins the kind-namespacing directly: a mitigation's id is derived from
-    // its parent threat's id (see search.ts), so two hits of different
-    // kinds sharing the same underlying id must still get distinct option
-    // ids, or aria-activedescendant could point at either one.
-    it("namespaces by kind, so two different-kind hits sharing an id don't collide", () => {
-      const asMitigation = makeHit({ kind: "mitigation", id: "thr_1::mitigation-0" });
-      const asThreat = makeHit({ kind: "threat", id: "thr_1::mitigation-0" });
-      expect(optionId(asMitigation)).not.toBe(optionId(asThreat));
-    });
+  // Pins the kind-namespacing directly: a mitigation's id is derived from
+  // its parent threat's id (see search.ts), so two hits of different kinds
+  // sharing the same underlying id must still get distinct option ids, or
+  // aria-activedescendant could point at either one.
+  it("optionId namespaces by kind, so two different-kind hits sharing an id don't collide", () => {
+    const asMitigation: SearchHit = { kind: "mitigation", id: "thr_1::mitigation-0", label: "X", context: "", view: "tara" };
+    const asThreat: SearchHit = { kind: "threat", id: "thr_1::mitigation-0", label: "X", context: "", view: "tara" };
+    expect(optionId(asMitigation)).not.toBe(optionId(asThreat));
   });
 });
