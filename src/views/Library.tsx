@@ -67,7 +67,7 @@ export function Library() {
         <>
           <div className="row" style={{ marginBottom: 12 }}>
             <div className="row" style={{ flex: 1, position: "relative" }}>
-              <IconSearch size={16} style={{ position: "absolute", left: 10, color: "var(--muted-2)" }} />
+              <IconSearch size={16} style={{ position: "absolute", left: 10, color: "var(--text-tertiary)" }} />
               <input className="input" style={{ paddingLeft: 32 }} placeholder="Search assets (e.g. gateway, telematics, charging…)" value={query} onChange={(e) => setQuery(e.target.value)} />
             </div>
             <Pill tone="accent">{filtered.length} template{filtered.length === 1 ? "" : "s"}</Pill>

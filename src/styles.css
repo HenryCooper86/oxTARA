@@ -4,29 +4,3 @@
 @import "./styles/layout.css";
 @import "./styles/views.css";
 @import "./styles/report.css";
-
-:root {
-  --bg: #070b11;
-  --bg-2: #0b1119;
-  --panel: #111924;
-  --panel-2: #172231;
-  --border: #26364a;
-  --border-soft: #192536;
-  --text: #edf4fa;
-  --muted: #91a1b5;
-  --muted-2: #65758b;
-  --accent: #2dd4bf;
-  --accent-2: #22d3ee;
-  --accent-dim: rgba(45, 212, 191, 0.14);
-  --danger: #f87171;
-  --warn: #fbbf24;
-  --ok: #34d399;
-  --r-none: #64748b;
-  --r-low: #34d399;
-  --r-medium: #fbbf24;
-  --r-high: #fb923c;
-  --r-critical: #f87171;
-  --radius: 10px;
-  --shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
-  --mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
-}

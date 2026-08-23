@@ -153,7 +153,7 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
         <IconSparkle size={17} style={{ color: "var(--accent)" }} />
         <div>
           <div style={{ fontWeight: 600, fontSize: 13.5 }}>TARA Copilot</div>
-          <div style={{ fontSize: 11, color: "var(--muted-2)" }}>
+          <div style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
             {ctx.assetName ?? ctx.itemName ?? "No selection"} · {selectedProvider.protocol === "offline" ? "built-in knowledge base" : selectedProvider.model || selectedProvider.name}
           </div>
         </div>
@@ -161,7 +161,7 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
 
       <div className="assistant-msgs" ref={listRef}>
         {messages.length === 0 && (
-          <div style={{ color: "var(--muted)", fontSize: 12.5, textAlign: "center", padding: "20px 8px" }}>
+          <div style={{ color: "var(--text-secondary)", fontSize: 12.5, textAlign: "center", padding: "20px 8px" }}>
             I can draft assets, damage scenarios, threat scenarios, attack paths and mitigations for the current
             selection — and insert them into your TARA model. Use the quick actions below, or ask me anything.
           </div>

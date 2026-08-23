@@ -104,7 +104,7 @@ function DamageModal({ open, onClose, initial, onSave, safetyGoals }: {
       <div className="row" style={{ alignItems: "center", gap: 10 }}>
         <span className="small muted">ASIL:</span>
         <AsilPill asil={asil} />
-        {isSafetyRelevant(asil) && <span className="small" style={{ color: "var(--warn)" }}>security ↔ safety interface</span>}
+        {isSafetyRelevant(asil) && <span className="small" style={{ color: "var(--status-warning-fg)" }}>security ↔ safety interface</span>}
       </div>
       <Field label="Safety goal">
         <Select value={safetyGoalId} onChange={(e) => setSafetyGoalId(e.target.value)}
@@ -434,7 +434,7 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
       })}
       <Button variant="subtle" icon={<IconPlus size={14} />} onClick={() => { setEditingThreat(null); setOpen("threat"); }}>Add threat scenario</Button>
 
-      {app.saveState === "error" && <div className="small" style={{ color: "var(--danger)" }}>⚠ Project failed to save — check the app data directory.</div>}
+      {app.saveState === "error" && <div className="small" style={{ color: "var(--status-danger-fg)" }}>⚠ Project failed to save — check the app data directory.</div>}
 
       {/* modals */}
       <DamageModal open={open === "damage"} onClose={() => setOpen(null)} initial={editingDamage ?? undefined} onSave={saveDamage} safetyGoals={safetyGoalOptions} />

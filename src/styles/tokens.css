@@ -1,35 +1,14 @@
 /* Tara design tokens — the single source of truth for color, type, space and motion.
    Dark is the default and is defined on bare :root. Light overrides appear twice:
    once for the explicit toggle, once for the OS preference. No color is defined
-   only inside a media query.
-
-   NOTE on --accent-base: the legacy :root block in src/styles.css (kept until Phase 2
-   migrates its consumers) already defines a custom property named --accent. Because
-   the OS-preference block below uses the selector `:root:not([data-theme="dark"])`,
-   which is MORE specific than a bare `:root` (the :not() argument's specificity is
-   added), that block would win over the legacy :root value under a light OS color
-   scheme regardless of source order — even though nothing is supposed to consume the
-   new tokens yet. --accent is used 56+ times across src/styles.css, so this collision
-   would have been a real, visible regression for any user/browser with
-   prefers-color-scheme: light. The token is named --accent-base here (rather than
-   --accent) solely to avoid that collision; every other name in this file is unique
-   against the legacy :root block. */
+   only inside a media query. */
 
 /* These two @font-face families bundle Inter and JetBrains Mono, but are
    deliberately registered under project-owned names ("Tara Sans", "Tara Mono")
-   rather than their real ones. Registering them as "Inter" / "JetBrains Mono"
-   would activate two pre-existing rules in src/styles.css that already name
-   those families literally: `.report-document { font-family: Inter, ... }`
-   at src/styles.css:479 (the print-facing report, rendered by
-   ReportDocument.tsx and mounted from Reports.tsx), and the `--mono` chain
-   at src/styles.css:26 (`"SF Mono", "JetBrains Mono", ui-monospace, Menlo,
-   Consolas, monospace`), consumed at 20 call sites including report tables
-   that run mono text at 7-9.5px inside fixed-width grid columns. Either
-   activation would change rendering today, which Phase 1 must not do — its
-   contract is additive only, with zero visual change until Phase 2 migrates
-   the type system deliberately and turns these families on under their real
-   names. See task-13-report.md in this phase's sdd folder for the earlier,
-   now-withdrawn ruling that accepted the Inter collision as intentional. */
+   rather than their real ones. Phase 2 completed the migration off literal
+   family names, so registering them as "Inter" / "JetBrains Mono" is no longer
+   a collision risk — but the project-owned names stay, since nothing depends
+   on the real family names being addressable directly. */
 
 @font-face {
   font-family: "Tara Sans";
@@ -79,7 +58,7 @@
   --text-on-accent: #041518;
 
   /* ---- accent: the only interactive hue ---- */
-  --accent-base: #3ba9a0;
+  --accent: #3ba9a0;
   --accent-hover: #4dbcb2;
   --accent-active: #2f8d85;
   --accent-subtle: rgba(59, 169, 160, 0.12);
@@ -373,7 +352,7 @@
   --text-hero-size: clamp(28px, 2.35vw, 36px);
   --text-hero-line: 1.12;
 
-  --accent-base: #1a7f77;
+  --accent: #1a7f77;
   --accent-hover: #16706a;
   --accent-active: #125e59;
   --accent-subtle: rgba(26, 127, 119, 0.09);
@@ -466,7 +445,7 @@
     --text-hero-size: clamp(28px, 2.35vw, 36px);
     --text-hero-line: 1.12;
 
-    --accent-base: #1a7f77;
+    --accent: #1a7f77;
     --accent-hover: #16706a;
     --accent-active: #125e59;
     --accent-subtle: rgba(26, 127, 119, 0.09);

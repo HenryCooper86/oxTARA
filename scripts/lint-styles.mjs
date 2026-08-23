@@ -12,7 +12,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-const STRICT = false; // Phase 2 flips this to true in its final task.
+const STRICT = true; // Phase 2 completed the migration in its final task; the gate now hard-fails.
 // Built with join() (not a string literal) so the separator matches cssFiles()'s
 // output on every platform — a literal "src/styles/tokens.css" compared with === would
 // never equal the backslash-joined path join() produces on Windows, silently linting
@@ -42,9 +42,9 @@ for (const file of cssFiles("src")) {
     const trimmed = line.trim();
     if (trimmed.startsWith("/*") || trimmed.startsWith("*") || trimmed.startsWith("@import")) return;
 
-    // All three rules share STRICT. The existing styles.css violates every one of
-    // them today (403 color literals, 31 font sizes, 16 radii); phase 2 migrates
-    // them together and flips the flag in the same task.
+    // All three rules share STRICT. Phase 2 migrated every color, font-size and
+    // border-radius literal outside tokens.css onto a token and flipped STRICT
+    // to true in its final task, so any new literal is now a hard failure.
     const report = STRICT ? problems : warnings;
     for (const match of line.match(COLOR) ?? []) {
       report.push(`${where}  color literal '${match}' — use a token from ${TOKENS}`);
