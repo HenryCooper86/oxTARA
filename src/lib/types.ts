@@ -241,6 +241,7 @@ export interface Project {
   aiEvidence?: AiEvidenceRecord[];
   reportStudio?: ReportStudioState;
   functionalSafety?: FunctionalSafetyState;
+  assurance?: AssuranceState;
 }
 
 export interface FunctionalSafetyState {
@@ -253,6 +254,41 @@ export interface FunctionalSafetyState {
   updatedAt?: string;
   baselineFingerprint?: string;
   hazardousEvents: HazardousEvent[];
+}
+
+// ISO/SAE 21434 clause 9.4 (cybersecurity goals) and 9.5 (cybersecurity claims).
+// Distinct from mitigations: a goal is a required property of the item, a claim is
+// an argued assertion about the item supported by evidence and rationale.
+export type Cal = "CAL1" | "CAL2" | "CAL3" | "CAL4";
+export type AttackVector = "physical" | "local" | "adjacent" | "network";
+
+export interface CybersecurityGoal {
+  id: string;
+  statement: string;
+  securityProperties: SecProp[];
+  threatScenarioIds: string[];
+  cal?: Cal;
+  attackVector?: AttackVector;
+  owner?: string;
+  createdAt: string;
+}
+
+export type CybersecurityClaimStatus = "draft" | "accepted" | "rejected";
+
+export interface CybersecurityClaim {
+  id: string;
+  statement: string;
+  goalId?: string;
+  rationale: string;
+  status: CybersecurityClaimStatus;
+  decidedBy?: string;
+  decidedAt?: string;
+}
+
+export interface AssuranceState {
+  goals: CybersecurityGoal[];
+  claims: CybersecurityClaim[];
+  updatedAt?: string;
 }
 
 export type ReportAudience = "executive" | "engineering" | "audit" | "supplier";

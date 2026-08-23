@@ -1,0 +1,194 @@
+// TARA Agent — ISO/SAE 21434 cybersecurity goals (clause 9.4) and claims (clause 9.5)
+//
+// Distinct from mitigations: a mitigation is a control the model already has. A
+// cybersecurity goal is a required property of the item ("the gateway shall reject
+// unsigned firmware"). A cybersecurity claim is an argued assertion about the item,
+// supported by evidence and rationale. This module may import from `engine.ts` freely;
+// nothing in `engine.ts` may import from here (see the Phase 3 plan's constraint on not
+// adding a second import cycle).
+import { nowIso, threatRisk, uid } from "./engine";
+import type {
+  Asset, AssuranceState, CybersecurityClaim, CybersecurityClaimStatus, CybersecurityGoal, Project, ThreatScenario,
+} from "./types";
+
+/** Lazily resolves the assurance workspace state. Pure — never assigns to `project`. */
+export function assuranceState(project: Project): AssuranceState {
+  return {
+    goals: project.assurance?.goals ?? [],
+    claims: project.assurance?.claims ?? [],
+    updatedAt: project.assurance?.updatedAt,
+  };
+}
+
+export function newGoal(partial: Partial<CybersecurityGoal> = {}): CybersecurityGoal {
+  return {
+    id: partial.id ?? uid("goal"),
+    statement: partial.statement ?? "",
+    securityProperties: partial.securityProperties ?? [],
+    threatScenarioIds: partial.threatScenarioIds ?? [],
+    cal: partial.cal,
+    attackVector: partial.attackVector,
+    owner: partial.owner,
+    createdAt: partial.createdAt ?? nowIso(),
+  };
+}
+
+/**
+ * A claim cannot be `accepted` without a non-blank rationale — enforced here, in the
+ * model, not only by the (later) UI. A caller that asks for `status: "accepted"` with
+ * no real rationale gets back a claim held at "draft" instead.
+ */
+export function newClaim(partial: Partial<CybersecurityClaim> = {}): CybersecurityClaim {
+  const rationale = partial.rationale ?? "";
+  const requestedStatus: CybersecurityClaimStatus = partial.status ?? "draft";
+  const status: CybersecurityClaimStatus = requestedStatus === "accepted" && rationale.trim().length === 0
+    ? "draft"
+    : requestedStatus;
+  return {
+    id: partial.id ?? uid("claim"),
+    statement: partial.statement ?? "",
+    goalId: partial.goalId,
+    rationale,
+    status,
+    decidedBy: partial.decidedBy,
+    decidedAt: partial.decidedAt,
+  };
+}
+
+/** A goal is complete once it has a real statement and covers at least one threat scenario. */
+export function goalComplete(goal: CybersecurityGoal): boolean {
+  return goal.statement.trim().length > 0 && goal.threatScenarioIds.length > 0;
+}
+
+/** A claim is complete once it has a real statement and a real rationale. */
+export function claimComplete(claim: CybersecurityClaim): boolean {
+  return claim.statement.trim().length > 0 && claim.rationale.trim().length > 0;
+}
+
+interface RatedThreat {
+  asset: Asset;
+  threat: ThreatScenario;
+}
+
+/** Threat scenarios rated high (4) or critical (5), mirroring `RISK_LABELS`. */
+function priorityThreats(project: Project): RatedThreat[] {
+  const out: RatedThreat[] = [];
+  for (const item of project.items) {
+    for (const asset of item.assets) {
+      for (const threat of asset.threatScenarios) {
+        if (threatRisk(asset, threat) >= 4) out.push({ asset, threat });
+      }
+    }
+  }
+  return out;
+}
+
+export interface AssuranceReadinessCheck {
+  id: string;
+  label: string;
+  detail: string;
+  state: "passed" | "warning" | "blocking";
+  refIds: string[];
+}
+
+export interface AssuranceReadiness {
+  score: number;
+  passed: number;
+  warnings: number;
+  blockers: number;
+  checks: AssuranceReadinessCheck[];
+}
+
+/**
+ * Readiness gate for the assurance workspace. Each check is independently blocking —
+ * mirrors `safetyReadiness`'s shape (`safety.ts`).
+ *
+ * Integrity checks: every high or critical threat scenario must be covered by a
+ * cybersecurity goal ("goal-coverage"), and every cybersecurity goal must carry at
+ * least one supporting claim ("goal-claim-coverage").
+ */
+export function assuranceReadiness(project: Project): AssuranceReadiness {
+  const state = assuranceState(project);
+
+  const priority = priorityThreats(project);
+  const coveredThreatIds = new Set(state.goals.flatMap((goal) => goal.threatScenarioIds));
+  const uncoveredThreats = priority.filter(({ threat }) => !coveredThreatIds.has(threat.id));
+
+  const incompleteGoals = state.goals.filter((goal) => !goalComplete(goal));
+
+  const claimedGoalIds = new Set(
+    state.claims.map((claim) => claim.goalId).filter((id): id is string => !!id),
+  );
+  const goalsWithoutClaim = state.goals.filter((goal) => !claimedGoalIds.has(goal.id));
+
+  const incompleteClaims = state.claims.filter((claim) => !claimComplete(claim));
+
+  const checks: AssuranceReadinessCheck[] = [
+    {
+      id: "goal-coverage",
+      label: "Cybersecurity goal coverage",
+      detail: uncoveredThreats.length
+        ? `${uncoveredThreats.length} high or critical threat scenario${uncoveredThreats.length === 1 ? " has" : "s have"} no cybersecurity goal.`
+        : "Every high or critical threat scenario is covered by a cybersecurity goal.",
+      state: uncoveredThreats.length ? "blocking" : "passed",
+      refIds: uncoveredThreats.map(({ threat }) => threat.id),
+    },
+    {
+      id: "goal-definition",
+      label: "Goal definition completeness",
+      detail: incompleteGoals.length
+        ? `${incompleteGoals.length} cybersecurity goal${incompleteGoals.length === 1 ? " needs" : "s need"} a statement and at least one linked threat scenario.`
+        : "Every cybersecurity goal has a statement and at least one linked threat scenario.",
+      state: incompleteGoals.length ? "blocking" : "passed",
+      refIds: incompleteGoals.map((goal) => goal.id),
+    },
+    {
+      id: "goal-claim-coverage",
+      label: "Claim coverage",
+      detail: goalsWithoutClaim.length
+        ? `${goalsWithoutClaim.length} cybersecurity goal${goalsWithoutClaim.length === 1 ? " has" : "s have"} no supporting claim.`
+        : "Every cybersecurity goal carries at least one supporting claim.",
+      state: goalsWithoutClaim.length ? "blocking" : "passed",
+      refIds: goalsWithoutClaim.map((goal) => goal.id),
+    },
+    {
+      id: "claim-definition",
+      label: "Claim definition completeness",
+      detail: incompleteClaims.length
+        ? `${incompleteClaims.length} cybersecurity claim${incompleteClaims.length === 1 ? " needs" : "s need"} a statement and a rationale.`
+        : "Every cybersecurity claim has a statement and a rationale.",
+      state: incompleteClaims.length ? "blocking" : "passed",
+      refIds: incompleteClaims.map((claim) => claim.id),
+    },
+  ];
+
+  const blockers = checks.filter((check) => check.state === "blocking").length;
+  const warnings = checks.filter((check) => check.state === "warning").length;
+  const passed = checks.filter((check) => check.state === "passed").length;
+  const score = Math.round(((passed + warnings * 0.5) / checks.length) * 100);
+  return { score, passed, warnings, blockers, checks };
+}
+
+export interface AssuranceSummary {
+  goalCount: number;
+  claimCount: number;
+  acceptedClaimCount: number;
+  draftClaimCount: number;
+  rejectedClaimCount: number;
+  goalsWithoutClaimCount: number;
+}
+
+export function assuranceSummary(project: Project): AssuranceSummary {
+  const state = assuranceState(project);
+  const claimedGoalIds = new Set(
+    state.claims.map((claim) => claim.goalId).filter((id): id is string => !!id),
+  );
+  return {
+    goalCount: state.goals.length,
+    claimCount: state.claims.length,
+    acceptedClaimCount: state.claims.filter((claim) => claim.status === "accepted").length,
+    draftClaimCount: state.claims.filter((claim) => claim.status === "draft").length,
+    rejectedClaimCount: state.claims.filter((claim) => claim.status === "rejected").length,
+    goalsWithoutClaimCount: state.goals.filter((goal) => !claimedGoalIds.has(goal.id)).length,
+  };
+}
