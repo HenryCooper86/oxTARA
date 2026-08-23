@@ -5,6 +5,7 @@ import { newItem, projectReadiness, summarizeProject } from "../lib/engine";
 import { ItemEditor } from "../components/builder/ItemEditor";
 import { AssetEditor } from "../components/builder/AssetEditor";
 import { Assistant, type AssistantContext } from "../components/Assistant";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { Button, EmptyState, Modal, Field, TextInput, TextArea, Pill } from "../components/ui";
 import { IconCar, IconLibrary, IconPlus, IconShield, IconWarning } from "../components/icons";
 
@@ -137,7 +138,14 @@ export function TARAView() {
       {/* right: assistant */}
       {app.assistantOpen && (
         <div className="tara-right">
-          <Assistant ctx={ctx} />
+          {/* A model response is untrusted, arbitrarily-shaped output rendered into the UI
+              (see the `it === null` case in Assistant.tsx, which reproduces a real crash a
+              bad response caused). This boundary keeps a failure here -- including one
+              thrown before Assistant's own JSX exists, e.g. during a hook update from a
+              streaming response -- from taking the rest of the workspace down with it. */}
+          <ErrorBoundary fallbackLabel="Assistant">
+            <Assistant ctx={ctx} />
+          </ErrorBoundary>
         </div>
       )}
 

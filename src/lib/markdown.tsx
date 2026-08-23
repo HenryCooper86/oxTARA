@@ -10,6 +10,34 @@ type InlineNode =
   | { kind: "b" | "i" | "c"; text: string }
   | { kind: "a"; text: string; href: string };
 
+/**
+ * Markdown rendered here comes from a model, so a link href is untrusted input. Allow only
+ * schemes that cannot execute: anything else returns undefined and the caller renders plain
+ * text instead of a link. Control characters are stripped before matching because browsers
+ * ignore them in schemes -- "java\tscript:" navigates just fine.
+ */
+const SAFE_LINK_SCHEME = /^(https?|mailto):/i;
+
+export function safeLinkHref(href: string): string | undefined {
+  // Strip whitespace and C0 controls before matching. Browsers ignore them inside a
+  // scheme, so " javascript:" and "java\tscript:" both navigate; matching the raw string
+  // would let either through. Write the range as an escape, never as a literal control
+  // byte -- a raw NUL here turns this very file into binary and breaks grep on it.
+  const cleaned = href.replace(/[\u0000-\u0020]/g, "");
+  // The href is validated after stripping characters browsers ignore inside a scheme, so it must
+  // also be REJECTED if stripping changed anything -- otherwise we would validate one string and
+  // navigate to another. Returning `cleaned` instead would silently rewrite the target (a raw
+  // space inside a path would vanish), which is a different hazard, not a fix.
+  if (cleaned !== href) return undefined;
+  // Redundant with the anchored scheme test below on purpose: SAFE_LINK_SCHEME currently
+  // requires http/https/mailto, which can never start with "//", so this line is dead today.
+  // It is deliberate defence-in-depth that only becomes load-bearing if SAFE_LINK_SCHEME is
+  // ever widened to a scheme that could collide with a scheme-relative URL -- do not delete
+  // it as unreachable.
+  if (cleaned.startsWith("//")) return undefined;
+  return SAFE_LINK_SCHEME.test(cleaned) ? href : undefined;
+}
+
 function renderInline(text: string): InlineNode[] {
   const out: InlineNode[] = [];
   let buf = "";
@@ -57,12 +85,15 @@ function Inline({ text }: { text: string }) {
         if (n.kind === "b") return <strong key={i}>{n.text}</strong>;
         if (n.kind === "i") return <em key={i}>{n.text}</em>;
         if (n.kind === "c") return <code key={i}>{n.text}</code>;
-        if (n.kind === "a")
+        if (n.kind === "a") {
+          const href = safeLinkHref(n.href);
+          if (href === undefined) return <span key={i}>{n.text}</span>;
           return (
-            <a key={i} href={n.href} onClick={(e) => { e.preventDefault(); window.open(n.href, "_blank"); }}>
+            <a key={i} href={href} onClick={(e) => { e.preventDefault(); window.open(href, "_blank"); }}>
               {n.text}
             </a>
           );
+        }
         return null;
       })}
     </>
