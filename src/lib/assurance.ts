@@ -55,6 +55,39 @@ export function newClaim(partial: Partial<CybersecurityClaim> = {}): Cybersecuri
   };
 }
 
+export interface ClaimAcceptanceResult {
+  claim: CybersecurityClaim;
+  accepted: boolean;
+  reason?: string;
+}
+
+/**
+ * The actual acceptance guard. `newClaim`'s downgrade only holds at construction time —
+ * once a claim exists, the app changes its status through `mutateProject`, not through
+ * `newClaim` again, so nothing on that path stops `claim.status = "accepted"` on a claim
+ * with no rationale. `acceptClaim` is the guard that sits where acceptance actually
+ * happens: it refuses to accept a claim with a blank or whitespace-only rationale and
+ * reports why, instead of silently doing nothing.
+ */
+export function acceptClaim(claim: CybersecurityClaim, decidedBy?: string): ClaimAcceptanceResult {
+  if (claim.rationale.trim().length === 0) {
+    return {
+      claim,
+      accepted: false,
+      reason: "A cybersecurity claim cannot be accepted without a rationale.",
+    };
+  }
+  return {
+    claim: {
+      ...claim,
+      status: "accepted",
+      decidedBy: decidedBy ?? claim.decidedBy,
+      decidedAt: nowIso(),
+    },
+    accepted: true,
+  };
+}
+
 /** A goal is complete once it has a real statement and covers at least one threat scenario. */
 export function goalComplete(goal: CybersecurityGoal): boolean {
   return goal.statement.trim().length > 0 && goal.threatScenarioIds.length > 0;
@@ -123,6 +156,16 @@ export function assuranceReadiness(project: Project): AssuranceReadiness {
 
   const incompleteClaims = state.claims.filter((claim) => !claimComplete(claim));
 
+  // A claim reaching "accepted" without a rationale is not incomplete drafting — it is
+  // an unjustified acceptance already sitting in a document an OEM signs off on. It
+  // should never happen through `newClaim` or `acceptClaim`, but data can reach this
+  // state by other paths (a direct mutation, an imported project). This check is the
+  // backstop: distinct from "claim-definition" so an auditor can tell "still being
+  // written" apart from "was accepted without justification".
+  const unjustifiedAccepted = state.claims.filter(
+    (claim) => claim.status === "accepted" && claim.rationale.trim().length === 0,
+  );
+
   const checks: AssuranceReadinessCheck[] = [
     {
       id: "goal-coverage",
@@ -159,6 +202,15 @@ export function assuranceReadiness(project: Project): AssuranceReadiness {
         : "Every cybersecurity claim has a statement and a rationale.",
       state: incompleteClaims.length ? "blocking" : "passed",
       refIds: incompleteClaims.map((claim) => claim.id),
+    },
+    {
+      id: "claim-acceptance",
+      label: "Accepted-claim justification",
+      detail: unjustifiedAccepted.length
+        ? `${unjustifiedAccepted.length} accepted claim${unjustifiedAccepted.length === 1 ? " has" : "s have"} no rationale — an unjustified acceptance.`
+        : "Every accepted cybersecurity claim carries a rationale.",
+      state: unjustifiedAccepted.length ? "blocking" : "passed",
+      refIds: unjustifiedAccepted.map((claim) => claim.id),
     },
   ];
 

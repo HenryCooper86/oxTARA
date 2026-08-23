@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  assuranceReadiness, assuranceState, assuranceSummary, claimComplete, goalComplete, newClaim, newGoal,
+  acceptClaim, assuranceReadiness, assuranceState, assuranceSummary, claimComplete, goalComplete, newClaim, newGoal,
 } from "./assurance";
 import {
   FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat,
 } from "./__fixtures__/project";
+import type { CybersecurityClaim } from "./types";
 
 describe("assuranceState", () => {
   it("initializes lazily for a project that has never used the assurance workspace", () => {
@@ -92,6 +93,40 @@ describe("newClaim — accepted status requires a rationale", () => {
   });
 });
 
+describe("acceptClaim", () => {
+  // The construction-time guard in newClaim only covers claims built through the
+  // factory. Once a claim exists, the app changes its status through mutateProject —
+  // not through newClaim again — so acceptClaim is the guard that actually sits on
+  // the acceptance path. These tests exercise that function directly, not newClaim.
+  it("refuses to accept a claim with a blank rationale, and leaves it unchanged", () => {
+    const claim = newClaim({ statement: "The gateway rejects unsigned firmware.", rationale: "" });
+    const result = acceptClaim(claim, "J. Rivera");
+    expect(result.accepted).toBe(false);
+    expect(result.reason).toBeTruthy();
+    expect(result.claim.status).toBe("draft");
+    expect(result.claim.decidedAt).toBeUndefined();
+  });
+
+  it("refuses to accept a claim with a whitespace-only rationale", () => {
+    const claim = newClaim({ statement: "The gateway rejects unsigned firmware.", rationale: "   " });
+    const result = acceptClaim(claim, "J. Rivera");
+    expect(result.accepted).toBe(false);
+    expect(result.claim.status).toBe("draft");
+  });
+
+  it("accepts a claim with a real rationale, recording who decided and when", () => {
+    const claim = newClaim({
+      statement: "The gateway rejects unsigned firmware.",
+      rationale: "Verified against three firmware samples.",
+    });
+    const result = acceptClaim(claim, "J. Rivera");
+    expect(result.accepted).toBe(true);
+    expect(result.claim.status).toBe("accepted");
+    expect(result.claim.decidedBy).toBe("J. Rivera");
+    expect(result.claim.decidedAt).toBeTruthy();
+  });
+});
+
 /** A high-risk asset with one attack path rated risk 5 (critical): AF 5, impact 5. */
 function highRiskAsset() {
   return makeAsset({
@@ -165,6 +200,38 @@ describe("assuranceReadiness", () => {
     for (const check of readiness.checks.filter((c) => c.id !== "claim-definition")) {
       expect(check.state).toBe("passed");
     }
+  });
+
+  it("blocks accepted-claim justification when an accepted claim has no rationale, even if newClaim's guard is bypassed", () => {
+    // Simulates data that reached the model without going through newClaim/acceptClaim
+    // (e.g. an imported project file) — a plain object literal, not a factory call.
+    // This is the backstop the readiness gate relies on for exactly that case.
+    const bypassedClaim: CybersecurityClaim = {
+      id: "clm_bypassed",
+      statement: "The gateway rejects unsigned firmware.",
+      rationale: "",
+      status: "accepted",
+    };
+    const project = makeProject({ assurance: { goals: [], claims: [bypassedClaim] } });
+    const readiness = assuranceReadiness(project);
+    const acceptance = readiness.checks.find((check) => check.id === "claim-acceptance");
+    expect(acceptance?.state).toBe("blocking");
+    expect(acceptance?.refIds).toEqual(["clm_bypassed"]);
+    // A claim-side violation only — the goal checks are unaffected.
+    for (const goalCheckId of ["goal-coverage", "goal-definition", "goal-claim-coverage"]) {
+      expect(readiness.checks.find((check) => check.id === goalCheckId)?.state).toBe("passed");
+    }
+  });
+
+  it("does not block accepted-claim justification for an accepted claim with a real rationale", () => {
+    const claim = newClaim({
+      statement: "The gateway rejects unsigned firmware.",
+      rationale: "Verified against three firmware samples.",
+      status: "accepted",
+    });
+    const project = makeProject({ assurance: { goals: [], claims: [claim] } });
+    const acceptance = assuranceReadiness(project).checks.find((check) => check.id === "claim-acceptance");
+    expect(acceptance?.state).toBe("passed");
   });
 });
 
