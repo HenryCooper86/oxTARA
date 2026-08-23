@@ -11,6 +11,16 @@ export interface FocusableRef {
   id: string;
 }
 
+// The stable identity key a `FocusableRef` (or an `ArchitectureSelection`,
+// which shares its exact `{kind, id}` shape) is addressed by across a
+// re-render. `resolveRovingIndex` and the roving-tabindex state below both
+// key off this same string so a re-sort of `focusOrder`'s output can move an
+// item's numeric position without ever invalidating the key that still
+// names it.
+function focusKey(ref: { kind: "element" | "flow"; id: string }): string {
+  return `${ref.kind}:${ref.id}`;
+}
+
 interface ArchitectureCanvasProps {
   architecture: Architecture;
   selected: ArchitectureSelection;
@@ -161,6 +171,29 @@ export function nextCanvasFocusIndex(total: number, current: number, delta: 1 | 
   return (current + delta + total) % total;
 }
 
+// Resolves the roving tab stop's current numeric index from its stable
+// identity key (Task 9 review, logged-not-fixed observation -- fixed here).
+// `rovingKey` in state below is a `focusKey` string, not a number: a nudge
+// (Alt+Arrow) or a deletion can change which numeric index an item sits at
+// in a freshly-recomputed `order`, and a numeric index stored in state has
+// no way to notice that -- it just keeps pointing at whatever slot it used
+// to name, stripping tabindex="0" off the item the user is still literally
+// focused on and putting it on an unrelated item instead (`document.activeElement`
+// is unaffected -- the browser doesn't blur an element just because its
+// tabindex attribute changes -- so the only user-visible symptom is tabbing
+// away and back landing somewhere other than where focus was left).
+// Deriving the index fresh from the identity key here, every render, means
+// a re-sort moves the item and the roving stop follows it, because they're
+// the same fact rather than two numbers that can drift apart. Falls back to
+// the first item in reading order if the key doesn't resolve at all -- the
+// item it named was deleted, or (per C1 above) a flow's endpoint just broke
+// -- and equally when `order` is empty outright, since `findIndex` on an
+// empty array already returns -1, needing no separate empty-array branch.
+export function resolveRovingIndex(order: FocusableRef[], rovingKey: string): number {
+  const index = order.findIndex((item) => focusKey(item) === rovingKey);
+  return index === -1 ? 0 : index;
+}
+
 // The canvas's key -> effect decision (Task 9 review, I1/I2/I3): what a
 // keydown on an element or flow button should do, extracted the same way
 // listbox.tsx's own `listboxKeyEffect` extracts its key->decision, so it's
@@ -242,21 +275,22 @@ export function ArchitectureCanvas({
   // why: syncing it to selection instead would mean arrowing to a
   // different item and tabbing away and back lands on the *selected*
   // item's button, not the one focus was actually left on.
+  //
+  // Held as a `focusKey` identity string, not a numeric array position --
+  // see `resolveRovingIndex` above for why a numeric position drifts out of
+  // sync with the button that's actually DOM-focused the moment a nudge or
+  // deletion re-sorts `order` out from under it.
   const order = useMemo(() => focusOrder(architecture), [architecture]);
   const orderIndexById = useMemo(() => {
     const map = new Map<string, number>();
-    order.forEach((item, index) => map.set(`${item.kind}:${item.id}`, index));
+    order.forEach((item, index) => map.set(focusKey(item), index));
     return map;
   }, [order]);
-  const [rovingIndex, setRovingIndex] = useState<number>(() => {
-    if (!selected) return 0;
-    const index = order.findIndex((item) => item.kind === selected.kind && item.id === selected.id);
-    return index === -1 ? 0 : index;
+  const [rovingKey, setRovingKey] = useState<string>(() => {
+    if (selected && orderIndexById.has(focusKey(selected))) return focusKey(selected);
+    return order.length > 0 ? focusKey(order[0]) : "";
   });
-  // If the item the roving stop points at has since been deleted (the
-  // canvas shrank), fall back to the last remaining item rather than
-  // pointing past the end of the array.
-  const effectiveRovingIndex = order.length === 0 ? 0 : Math.min(rovingIndex, order.length - 1);
+  const effectiveRovingIndex = resolveRovingIndex(order, rovingKey);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   // Executes a `canvasKeyEffect` decision against the DOM/model. The parts
@@ -283,7 +317,8 @@ export function ArchitectureCanvas({
     event.preventDefault();
     if (effect.kind === "move") {
       const next = nextCanvasFocusIndex(order.length, orderPos, effect.delta);
-      setRovingIndex(next);
+      const nextItem = order[next];
+      if (nextItem) setRovingKey(focusKey(nextItem));
       itemRefs.current[next]?.focus();
       return;
     }
@@ -396,7 +431,7 @@ export function ArchitectureCanvas({
             className={`architecture-flow-label${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}`}
             style={{ left: `${midpoint.x / 10}%`, top: `${midpoint.y / 5}%` }}
             onClick={(event) => { event.stopPropagation(); onSelect({ kind: "flow", id: flow.id }); }}
-            onFocus={() => setRovingIndex(orderPos)}
+            onFocus={() => setRovingKey(`flow:${flow.id}`)}
             onKeyDown={(event) => onCanvasKeyDown(event, orderPos)}
             tabIndex={orderPos === effectiveRovingIndex ? 0 : -1}
             aria-pressed={active}
@@ -429,7 +464,7 @@ export function ArchitectureCanvas({
               setDrag({ id: element.id, startX: event.clientX, startY: event.clientY, origin: position });
               setDraftPosition(position);
             }}
-            onFocus={() => setRovingIndex(orderPos)}
+            onFocus={() => setRovingKey(`element:${element.id}`)}
             onKeyDown={(event) => onCanvasKeyDown(event, orderPos, { element, position })}
             tabIndex={orderPos === effectiveRovingIndex ? 0 : -1}
             aria-pressed={active}

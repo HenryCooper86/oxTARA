@@ -22,6 +22,7 @@ import {
   canvasKeyEffect,
   focusOrder,
   nextCanvasFocusIndex,
+  resolveRovingIndex,
   selectionAnnouncement,
   SelectionAnnouncer,
 } from "./ArchitectureCanvas";
@@ -180,6 +181,59 @@ describe("nextCanvasFocusIndex", () => {
 
   it("stays put rather than dividing by zero when there is nothing to move between", () => {
     expect(nextCanvasFocusIndex(0, 0, 1)).toBe(0);
+  });
+});
+
+// Task 9 review's logged-not-fixed observation, now fixed: the roving tab
+// stop is keyed by item identity (a `kind:id` string), not by its numeric
+// position in `order`, so a nudge (Alt+Arrow) that re-sorts `order` can't
+// strip tabindex="0" off the item still literally DOM-focused. This is a
+// render-time property of the derivation itself -- `resolveRovingIndex` is
+// exactly what the component calls, every render, to turn the held key back
+// into the index the markup's tabIndex comparison uses -- so it's fully
+// testable without a DOM, unlike the actual focus transfer a live nudge
+// drives (see the file header comment).
+describe("resolveRovingIndex", () => {
+  // The regression this reproduces: before identity-keying, the roving stop
+  // was a raw array index. Nudging "top-left" down past "top-right" and
+  // "bottom" moves it from index 0 to index 2 in the freshly-recomputed
+  // `order` -- a stale index of 0 would now point at "top-right" (whatever
+  // slot 0 happens to hold after the reorder), not at "top-left", even
+  // though "top-left" is still what's DOM-focused. The existing
+  // outOfOrderArchitecture() fixture supplies the "before"; only the
+  // position change ("after") is new.
+  it("resolves the roving key to wherever its item now sits after a reorder, not its old numeric position", () => {
+    const orderBefore = focusOrder(outOfOrderArchitecture());
+    expect(orderBefore[0].id).toBe("top-left");
+    const rovingKey = "element:top-left";
+
+    const after: Architecture = {
+      elements: [
+        el("bottom", "Bottom", { x: 200, y: 400 }),
+        el("top-left", "Top left", { x: 50, y: 450 }),
+        el("top-right", "Top right", { x: 500, y: 100 }),
+      ],
+      flows: [flow("f1", "bottom", "top-left")],
+    };
+    const orderAfter = focusOrder(after);
+    // Confirm the reorder actually happened -- "top-left" is now last among
+    // the elements in reading order, not first (the flow still trails every
+    // element, per focusOrder's own contract).
+    expect(orderAfter.map((item) => item.id)).toEqual(["top-right", "bottom", "top-left", "f1"]);
+
+    // The same identity key still finds "top-left" at its NEW index (2) --
+    // not the index it used to occupy (0), and not "top-right" (whatever
+    // now occupies that old slot).
+    expect(resolveRovingIndex(orderAfter, rovingKey)).toBe(2);
+  });
+
+  it("falls back to the first item in reading order when the key names an item no longer in `order`", () => {
+    const order = focusOrder(outOfOrderArchitecture());
+    expect(resolveRovingIndex(order, "element:deleted")).toBe(0);
+  });
+
+  it("falls back to 0 when `order` itself is empty", () => {
+    expect(resolveRovingIndex([], "element:anything")).toBe(0);
   });
 });
 
