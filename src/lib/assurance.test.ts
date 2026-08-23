@@ -197,8 +197,46 @@ describe("assuranceReadiness", () => {
     }
   });
 
-  it("blocks claim coverage when a complete goal carries no claim", () => {
+  // "goal-cal" is the one check in this readiness gate that is advisory, not blocking —
+  // see the comment on `goalsMissingCal` in assurance.ts for why. These three tests pin
+  // that tier directly: it must warn (never block) on a real gap, it must not fire on an
+  // otherwise-incomplete goal (that gap is goal-definition's, not this check's), and a
+  // warning must actually raise `readiness.warnings` and lower `readiness.score` — the
+  // whole reason this tier is reachable rather than dead code in the workspace UI.
+  it("warns, but does not block, when a complete cybersecurity goal has no CAL set", () => {
     const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: ["thr_1"] });
+    const claim = newClaim({ goalId: goal.id, statement: "Bench testing confirms the behaviour.", rationale: "Verified against three firmware samples." });
+    const project = makeProject({ assurance: { goals: [goal], claims: [claim] } });
+    const readiness = assuranceReadiness(project);
+    const cal = readiness.checks.find((check) => check.id === "goal-cal");
+    expect(cal?.state).toBe("warning");
+    expect(cal?.refIds).toEqual([goal.id]);
+    expect(readiness.blockers).toBe(0);
+    expect(readiness.warnings).toBe(1);
+    expect(readiness.score).toBeLessThan(100);
+  });
+
+  it("does not warn on goal-cal for a goal that is already incomplete — that gap belongs to goal-definition", () => {
+    const goal = newGoal({ statement: "", threatScenarioIds: [] });
+    const project = makeProject({ assurance: { goals: [goal], claims: [] } });
+    const cal = assuranceReadiness(project).checks.find((check) => check.id === "goal-cal");
+    expect(cal?.state).toBe("passed");
+  });
+
+  it("does not warn on goal-cal once the goal has a CAL set", () => {
+    const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: ["thr_1"], cal: "CAL2" });
+    const claim = newClaim({ goalId: goal.id, statement: "Bench testing confirms the behaviour.", rationale: "Verified against three firmware samples." });
+    const project = makeProject({ assurance: { goals: [goal], claims: [claim] } });
+    const readiness = assuranceReadiness(project);
+    const cal = readiness.checks.find((check) => check.id === "goal-cal");
+    expect(cal?.state).toBe("passed");
+    expect(readiness.score).toBe(100);
+  });
+
+  it("blocks claim coverage when a complete goal carries no claim", () => {
+    // cal set so this is purely a claim-coverage test: an unset CAL trips the separate
+    // "goal-cal" warning, which would otherwise show up in the blanket loop below.
+    const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: ["thr_1"], cal: "CAL2" });
     const project = makeProject({ assurance: { goals: [goal], claims: [] } });
     const readiness = assuranceReadiness(project);
     const claimCoverage = readiness.checks.find((check) => check.id === "goal-claim-coverage");

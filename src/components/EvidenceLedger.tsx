@@ -3,6 +3,7 @@ import { useApp } from "../lib/store";
 import { evidenceCounts, evidenceReviewStatus, GEN_KIND_LABELS, updateEvidenceDecision } from "../lib/evidence";
 import { applyGeneratedItems, generationTargetError } from "../lib/generation";
 import { downloadInBrowser, slugify } from "../lib/download";
+import { formatDate } from "../lib/engine";
 import type { AiEvidenceRecord, AiEvidenceReviewStatus, Project } from "../lib/types";
 import { Button, EmptyState, Modal, Pill } from "./ui";
 import { IconBrain, IconCheck, IconDownload, IconFile, IconShield, IconWarning, IconX } from "./icons";
@@ -22,11 +23,6 @@ const STATUS_TONES: Record<AiEvidenceReviewStatus, "warn" | "success" | "info" |
   edited: "info",
   rejected: "default",
 };
-
-function formatDate(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-}
 
 export function EvidenceLedger({ project }: { project: Project }) {
   const app = useApp();
@@ -62,7 +58,7 @@ export function EvidenceLedger({ project }: { project: Project }) {
   };
 
   const rejectRecord = (record: AiEvidenceRecord) => {
-    app.mutateProject((current) => updateEvidenceDecision(current, record.id, "rejected", [], "Rejected during evidence review."));
+    app.mutateProject((current) => updateEvidenceDecision(current, record.id, "rejected", [], "Rejected during evidence review."), "Reject AI evidence");
     app.toast("Evidence record marked rejected", "info");
   };
 
@@ -72,7 +68,7 @@ export function EvidenceLedger({ project }: { project: Project }) {
     app.mutateProject((current) => {
       const applied = applyGeneratedItems(current, record.generationKind, record.output, record.context);
       updateEvidenceDecision(current, record.id, "accepted", applied.linkedEntities, "Accepted and inserted from the AI Evidence Ledger.");
-    });
+    }, "Accept AI evidence");
     app.toast(`Accepted ${record.output.length} result${record.output.length === 1 ? "" : "s"} into the analysis`, "success");
   };
 

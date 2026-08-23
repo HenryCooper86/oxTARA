@@ -137,8 +137,10 @@ export interface AssuranceReadiness {
 }
 
 /**
- * Readiness gate for the assurance workspace. Each check is independently blocking —
- * mirrors `safetyReadiness`'s shape (`safety.ts`).
+ * Readiness gate for the assurance workspace. Each check is evaluated independently —
+ * mirrors `safetyReadiness`'s shape (`safety.ts`), including its two-tier severity: most
+ * checks here are blocking, but "goal-cal" is advisory ("warning"), same as
+ * safetyReadiness's own "goal-integrity" and "cyber-interface" checks.
  *
  * Integrity checks: every high or critical threat scenario must be covered by a
  * cybersecurity goal ("goal-coverage"), every cybersecurity goal must carry at least
@@ -153,6 +155,17 @@ export function assuranceReadiness(project: Project): AssuranceReadiness {
   const uncoveredThreats = priority.filter(({ threat }) => !coveredThreatIds.has(threat.id));
 
   const incompleteGoals = state.goals.filter((goal) => !goalComplete(goal));
+
+  // CAL is deliberately never auto-written (see the doc comments on `calOf` and
+  // `CAL_TABLE` in treatment.ts) -- an engineer must set it explicitly, so a goal can be
+  // fully complete by `goalComplete`'s own definition (statement + linked threat) and
+  // still have no CAL. That gap doesn't belong in "goal-definition" (which gates the
+  // structural minimum every goal needs) and it isn't an integrity failure like a
+  // severed link -- it's a workflow step still open on an otherwise-usable goal, which
+  // is exactly what the "warning" tier (mirroring safetyReadiness's "goal-integrity") is
+  // for. Only checked once a goal already clears "goal-definition", so the two checks
+  // never both fire for the same missing statement.
+  const goalsMissingCal = state.goals.filter((goal) => goalComplete(goal) && !goal.cal);
 
   const claimedGoalIds = new Set(
     state.claims.map((claim) => claim.goalId).filter((id): id is string => !!id),
@@ -203,6 +216,15 @@ export function assuranceReadiness(project: Project): AssuranceReadiness {
         : "Every cybersecurity goal has a statement and at least one linked threat scenario.",
       state: incompleteGoals.length ? "blocking" : "passed",
       refIds: incompleteGoals.map((goal) => goal.id),
+    },
+    {
+      id: "goal-cal",
+      label: "CAL determination",
+      detail: goalsMissingCal.length
+        ? `${goalsMissingCal.length} complete cybersecurity goal${goalsMissingCal.length === 1 ? " has" : "s have"} no Cybersecurity Assurance Level set.`
+        : "Every complete cybersecurity goal has a Cybersecurity Assurance Level.",
+      state: goalsMissingCal.length ? "warning" : "passed",
+      refIds: goalsMissingCal.map((goal) => goal.id),
     },
     {
       id: "goal-claim-coverage",

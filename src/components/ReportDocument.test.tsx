@@ -95,8 +95,9 @@ describe("ReportDocument — cybersecurity claim goal links", () => {
     expect(label(unlinkedRow)).toContain("No linked goal");
   });
 
-  it("still renders every claim row when no goal is deleted", () => {
-    // Guards the tests above from passing because the claim list failed to render at all.
+  it("still renders every claim row regardless of link state (linked, severed or never linked)", () => {
+    // This fixture's "Orphaned claim" always has a deleted goal — guards the tests above
+    // from passing because the claim list failed to render at all, across all three states.
     const html = renderReport(projectWithClaimLinkStates());
     for (const statement of ["Linked claim", "Orphaned claim", "Unlinked claim"]) {
       expect(occurrences(html, statement)).toBeGreaterThan(0);

@@ -413,16 +413,39 @@ describe("runShortcut", () => {
     }
   });
 
-  it("calls saveNow for the save id", () => {
+  it("calls saveNow for the save id when a project is open", () => {
     let called = false;
-    runShortcut("save", stubApp({ saveNow: async () => { called = true; } }));
+    runShortcut("save", stubApp({ current: makeProject(), saveNow: async () => { called = true; } }));
     expect(called).toBe(true);
   });
 
-  it("toggles the assistant open state for the assistant id", () => {
+  it("toasts instead of saving for the save id with no project open, and never calls saveNow", () => {
+    let called = false;
+    const toasts: string[] = [];
+    runShortcut("save", stubApp({ current: null, saveNow: async () => { called = true; }, toast: (msg) => toasts.push(msg) }));
+    expect(called).toBe(false);
+    expect(toasts).toEqual(["Open a project before saving"]);
+  });
+
+  it("toggles the assistant open state for the assistant id on the TARA workspace", () => {
     let assistantOpen = false;
-    runShortcut("assistant", stubApp({ assistantOpen: false, setAssistantOpen: (b) => { assistantOpen = b; } }));
+    runShortcut("assistant", stubApp({ view: "tara", assistantOpen: false, setAssistantOpen: (b) => { assistantOpen = b; } }));
     expect(assistantOpen).toBe(true);
+  });
+
+  it("toasts instead of toggling the assistant outside the TARA workspace, and never flips assistantOpen", () => {
+    // assistantOpen has no visible effect anywhere outside TARAView -- flipping it here
+    // would silently arm (or disarm) the panel for the next time TARA is opened, with
+    // no feedback now and a surprise later. See runShortcut's own doc comment.
+    let assistantOpen = false;
+    const toasts: string[] = [];
+    runShortcut("assistant", stubApp({
+      view: "dashboard", assistantOpen: false,
+      setAssistantOpen: (b) => { assistantOpen = b; },
+      toast: (msg) => toasts.push(msg),
+    }));
+    expect(assistantOpen).toBe(false);
+    expect(toasts).toEqual(["Switch to the TARA workspace to use the AI assistant"]);
   });
 
   it("navigates for a view id, respecting navTargetForShortcut's project gate", () => {
@@ -431,10 +454,12 @@ describe("runShortcut", () => {
     expect(view).toBe("architecture");
   });
 
-  it("does not navigate for a project-required view id when no project is open", () => {
+  it("does not navigate for a project-required view id when no project is open, and toasts naming the workspace", () => {
     let view = "dashboard";
-    runShortcut("view3", stubApp({ current: null, setView: (v) => { view = v; } }));
+    const toasts: string[] = [];
+    runShortcut("view3", stubApp({ current: null, setView: (v) => { view = v; }, toast: (msg) => toasts.push(msg) }));
     expect(view).toBe("dashboard"); // setView never called
+    expect(toasts).toEqual(["Open a project to use Architecture"]);
   });
 
   // spec §4.2: "a toast confirms what was undone, naming the action".

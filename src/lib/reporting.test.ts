@@ -5,7 +5,7 @@ import {
 } from "./reporting";
 import { generateReport } from "./engine";
 import { assuranceState, newClaim, newGoal } from "./assurance";
-import { CAL_TABLE } from "./treatment";
+import { CAL_TABLE, residualRisk } from "./treatment";
 import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import type { Project } from "./types";
@@ -148,7 +148,10 @@ describe("reportReadiness", () => {
   function assuredProject(): Project {
     const project = completeProject();
     const threatId = project.items[0].assets[0].threatScenarios[0].id;
-    const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: [threatId] });
+    // cal set: a "fully assured" case includes the goal-cal gate, not just coverage and
+    // claim checks — leaving it unset would make this fixture trip the "goal-cal"
+    // warning and no longer describe a project where "every assurance gate passes".
+    const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: [threatId], cal: "CAL2" });
     const claim = newClaim({
       statement: "Secure boot enforces signature verification.",
       goalId: goal.id,
@@ -221,7 +224,9 @@ describe("reportReadiness", () => {
     it("blocks on a goal with no supporting claim and cites that goal", () => {
       const project = completeProject();
       const threatId = project.items[0].assets[0].threatScenarios[0].id;
-      const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: [threatId] });
+      // cal set so this is purely a claim-coverage test: an unset CAL would also trip
+      // the separate "goal-cal" warning and add a second ref for the same goal.
+      const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: [threatId], cal: "CAL2" });
       project.assurance = { goals: [goal], claims: [] };
       const gate = check(project, "assurance-case");
       expect(gate.state).toBe("blocking");
@@ -241,6 +246,19 @@ describe("reportReadiness", () => {
       const gate = check(project, "assurance-case");
       expect(gate.state).toBe("blocking");
       expect(gate.sourceRefs.some((ref) => ref.kind === "cybersecurityClaim" && ref.id === claim.id)).toBe(true);
+    });
+
+    it("is advisory, not blocking, when a goal is otherwise complete but has no CAL — and cites it as a goal, not a claim", () => {
+      // assuranceCheckRefs' fallback branch maps every check id it doesn't recognize to
+      // "cybersecurityClaim" — "goal-cal" is goal-scoped, so it must be listed alongside
+      // "goal-definition" / "goal-claim-coverage" there, or this ref comes back mislabeled.
+      const project = assuredProject();
+      project.assurance!.goals[0].cal = undefined;
+      const gate = check(project, "assurance-case");
+      expect(gate.state).toBe("warning");
+      expect(gate.sourceRefs).toEqual([
+        { kind: "cybersecurityGoal", id: project.assurance!.goals[0].id, label: "The gateway shall reject unsigned firmware." },
+      ]);
     });
 
     it("is advisory, not blocking, when no assurance case has been started at all", () => {
@@ -487,6 +505,32 @@ describe("reportExport", () => {
     expect(bundle.calTable.table).toBe(CAL_TABLE);
     expect(bundle.calTable.qualifier).toMatch(/Annex D/);
     expect(bundle.calTable.qualifier).toMatch(/not.*verified/i);
+  });
+
+  it("omits residualRisk from a treatment decision row with no recorded decision, rather than shipping a placeholder", () => {
+    // treatmentDecisionRows itself always computes a real residualRisk (it falls back to
+    // the initial ratings) -- reportExport's own JSON shape is what must not carry it
+    // through when hasDecision is false, since a JSON consumer has no JSDoc telling it
+    // the field is meaningless here.
+    const bundle = reportExport(completeProject(), "max");
+    const [row] = bundle.treatmentDecisions;
+    expect(row.hasDecision).toBe(false);
+    expect("residualRisk" in row).toBe(false);
+    expect(row.residualRisk).toBeUndefined();
+  });
+
+  it("carries residualRisk on a treatment decision row once a decision is recorded", () => {
+    const project = completeProject();
+    project.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment = {
+      option: "reduce",
+      rationale: "Signed firmware with rollback protection.",
+      residualFeasibility: FEAS(1),
+    };
+    const bundle = reportExport(project, "max");
+    const [row] = bundle.treatmentDecisions;
+    expect(row.hasDecision).toBe(true);
+    expect("residualRisk" in row).toBe(true);
+    expect(row.residualRisk).toBe(residualRisk(project.items[0].assets[0], project.items[0].assets[0].threatScenarios[0].attackPaths[0]));
   });
 
   it("is deterministic for the same project, ignoring the generation timestamp", () => {

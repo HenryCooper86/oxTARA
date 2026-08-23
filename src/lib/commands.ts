@@ -161,6 +161,20 @@ export function shouldSkipForTextEntry(id: ShortcutId, target: EventTarget | nul
  * catch-all had no such check: any unrecognized id -- current or future --
  * silently fell into navTargetForShortcut, which returns undefined for a
  * non-view id, and the shortcut simply did nothing.
+ *
+ * Shell.tsx calls `preventDefault` unconditionally the moment `matchShortcut`
+ * resolves an id -- these are keys the app has claimed everywhere (⌘1-8, ⌘S,
+ * ⌘\, ...), so letting one fall through to the webview's own handling when it
+ * can't act (a raw ⌘S can prompt a native "Save Page" dialog in some webview
+ * embeddings) would be worse than a no-op, and inconsistent besides -- the
+ * same key would sometimes be the app's and sometimes not. That still leaves
+ * three cases where the key is eaten and nothing else happens: a
+ * project-required view shortcut with no project open, ⌘S with no project
+ * open, and ⌘\ outside the TARA workspace (`assistantOpen` would flip with no
+ * visible effect anywhere else, then surprise the engineer with the assistant
+ * already open -- or closed -- next time they do visit TARA). Every one of
+ * those is a real "I pressed a real shortcut and nothing happened" moment, so
+ * each gets a toast saying why, in place of the action it couldn't take.
  */
 export function runShortcut(id: ShortcutId, app: AppContext): void {
   switch (id) {
@@ -170,6 +184,7 @@ export function runShortcut(id: ShortcutId, app: AppContext): void {
       app.openOverlay(id);
       return;
     case "save":
+      if (!app.current) { app.toast("Open a project before saving", "info"); return; }
       void app.saveNow();
       return;
     case "undo": {
@@ -183,12 +198,20 @@ export function runShortcut(id: ShortcutId, app: AppContext): void {
       return;
     }
     case "assistant":
+      if (app.view !== "tara") { app.toast("Switch to the TARA workspace to use the AI assistant", "info"); return; }
       app.setAssistantOpen(!app.assistantOpen);
       return;
   }
   const view: ViewShortcutId = id;
   const target = navTargetForShortcut(view, !!app.current);
-  if (target) app.setView(target);
+  if (target) { app.setView(target); return; }
+  // The only way navTargetForShortcut returns undefined for a real view id:
+  // that workspace requires a project and none is open (see its own doc).
+  // Same index lookup navTargetForShortcut itself uses -- `view` (e.g.
+  // "view3") is the ShortcutId, not the NAV entry's own `id` (e.g.
+  // "architecture"), so this can't be a plain `NAV.find(entry => entry.id === view)`.
+  const item = NAV[(VIEW_SHORTCUT_IDS as readonly string[]).indexOf(view)];
+  app.toast(item ? `Open a project to use ${item.label}` : "Open a project first", "info");
 }
 
 /** First item that already has at least one asset, and that asset's id. */

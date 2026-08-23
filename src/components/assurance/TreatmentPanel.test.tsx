@@ -4,9 +4,13 @@
 // so it has to notice a change in every field the editor can write, including one metric
 // inside either optional residual rating.
 import { describe, expect, it } from "vitest";
-import { treatmentDraftDiffers, treatmentDraftFromPath, type TreatmentDraft } from "./TreatmentPanel";
-import { FEAS, IMPACT, makeAttackPath } from "../../lib/__fixtures__/project";
-import type { AttackPath } from "../../lib/types";
+import {
+  draftKey, pruneDrafts, treatmentAttackFeasibility, treatmentDraftDiffers, treatmentDraftFromPath,
+  type TreatmentDraft,
+} from "./TreatmentPanel";
+import { attackFeasibility } from "../../lib/engine";
+import { FEAS, IMPACT, makeAsset, makeAttackPath, makeItem, makeProject, makeThreat } from "../../lib/__fixtures__/project";
+import type { AttackPath, Project } from "../../lib/types";
 
 /** A path carrying a fully specified recorded decision, residual ratings included. */
 function decidedPath(): AttackPath {
@@ -110,5 +114,71 @@ describe("treatmentDraftDiffers", () => {
     const draft = treatmentDraftFromPath(path);
     const edited: TreatmentDraft = { ...draft, residualImpact: { ...IMPACT(1), privacy: 3 } };
     expect(treatmentDraftDiffers(edited, path)).toBe(true);
+  });
+});
+
+// Two changes Phase 3's review left correct-as-written but unguarded: reverting either
+// one leaves the rest of the suite green. Each test below is written to fail the moment
+// its specific reversion is made — verified by hand, not just asserted here.
+
+describe("treatmentAttackFeasibility", () => {
+  it("always uses the max method, regardless of any average-vs-max setting", () => {
+    // Metrics deliberately non-uniform (FEAS(n) makes max and average agree, so it can't
+    // tell the two methods apart) — max is 5, average rounds to 2.
+    const path = makeAttackPath({
+      feasibility: { elapsedTime: 5, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1 },
+    });
+    expect(treatmentAttackFeasibility(path)).toBe(5);
+    expect(treatmentAttackFeasibility(path)).toBe(attackFeasibility(path.feasibility, "max"));
+    expect(treatmentAttackFeasibility(path)).not.toBe(attackFeasibility(path.feasibility, "average"));
+  });
+});
+
+describe("draftKey", () => {
+  it("scopes by project id, not just path id", () => {
+    // The one property that matters: the same attack-path id under two different
+    // projects (a duplicated or re-imported project can easily produce this) must not
+    // collide on one draft. Dropping `projectId` from the key is exactly the
+    // cross-project draft leak this pins.
+    expect(draftKey("proj_a", "atk_1")).not.toBe(draftKey("proj_b", "atk_1"));
+  });
+});
+
+describe("pruneDrafts", () => {
+  /** One project, one attack path that still exists. */
+  function projectWithPath(): { project: Project; pathId: string } {
+    const path = makeAttackPath();
+    const project = makeProject({
+      items: [makeItem({
+        assets: [makeAsset({ threatScenarios: [makeThreat({ attackPaths: [path] })] })],
+      })],
+    });
+    return { project, pathId: path.id };
+  }
+
+  it("keeps a draft whose attack path still exists in the project", () => {
+    const { project, pathId } = projectWithPath();
+    const drafts = { [draftKey(project.id, pathId)]: treatmentDraftFromPath(makeAttackPath()) };
+    expect(pruneDrafts(drafts, project)).toEqual(drafts);
+  });
+
+  it("drops a draft whose attack path no longer exists in the project — deleted, or the draft was simply abandoned", () => {
+    const { project } = projectWithPath();
+    const drafts = { [draftKey(project.id, "atk_deleted_elsewhere")]: treatmentDraftFromPath(makeAttackPath()) };
+    expect(pruneDrafts(drafts, project)).toEqual({});
+  });
+
+  it("never touches a draft scoped to a different project, even one with the same missing path id", () => {
+    const { project } = projectWithPath();
+    const drafts = { [draftKey("a_different_project", "atk_deleted_elsewhere")]: treatmentDraftFromPath(makeAttackPath()) };
+    expect(pruneDrafts(drafts, project)).toEqual(drafts);
+  });
+
+  it("returns the same object reference when nothing needed dropping", () => {
+    // TreatmentPanel prunes on every project change (not just its own edits), so a
+    // no-op prune must not create a fresh object and trigger a needless re-render.
+    const { project, pathId } = projectWithPath();
+    const drafts = { [draftKey(project.id, pathId)]: treatmentDraftFromPath(makeAttackPath()) };
+    expect(pruneDrafts(drafts, project)).toBe(drafts);
   });
 });
