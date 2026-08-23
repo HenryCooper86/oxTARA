@@ -144,6 +144,129 @@
   --diagram-violet-border: rgba(167, 139, 250, 0.36);
   --canvas-grid-strong: rgba(80, 107, 133, 0.13);
   --canvas-grid-soft: rgba(80, 107, 133, 0.08);
+  --diagram-matrix-border: rgba(255, 255, 255, 0.06);
+  --diagram-matrix-label: rgba(255, 255, 255, 0.7);
+
+  /* ---- report: fixed print/document palette ----
+     The report sheet (.report-document, its descendants, and the @media print
+     block) renders as a light paper document regardless of the app's active
+     theme — it is the print-facing deliverable an OEM cybersecurity team signs
+     off on, and must never follow the UI into dark mode. Mapping these to the
+     ordinary surface/text/accent tokens would make the sheet go dark under
+     the app's dark theme, which is exactly the regression this guards against.
+     Every value below is copied unchanged from the pre-migration literal it
+     replaces, so the printed document is pixel-identical to before; only the
+     mechanism (custom property vs. inline literal) changed. Like
+     --radius-none and the print type scale above, these are theme-invariant
+     and live in the bare :root only — the report studio chrome around the
+     sheet (toolbar, sidebar, evidence ledger) uses the ordinary theme-aware
+     tokens instead, and is unaffected by this block. */
+  --report-paper: #f8fafc;
+  --report-card: #ffffff;
+  --report-ink: #1c2836;
+  --report-on-accent: #ffffff;
+  --report-shadow: rgba(0, 0, 0, 0.38);
+
+  --report-cover-bg: #0d2630;
+  --report-cover-ink: #eaf8f6;
+  --report-cover-mark-ink: #99f6e4;
+  --report-cover-mark-bg: rgba(45, 212, 191, 0.13);
+  --report-cover-mark-border: rgba(94, 234, 212, 0.28);
+  --report-cover-brand-caption: #8eb8bf;
+  --report-cover-eyebrow: #5eead4;
+  --report-cover-copy-ink: #a7c2c8;
+  --report-cover-meta-line: rgba(148, 193, 198, 0.16);
+  --report-cover-meta-bg: rgba(9, 31, 39, 0.92);
+  --report-cover-meta-label: #7198a0;
+
+  --report-chip-ink: #cbd5e1;
+  --report-chip-border: rgba(203, 213, 225, 0.2);
+  --report-chip-approved-ink: #a7f3d0;
+  --report-chip-approved-border: rgba(167, 243, 208, 0.35);
+  --report-chip-approved-bg: rgba(16, 185, 129, 0.1);
+  --report-chip-review-ink: #fde68a;
+  --report-chip-review-border: rgba(253, 230, 138, 0.3);
+  --report-chip-review-bg: rgba(245, 158, 11, 0.08);
+
+  --report-hairline: #e2e8f0;
+  --report-accent: #0f8b82;
+  --report-heading: #10202e;
+  --report-control-grid-line: #dbe4ea;
+  --report-caption: #718096;
+  --report-label-strong: #263646;
+  --report-mint-wash: #edf7f6;
+  --report-teal-strong: #0f766e;
+  --report-mint-caption: #5d7478;
+  --report-mint-track: #cce4e1;
+  --report-mint-fill: #14b8a6;
+  --report-narrative-wash: #f1f5f8;
+  --report-ai-wash: #eefbf8;
+  --report-body: #33475b;
+  --report-claim-bg: #e0f2ef;
+  --report-claim-border: #b5e3dc;
+
+  --report-risk-stat-border: #dce4ea;
+  --report-risk-stat-accent: #94a3b8;
+  --report-slate: #64748b;
+  --report-rag-red: #ef4444;
+  --report-rag-orange: #f97316;
+  --report-rag-amber: #eab308;
+  --report-rag-green: #10b981;
+
+  --report-swatch-red-fg: #b91c1c;
+  --report-swatch-red-bg: #fef2f2;
+  --report-swatch-red-border: #fecaca;
+  --report-swatch-orange-fg: #c2410c;
+  --report-swatch-orange-bg: #fff7ed;
+  --report-swatch-orange-border: #fed7aa;
+  --report-swatch-amber-fg: #a16207;
+  --report-swatch-amber-bg: #fefce8;
+  --report-swatch-amber-border: #fde68a;
+  --report-swatch-green-fg: #047857;
+  --report-swatch-green-bg: #ecfdf5;
+  --report-swatch-green-border: #a7f3d0;
+  --report-swatch-blue-fg: #0369a1;
+  --report-swatch-blue-bg: #f0f9ff;
+  --report-swatch-blue-border: #bae6fd;
+
+  --report-callout-clear-border: #bbf7d0;
+  --report-callout-label: #8a6b4c;
+  --report-callout-ink: #463528;
+
+  --report-band-default-fg: #475569;
+  --report-band-default-bg: #f1f5f9;
+  --report-band-default-border: #cbd5e1;
+  --report-treatment-gap-bg: #fee2e2;
+  --report-treatment-covered-bg: #d1fae5;
+
+  --report-metric-line: #dde5ea;
+  --report-metric-ink: #17313d;
+  --report-muted: #7b8b99;
+
+  --report-copy-heading: #233746;
+  --report-copy-body: #526577;
+
+  --report-table-head-line: #d6e0e7;
+  --report-table-head-bg: #edf1f4;
+  --report-table-body-ink: #435668;
+  --report-table-body-line: #e3e9ee;
+  --report-faint: #8291a0;
+
+  --report-asset-copy: #5c6f80;
+
+  --report-threat-bg: #f6f8fa;
+  --report-threat-line: #e5eaee;
+  --report-threat-ink: #2f4353;
+
+  --report-safety-bg: #f4f0ff;
+  --report-safety-border: #ddd6fe;
+  --report-safety-ink: #5b21b6;
+  --report-safety-caption: #7c6b98;
+  --report-safety-copy: #5f5470;
+
+  --report-assurance-bg: #f7f9fa;
+  --report-evidence-copy: #4b6467;
+  --report-footer-bg: #eef2f5;
 
   /* ---- font families ---- */
   --font-sans: "Tara Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -166,6 +289,19 @@
      so this also appears identically in both light blocks below. */
   --text-hero-size: clamp(28px, 2.35vw, 36px);
   --text-hero-line: 1.12;
+
+  /* ---- print type scale: below the 9-step floor, for report.css only ----
+     The 9-step scale bottoms out at 11px, correct for screen UI but wrong for
+     the report — a dense A4 engineering deliverable that sets type from 7px.
+     Bumping it to the 11px floor would reflow the printed document. These four
+     steps are theme-invariant (dense print type doesn't change with the app's
+     dark/light toggle), so — like --radius-none above — they live in the bare
+     :root only; the lint gate's symmetry check compares the two light blocks
+     to each other, not to :root, so this doesn't need to appear there. */
+  --text-print-2xs-size: 7px;   --text-print-2xs-line: 10px;
+  --text-print-xs-size: 8px;    --text-print-xs-line: 11px;
+  --text-print-sm-size: 9px;    --text-print-sm-line: 13px;
+  --text-print-base-size: 10px; --text-print-base-line: 14px;
 
   /* ---- weight ---- */
   --weight-regular: 400;
@@ -297,6 +433,8 @@
   --diagram-violet-border: rgba(109, 40, 217, 0.3);
   --canvas-grid-strong: rgba(170, 183, 199, 0.5);
   --canvas-grid-soft: rgba(170, 183, 199, 0.3);
+  --diagram-matrix-border: rgba(16, 22, 30, 0.08);
+  --diagram-matrix-label: rgba(16, 22, 30, 0.62);
 
   --elev-1: 0 1px 2px rgba(16, 22, 30, 0.06), 0 2px 6px rgba(16, 22, 30, 0.05);
   --elev-2: 0 4px 10px rgba(16, 22, 30, 0.08), 0 10px 24px rgba(16, 22, 30, 0.06);
@@ -388,6 +526,8 @@
     --diagram-violet-border: rgba(109, 40, 217, 0.3);
     --canvas-grid-strong: rgba(170, 183, 199, 0.5);
     --canvas-grid-soft: rgba(170, 183, 199, 0.3);
+    --diagram-matrix-border: rgba(16, 22, 30, 0.08);
+    --diagram-matrix-label: rgba(16, 22, 30, 0.62);
 
     --elev-1: 0 1px 2px rgba(16, 22, 30, 0.06), 0 2px 6px rgba(16, 22, 30, 0.05);
     --elev-2: 0 4px 10px rgba(16, 22, 30, 0.08), 0 10px 24px rgba(16, 22, 30, 0.06);
