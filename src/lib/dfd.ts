@@ -92,6 +92,27 @@ export const AUTOMOTIVE_RULE_PACK: {
     // so it has to move whenever the same rule on the same flow would now produce a different
     // rating; otherwise two projects both stamped v1.0.0 could hold contradictory ratings.
     // Bump this in the same commit as any change to a rule, a priority or GENERATED_FEASIBILITY.
+    //
+    // WHAT A BUMP COSTS TODAY, AND WHY THE NEXT ONE IS BLOCKED ON A FIX. The version is a
+    // component of `generatedThreatId` (`${version}:${ruleId}:flow:${flowId}`), and
+    // Architecture.tsx builds `insertedThreatIds` from it at :305 and reads that set at :371,
+    // :382, :451 and :467. So after a bump, re-importing into a project that already holds
+    // findings from the previous version inserts corrected copies ALONGSIDE the stale ones.
+    //
+    // That is worse than "a visible duplicate the engineer can delete", which is how it was
+    // justified when 1.1.0 landed. `summarizeProject` (engine.ts:212-217) walks every
+    // threatScenario on every asset, so a duplicated finding is counted twice in `threatCount`,
+    // `attackPathCount`, `mitigationCount` AND `riskCounts` -- the report's headline counts and
+    // its whole risk distribution shift. Report sections 2 and 3 then print two rows for the same
+    // rule on the same flow, carrying two different ratings. The choice was also never between
+    // "duplicate" and "silently stale": NEITHER branch removes a stale rating from a project that
+    // has already imported it, so the bump alone leaves the old value in place either way.
+    //
+    // Before the next bump: give the dedupe a version-agnostic identity key
+    // (rulePackId + ruleId + scope + entityId), and put a "stale rule pack version" indicator on
+    // any imported threat whose architectureSource.rulePackVersion is behind this one, with a
+    // replace action. That indicator is a precondition for the next bump, not an optional
+    // follow-up -- without it every bump adds another double-counted copy per project.
     version: "1.1.0",
     methodology: "STRIDE per interaction with automotive protocol and trust-boundary context",
   },
@@ -299,10 +320,17 @@ function clauseMatches(clause: FlowRuleClause, flow: DataFlow, source: ArchEleme
  *     Uniform metrics give the same answer either way, so a generated rating cannot change
  *     meaning when a user flips that switch.
  *   - The report reads the two aggregations from different places. `engine.ts` renders attack
- *     feasibility with the Settings method in report sections 2 and 3, while `attackPathRisk` --
- *     and so `threatRisk` and every treatment gate -- hardcodes `"max"`. Under `average`, varied
- *     metrics would let one generated finding print risk 4 in section 2 and risk 2 in section 3
- *     of the same signed document. Uniform metrics collapse that self-contradiction.
+ *     feasibility with the Settings method in report sections 2 and 3 (`engine.ts:468`, `:522`),
+ *     while `attackPathRisk` (`:193`) -- and so `threatRisk` and every treatment gate --
+ *     hardcodes `"max"`. Under `average`, varied metrics would let one generated finding print
+ *     risk 4 in section 2 and risk 2 in section 3 of the same signed document.
+ *
+ *     Naming only the section-2-vs-section-3 case understates it: the contradiction also lands
+ *     WITHIN section 3, and there the two numbers are adjacent. The threat header at
+ *     `engine.ts:512` prints `threatRisk` -- max-based, always -- and the attack-path table
+ *     directly beneath it prints a per-path `rv` computed from the Settings method at `:529`.
+ *     Under `average` a reader sees "risk value 4" on the threat line and "2" on the only row
+ *     under it, four lines apart on the same page. Uniform metrics collapse both contradictions.
  *
  * What uniformity is NOT is epistemic modesty. Writing `5` into all five for `critical` asserts
  * `equipment: 5` ("no specialised equipment") and `knowledge: 5` ("no insider knowledge") -- a
