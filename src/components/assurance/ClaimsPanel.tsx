@@ -221,7 +221,7 @@ function ClaimEditor({ claim, goals, onDelete, mutateAssurance }: {
             placeholder="Explain the evidence and reasoning that supports this claim." />
         </Field>
         <Field label="Decided by (optional)" className="mt-10">
-          <TextInput value={claim.decidedBy ?? ""} onChange={(e) => mutateClaim((c) => { c.decidedBy = e.target.value || undefined; }, "Edit claim decided-by")}
+          <TextInput value={claim.decidedBy ?? ""} onChange={(e) => mutateClaim((c) => { c.decidedBy = e.target.value || undefined; }, "Edit claim decision owner")}
             placeholder="Engineer or reviewer recording the decision" />
         </Field>
       </section>

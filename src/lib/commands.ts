@@ -426,7 +426,13 @@ export function baseCommands(app: AppContext): Command[] {
     id: "pref:assistant",
     label: app.assistantOpen ? "Hide AI assistant" : "Show AI assistant",
     group: "Preferences",
-    run: () => app.setAssistantOpen(!app.assistantOpen),
+    // The assistant panel only renders inside TARAView, and its toolbar toggle
+    // (Shell.tsx) is only rendered on that view too -- gate this the same way
+    // runShortcut's own "assistant" case now does (see its doc comment): flipping
+    // assistantOpen from anywhere else has zero visible effect now and silently
+    // arms (or disarms) the panel for whenever TARA is next opened.
+    enabled: () => app.view === "tara",
+    run: () => { if (app.view === "tara") app.setAssistantOpen(!app.assistantOpen); },
   });
 
   commands.push({

@@ -103,4 +103,21 @@ describe("ReportDocument — cybersecurity claim goal links", () => {
       expect(occurrences(html, statement)).toBeGreaterThan(0);
     }
   });
+
+  it("renders the claim status badge via CLAIM_STATUS_LABELS, not the raw lowercase enum value", () => {
+    // Every claim in this fixture defaults to "draft" (newClaim's own default). The
+    // className is deliberately still the raw `claim.status` (for CSS targeting, see
+    // report.css's `.report-claim-status.accepted`/`.rejected`) -- only the visible
+    // text must be the Title Case label, so this checks the element's inner text
+    // specifically (">Draft<"), not just substring presence, which the className
+    // attribute ("report-claim-status draft") would otherwise satisfy on its own.
+    // Scoped to the claims section: the report's own workflow status (a *different*
+    // "draft" -- ReportStudioState.status, unrelated to CybersecurityClaimStatus)
+    // renders as raw text elsewhere on the sheet (line ~102), so an unscoped
+    // ">draft<" check would false-fail against that, unrelated field.
+    const html = renderReport(projectWithClaimLinkStates());
+    const section = html.slice(html.indexOf("Cybersecurity claims"), html.indexOf("Risk treatment decisions"));
+    expect(occurrences(section, ">Draft<")).toBe(3);
+    expect(occurrences(section, ">draft<")).toBe(0);
+  });
 });

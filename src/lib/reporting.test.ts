@@ -148,10 +148,12 @@ describe("reportReadiness", () => {
   function assuredProject(): Project {
     const project = completeProject();
     const threatId = project.items[0].assets[0].threatScenarios[0].id;
-    // cal set: a "fully assured" case includes the goal-cal gate, not just coverage and
-    // claim checks — leaving it unset would make this fixture trip the "goal-cal"
-    // warning and no longer describe a project where "every assurance gate passes".
-    const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: [threatId], cal: "CAL2" });
+    // attackVector + cal both set: a "fully assured" case includes the goal-cal gate
+    // (which only fires once CAL determination has started -- attackVector chosen --
+    // and not finished), not just coverage and claim checks. Leaving cal unset here
+    // (with attackVector set) would trip the "goal-cal" warning and no longer describe
+    // a project where "every assurance gate passes".
+    const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: [threatId], attackVector: "network", cal: "CAL2" });
     const claim = newClaim({
       statement: "Secure boot enforces signature verification.",
       goalId: goal.id,
@@ -224,9 +226,10 @@ describe("reportReadiness", () => {
     it("blocks on a goal with no supporting claim and cites that goal", () => {
       const project = completeProject();
       const threatId = project.items[0].assets[0].threatScenarios[0].id;
-      // cal set so this is purely a claim-coverage test: an unset CAL would also trip
-      // the separate "goal-cal" warning and add a second ref for the same goal.
-      const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: [threatId], cal: "CAL2" });
+      // No attackVector set, so this goal can't trip the separate "goal-cal" warning
+      // either (that check requires CAL determination to have started) -- this is
+      // purely a claim-coverage test.
+      const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: [threatId] });
       project.assurance = { goals: [goal], claims: [] };
       const gate = check(project, "assurance-case");
       expect(gate.state).toBe("blocking");
@@ -259,6 +262,28 @@ describe("reportReadiness", () => {
       expect(gate.sourceRefs).toEqual([
         { kind: "cybersecurityGoal", id: project.assurance!.goals[0].id, label: "The gateway shall reject unsigned firmware." },
       ]);
+    });
+
+    it("cites a goal only once when two goal-scoped checks fire for it at the same time", () => {
+      // A goal with an attack vector chosen (so goal-cal is eligible), no CAL and no
+      // claim trips both "goal-claim-coverage" (blocking) and "goal-cal" (warning) for
+      // the exact same goal. assuranceCheckRefs resolves each failing check
+      // independently, so without a dedupe this goal would appear twice in one
+      // traceability list — pre-existing before goal-cal existed too
+      // ("goal-definition" + "goal-claim-coverage" can already double up a goal), just
+      // rarer until almost every goal started tripping goal-cal.
+      const project = completeProject();
+      const threatId = project.items[0].assets[0].threatScenarios[0].id;
+      const goal = newGoal({
+        statement: "The gateway shall reject unsigned firmware.",
+        threatScenarioIds: [threatId],
+        attackVector: "network",
+      });
+      project.assurance = { goals: [goal], claims: [] };
+      const gate = check(project, "assurance-case");
+      expect(gate.state).toBe("blocking"); // goal-claim-coverage still wins the top-level state
+      const goalRefs = gate.sourceRefs.filter((ref) => ref.kind === "cybersecurityGoal" && ref.id === goal.id);
+      expect(goalRefs).toHaveLength(1);
     });
 
     it("is advisory, not blocking, when no assurance case has been started at all", () => {
@@ -566,6 +591,19 @@ describe("generateReport — cybersecurity assurance case and CAL table", () => 
     expect(md).toMatch(/not verified/i);
   });
 
+  // `\\ ` in a JS string literal is an identity escape -- `\ ` (one backslash) alone
+  // drops the backslash silently, rendering "AF  Impact" (a double space) instead of
+  // the intended "AF \ Impact". Both markdown table headers had this bug; both are
+  // fixed the same way, and nothing else in this suite renders these literal headers,
+  // so reverting either fix leaves the rest of the suite green. Written as `\\` here
+  // (an escaped backslash) so the runtime string this test compares against actually
+  // contains one literal backslash, matching generateReport's real output.
+  it("escapes the backslash in both markdown table headers (risk matrix and CAL table)", () => {
+    const md = generateReport(completeProject(), "max");
+    expect(md).toContain("| AF \\ Impact | 1 | 2 | 3 | 4 | 5 |");
+    expect(md).toContain("| Impact band \\ Attack vector | Network | Adjacent network | Local | Physical |");
+  });
+
   it("does not throw and stays informative for a project with no assurance data (pre-Phase-3 fixture)", () => {
     const fixture = loadPrePhase3Fixture();
     expect(() => generateReport(fixture, "max")).not.toThrow();
@@ -668,6 +706,19 @@ describe("generateReport — a cybersecurity claim whose goal was deleted", () =
     const md = generateReport(projectWithClaimLinkStates(), "max");
     expect(supportsCell(md, "Orphaned claim")).toContain("Missing goal (deleted)");
     expect(supportsCell(md, "Orphaned claim")).not.toBe(supportsCell(md, "Unlinked claim"));
+  });
+
+  // CLAIM_STATUS_LABELS[claim.status], not the raw enum value -- every claim here
+  // defaults to "draft" (newClaim's own default), so this fails the moment the label
+  // lookup is reverted to printing the raw lowercase status.
+  it("renders the claim status via CLAIM_STATUS_LABELS, not the raw lowercase enum value", () => {
+    const md = generateReport(projectWithClaimLinkStates(), "max");
+    const section = md.slice(md.indexOf("### Cybersecurity claims"), md.indexOf("### Risk treatment decisions"));
+    const row = section.split("\n").find((line) => line.startsWith("| Linked claim |"));
+    expect(row, "no markdown row for claim \"Linked claim\"").toBeTruthy();
+    const statusCell = row!.split("|").map((cell) => cell.trim())[2];
+    expect(statusCell).toBe("Draft");
+    expect(statusCell).not.toBe("draft");
   });
 });
 

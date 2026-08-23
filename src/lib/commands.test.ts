@@ -258,14 +258,33 @@ describe("baseCommands", () => {
     expect(app.density).toBe("comfortable");
   });
 
-  it("labels the assistant toggle by current state and flips it on run", () => {
-    const closed = stubApp({ assistantOpen: false });
+  it("labels the assistant toggle by current state and flips it on run, on the TARA workspace", () => {
+    const closed = stubApp({ view: "tara", assistantOpen: false });
     expect(findCommand(baseCommands(closed), "pref:assistant").label).toBe("Show AI assistant");
     findCommand(baseCommands(closed), "pref:assistant").run();
     expect(closed.assistantOpen).toBe(true);
 
-    const open = stubApp({ assistantOpen: true });
+    const open = stubApp({ view: "tara", assistantOpen: true });
     expect(findCommand(baseCommands(open), "pref:assistant").label).toBe("Hide AI assistant");
+  });
+
+  // The palette is reachable from every view, unlike the toolbar toggle
+  // (Shell.tsx, gated on app.view === "tara") -- without this gate, ⌘K -> "Show
+  // AI assistant" from any other view would flip assistantOpen with no visible
+  // effect anywhere, then surprise the engineer with the panel already open (or
+  // closed) next time TARA is opened. Same failure runShortcut's "assistant"
+  // case now guards against; this is the palette's own copy of that gate.
+  it("disables the assistant toggle outside the TARA workspace, and run() does not flip assistantOpen", () => {
+    const app = stubApp({ view: "dashboard", assistantOpen: false });
+    const command = findCommand(baseCommands(app), "pref:assistant");
+    expect(command.enabled?.()).toBe(false);
+    command.run();
+    expect(app.assistantOpen).toBe(false);
+  });
+
+  it("enables the assistant toggle on the TARA workspace", () => {
+    const app = stubApp({ view: "tara", assistantOpen: false });
+    expect(findCommand(baseCommands(app), "pref:assistant").enabled?.()).toBe(true);
   });
 
   // Task 7: mutateProject's second parameter exists specifically so the

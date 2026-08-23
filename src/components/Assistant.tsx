@@ -99,7 +99,11 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
           if (project.id !== projectId) return;
           project.aiEvidence ??= [];
           project.aiEvidence.unshift(evidence);
-        }, "Record AI evidence");
+          // Not a user gesture -- past tense, unlike every other label in this file: this
+          // fires automatically the instant a generation completes, before the engineer
+          // has accepted or rejected anything. "Record AI evidence" would read as
+          // something the user did; they didn't do this one.
+        }, "AI evidence recorded");
       }
       setMessages((m) => [...m, {
         id: uid("m"), role: "bot", gen: res, genKind: kind,

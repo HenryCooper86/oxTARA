@@ -165,7 +165,18 @@ export function assuranceReadiness(project: Project): AssuranceReadiness {
   // is exactly what the "warning" tier (mirroring safetyReadiness's "goal-integrity") is
   // for. Only checked once a goal already clears "goal-definition", so the two checks
   // never both fire for the same missing statement.
-  const goalsMissingCal = state.goals.filter((goal) => goalComplete(goal) && !goal.cal);
+  //
+  // Narrowed to goals where CAL determination has *started* -- `attackVector` chosen --
+  // but not finished, rather than every goal with no CAL at all. Two reasons: no existing
+  // project sets a CAL, so the wider trigger would warn on every project unconditionally,
+  // which is signal for nobody; and the fastest in-app remedy is "Accept suggestion",
+  // which writes a value straight from `CAL_TABLE` -- transcribed, and by that table's own
+  // doc comment NOT verified against the standard text. A wide trigger would create soft
+  // pressure to clear the warning by accepting an unverified value. Scoping to "started,
+  // not finished" keeps the same signal (a goal an engineer is actively determining CAL
+  // for, left half done) without dinging -- or nudging toward an unverified table -- a
+  // team that deliberately hasn't started CAL on a goal at all.
+  const goalsMissingCal = state.goals.filter((goal) => goalComplete(goal) && !!goal.attackVector && !goal.cal);
 
   const claimedGoalIds = new Set(
     state.claims.map((claim) => claim.goalId).filter((id): id is string => !!id),
@@ -221,8 +232,8 @@ export function assuranceReadiness(project: Project): AssuranceReadiness {
       id: "goal-cal",
       label: "CAL determination",
       detail: goalsMissingCal.length
-        ? `${goalsMissingCal.length} complete cybersecurity goal${goalsMissingCal.length === 1 ? " has" : "s have"} no Cybersecurity Assurance Level set.`
-        : "Every complete cybersecurity goal has a Cybersecurity Assurance Level.",
+        ? `${goalsMissingCal.length} cybersecurity goal${goalsMissingCal.length === 1 ? " has" : "s have"} an attack vector chosen for CAL determination but no CAL set yet.`
+        : "Every cybersecurity goal with an attack vector chosen has a CAL set.",
       state: goalsMissingCal.length ? "warning" : "passed",
       refIds: goalsMissingCal.map((goal) => goal.id),
     },

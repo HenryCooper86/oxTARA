@@ -254,6 +254,27 @@ export function treatmentDecisionRows(project: Project): TreatmentDecisionRow[] 
 }
 
 /**
+ * De-duplicates by `kind:id`, keeping each entity's first occurrence. Two goal-scoped
+ * assurance checks can both fire for the same goal at once (e.g. "goal-claim-coverage"
+ * and "goal-cal" — a goal can lack both a claim and a CAL simultaneously), and
+ * `assuranceCheckRefs` resolves each failing check independently, so the same goal
+ * would otherwise appear twice in one traceability list. Pre-existing before "goal-cal"
+ * existed too ("goal-definition" + "goal-claim-coverage" can already double up a goal),
+ * just rarer until almost every goal started tripping goal-cal.
+ */
+function dedupeRefs(refs: ReportSourceRef[]): ReportSourceRef[] {
+  const seen = new Set<string>();
+  const out: ReportSourceRef[] = [];
+  for (const ref of refs) {
+    const key = `${ref.kind}:${ref.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(ref);
+  }
+  return out;
+}
+
+/**
  * Resolves one assurance check's `refIds` into report source refs.
  *
  * `AssuranceReadinessCheck.refIds` is deliberately a mixed reference space (see its
@@ -421,7 +442,7 @@ export function reportReadiness(project: Project): ReportReadiness {
       // failing, the goals and claims that make up the case, so the passing gate is still
       // traceable to the records it passed on.
       sourceRefs: assuranceFailing.length
-        ? assuranceFailing.flatMap((check) => assuranceCheckRefs(project, check))
+        ? dedupeRefs(assuranceFailing.flatMap((check) => assuranceCheckRefs(project, check)))
         : [
           ...assurance.goals.map((goal) => ({ kind: "cybersecurityGoal" as const, id: goal.id, label: goal.statement.trim() || "Untitled cybersecurity goal" })),
           ...assurance.claims.map((claim) => ({ kind: "cybersecurityClaim" as const, id: claim.id, label: claim.statement.trim() || "Untitled cybersecurity claim" })),
