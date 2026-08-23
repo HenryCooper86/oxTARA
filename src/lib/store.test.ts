@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { createProjectMutators, mergeAppearance, type ProjectMutationPorts } from "./store";
+import {
+  createOverlayMutators,
+  createProjectMutators,
+  mergeAppearance,
+  type Focusable,
+  type OverlayId,
+  type OverlayMutationPorts,
+  type ProjectMutationPorts,
+} from "./store";
 import { DEFAULT_AI_SETTINGS } from "./providers";
 import { createHistory } from "./history";
 import type { Project } from "./types";
@@ -199,5 +207,80 @@ describe("createProjectMutators", () => {
     } finally {
       nowSpy.mockRestore();
     }
+  });
+});
+
+// createOverlayMutators is openOverlay/closeOverlay's real logic, extracted the
+// same way createProjectMutators is above -- see the comment on it in store.tsx.
+// `overlayHarness()` stands in for AppProvider's overlayRef/openerRef/setOverlay
+// wiring with plain objects a test fully controls; `setOverlay` here mirrors
+// overlayRef.current synchronously (the same simplification `harness()` above
+// makes for currentRef) so assertions can read `overlayRef.current` directly
+// without simulating React's render timing.
+function overlayHarness() {
+  const overlayRef: { current: OverlayId | null } = { current: null };
+  const openerRef: { current: Focusable | null } = { current: null };
+  const setOverlay = vi.fn((next: OverlayId | null) => { overlayRef.current = next; });
+  const activeElement: { current: Focusable | null } = { current: null };
+  const getActiveElement = vi.fn<OverlayMutationPorts["getActiveElement"]>(() => activeElement.current);
+  const mutators = createOverlayMutators({ overlayRef, openerRef, getActiveElement, setOverlay });
+  return { mutators, overlayRef, openerRef, setOverlay, activeElement, getActiveElement };
+}
+
+function focusable(): Focusable & { focus: ReturnType<typeof vi.fn> } {
+  return { focus: vi.fn() };
+}
+
+describe("createOverlayMutators", () => {
+  it("opens the overlay and captures what had focus", () => {
+    const { mutators, overlayRef, openerRef, activeElement } = overlayHarness();
+    const trigger = focusable();
+    activeElement.current = trigger;
+
+    mutators.openOverlay("palette");
+
+    expect(overlayRef.current).toBe("palette");
+    expect(openerRef.current).toBe(trigger);
+  });
+
+  it("only replaces the overlay id, not the captured opener, when switching overlays", () => {
+    // The trap: if opening a second overlay re-captured document.activeElement,
+    // it would grab an element that belongs to the first overlay's own chrome
+    // (about to unmount with it) instead of the page element the user was on
+    // before any overlay opened.
+    const { mutators, overlayRef, openerRef, activeElement } = overlayHarness();
+    const pageButton = focusable();
+    activeElement.current = pageButton;
+    mutators.openOverlay("palette");
+    expect(openerRef.current).toBe(pageButton);
+
+    // Simulate focus having moved to something inside the palette itself.
+    activeElement.current = focusable();
+    mutators.openOverlay("search");
+
+    expect(overlayRef.current).toBe("search");
+    expect(openerRef.current).toBe(pageButton);
+  });
+
+  it("closeOverlay clears the overlay and restores focus to the captured opener", () => {
+    const { mutators, overlayRef, openerRef, activeElement } = overlayHarness();
+    const trigger = focusable();
+    activeElement.current = trigger;
+    mutators.openOverlay("shortcuts");
+
+    mutators.closeOverlay();
+
+    expect(overlayRef.current).toBeNull();
+    expect(openerRef.current).toBeNull();
+    expect(trigger.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("closeOverlay is a no-op when nothing is open", () => {
+    const { mutators, overlayRef, setOverlay } = overlayHarness();
+
+    expect(() => mutators.closeOverlay()).not.toThrow();
+
+    expect(overlayRef.current).toBeNull();
+    expect(setOverlay).not.toHaveBeenCalled();
   });
 });

@@ -1,0 +1,131 @@
+// TARA Agent — keyboard shortcut matching: platform-aware, pure, and text-input safe.
+//
+// `matchShortcut` is the single place that turns a raw `keydown` into a
+// `ShortcutId`. It is deliberately a pure function (no DOM writes, no
+// `preventDefault`) so it stays trivially unit-testable — the caller (a
+// `document`-level listener, e.g. `OverlayHost`) decides what to do with the
+// result. `SHORTCUTS` is the discoverability surface (the shortcut sheet,
+// Task 7) and is generated from the same `DEFS` table `matchShortcut` reads,
+// so the two can never drift apart.
+
+export type ShortcutId =
+  | "palette"
+  | "search"
+  | "save"
+  | "undo"
+  | "redo"
+  | "assistant"
+  | "shortcuts"
+  | "view1"
+  | "view2"
+  | "view3"
+  | "view4"
+  | "view5"
+  | "view6"
+  | "view7"
+  | "view8";
+
+export type Platform = "mac" | "other";
+
+// `undo`/`redo` need to tell "the mod key alone" from "mod + shift" apart;
+// `shortcuts` (bare `?`) needs no mod key held at all. Nothing here needs a
+// bare-shift-only binding, so those are the only three shapes.
+type ModSpec = "mod" | "mod-shift" | "none";
+
+interface ShortcutDef {
+  id: ShortcutId;
+  /** `KeyboardEvent.key`, lowercase, matched with `event.key.toLowerCase()`. */
+  key: string;
+  mods: ModSpec;
+  /** Display form. "⌘" stands for the platform mod key (Cmd on mac, Ctrl elsewhere) —
+   *  consuming UI (the shortcut sheet, Task 7) substitutes per-platform for display. */
+  keys: string;
+  label: string;
+  group: string;
+}
+
+// view1..view8 map to store.tsx's `View` union in declaration order
+// (dashboard, tara, architecture, safety, assurance, library, reports,
+// settings) — Task 7 wires these to workspace navigation in that order.
+const DEFS: ShortcutDef[] = [
+  { id: "palette", key: "k", mods: "mod", keys: "⌘K", label: "Open command palette", group: "General" },
+  { id: "search", key: "f", mods: "mod", keys: "⌘F", label: "Search this project", group: "General" },
+  { id: "shortcuts", key: "?", mods: "none", keys: "?", label: "Show keyboard shortcuts", group: "General" },
+  { id: "assistant", key: "\\", mods: "mod", keys: "⌘\\", label: "Toggle the AI assistant", group: "General" },
+  { id: "save", key: "s", mods: "mod", keys: "⌘S", label: "Save now", group: "Edit" },
+  { id: "undo", key: "z", mods: "mod", keys: "⌘Z", label: "Undo", group: "Edit" },
+  { id: "redo", key: "z", mods: "mod-shift", keys: "⌘⇧Z", label: "Redo", group: "Edit" },
+  { id: "view1", key: "1", mods: "mod", keys: "⌘1", label: "Go to Dashboard", group: "Workspace" },
+  { id: "view2", key: "2", mods: "mod", keys: "⌘2", label: "Go to TARA", group: "Workspace" },
+  { id: "view3", key: "3", mods: "mod", keys: "⌘3", label: "Go to Architecture", group: "Workspace" },
+  { id: "view4", key: "4", mods: "mod", keys: "⌘4", label: "Go to Safety", group: "Workspace" },
+  { id: "view5", key: "5", mods: "mod", keys: "⌘5", label: "Go to Assurance", group: "Workspace" },
+  { id: "view6", key: "6", mods: "mod", keys: "⌘6", label: "Go to Library", group: "Workspace" },
+  { id: "view7", key: "7", mods: "mod", keys: "⌘7", label: "Go to Reports", group: "Workspace" },
+  { id: "view8", key: "8", mods: "mod", keys: "⌘8", label: "Go to Settings", group: "Workspace" },
+];
+
+export const SHORTCUTS: { id: ShortcutId; keys: string; label: string; group: string }[] = DEFS.map(
+  ({ id, keys, label, group }) => ({ id, keys, label, group }),
+);
+
+// True for an <input>, <textarea>, <select>, or a contenteditable region — the
+// targets a bare-key shortcut must not steal a keystroke from. Reads
+// duck-typed fields rather than `instanceof HTMLElement` so the test suite's
+// plain-object event targets (there is no DOM under vitest's "node"
+// environment) exercise the exact same code path production events do.
+function isTextEntryTarget(target: EventTarget | null): boolean {
+  if (target === null || typeof target !== "object") return false;
+  const el = target as { tagName?: unknown; isContentEditable?: unknown };
+  if (el.isContentEditable === true) return true;
+  return typeof el.tagName === "string" && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName.toUpperCase());
+}
+
+function modsMatch(event: KeyboardEvent, platform: Platform, mods: ModSpec): boolean {
+  // Alt is not part of any binding below; excluding it whenever it's held
+  // keeps every combo exact rather than a subset match.
+  if (event.altKey) return false;
+  const metaOnly = event.metaKey && !event.ctrlKey;
+  const ctrlOnly = event.ctrlKey && !event.metaKey;
+  // The platform-correct mod key -- Cmd on mac, Ctrl elsewhere -- and never
+  // the other platform's, so Ctrl+K on mac (a real terminal/emacs binding)
+  // and Cmd+K on Windows (which doesn't exist) both fall through untouched.
+  const mod = platform === "mac" ? metaOnly : ctrlOnly;
+  switch (mods) {
+    case "mod":
+      return mod && !event.shiftKey;
+    case "mod-shift":
+      return mod && event.shiftKey;
+    case "none":
+      // Deliberately does not check `shiftKey`: "?" is produced by Shift+/ on
+      // a US layout, so a real browser event for it carries `shiftKey: true`
+      // even though nothing beyond the bare key was intended. Keying off
+      // Ctrl/Cmd instead of Shift is what makes that real event still count
+      // as "no modifier" the way `event.key === "?"` already implies.
+      return !event.metaKey && !event.ctrlKey;
+  }
+}
+
+/**
+ * Matches a `keydown` event to a `ShortcutId`, or `undefined` if it isn't
+ * one of ours. Pure: never calls `preventDefault`, never touches the DOM
+ * beyond reading `event.target`'s shape.
+ *
+ * The text-input rule cuts both ways. A bare-key shortcut (`mods: "none"` —
+ * currently only `?`) is suppressed while focus is on a text-entry target,
+ * so typing a literal "?" into a field never opens the shortcut sheet. A
+ * modified shortcut (`⌘K`, `⌘F`, ...) is exempt from that check and fires
+ * regardless of focus — otherwise the palette becomes unreachable exactly
+ * when the user is mid-edit, which is the one case a naive "ignore
+ * everything while typing" guard gets wrong.
+ */
+export function matchShortcut(event: KeyboardEvent, platform: Platform): ShortcutId | undefined {
+  const key = event.key.toLowerCase();
+  for (const def of DEFS) {
+    if (def.key !== key) continue;
+    if (!modsMatch(event, platform, def.mods)) continue;
+    if (def.mods === "none" && isTextEntryTarget(event.target)) return undefined;
+    return def.id;
+  }
+  return undefined;
+}

@@ -10,6 +10,10 @@ import { applyAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference
 export type View = "dashboard" | "tara" | "architecture" | "safety" | "assurance" | "library" | "reports" | "settings";
 export type SaveState = "idle" | "saving" | "saved" | "error";
 export type ToastKind = "info" | "success" | "error";
+// The command palette, global search and the shortcut reference sheet --
+// see OverlayHost.tsx, which is the sole renderer of whichever one of these
+// is active.
+export type OverlayId = "palette" | "search" | "shortcuts";
 
 export interface Toast { id: number; kind: ToastKind; msg: string }
 
@@ -64,6 +68,9 @@ interface AppCtx {
   toast: (msg: string, kind?: ToastKind) => void;
   assistantOpen: boolean;
   setAssistantOpen: (b: boolean) => void;
+  overlay: OverlayId | null;
+  openOverlay: (id: OverlayId) => void;
+  closeOverlay: () => void;
 }
 
 const Ctx = createContext<AppCtx | null>(null);
@@ -216,6 +223,54 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
   return { updateProject, undo, redo, clearHistory };
 }
 
+/** Anything `createOverlayMutators` can hand focus back to. Real callers pass
+ *  an `HTMLElement`; kept this narrow (not `HTMLElement` itself) so a test
+ *  harness can substitute a plain `{ focus() {} }` object with no DOM at all. */
+export interface Focusable { focus(): void }
+
+/**
+ * `openOverlay`/`closeOverlay`, factored out for the same reason as
+ * `createProjectMutators` above: directly unit-testable with no DOM, which
+ * vitest's "node" environment doesn't provide.
+ *
+ * The one subtlety: `openOverlay` must capture "what had focus" only on the
+ * transition from *no* overlay to *some* overlay, never when switching
+ * directly from one overlay to another (e.g. the palette opening search).
+ * If it captured on every call, switching overlays would overwrite
+ * `openerRef` with an element that belongs to the overlay chrome itself
+ * (e.g. the palette's own search input) -- which is about to unmount along
+ * with the palette, so restoring focus to it on eventual close would do
+ * nothing useful. Gating the capture on `overlayRef.current === null` means
+ * `openerRef` always holds the page element that had focus before the
+ * *first* overlay in a run opened, however many overlays came and went
+ * before `closeOverlay` finally runs.
+ */
+export interface OverlayMutationPorts {
+  overlayRef: { current: OverlayId | null };
+  openerRef: { current: Focusable | null };
+  getActiveElement: () => Focusable | null;
+  setOverlay: (next: OverlayId | null) => void;
+}
+
+export function createOverlayMutators(ports: OverlayMutationPorts) {
+  function openOverlay(id: OverlayId): void {
+    if (ports.overlayRef.current === null) {
+      ports.openerRef.current = ports.getActiveElement();
+    }
+    ports.setOverlay(id);
+  }
+
+  function closeOverlay(): void {
+    if (ports.overlayRef.current === null) return; // nothing open, nothing to restore
+    ports.setOverlay(null);
+    const opener = ports.openerRef.current;
+    ports.openerRef.current = null;
+    opener?.focus();
+  }
+
+  return { openOverlay, closeOverlay };
+}
+
 // ---- web fallback (plain browser dev): store projects in localStorage ----
 function webStore() {
   return {
@@ -270,6 +325,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [overlay, setOverlayState] = useState<OverlayId | null>(null);
+  // Mirrors `overlay` on every render, same pattern as `currentRef` below --
+  // createOverlayMutators reads it synchronously (React state itself isn't
+  // available inside a plain function, and closing over stale `overlay` from
+  // the render that created the memoized mutators would never see later opens).
+  const overlayRef = useRef<OverlayId | null>(null);
+  overlayRef.current = overlay;
+  // What had focus before the *first* overlay in a run opened -- see the
+  // comment on createOverlayMutators for why only openOverlay (not every
+  // render) writes to this.
+  const openerRef = useRef<Focusable | null>(null);
+  const { openOverlay, closeOverlay } = useMemo(
+    () =>
+      createOverlayMutators({
+        overlayRef,
+        openerRef,
+        getActiveElement: () => (document.activeElement instanceof HTMLElement ? document.activeElement : null),
+        setOverlay: setOverlayState,
+      }),
+    [],
+  );
   const currentRef = useRef<Project | null>(null);
   currentRef.current = current;
   const saveTimer = useRef<number | null>(null);
@@ -482,6 +558,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     theme, setTheme, density, setDensity,
     toasts, toast,
     assistantOpen, setAssistantOpen,
+    overlay, openOverlay, closeOverlay,
   };
 
   return <Ctx.Provider value={ctx}>{children}</Ctx.Provider>;

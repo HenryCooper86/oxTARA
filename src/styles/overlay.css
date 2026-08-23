@@ -1,0 +1,22 @@
+/* ---------- overlay stack ----------
+   Shared chrome for the command palette, global search and shortcut sheet
+   (src/components/overlay/OverlayHost.tsx). Tasks 5-7 add each panel's real
+   body; only the placeholder body lives here for now. No @media block
+   belongs in this file -- see src/styles.css's import order, responsive.css
+   stays last. */
+.overlay-backdrop {
+  position: fixed; inset: 0; z-index: 100;
+  background: var(--overlay-backdrop); backdrop-filter: blur(3px);
+  display: flex; justify-content: center; padding-top: 14vh;
+}
+.overlay-panel {
+  width: min(600px, 92vw); max-height: 70vh; height: fit-content;
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--surface-raised); border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg); box-shadow: var(--elev-3);
+}
+.overlay-panel:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+
+.overlay-panel-placeholder { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-6) var(--space-5); }
+.overlay-panel-title { font-weight: 600; font-size: var(--text-md-size); color: var(--text-primary); }
+.overlay-panel-hint { color: var(--text-secondary); font-size: var(--text-sm-size); }

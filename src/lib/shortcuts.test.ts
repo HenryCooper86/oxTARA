@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest";
+import { matchShortcut, SHORTCUTS, type ShortcutId } from "./shortcuts";
+
+function key(init: Partial<KeyboardEvent> & { key: string }): KeyboardEvent {
+  return { metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...init } as KeyboardEvent;
+}
+
+describe("matchShortcut", () => {
+  it("uses Cmd on mac", () => {
+    expect(matchShortcut(key({ key: "k", metaKey: true }), "mac")).toBe("palette");
+  });
+
+  it("uses Ctrl elsewhere", () => {
+    expect(matchShortcut(key({ key: "k", ctrlKey: true }), "other")).toBe("palette");
+  });
+
+  // The cross-platform trap: Ctrl+K on a mac is a real terminal/emacs binding and must not
+  // steal the palette, and Cmd+K on Windows does not exist.
+  it("ignores Ctrl+K on mac", () => {
+    expect(matchShortcut(key({ key: "k", ctrlKey: true }), "mac")).toBeUndefined();
+  });
+
+  it("ignores a bare key with no modifier", () => {
+    expect(matchShortcut(key({ key: "k" }), "mac")).toBeUndefined();
+  });
+
+  it("distinguishes redo from undo by shift", () => {
+    expect(matchShortcut(key({ key: "z", metaKey: true }), "mac")).toBe("undo");
+    expect(matchShortcut(key({ key: "z", metaKey: true, shiftKey: true }), "mac")).toBe("redo");
+  });
+
+  it("maps the number row to workspace switching", () => {
+    expect(matchShortcut(key({ key: "1", metaKey: true }), "mac")).toBe("view1");
+    expect(matchShortcut(key({ key: "8", metaKey: true }), "mac")).toBe("view8");
+  });
+
+  it("has no ninth workspace binding", () => {
+    expect(matchShortcut(key({ key: "9", metaKey: true }), "mac")).toBeUndefined();
+  });
+
+  it("treats ? as unmodified", () => {
+    expect(matchShortcut(key({ key: "?" }), "mac")).toBe("shortcuts");
+  });
+});
+
+describe("SHORTCUTS", () => {
+  it("documents every id matchShortcut can return", () => {
+    // The sheet is the discoverability surface; a binding missing from it is invisible.
+    const documented = new Set(SHORTCUTS.map((s) => s.id));
+    for (const id of ["palette", "search", "save", "undo", "redo", "assistant", "shortcuts"]) {
+      expect(documented.has(id as never)).toBe(true);
+    }
+  });
+
+  it("documents every workspace-switch id too", () => {
+    const documented = new Set(SHORTCUTS.map((s) => s.id));
+    for (let i = 1; i <= 8; i++) {
+      expect(documented.has(`view${i}` as ShortcutId)).toBe(true);
+    }
+  });
+
+  it("lists no duplicate key combinations", () => {
+    const keys = SHORTCUTS.map((s) => s.keys);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+// A fake DOM node shape -- there is no real DOM under vitest's "node"
+// environment (vitest.config.ts), so these stand in for the tagName/
+// isContentEditable duck-typing matchShortcut reads off `event.target`.
+function target(init: { tagName: string; isContentEditable?: boolean }): EventTarget {
+  return init as unknown as EventTarget;
+}
+
+const textInput = target({ tagName: "INPUT" });
+const textarea = target({ tagName: "TEXTAREA" });
+const selectEl = target({ tagName: "SELECT" });
+const editableDiv = target({ tagName: "DIV", isContentEditable: true });
+const plainDiv = target({ tagName: "DIV", isContentEditable: false });
+
+// The text-input rule cuts both ways: a bare key must not fire while the user
+// is typing, but a modified shortcut must fire regardless -- a naive "ignore
+// everything while typing" guard gets this second half wrong.
+describe("matchShortcut and text-entry focus", () => {
+  it("suppresses the bare ? shortcut while an input has focus", () => {
+    expect(matchShortcut(key({ key: "?", target: textInput }), "mac")).toBeUndefined();
+  });
+
+  it("suppresses the bare ? shortcut while a textarea has focus", () => {
+    expect(matchShortcut(key({ key: "?", target: textarea }), "mac")).toBeUndefined();
+  });
+
+  it("suppresses the bare ? shortcut while a select has focus", () => {
+    expect(matchShortcut(key({ key: "?", target: selectEl }), "mac")).toBeUndefined();
+  });
+
+  it("suppresses the bare ? shortcut inside a contenteditable region", () => {
+    expect(matchShortcut(key({ key: "?", target: editableDiv }), "mac")).toBeUndefined();
+  });
+
+  it("still fires ? outside any text-entry target", () => {
+    expect(matchShortcut(key({ key: "?", target: plainDiv }), "mac")).toBe("shortcuts");
+  });
+
+  // "?" is produced by Shift+/ on a US layout, so a real browser keydown for it
+  // carries shiftKey: true even though nothing beyond the bare key was meant.
+  // Keying the bare-key rule off Ctrl/Cmd (never shiftKey) is what keeps this
+  // real-world event matching "shortcuts" instead of silently never firing.
+  it("still fires ? outside a text field even with the shiftKey a real browser sets", () => {
+    expect(matchShortcut(key({ key: "?", shiftKey: true, target: plainDiv }), "mac")).toBe("shortcuts");
+  });
+
+  it("still opens the palette (Cmd+K) while a text input has focus", () => {
+    expect(matchShortcut(key({ key: "k", metaKey: true, target: textInput }), "mac")).toBe("palette");
+  });
+
+  it("still opens search (Cmd+F) while a textarea has focus", () => {
+    expect(matchShortcut(key({ key: "f", metaKey: true, target: textarea }), "mac")).toBe("search");
+  });
+
+  it("still force-saves (Cmd+S) while a contenteditable region has focus", () => {
+    expect(matchShortcut(key({ key: "s", metaKey: true, target: editableDiv }), "mac")).toBe("save");
+  });
+
+  it("still opens the palette (Ctrl+K) on other platforms while an input has focus", () => {
+    expect(matchShortcut(key({ key: "k", ctrlKey: true, target: textInput }), "other")).toBe("palette");
+  });
+});
