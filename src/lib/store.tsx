@@ -69,6 +69,30 @@ export function useApp(): AppCtx {
   return v;
 }
 
+/**
+ * The memory-vs-disk split setTheme/setDensity rely on. `persisted` is the last
+ * settings snapshot actually written to disk; `memory` is the live in-memory
+ * settings, which may hold staged (unsaved) edits from updateSettings. Appearance
+ * changes must merge onto *both* independently: the returned `disk` object carries
+ * forward only what's already persisted plus the appearance change (so a staged
+ * edit is never flushed early), while `memory` carries forward the full live state
+ * (so the staged edit isn't lost) plus the same appearance change.
+ *
+ * Exported standalone (not inlined in setTheme/setDensity) so this separation is
+ * directly unit-testable without mounting AppProvider — see store.test.ts.
+ */
+export function mergeAppearance<K extends "theme" | "density">(
+  persisted: AiSettings,
+  memory: AiSettings,
+  key: K,
+  value: AiSettings[K],
+): { memory: AiSettings; disk: AiSettings } {
+  return {
+    memory: { ...memory, [key]: value },
+    disk: { ...persisted, [key]: value },
+  };
+}
+
 // ---- web fallback (plain browser dev): store projects in localStorage ----
 function webStore() {
   return {
@@ -106,8 +130,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Mirrors `settings` on every render (same pattern as `currentRef` below) so
   // setTheme/setDensity can read the latest value synchronously without making
   // saveSettingsNow/persistSettings a dependency that changes on every keystroke.
+  // `settingsRef` is the in-memory value — including any provider/routing/prompt/
+  // apiKey edits staged via updateSettings but not yet Saved. `persistedRef` is the
+  // last value actually written to disk (localStorage + Tauri); see persistSettings
+  // and setTheme/setDensity below for why the two must stay separate.
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const persistedRef = useRef(settings);
   const theme = settings.theme ?? DEFAULT_THEME;
   const density = settings.density ?? DEFAULT_DENSITY;
 
@@ -143,13 +172,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (isTauri()) {
       invoke<unknown>("load_settings")
-        .then((s) => setSettings(normalizeAiSettings(s)))
+        .then((s) => {
+          const normalized = normalizeAiSettings(s);
+          setSettings(normalized);
+          // The initial `settings` state is a placeholder default until this resolves
+          // (see the useState initializer above) — persistedRef must track the real
+          // loaded baseline once it arrives, or the first setTheme/setDensity call
+          // would persist DEFAULT_AI_SETTINGS instead of what's actually on disk.
+          persistedRef.current = normalized;
+        })
         .catch(() => { /* keep defaults */ });
     }
     void refreshProjects();
   }, [refreshProjects]);
 
   const persistSettings = useCallback(async (next: AiSettings) => {
+    persistedRef.current = next;
     lsSave(LS_SETTINGS, next);
     if (isTauri()) {
       try { await invoke("save_settings", { settings: next }); } catch { /* ignore */ }
@@ -164,23 +202,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSettings((prev) => ({ ...prev, ...s }));
   }, []);
 
-  // Theme and density persist immediately, the same way setFeasibilityMethod
-  // does below — unlike the rest of AiSettings (providers, routing, prompt),
-  // which stays staged until the explicit Save button in views/Settings.tsx
-  // calls saveSettingsNow. Merging onto settingsRef.current (rather than calling
-  // updateSettings then saveSettingsNow) avoids persisting a stale value: setSettings
-  // is async, so a saveSettingsNow called right after updateSettings would still see
-  // the pre-update settings in its closure.
+  // Theme and density persist immediately, the same way setFeasibilityMethod does
+  // below — unlike the rest of AiSettings (providers, routing, prompt, apiKey),
+  // which stays staged in memory until the explicit Save button in views/Settings.tsx
+  // calls saveSettingsNow.
+  //
+  // That staging is exactly why memory and disk must be computed from two different
+  // base objects here. settingsRef.current is the live in-memory settings, which may
+  // hold an edit the user has staged but not yet saved; writing *that* to disk on a
+  // theme click would silently flush it with no Save step. persistedRef.current is
+  // the last snapshot actually written to disk — appearance changes merge onto that
+  // baseline instead, so disk only ever gains the appearance change, while memory
+  // keeps the staged edit until the user explicitly saves it.
   const setTheme = useCallback((next: ThemePreference) => {
-    const merged = { ...settingsRef.current, theme: next };
-    setSettings(merged);
-    void persistSettings(merged);
+    const { memory, disk } = mergeAppearance(persistedRef.current, settingsRef.current, "theme", next);
+    setSettings(memory);
+    void persistSettings(disk);
   }, [persistSettings]);
 
   const setDensity = useCallback((next: DensityPreference) => {
-    const merged = { ...settingsRef.current, density: next };
-    setSettings(merged);
-    void persistSettings(merged);
+    const { memory, disk } = mergeAppearance(persistedRef.current, settingsRef.current, "density", next);
+    setSettings(memory);
+    void persistSettings(disk);
   }, [persistSettings]);
 
   useEffect(() => {
