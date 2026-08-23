@@ -2,7 +2,11 @@
 .report-preview { background: var(--surface-canvas); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: 24px 28px; max-width: 900px; margin: 0 auto; }
 .report-tabs { margin-top: 22px; }
 .report-tabs .tabs { margin-bottom: 0; }
-.tab-count { display: inline-grid; place-items: center; min-width: 19px; height: 19px; margin-left: 4px; padding: 0 5px; border-radius: var(--radius-full); background: var(--surface-overlay); font-size: var(--text-print-base-size); }
+/* .tab-count's base rule lives in views.css — both report tabs (Reports.tsx)
+   and safety tabs (FunctionalSafety.tsx) use the plain `.tabs`/`.tab-count`
+   markup, not `.report-tabs`, so one rule correctly serves both; see
+   views.css for the definition and tokens.css's --neutral-chip-bg doc
+   comment for why. */
 .tab-active .tab-count { color: var(--accent); background: var(--accent-subtle); }
 
 /* ---------- report studio ---------- */
