@@ -1,9 +1,9 @@
 /* ---------- overlay stack ----------
    Shared chrome for the command palette, global search and shortcut sheet
-   (src/components/overlay/OverlayHost.tsx). Tasks 5-7 add each panel's real
-   body; only the placeholder body lives here for now. No @media block
-   belongs in this file -- see src/styles.css's import order, responsive.css
-   stays last. */
+   (src/components/overlay/OverlayHost.tsx). The command palette's own
+   styles (Task 5) are below; search and the shortcut sheet (Tasks 6-7)
+   still use the generic placeholder body. No @media block belongs in this
+   file -- see src/styles.css's import order, responsive.css stays last. */
 .overlay-backdrop {
   /* z-index deliberately above .modal-backdrop's 100 (primitives.css), not
      equal to it -- a tie would leave stacking to DOM order if the two ever
@@ -24,3 +24,46 @@
 .overlay-panel-placeholder { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-6) var(--space-5); }
 .overlay-panel-title { font-weight: 600; font-size: var(--text-md-size); color: var(--text-primary); }
 .overlay-panel-hint { color: var(--text-secondary); font-size: var(--text-sm-size); }
+
+/* ---------- command palette (Task 5) ----------
+   Fills .overlay-panel's flex column: a fixed-height input row, then a
+   scrolling result list. min-height: 0 on both the palette itself and the
+   list is load-bearing -- .overlay-panel is a flex column with a max-height
+   and overflow: hidden, and without it the list's own overflow-y: auto
+   never kicks in, it just grows the panel past its cap instead. */
+.cmdpal { display: flex; flex-direction: column; min-height: 0; }
+
+.cmdpal-input-row {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.cmdpal-input-icon { flex-shrink: 0; color: var(--text-tertiary); }
+.cmdpal-input {
+  flex: 1; min-width: 0; border: none; background: transparent; outline: none;
+  font: inherit; font-size: var(--text-md-size); color: var(--text-primary);
+}
+.cmdpal-input::placeholder { color: var(--text-tertiary); }
+
+.cmdpal-list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2); }
+.cmdpal-empty { padding: var(--space-6) var(--space-4); color: var(--text-secondary); font-size: var(--text-sm-size); text-align: center; }
+
+.cmdpal-group + .cmdpal-group { margin-top: var(--space-2); }
+.cmdpal-group-label {
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  font-size: var(--text-xs-size); font-weight: 700; letter-spacing: .5px;
+  text-transform: uppercase; color: var(--text-tertiary);
+}
+
+/* role="option" -- selection is `aria-activedescendant`-driven (see
+   CommandPalette.tsx), not real DOM focus, so `.active` here is the only
+   visible cue the keyboard user has for which option Enter would run. */
+.cmdpal-option {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-2) var(--space-3); border-radius: var(--radius-md);
+  color: var(--text-primary); font-size: var(--text-sm-size); cursor: pointer;
+}
+.cmdpal-option:hover:not(.disabled) { background: var(--surface-overlay); }
+.cmdpal-option.active { background: var(--accent-subtle); color: var(--accent-text); }
+.cmdpal-option.disabled { color: var(--text-tertiary); cursor: default; }
+.cmdpal-option-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

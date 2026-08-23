@@ -1,7 +1,7 @@
 // OverlayHost — mounts whichever of the command palette, global search, or
 // shortcut sheet is active, and owns the single document-level Esc listener
-// that closes it. This is the foundation the three real panels (Tasks 5-7)
-// render into; for now each renders a placeholder so the stack is
+// that closes it. The command palette (Task 5) is real; search and the
+// shortcut sheet (Tasks 6-7) still render a placeholder so the stack stays
 // exercisable end to end before that content exists.
 //
 // Esc ordering: closes the topmost (and only) overlay and nothing else. When
@@ -14,6 +14,8 @@
 import { useEffect, useRef } from "react";
 import { useApp, type OverlayId } from "../../lib/store";
 import { useFocusTrap } from "../ui/modal";
+import { baseCommands } from "../../lib/commands";
+import { CommandPalette } from "./CommandPalette";
 
 const OVERLAY_TITLES: Record<OverlayId, string> = {
   palette: "Command palette",
@@ -22,7 +24,8 @@ const OVERLAY_TITLES: Record<OverlayId, string> = {
 };
 
 export function OverlayHost() {
-  const { overlay, closeOverlay } = useApp();
+  const app = useApp();
+  const { overlay, closeOverlay } = app;
   const panelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -49,7 +52,7 @@ export function OverlayHost() {
         aria-modal="true"
         aria-label={OVERLAY_TITLES[overlay]}
       >
-        {overlay === "palette" && <OverlayPlaceholder title={OVERLAY_TITLES.palette} />}
+        {overlay === "palette" && <CommandPalette commands={baseCommands(app)} onClose={closeOverlay} />}
         {overlay === "search" && <OverlayPlaceholder title={OVERLAY_TITLES.search} />}
         {overlay === "shortcuts" && <OverlayPlaceholder title={OVERLAY_TITLES.shortcuts} />}
       </div>

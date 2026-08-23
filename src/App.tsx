@@ -3,6 +3,7 @@ import { AppProvider, useApp, type View } from "./lib/store";
 import { Shell } from "./components/Shell";
 import { ToastHost } from "./components/ui";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { OverlayHost } from "./components/overlay/OverlayHost";
 import { Dashboard } from "./views/Dashboard";
 import { Architecture } from "./views/Architecture";
 import { TARAView } from "./views/TARAView";
@@ -50,6 +51,12 @@ export default function App() {
     <AppProvider>
       <Router />
       <Toasts />
+      {/* Mounted here, not inside Router/Shell: the palette/search/shortcut
+          stack is global chrome, reachable from every view (and from no
+          project being open at all), not scoped to whichever view is
+          currently routed. OverlayHost itself renders nothing while no
+          overlay is open, so this costs nothing until something opens one. */}
+      <OverlayHost />
     </AppProvider>
   );
 }

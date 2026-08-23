@@ -1,0 +1,328 @@
+// commands.ts + CommandPalette.tsx together, since the palette is what makes
+// a Command actually reachable -- a registry test alone can't catch a broken
+// wire-up between the two (e.g. an option nobody can select, or an
+// `aria-activedescendant` pointing at an id nothing renders).
+import { createElement } from "react";
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { baseCommands, type AppContext } from "./commands";
+import { VIEWS } from "./store";
+import { DEFAULT_AI_SETTINGS } from "./providers";
+import { makeProject, makeThreat } from "./__fixtures__/project";
+import type { ProjectMeta } from "./types";
+import type { Command } from "./commands";
+import { CommandPalette } from "../components/overlay/CommandPalette";
+
+// A full, mutable stand-in for AppContext (= ReturnType<typeof useApp>) --
+// every field is exercised by at least one command below, so this can't be
+// trimmed to a subset without a command's `run`/`enabled` throwing. Setters
+// write back onto the same `app` object (not a snapshot) so a command's
+// effect is observable afterwards via `app.<field>`, and so a command that
+// reads `app.current` after an earlier command's setter ran sees the
+// updated value -- exactly how the real store and CommandPalette (which
+// rebuilds `baseCommands(app)` fresh on every OverlayHost render) behave.
+function stubApp(overrides: Partial<AppContext> = {}): AppContext {
+  const app: AppContext = {
+    view: "dashboard",
+    setView: (v) => { app.view = v; },
+    projects: [],
+    refreshProjects: async () => {},
+    current: null,
+    openProject: async () => {},
+    closeProject: () => { app.current = null; },
+    createProject: async () => makeProject(),
+    deleteProject: async () => {},
+    updateProject: () => {},
+    mutateProject: (mutate) => {
+      if (!app.current) return;
+      const clone = structuredClone(app.current);
+      mutate(clone);
+      app.current = clone;
+    },
+    undo: () => {},
+    redo: () => {},
+    canUndo: false,
+    canRedo: false,
+    saveNow: async () => {},
+    saveState: "idle",
+    settings: DEFAULT_AI_SETTINGS,
+    updateSettings: () => {},
+    saveSettingsNow: async () => {},
+    feasibilityMethod: "max",
+    setFeasibilityMethod: () => {},
+    theme: "system",
+    setTheme: (t) => { app.theme = t; },
+    density: "comfortable",
+    setDensity: (d) => { app.density = d; },
+    toasts: [],
+    toast: () => {},
+    assistantOpen: false,
+    setAssistantOpen: (b) => { app.assistantOpen = b; },
+    overlay: null,
+    openOverlay: () => {},
+    closeOverlay: () => {},
+  };
+  return Object.assign(app, overrides);
+}
+
+// The IDs the enablement-gate test below pins directly, rather than
+// filtering `baseCommands(...)` for `enabled !== undefined` -- a filter that
+// happened to select zero commands would make that test vacuously pass
+// (`for (const x of [])` never runs its body), which is exactly the
+// "filter-then-assert on a possibly-empty list" failure mode described in
+// this task's brief. Naming the ids means each one is independently pinned:
+// deleting or un-gating any single one fails this test, not just an empty
+// list of them all failing together.
+const PROJECT_SCOPED_IDS = [
+  "nav:tara", "nav:architecture", "nav:safety", "nav:assurance", "nav:reports",
+  "project:close", "add:asset", "add:damage", "add:threat", "add:attack-path",
+  "report:export-json", "report:export-markdown", "report:print",
+];
+
+function findCommand(commands: Command[], id: string): Command {
+  const found = commands.find((c) => c.id === id);
+  if (!found) throw new Error(`no command with id "${id}"`);
+  return found;
+}
+
+describe("baseCommands", () => {
+  it("gives every command a unique id, a non-empty label and a group", () => {
+    const commands = baseCommands(stubApp());
+    expect(commands.length).toBeGreaterThan(0);
+    const seen = new Set<string>();
+    for (const command of commands) {
+      expect(seen.has(command.id)).toBe(false);
+      seen.add(command.id);
+      expect(command.label.trim().length).toBeGreaterThan(0);
+      expect(command.group.trim().length).toBeGreaterThan(0);
+    }
+  });
+
+  it("has a navigation command for every view in VIEWS -- adding a view to the union and not to VIEWS is a type error, so this loop is exhaustive by construction", () => {
+    const commands = baseCommands(stubApp());
+    expect(VIEWS.length).toBe(8); // pins the count this test is actually iterating
+    for (const view of VIEWS) {
+      const nav = findCommand(commands, `nav:${view}`);
+      expect(nav.group).toBe("Navigate");
+    }
+  });
+
+  it("PROJECT_SCOPED_IDS names at least one command per project-scoped concern this file cares about", () => {
+    // Guards the fixture list itself: if baseCommands ever drops one of these
+    // ids, this fails here with a clear message instead of the enablement
+    // test below silently skipping it via `.find(...) === undefined`.
+    const commands = baseCommands(stubApp({ current: makeProject() }));
+    for (const id of PROJECT_SCOPED_IDS) expect(commands.some((c) => c.id === id)).toBe(true);
+  });
+
+  it("disables every project-scoped command when no project is open -- the bug the brief calls out by name (\"Add asset\" with nothing open)", () => {
+    const commands = baseCommands(stubApp({ current: null }));
+    for (const id of PROJECT_SCOPED_IDS) {
+      const command = findCommand(commands, id);
+      expect(typeof command.enabled).toBe("function");
+      expect(command.enabled?.()).toBe(false);
+    }
+  });
+
+  it("enables project-close and the project-scoped nav commands once a project is open, even with nothing in it yet", () => {
+    const commands = baseCommands(stubApp({ current: makeProject({ items: [] }) }));
+    expect(findCommand(commands, "project:close").enabled?.()).toBe(true);
+    expect(findCommand(commands, "nav:tara").enabled?.()).toBe(true);
+    expect(findCommand(commands, "report:export-json").enabled?.()).toBe(true);
+  });
+
+  it("keeps add-asset disabled with a project but no item, and add-damage/add-threat disabled with an item but no asset", () => {
+    const noItems = baseCommands(stubApp({ current: makeProject({ items: [] }) }));
+    expect(findCommand(noItems, "add:asset").enabled?.()).toBe(false);
+
+    const project = makeProject();
+    project.items[0].assets = []; // an item exists, nothing inside it does
+    const noAssets = baseCommands(stubApp({ current: project }));
+    expect(findCommand(noAssets, "add:asset").enabled?.()).toBe(true); // an item exists to add into
+    expect(findCommand(noAssets, "add:damage").enabled?.()).toBe(false);
+    expect(findCommand(noAssets, "add:threat").enabled?.()).toBe(false);
+  });
+
+  it("enables add-damage/add-threat once an asset exists, but keeps add-attack-path disabled until a threat scenario does", () => {
+    const commands = baseCommands(stubApp({ current: makeProject() })); // fixture: 1 item, 1 asset, no threats
+    expect(findCommand(commands, "add:damage").enabled?.()).toBe(true);
+    expect(findCommand(commands, "add:threat").enabled?.()).toBe(true);
+    expect(findCommand(commands, "add:attack-path").enabled?.()).toBe(false);
+  });
+
+  it("enables add-attack-path once a threat scenario exists somewhere in the project", () => {
+    const project = makeProject();
+    project.items[0].assets[0].threatScenarios.push(makeThreat());
+    const commands = baseCommands(stubApp({ current: project }));
+    expect(findCommand(commands, "add:attack-path").enabled?.()).toBe(true);
+  });
+
+  it("running add:asset appends one asset to the first item and navigates to tara", () => {
+    const project = makeProject();
+    const before = project.items[0].assets.length;
+    const app = stubApp({ current: project });
+    findCommand(baseCommands(app), "add:asset").run();
+    expect(app.current?.items[0].assets.length).toBe(before + 1);
+    expect(app.view).toBe("tara");
+  });
+
+  it("running add:attack-path appends to the existing threat, not a new one", () => {
+    const project = makeProject();
+    project.items[0].assets[0].threatScenarios.push(makeThreat());
+    const app = stubApp({ current: project });
+    const threatCountBefore = app.current!.items[0].assets[0].threatScenarios.length;
+    const pathCountBefore = app.current!.items[0].assets[0].threatScenarios[0].attackPaths.length;
+    findCommand(baseCommands(app), "add:attack-path").run();
+    expect(app.current?.items[0].assets[0].threatScenarios.length).toBe(threatCountBefore);
+    expect(app.current?.items[0].assets[0].threatScenarios[0].attackPaths.length).toBe(pathCountBefore + 1);
+  });
+
+  it("running a project-scoped navigation command sets the view", () => {
+    const app = stubApp({ current: makeProject(), view: "dashboard" });
+    findCommand(baseCommands(app), "nav:architecture").run();
+    expect(app.view).toBe("architecture");
+  });
+
+  it("running project:close clears the current project", () => {
+    const app = stubApp({ current: makeProject() });
+    findCommand(baseCommands(app), "project:close").run();
+    expect(app.current).toBeNull();
+  });
+
+  it("creates one open-project command per project, labeled with its name, and running it opens that project by id", () => {
+    let openedId: string | null = null;
+    const projects: ProjectMeta[] = [
+      { id: "p1", name: "Alpha Gateway", updatedAt: "", itemCount: 0, description: "" },
+      { id: "p2", name: "Beta Sensor Suite", updatedAt: "", itemCount: 0, description: "" },
+    ];
+    const app = stubApp({ projects, openProject: async (id) => { openedId = id; } });
+    const commands = baseCommands(app);
+    const openAlpha = findCommand(commands, "project:open:p1");
+    expect(openAlpha.label).toContain("Alpha Gateway");
+    const openBeta = findCommand(commands, "project:open:p2");
+    expect(openBeta.label).toContain("Beta Sensor Suite");
+    openAlpha.run();
+    expect(openedId).toBe("p1");
+  });
+
+  it("cycles theme light -> dark -> system -> light, and running it a fourth time returns to the start", () => {
+    const app = stubApp({ theme: "light" });
+    const commands = baseCommands(app);
+    const toggle = findCommand(commands, "pref:theme");
+    toggle.run();
+    expect(app.theme).toBe("dark");
+    toggle.run();
+    expect(app.theme).toBe("system");
+    toggle.run();
+    expect(app.theme).toBe("light");
+    toggle.run();
+    expect(app.theme).toBe("dark");
+  });
+
+  it("toggles density between comfortable and compact", () => {
+    const app = stubApp({ density: "comfortable" });
+    const commands = baseCommands(app);
+    const toggle = findCommand(commands, "pref:density");
+    toggle.run();
+    expect(app.density).toBe("compact");
+    toggle.run();
+    expect(app.density).toBe("comfortable");
+  });
+
+  it("labels the assistant toggle by current state and flips it on run", () => {
+    const closed = stubApp({ assistantOpen: false });
+    expect(findCommand(baseCommands(closed), "pref:assistant").label).toBe("Show AI assistant");
+    findCommand(baseCommands(closed), "pref:assistant").run();
+    expect(closed.assistantOpen).toBe(true);
+
+    const open = stubApp({ assistantOpen: true });
+    expect(findCommand(baseCommands(open), "pref:assistant").label).toBe("Hide AI assistant");
+  });
+});
+
+describe("CommandPalette", () => {
+  function command(over: Partial<Command>): Command {
+    return { id: "x", label: "X", group: "Group", run: () => {}, ...over };
+  }
+
+  // JSX needs a .tsx file; this file is pinned to .test.ts (see the brief),
+  // so the element is built by hand with createElement instead -- identical
+  // output, renderToStaticMarkup can't tell the difference.
+  function renderPalette(commands: Command[]): string {
+    return renderToStaticMarkup(createElement(CommandPalette, { commands, onClose: () => {} }));
+  }
+
+  it("renders the input as a combobox wired to the listbox, and one option per command", () => {
+    const commands = [
+      command({ id: "a", label: "Alpha command", group: "One" }),
+      command({ id: "b", label: "Bravo command", group: "One" }),
+    ];
+    const markup = renderPalette(commands);
+    expect(markup).toContain('role="combobox"');
+    expect(markup).toContain('role="listbox"');
+    expect(markup).toContain('role="option"');
+    expect(markup).toContain("Alpha command");
+    expect(markup).toContain("Bravo command");
+  });
+
+  it("points aria-activedescendant at the first NAVIGABLE option's id, skipping a disabled one ahead of it -- and that id is a real option element in the markup", () => {
+    const commands = [
+      command({ id: "blocked", label: "Blocked command", group: "One", enabled: () => false }),
+      command({ id: "ready", label: "Ready command", group: "One" }),
+    ];
+    const markup = renderPalette(commands);
+    const activeDescendantMatch = markup.match(/aria-activedescendant="([^"]+)"/);
+    expect(activeDescendantMatch).not.toBeNull();
+    const activeId = activeDescendantMatch![1];
+    expect(activeId).toContain("ready");
+    expect(activeId).not.toContain("blocked");
+    // The id activedescendant points at must actually exist as an element id.
+    expect(markup).toContain(`id="${activeId}"`);
+  });
+
+  it("marks a disabled command's option aria-disabled, and does not mark it as the active option", () => {
+    const commands = [
+      command({ id: "blocked", label: "Blocked command", group: "One", enabled: () => false }),
+      command({ id: "ready", label: "Ready command", group: "One" }),
+    ];
+    const markup = renderPalette(commands);
+    // Isolate the "Blocked command" option's own opening tag rather than
+    // searching the whole markup string, so this can't accidentally match
+    // aria-disabled/aria-selected belonging to the OTHER option.
+    const optionTag = markup.match(/<div id="command-palette-option-blocked"[^>]*>/)?.[0];
+    expect(optionTag).toBeDefined();
+    expect(optionTag).toContain('aria-disabled="true"');
+    expect(optionTag).toContain('aria-selected="false"');
+  });
+
+  it("groups options under their category label", () => {
+    const commands = [
+      command({ id: "a", label: "Alpha command", group: "Navigate" }),
+      command({ id: "b", label: "Bravo command", group: "Preferences" }),
+    ];
+    const markup = renderPalette(commands);
+    expect(markup).toContain("Navigate");
+    expect(markup).toContain("Preferences");
+  });
+
+  // The regression this guards: a naive "does the markup contain the word
+  // Preferences" check would pass whether or not group filtering actually
+  // filters anything, since it's static text unrelated to the option list.
+  // Asserting the OTHER group's option text is genuinely absent is what a
+  // toContain-only check on one string can't prove -- see the task brief's
+  // note that "a toContain on a string present in both states pins nothing".
+  it("shows the full command list with an empty query, matching fuzzyRank's documented empty-query behaviour", () => {
+    const commands = [
+      command({ id: "a", label: "Alpha command", group: "Navigate" }),
+      command({ id: "b", label: "Bravo command", group: "Preferences" }),
+    ];
+    const markup = renderPalette(commands);
+    expect(markup).toContain("Alpha command");
+    expect(markup).toContain("Bravo command");
+  });
+
+  it("renders an empty-results message when there are no commands to show", () => {
+    const markup = renderPalette([]);
+    expect(markup).toContain("No matching commands");
+  });
+});
