@@ -1,9 +1,10 @@
 /* ---------- overlay stack ----------
    Shared chrome for the command palette, global search and shortcut sheet
-   (src/components/overlay/OverlayHost.tsx). The command palette's own
-   styles (Task 5) are below; search and the shortcut sheet (Tasks 6-7)
-   still use the generic placeholder body. No @media block belongs in this
-   file -- see src/styles.css's import order, responsive.css stays last. */
+   (src/components/overlay/OverlayHost.tsx). The command palette's (Task 5)
+   and global search's (Task 6) own styles are below; the shortcut sheet
+   (Task 7) still uses the generic placeholder body. No @media block belongs
+   in this file -- see src/styles.css's import order, responsive.css stays
+   last. */
 .overlay-backdrop {
   /* z-index deliberately above .modal-backdrop's 100 (primitives.css), not
      equal to it -- a tie would leave stacking to DOM order if the two ever
@@ -67,3 +68,26 @@
 .cmdpal-option.active { background: var(--accent-subtle); color: var(--accent-text); }
 .cmdpal-option.disabled { color: var(--text-tertiary); cursor: default; }
 .cmdpal-option-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- global search (Task 6) ----------
+   Shares .cmdpal/.cmdpal-input-row/.cmdpal-input/.cmdpal-list/.cmdpal-empty/
+   .cmdpal-group* with the palette wholesale (GlobalSearch.tsx renders the
+   same wrapper markup) -- only the option row differs, since a search
+   result carries a second line (`context`, the breadcrumb locating it) a
+   command never has. role="option" selection is still
+   `aria-activedescendant`-driven, not real DOM focus (see CommandPalette.tsx),
+   so `.active` here is still the only visible cue for which result Enter
+   would open. */
+.gsearch-option {
+  display: flex; flex-direction: column; gap: var(--space-05);
+  padding: var(--space-2) var(--space-3); border-radius: var(--radius-md);
+  color: var(--text-primary); font-size: var(--text-sm-size); cursor: pointer;
+}
+.gsearch-option:hover { background: var(--surface-overlay); }
+.gsearch-option.active { background: var(--accent-subtle); color: var(--accent-text); }
+.gsearch-option-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gsearch-option-context {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--text-xs-size); color: var(--text-tertiary);
+}
+.gsearch-option.active .gsearch-option-context { color: inherit; opacity: .75; }
