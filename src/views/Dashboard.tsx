@@ -176,7 +176,7 @@ export function Dashboard() {
               <Card key={project.id} className="project-card" onClick={() => app.openProject(project.id)}>
                 <div className="project-card-top">
                   <Pill tone={status.tone}>{status.tone === "danger" || status.tone === "warn" ? <IconWarning size={11} /> : <IconShield size={11} />}{status.label}</Pill>
-                  <button className="icon-btn icon-btn-danger" title="Delete project" onClick={(event) => { event.stopPropagation(); void remove(project.id, project.name); }}>
+                  <button className="icon-btn icon-btn-danger" title="Delete project" aria-label={`Delete ${project.name}`} onClick={(event) => { event.stopPropagation(); void remove(project.id, project.name); }}>
                     <IconTrash size={15} />
                   </button>
                 </div>

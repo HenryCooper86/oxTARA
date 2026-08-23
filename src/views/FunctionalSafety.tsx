@@ -403,7 +403,7 @@ export function FunctionalSafety() {
                       <span>TARA damage scenarios</span>
                       <div className="safety-linked-chip-list">{selectedEvent.linkedDamageScenarioIds.length ? selectedEvent.linkedDamageScenarioIds.map((id) => {
                         const damage = damageRecords.find((candidate) => candidate.id === id);
-                        return <span className="safety-linked-chip" key={id}><Pill tone="accent">{damage?.title ?? id}</Pill>{!locked && <button type="button" title="Remove evidence link" onClick={() => unlinkDamageScenario(selectedEvent.id, id)}><IconX size={11} /></button>}</span>;
+                        return <span className="safety-linked-chip" key={id}><Pill tone="accent">{damage?.title ?? id}</Pill>{!locked && <button type="button" title="Remove evidence link" aria-label={`Remove evidence link to ${damage?.title ?? id}`} onClick={() => unlinkDamageScenario(selectedEvent.id, id)}><IconX size={11} /></button>}</span>;
                       }) : <small>No cybersecurity damage scenario linked.</small>}</div>
                       {!locked && (
                         <div className="safety-link-picker">

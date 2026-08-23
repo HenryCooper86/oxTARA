@@ -133,7 +133,7 @@ export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset:
                   <IconCar size={16} className="text-accent" />
                   <b className="fs-sm">{a.name}</b>
                 </div>
-                <button className="icon-btn icon-btn-danger" title="Delete asset" onClick={(e) => { e.stopPropagation(); removeAsset(a.id); }}>
+                <button className="icon-btn icon-btn-danger" title="Delete asset" aria-label={`Delete asset ${a.name}`} onClick={(e) => { e.stopPropagation(); removeAsset(a.id); }}>
                   <IconTrash size={14} />
                 </button>
               </div>

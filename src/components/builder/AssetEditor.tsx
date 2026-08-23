@@ -413,7 +413,7 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
                   {t.mitigations.map((m, i) => (
                     <li key={i} className="fs-sm">
                       {m}
-                      <button className="icon-btn mitigation-remove-btn" title="Remove" onClick={() => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.mitigations = th.mitigations.filter((_, j) => j !== i); })}>
+                      <button className="icon-btn mitigation-remove-btn" title="Remove" aria-label={`Remove mitigation: ${m}`} onClick={() => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.mitigations = th.mitigations.filter((_, j) => j !== i); })}>
                         <IconTrash size={12} />
                       </button>
                     </li>

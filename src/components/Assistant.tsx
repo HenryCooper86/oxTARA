@@ -36,6 +36,22 @@ interface Msg {
   decision?: "pending" | "accepted" | "rejected";
 }
 
+// The assistant's streaming transcript region (Spec §4.5): `aria-live="polite"`
+// so a screen reader picks up both new messages and in-place token-by-token
+// growth of the current bot reply (sendFree's onToken callback mutates one
+// message's `text` in place, not the whole list). Pulled out as its own
+// component -- rather than an inline div inside Assistant() -- for two
+// reasons: it makes the "present and empty from the start" requirement
+// visible directly (this always renders the div, regardless of whether
+// `children` is anything), and it's renderable under `renderToStaticMarkup`
+// without `useApp()`'s AppProvider context, which this repo's node-environment
+// vitest config can't mount through a real DOM (see store.test.ts's
+// harness() comment) -- Assistant() itself can't be rendered standalone for
+// that reason, so this is what Assistant.test.tsx actually exercises.
+export function AssistantMessageLog({ listRef, children }: { listRef?: React.Ref<HTMLDivElement>; children?: React.ReactNode }) {
+  return <div className="assistant-msgs" aria-live="polite" ref={listRef}>{children}</div>;
+}
+
 export function Assistant({ ctx }: { ctx: AssistantContext }) {
   const app = useApp();
   const selectedProvider = activeProvider(app.settings);
@@ -162,7 +178,7 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
         </div>
       </div>
 
-      <div className="assistant-msgs" ref={listRef}>
+      <AssistantMessageLog listRef={listRef}>
         {messages.length === 0 && (
           <div className="assistant-empty">
             I can draft assets, damage scenarios, threat scenarios, attack paths and mitigations for the current
@@ -232,7 +248,7 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
             )}
           </div>
         ))}
-      </div>
+      </AssistantMessageLog>
 
       <div className="quick-grid">
         {itemOnly && (
