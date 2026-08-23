@@ -180,8 +180,14 @@ describe("a safety-critical target escalates findings to critical", () => {
   });
 
   it("gives a critical finding the critical feasibility metrics, all five of them", () => {
-    for (const threat of generateThreatsFromArchitecture(safetyCriticalArchitecture())) {
-      if (threat.priority !== "critical") continue;
+    // The `for ... if (priority !== "critical") continue` shape is exactly what made the
+    // aggregation it.each below pass vacuously: with safetyCritical() forced false the filter is
+    // empty, the body never runs, and the case goes green asserting nothing. Guard the count
+    // before iterating, the same way every other filtered loop in this file now does.
+    const criticals = generateThreatsFromArchitecture(safetyCriticalArchitecture())
+      .filter((threat) => threat.priority === "critical");
+    expect(criticals.length).toBeGreaterThan(0);
+    for (const threat of criticals) {
       expect(threat.feasibility).toEqual({
         elapsedTime: GENERATED_FEASIBILITY.critical,
         specialistExpertise: GENERATED_FEASIBILITY.critical,
