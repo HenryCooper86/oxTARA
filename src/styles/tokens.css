@@ -138,6 +138,13 @@
   --asil-c: #dc8a58;
   --asil-d: #dc686b;
 
+  /* ---- diagram: DFD-only decoration with no semantic-token fit ---- */
+  --diagram-violet-fg: #a78bfa;
+  --diagram-violet-bg: rgba(167, 139, 250, 0.12);
+  --diagram-violet-border: rgba(167, 139, 250, 0.36);
+  --canvas-grid-strong: rgba(80, 107, 133, 0.13);
+  --canvas-grid-soft: rgba(80, 107, 133, 0.08);
+
   /* ---- font families ---- */
   --font-sans: "Tara Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "Tara Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
@@ -179,7 +186,8 @@
   --space-12: 48px;
   --space-16: 64px;
 
-  /* ---- radius: four values, replacing 16 ---- */
+  /* ---- radius: four scale steps, replacing 16, plus an explicit zero for square-corner overrides ---- */
+  --radius-none: 0px;
   --radius-sm: 4px;
   --radius-md: 8px;
   --radius-lg: 12px;
@@ -284,6 +292,12 @@
   --asil-c: #a25c1e;
   --asil-d: #c02026;
 
+  --diagram-violet-fg: #6d28d9;
+  --diagram-violet-bg: rgba(109, 40, 217, 0.08);
+  --diagram-violet-border: rgba(109, 40, 217, 0.3);
+  --canvas-grid-strong: rgba(170, 183, 199, 0.5);
+  --canvas-grid-soft: rgba(170, 183, 199, 0.3);
+
   --elev-1: 0 1px 2px rgba(16, 22, 30, 0.06), 0 2px 6px rgba(16, 22, 30, 0.05);
   --elev-2: 0 4px 10px rgba(16, 22, 30, 0.08), 0 10px 24px rgba(16, 22, 30, 0.06);
   --elev-3: 0 8px 20px rgba(16, 22, 30, 0.1), 0 20px 48px rgba(16, 22, 30, 0.08);
@@ -368,6 +382,12 @@
     --asil-b: #8a6206;
     --asil-c: #a25c1e;
     --asil-d: #c02026;
+
+    --diagram-violet-fg: #6d28d9;
+    --diagram-violet-bg: rgba(109, 40, 217, 0.08);
+    --diagram-violet-border: rgba(109, 40, 217, 0.3);
+    --canvas-grid-strong: rgba(170, 183, 199, 0.5);
+    --canvas-grid-soft: rgba(170, 183, 199, 0.3);
 
     --elev-1: 0 1px 2px rgba(16, 22, 30, 0.06), 0 2px 6px rgba(16, 22, 30, 0.05);
     --elev-2: 0 4px 10px rgba(16, 22, 30, 0.08), 0 10px 24px rgba(16, 22, 30, 0.06);
