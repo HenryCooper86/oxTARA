@@ -1,5 +1,5 @@
 // TARA Agent — ISO/SAE 21434 risk treatment decisions and residual risk
-import { assetMaxImpact, attackFeasibility, attackPathRisk, clamp, impactValue, riskValue } from "./engine";
+import { assetMaxImpact, attackFeasibility, attackPathRisk, clamp, impactValue, isRiskAcceptable, riskValue } from "./engine";
 import type { AttackPath, AttackVector, Asset, Cal, Project, RiskTreatmentOption, RiskValue } from "./types";
 
 export const TREATMENT_LABELS: Record<RiskTreatmentOption, string> = {
@@ -48,8 +48,14 @@ export interface TreatmentSummary {
 
 /**
  * Counts, across the whole project, how many attack paths require an explicit ISO/SAE
- * 21434 risk-treatment decision (risk > 2, matching `isRiskAcceptable`) and how many of
- * those already carry one.
+ * 21434 risk-treatment decision and how many of those already carry one.
+ *
+ * The threshold is `isRiskAcceptable` itself, never a re-derived literal: this count
+ * drives `projectReadiness`'s treatment-decision gate (engine.ts), the Assurance tab
+ * count and the TREATMENT metric strip, while `treatmentDecisionRows` (reporting.ts)
+ * and `TreatmentPanel` select the same population by calling `isRiskAcceptable`
+ * directly. A literal here would make that agreement a coincidence rather than a fact —
+ * see the "same population" test in treatment.test.ts.
  *
  * Granularity is the attack path, not the threat: risk is computed per path
  * (`attackPathRisk`), so that is where the decision belongs — matching where Task 1 put
@@ -62,7 +68,7 @@ export function treatmentSummary(project: Project): TreatmentSummary {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
         for (const path of threat.attackPaths) {
-          if (attackPathRisk(asset, path) <= 2) continue;
+          if (isRiskAcceptable(attackPathRisk(asset, path))) continue;
           required++;
           if (treatmentComplete(path)) decided++;
         }

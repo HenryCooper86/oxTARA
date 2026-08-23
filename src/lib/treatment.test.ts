@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CAL_TABLE, calOf, residualRisk, treatmentComplete, treatmentSummary } from "./treatment";
 import { attackPathRisk, projectReadiness } from "./engine";
+import { treatmentDecisionRows } from "./reporting";
 import {
   FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat,
 } from "./__fixtures__/project";
@@ -221,6 +222,82 @@ describe("treatmentSummary", () => {
     const summary = treatmentSummary(project);
     expect(summary.required).toBe(1);
     expect(summary.decided).toBe(0);
+  });
+});
+
+describe("treatmentSummary and treatmentDecisionRows select the same population", () => {
+  // Three surfaces decide which attack paths require an ISO/SAE 21434 treatment decision:
+  // `treatmentSummary` (this module — drives projectReadiness's gate, the Assurance tab
+  // count and the TREATMENT metric strip), `treatmentDecisionRows` (reporting.ts — drives
+  // the report's treatment table and claim C-008) and `TreatmentPanel`'s own list. They
+  // must select exactly the same paths. `treatmentDecisionRows`'s doc comment asserts this
+  // in prose ("the same population `treatmentSummary` counts"); until `treatmentSummary`
+  // called `isRiskAcceptable` instead of re-deriving `<= 2`, that agreement rested on two
+  // independent literals happening to hold the same number. These tests hold the two
+  // implementations against each other over a population that straddles the threshold on
+  // both sides, so a divergence in either one fails here.
+
+  /** One asset per risk level: a single damage scenario, threat and attack path each. */
+  function spanningProject(): Project {
+    const rated = (impact: number, feas: number, label: string) => makeAsset({
+      name: label,
+      damageScenarios: [makeDamage({ impact: IMPACT(impact) })],
+      threatScenarios: [makeThreat({
+        title: label,
+        attackPaths: [makeAttackPath({ title: `${label} path`, feasibility: FEAS(feas) })],
+      })],
+    });
+    return makeProject({
+      items: [makeItem({
+        assets: [
+          rated(0, 1, "Risk 1"), // AF 1, impact 1 -> RISK_MATRIX[0][0] = 1 (acceptable)
+          rated(3, 1, "Risk 2"), // AF 1, impact 4 -> RISK_MATRIX[0][3] = 2 (acceptable, on the boundary)
+          rated(4, 2, "Risk 3"), // AF 2, impact 5 -> RISK_MATRIX[1][4] = 3 (requires a decision)
+          rated(4, 5, "Risk 5"), // AF 5, impact 5 -> RISK_MATRIX[4][4] = 5 (requires a decision)
+        ],
+      })],
+    });
+  }
+
+  function everyPath(project: Project) {
+    return project.items.flatMap((item) => item.assets.flatMap((asset) =>
+      asset.threatScenarios.flatMap((threat) => threat.attackPaths.map((path) => ({ asset, path })))));
+  }
+
+  it("straddles the threshold — the fixture itself has paths on both sides", () => {
+    // Guards the two tests below from passing vacuously: if every path were above (or
+    // below) the threshold, "the same population" would hold for any threshold at all.
+    const paths = everyPath(spanningProject());
+    expect(paths.map(({ asset, path }) => attackPathRisk(asset, path))).toEqual([1, 2, 3, 5]);
+  });
+
+  it("counts exactly the paths reporting.ts puts in the report's treatment table", () => {
+    const project = spanningProject();
+    const rows = treatmentDecisionRows(project);
+    const summary = treatmentSummary(project);
+
+    expect(rows.map((row) => row.pathTitle).sort()).toEqual(["Risk 3 path", "Risk 5 path"]);
+    expect(summary.required).toBe(rows.length);
+    expect(summary.required).toBeLessThan(everyPath(project).length);
+  });
+
+  it("agrees on the decided count once one of those paths carries a decision", () => {
+    const project = spanningProject();
+    const risk3 = project.items[0].assets[2].threatScenarios[0].attackPaths[0];
+    risk3.treatment = { option: "retain", rationale: "Accepted by the OEM security board." };
+
+    const summary = treatmentSummary(project);
+    const rows = treatmentDecisionRows(project);
+    expect(summary.decided).toBe(rows.filter((row) => row.decisionComplete).length);
+    expect(summary.decided).toBe(1);
+    expect(summary.decided).toBeLessThan(summary.required);
+  });
+
+  it("agrees on the pre-phase-3 fixture, whose paths were rated without either function in mind", () => {
+    const fixture = loadPrePhase3Fixture();
+    expect(treatmentSummary(fixture).required).toBe(treatmentDecisionRows(fixture).length);
+    // 5 of the fixture's 6 paths — pinned so an agreement of two zeros cannot pass.
+    expect(treatmentSummary(fixture).required).toBe(5);
   });
 });
 
