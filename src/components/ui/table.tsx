@@ -56,7 +56,7 @@ export function Table<T extends { id: string | number }>({
               className={`${onSelectRow ? "table-row-clickable" : ""} ${selectedId === row.id ? "table-row-selected" : ""}`}
               onClick={onSelectRow ? () => onSelectRow(row) : undefined}
               tabIndex={onSelectRow ? 0 : undefined}
-              onKeyDown={onSelectRow ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelectRow(row); } } : undefined}
+              onKeyDown={onSelectRow ? (e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelectRow(row); } } : undefined}
             >
               {columns.map((c) => (
                 <td key={c.key} className={c.align ? `table-align-${c.align}` : undefined}>

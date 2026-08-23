@@ -85,8 +85,7 @@ export function Library() {
                     </div>
                     {open ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
                   </div>
-                  {/* marginBottom depends on `open` state — data-driven, stays inline */}
-                  <div className="row row-wrap" style={{ marginBottom: open ? 10 : 0 }}>
+                  <div className={`row row-wrap ${open ? "mb-10" : ""}`}>
                     {t.securityProperties.map((sp) => <Pill key={sp} tone="accent">{SEC_PROP_LABELS[sp]}</Pill>)}
                   </div>
                   {open && (
