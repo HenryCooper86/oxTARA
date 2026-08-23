@@ -193,7 +193,7 @@ function PathModal({ open, onClose, initial, damageOptions, onSave }: {
             options={[{ value: "", label: "— use max asset impact —" }, ...damageOptions]} />
         </Field>
       </div>
-      <Field label="Attack feasibility (1 = very low effort … 5 = very high effort)">
+      <Field label="Attack feasibility (1 = very low — hard to execute … 5 = very high — easy to execute)">
         <FeasGrid m={feas} editable onChange={setFeas} />
       </Field>
     </Modal>
