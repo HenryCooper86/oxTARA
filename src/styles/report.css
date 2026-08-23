@@ -144,6 +144,37 @@
 .report-safety-disclaimer { margin: 10px 0 0; color: var(--report-faint); font-size: var(--text-print-2xs-size); font-style: italic; }
 .report-assurance-list { display: flex; flex-direction: column; gap: 5px; }.report-assurance-row { display: grid; grid-template-columns: 60px minmax(0,1fr); gap: 10px; padding: 8px 9px; background: var(--report-assurance-bg); border-left: 3px solid var(--report-rag-green); }.report-assurance-row.warning { border-left-color: var(--report-rag-amber); }.report-assurance-row.blocking { border-left-color: var(--report-rag-red); }.report-assurance-row > span { color: var(--report-slate); font-size: var(--text-print-2xs-size); font-weight: 700; text-transform: uppercase; }.report-assurance-row > div { display: flex; flex-direction: column; }.report-assurance-row b { color: var(--report-body); font-size: var(--text-print-xs-size); }.report-assurance-row p { margin: 2px 0 0; color: var(--report-caption); font-size: var(--text-print-2xs-size); }
 .report-evidence-summary { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; padding: 10px; background: var(--report-mint-wash); border-radius: var(--radius-sm); }.report-evidence-summary p { margin: 0; color: var(--report-evidence-copy); font-size: var(--text-print-xs-size); }
+
+/* ---------- report assurance case: goals, claims, treatment decisions, CAL table ---------- */
+.report-assurance-subhead { margin: 18px 0 8px; }.report-assurance-subhead:first-of-type { margin-top: 4px; }.report-assurance-subhead h3 { margin: 0; color: var(--report-copy-heading); font-size: var(--text-xs-size); }
+.report-empty-note { margin: 0; padding: 9px 10px; color: var(--report-muted); background: var(--report-card); border: 1px dashed var(--report-hairline); border-radius: var(--radius-sm); font-size: var(--text-print-xs-size); }
+.report-goal-list, .report-claim-list { display: flex; flex-direction: column; gap: 5px; }
+.report-goal-row, .report-claim-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 8px 9px; background: var(--report-card); border: 1px solid var(--report-hairline); border-radius: var(--radius-sm); }
+.report-goal-row > div, .report-claim-row > div { min-width: 0; display: flex; flex-direction: column; }
+.report-goal-row b, .report-claim-row b { color: var(--report-label-strong); font-size: var(--text-print-xs-size); }
+.report-goal-row small, .report-claim-row small { margin-top: 2px; color: var(--report-muted); font-size: var(--text-print-2xs-size); }
+.report-goal-meta { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.report-cal-badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; background: var(--report-claim-bg); border: 1px solid var(--report-claim-border); border-radius: var(--radius-full); }
+.report-cal-badge b, .report-cal-badge small { color: var(--report-teal-strong); font-size: var(--text-print-2xs-size); }
+.report-cal-badge b { font-weight: 700; }
+.report-cal-badge.is-unset { background: var(--report-band-default-bg); border-color: var(--report-band-default-border); }.report-cal-badge.is-unset small { color: var(--report-slate); }
+.report-completeness { flex: 0 0 auto; padding: 1px 6px; color: var(--report-swatch-amber-fg); background: var(--report-swatch-amber-bg); border: 1px solid var(--report-swatch-amber-border); border-radius: var(--radius-sm); font-size: var(--text-print-2xs-size); text-transform: uppercase; }
+.report-completeness.is-complete { color: var(--report-swatch-green-fg); background: var(--report-swatch-green-bg); border-color: var(--report-swatch-green-border); }
+.report-claim-status { flex: 0 0 auto; align-self: flex-start; padding: 1px 6px; border-radius: var(--radius-full); font-size: var(--text-print-2xs-size); text-transform: uppercase; color: var(--report-swatch-amber-fg); background: var(--report-swatch-amber-bg); border: 1px solid var(--report-swatch-amber-border); }
+.report-claim-status.accepted { color: var(--report-swatch-green-fg); background: var(--report-swatch-green-bg); border-color: var(--report-swatch-green-border); }
+.report-claim-status.rejected { color: var(--report-swatch-red-fg); background: var(--report-swatch-red-bg); border-color: var(--report-swatch-red-border); }
+.report-treatment-table { width: 100%; margin-top: 2px; border-collapse: collapse; table-layout: fixed; }
+.report-treatment-table th { padding: 7px 8px; color: var(--report-caption); text-align: left; text-transform: uppercase; letter-spacing: .45px; background: var(--report-table-head-bg); border-bottom: 1px solid var(--report-table-head-line); font-size: var(--text-print-2xs-size); }
+.report-treatment-table td { padding: 8px; color: var(--report-table-body-ink); border-bottom: 1px solid var(--report-table-body-line); vertical-align: top; font-size: var(--text-print-xs-size); }
+.report-treatment-table td > b { display: block; color: var(--report-label-strong); font-size: var(--text-print-sm-size); }.report-treatment-table td > small { display: block; margin-top: 2px; color: var(--report-faint); font-size: var(--text-print-2xs-size); }
+.report-treatment-arrow { margin: 0 4px; color: var(--report-faint); }
+.report-cal-note { margin: 0 0 10px; color: var(--report-muted); font-size: var(--text-print-2xs-size); font-style: italic; }.report-cal-note code { color: var(--report-teal-strong); font: var(--text-print-2xs-size) var(--font-mono); }
+.report-cal-derivation-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.report-cal-derivation-table th, .report-cal-derivation-table td { padding: 7px 8px; text-align: left; font-size: var(--text-print-xs-size); border-bottom: 1px solid var(--report-table-body-line); }
+.report-cal-derivation-table th { color: var(--report-caption); text-transform: uppercase; letter-spacing: .45px; background: var(--report-table-head-bg); font-size: var(--text-print-2xs-size); }
+.report-cal-derivation-table td:first-child { color: var(--report-label-strong); font-weight: 600; }
+.report-cal-derivation-table td:not(:first-child) { color: var(--report-teal-strong); font: var(--text-print-sm-size) var(--font-mono); }
+
 .report-document-footer { display: flex; align-items: center; justify-content: space-between; padding: 12px 42px; color: var(--report-faint); background: var(--report-footer-bg); font-size: var(--text-print-2xs-size); }
 .report-claim-inspector { padding: 12px; border-bottom: 1px solid var(--border-subtle); }
 .report-claim-kind { display: flex; align-items: center; justify-content: space-between; gap: 7px; }.report-claim-kind span { color: var(--accent-text); font-size: var(--text-print-xs-size); text-transform: uppercase; letter-spacing: .55px; }.report-claim-kind b { color: var(--status-success-fg); font-size: var(--text-print-xs-size); }
@@ -236,6 +267,13 @@
   .report-control-section { break-after: page; }
   .report-page-break { break-before: page; }
   .report-asset-block, .report-assurance-row, .report-risk-table tr, .report-control-grid, .report-safety-summary { break-inside: avoid; }
+  .report-goal-row, .report-claim-row, .report-treatment-table tr, .report-cal-derivation-table tr { break-inside: avoid; }
+  /* Keeps the CAL table's own heading and qualifier note glued to the table body — without
+     this, a page boundary can land between the heading and the first data row, which is
+     not overflow (nothing clips) but reads as a mistake. Targets only the last
+     .report-assurance-subhead (the CAL heading) among the section's four subheadings. */
+  .report-assurance-subhead:last-of-type, .report-cal-note { break-after: avoid; }
+  .report-cal-derivation-table { break-before: avoid; }
   .report-claim-marker { display: none !important; }
   .report-document-footer { break-before: avoid; }
 }

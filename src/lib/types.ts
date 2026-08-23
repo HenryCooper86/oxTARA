@@ -304,7 +304,9 @@ export type ReportSourceKind =
   | "architecture"
   | "aiEvidence"
   | "hazardousEvent"
-  | "safetyGoal";
+  | "safetyGoal"
+  | "cybersecurityGoal"
+  | "cybersecurityClaim";
 
 export interface ReportSourceRef {
   kind: ReportSourceKind;

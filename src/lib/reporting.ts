@@ -1,6 +1,7 @@
 import { streamChat, type StreamHandlers } from "./ai";
 import { evidenceCounts, evidenceFingerprint } from "./evidence";
 import {
+  attackPathRisk,
   isRiskAcceptable,
   projectReadiness,
   summarizeProject,
@@ -15,18 +16,39 @@ import {
   safetyReadiness,
   safetySummary,
 } from "./safety";
+import {
+  type AssuranceReadiness,
+  type AssuranceSummary,
+  assuranceReadiness,
+  assuranceState,
+  assuranceSummary,
+} from "./assurance";
+import { CAL_TABLE, residualRisk, treatmentComplete } from "./treatment";
 import type {
   AiEvidenceAssurance,
   AiEvidenceProviderTrace,
   AiSettings,
+  Cal,
+  CybersecurityClaim,
+  CybersecurityGoal,
   FeasibilityMethod,
   Project,
   ReportAudience,
   ReportNarrativeDraft,
   ReportSourceRef,
   ReportStudioState,
+  RiskTreatmentOption,
   RiskValue,
 } from "./types";
+
+/**
+ * `CAL_TABLE`'s cells are transcribed in the style of ISO/SAE 21434 Annex D and have NOT
+ * been verified against the standard text (see the doc comment on `CAL_TABLE` in
+ * treatment.ts). Every claim, table and export field in this module that surfaces a CAL
+ * repeats this exact qualifier — never present a CAL as certified.
+ */
+export const CAL_QUALIFIER =
+  "ISO/SAE 21434 Annex D style — transcribed, not verified against the standard text. An engineer holding the standard must confirm this before it ships to a customer.";
 
 export const REPORT_TEMPLATE = {
   id: "tara-professional-assessment",
@@ -77,7 +99,7 @@ export interface ReportClaim {
   id: string;
   title: string;
   statement: string;
-  kind: "scope" | "risk" | "safety" | "architecture" | "evidence" | "treatment";
+  kind: "scope" | "risk" | "safety" | "architecture" | "evidence" | "treatment" | "assurance";
   confidence: "deterministic" | "reviewed-ai";
   sourceRefs: ReportSourceRef[];
 }
@@ -169,6 +191,68 @@ export function priorityRisks(project: Project): PriorityRiskRow[] {
     });
   }
   return rows.sort((a, b) => b.risk - a.risk || b.pathCount - a.pathCount || a.threatTitle.localeCompare(b.threatTitle));
+}
+
+export interface TreatmentDecisionRow {
+  itemId: string;
+  itemName: string;
+  assetId: string;
+  assetName: string;
+  threatId: string;
+  threatTitle: string;
+  pathId: string;
+  pathTitle: string;
+  initialRisk: RiskValue;
+  /** True once the path carries a recorded `RiskTreatmentDecision` at all — distinct from
+   * `decisionComplete`, which additionally requires a non-blank rationale (`treatmentComplete`). */
+  hasDecision: boolean;
+  decisionComplete: boolean;
+  option?: RiskTreatmentOption;
+  rationale?: string;
+  /** Computed via `residualRisk` regardless of `hasDecision` — it falls back to the initial
+   * ratings on its own, so this is always a real risk value, never a placeholder. Render it
+   * only when `hasDecision` is true; a residual shown before any decision exists would read
+   * as a decision that was never made. */
+  residualRisk: RiskValue;
+}
+
+/**
+ * One row per attack path whose initial risk exceeds the acceptable threshold
+ * (`isRiskAcceptable`), across the whole project — the same population `treatmentSummary`
+ * (treatment.ts) counts, but with the per-path detail a report table needs: which asset and
+ * threat it belongs to, the recorded option and rationale (if any), and initial vs. residual
+ * risk (`attackPathRisk` / `residualRisk`, both asset-first). Reused by `reportClaims`,
+ * `ReportDocument` and `reportExport` so the same population is never assembled twice.
+ */
+export function treatmentDecisionRows(project: Project): TreatmentDecisionRow[] {
+  const rows: TreatmentDecisionRow[] = [];
+  for (const item of project.items) {
+    for (const asset of item.assets) {
+      for (const threat of asset.threatScenarios) {
+        for (const path of threat.attackPaths) {
+          const initialRisk = attackPathRisk(asset, path);
+          if (isRiskAcceptable(initialRisk)) continue;
+          rows.push({
+            itemId: item.id,
+            itemName: item.name,
+            assetId: asset.id,
+            assetName: asset.name,
+            threatId: threat.id,
+            threatTitle: threat.title,
+            pathId: path.id,
+            pathTitle: path.title,
+            initialRisk,
+            hasDecision: !!path.treatment,
+            decisionComplete: treatmentComplete(path),
+            option: path.treatment?.option,
+            rationale: path.treatment?.rationale,
+            residualRisk: residualRisk(asset, path),
+          });
+        }
+      }
+    }
+  }
+  return rows.sort((a, b) => b.initialRisk - a.initialRisk || a.threatTitle.localeCompare(b.threatTitle));
 }
 
 export function reportReadiness(project: Project): ReportReadiness {
@@ -287,6 +371,13 @@ export function reportClaims(project: Project): ReportClaim[] {
   const safetyRefs: ReportSourceRef[] = safetyEvents.map((event) => ({ kind: "hazardousEvent", id: event.id, label: `${event.title} (${effectiveAsil(event)})` }));
   const architecture = project.architecture;
   const evidence = evidenceCounts(project);
+  const treatmentRows = treatmentDecisionRows(project);
+  const decidedCount = treatmentRows.filter((row) => row.decisionComplete).length;
+  const undecidedCount = treatmentRows.length - decidedCount;
+  const assurance = assuranceState(project);
+  const assuranceGate = assuranceReadiness(project);
+  const assuranceCounts = assuranceSummary(project);
+  const uncoveredThreatCount = assuranceGate.checks.find((check) => check.id === "goal-coverage")?.refIds.length ?? 0;
   return [
     {
       id: "C-001",
@@ -349,6 +440,29 @@ export function reportClaims(project: Project): ReportClaim[] {
       kind: "treatment",
       confidence: "deterministic",
       sourceRefs: risks.filter((risk) => risk.treatmentState === "gap").map((risk) => ({ kind: "threat", id: risk.threatId, label: risk.threatTitle })),
+    },
+    {
+      id: "C-008",
+      title: "Treatment-decision completeness",
+      statement: treatmentRows.length
+        ? `${treatmentRows.length} attack path${treatmentRows.length === 1 ? "" : "s"} exceed${treatmentRows.length === 1 ? "s" : ""} the acceptable risk threshold; ${decidedCount} of ${treatmentRows.length} carr${decidedCount === 1 ? "ies" : "y"} a recorded ISO/SAE 21434 risk-treatment decision${undecidedCount ? `, leaving ${undecidedCount} undecided` : ""}.`
+        : "No attack paths currently exceed the acceptable risk threshold; a formal risk-treatment decision is not required.",
+      kind: "treatment",
+      confidence: "deterministic",
+      sourceRefs: treatmentRows.map((row) => ({ kind: "attackPath", id: row.pathId, label: `${row.threatTitle} — ${row.pathTitle}` })),
+    },
+    {
+      id: "C-009",
+      title: "Assurance coverage",
+      statement: assuranceCounts.goalCount || assuranceCounts.claimCount
+        ? `${assuranceCounts.goalCount} cybersecurity goal${assuranceCounts.goalCount === 1 ? "" : "s"} and ${assuranceCounts.claimCount} cybersecurity claim${assuranceCounts.claimCount === 1 ? "" : "s"} are recorded (clauses 9.4–9.5). ${uncoveredThreatCount ? `${uncoveredThreatCount} high or critical threat scenario${uncoveredThreatCount === 1 ? "" : "s"} still lack${uncoveredThreatCount === 1 ? "s" : ""} a covering goal` : "Every high or critical threat scenario is covered by a goal"}, and ${assuranceCounts.goalsWithoutClaimCount ? `${assuranceCounts.goalsWithoutClaimCount} goal${assuranceCounts.goalsWithoutClaimCount === 1 ? "" : "s"} still lack${assuranceCounts.goalsWithoutClaimCount === 1 ? "s" : ""} a supporting claim` : "every goal carries a supporting claim"}. ${assuranceCounts.acceptedClaimCount} of ${assuranceCounts.claimCount} claim${assuranceCounts.claimCount === 1 ? "" : "s"} ${assuranceCounts.claimCount === 1 ? "is" : "are"} accepted.`
+        : "No cybersecurity goals or claims are recorded; the assurance case (ISO/SAE 21434 clauses 9.4–9.5) has not yet been started.",
+      kind: "assurance",
+      confidence: "deterministic",
+      sourceRefs: [
+        ...assurance.goals.map((goal) => ({ kind: "cybersecurityGoal" as const, id: goal.id, label: goal.statement.trim() || "Untitled cybersecurity goal" })),
+        ...assurance.claims.map((claim) => ({ kind: "cybersecurityClaim" as const, id: claim.id, label: claim.statement.trim() || "Untitled cybersecurity claim" })),
+      ],
     },
   ];
 }
@@ -492,5 +606,68 @@ export async function generateReportNarrative(
     assurance: narrativeAssurance(project, source),
     evidenceRefs: refs,
     decision: { status: "pending", note: result.ok ? undefined : `Built-in narrative used because the configured model was unavailable: ${result.error ?? "unknown error"}` },
+  };
+}
+
+// ---------- structured JSON export ----------
+
+export interface ReportExport {
+  meta: {
+    generatedAt: string;
+    template: typeof REPORT_TEMPLATE;
+    feasibilityMethod: FeasibilityMethod;
+    fingerprint: string;
+  };
+  project: Project;
+  readiness: ReportReadiness;
+  claims: ReportClaim[];
+  priorityRisks: PriorityRiskRow[];
+  assurance: {
+    goals: CybersecurityGoal[];
+    claims: CybersecurityClaim[];
+    summary: AssuranceSummary;
+    readiness: AssuranceReadiness;
+  };
+  treatmentDecisions: TreatmentDecisionRow[];
+  calTable: {
+    /** Rendered from the single exported `CAL_TABLE` constant (treatment.ts) — never a
+     * hand-copied duplicate. See `CAL_QUALIFIER`: NOT verified against the standard text. */
+    table: Record<string, Record<string, Cal>>;
+    qualifier: string;
+  };
+}
+
+/**
+ * The full structured package behind the JSON export button in Report Studio: the raw
+ * project (unchanged, for fidelity) plus every computed report artifact — readiness,
+ * claims, priority risks, the assurance case (goals, claims, coverage) and the risk-
+ * treatment decisions with initial and residual risk. Carries `assurance` and the
+ * treatment decisions as first-class fields rather than leaving a consumer to reconstruct
+ * them from the raw model tree.
+ */
+export function reportExport(project: Project, method: FeasibilityMethod): ReportExport {
+  const state = assuranceState(project);
+  return {
+    meta: {
+      generatedAt: new Date().toISOString(),
+      template: REPORT_TEMPLATE,
+      feasibilityMethod: method,
+      fingerprint: reportFingerprint(project, method),
+    },
+    project,
+    readiness: reportReadiness(project),
+    claims: reportClaims(project),
+    priorityRisks: priorityRisks(project),
+    assurance: {
+      goals: state.goals,
+      claims: state.claims,
+      summary: assuranceSummary(project),
+      readiness: assuranceReadiness(project),
+    },
+    treatmentDecisions: treatmentDecisionRows(project),
+    calTable: {
+      table: CAL_TABLE,
+      qualifier: CAL_QUALIFIER,
+    },
   };
 }
