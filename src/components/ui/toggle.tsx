@@ -6,10 +6,16 @@
 // directly to the button. The union below makes supplying neither a type
 // error instead of a silent accessibility gap -- see Settings.tsx's
 // provider-card toggle, the one call site (of 17) that shipped with neither.
-import React from "react";
+// `label` is typed as a plain `string`, not `React.ReactNode`: all 17 call
+// sites pass a string literal, none needs an element/fragment/array, and
+// `ReactNode` includes `null`, `false` and `undefined` -- each satisfies
+// that type while supplying nothing, so `<Toggle checked onChange
+// label={null} />` used to compile cleanly and render a switch with no
+// accessible name at all, the exact gap this union exists to close.
+// `string` closes it: none of those three values is assignable to it.
 
 type ToggleName =
-  | { label: React.ReactNode; ariaLabel?: string }
+  | { label: string; ariaLabel?: string }
   | { label?: undefined; ariaLabel: string };
 
 type ToggleProps = {

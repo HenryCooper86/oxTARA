@@ -76,6 +76,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   margin: 0;
   overflow: visible;
   clip: auto;
+  clip-path: none;
   white-space: normal;
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
