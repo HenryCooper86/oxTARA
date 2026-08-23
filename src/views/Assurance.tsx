@@ -1,47 +1,23 @@
 // Assurance workbench — ISO/SAE 21434 clause 9.4 (cybersecurity goals), clause 9.5
 // (cybersecurity claims) and risk-treatment decisions, all traced to the TARA.
 //
-// This file is the shell only: header, tab navigation and the readiness strip.
-// The Goals, Claims and Treatment tabs render as placeholder panels here — their
-// editors are built in later tasks. Structure deliberately mirrors
-// views/FunctionalSafety.tsx so an engineer moving between the two workspaces
+// This file is the shell: header, tab navigation, the readiness strip and the shared
+// case-readiness inspector. Each tab's editor is its own panel component
+// (GoalsPanel, ClaimsPanel, TreatmentPanel) rendered into the workbench's nav + editor
+// columns below; the inspector column is common to all three. Structure deliberately
+// mirrors views/FunctionalSafety.tsx so an engineer moving between the two workspaces
 // finds the same furniture in the same places.
 import React, { useState } from "react";
 import { useApp } from "../lib/store";
 import { assuranceReadiness, assuranceState, assuranceSummary } from "../lib/assurance";
 import { treatmentSummary } from "../lib/treatment";
 import { EmptyState, Pill, Tabs } from "../components/ui";
+import { GoalsPanel } from "../components/assurance/GoalsPanel";
+import { ClaimsPanel } from "../components/assurance/ClaimsPanel";
 import { TreatmentPanel } from "../components/assurance/TreatmentPanel";
 import { IconBadgeCheck, IconCheck, IconShield, IconWarning } from "../components/icons";
 
 type AssuranceTab = "goals" | "claims" | "treatment";
-
-const TAB_META: Record<AssuranceTab, { navLabel: string; listNoun: string; emptyTitle: string; emptyHint: string }> = {
-  goals: {
-    navLabel: "Cybersecurity goals",
-    listNoun: "goal",
-    emptyTitle: "Cybersecurity goals workspace",
-    emptyHint: "Define required item properties (clause 9.4) and trace each goal to the high or critical threat scenarios it addresses.",
-  },
-  claims: {
-    navLabel: "Cybersecurity claims",
-    listNoun: "claim",
-    emptyTitle: "Cybersecurity claims workspace",
-    emptyHint: "Argue each cybersecurity goal with supporting evidence and rationale (clause 9.5), then accept or reject the claim.",
-  },
-  treatment: {
-    navLabel: "Risk treatment",
-    listNoun: "attack path",
-    emptyTitle: "Risk treatment workspace",
-    emptyHint: "Record the avoid / reduce / share / retain decision and residual risk for every attack path above the acceptable threshold.",
-  },
-};
-
-const TAB_ICON: Record<AssuranceTab, React.ReactNode> = {
-  goals: <IconBadgeCheck size={24} />,
-  claims: <IconCheck size={24} />,
-  treatment: <IconWarning size={24} />,
-};
 
 export function Assurance() {
   const app = useApp();
@@ -65,14 +41,6 @@ export function Assurance() {
 
   const statusTone: "success" | "warn" | "danger" = readiness.blockers ? "danger" : readiness.warnings ? "warn" : "success";
   const statusLabel = readiness.blockers ? "Blocked" : readiness.warnings ? "Needs attention" : "Ready";
-  const tabCount: Record<AssuranceTab, number> = {
-    goals: summary.goalCount,
-    claims: summary.claimCount,
-    treatment: treatment.required,
-  };
-  const meta = TAB_META[tab];
-  const icon = TAB_ICON[tab];
-  const count = tabCount[tab];
 
   return (
     <div className="assurance-page">
@@ -109,26 +77,9 @@ export function Assurance() {
       </div>
 
       <div className="assurance-workbench">
-        {tab === "treatment" ? (
-          <TreatmentPanel project={project} />
-        ) : (
-          <>
-            <aside className="assurance-nav">
-              <div className="assurance-panel-head"><div><span>{meta.navLabel}</span><b>{count} in analysis</b></div></div>
-              <div className="assurance-nav-body">
-                <EmptyState
-                  icon={icon}
-                  title="List view arrives in a later task"
-                  hint={`Each ${meta.listNoun} will appear here once the ${tab} editor is built.`}
-                />
-              </div>
-            </aside>
-
-            <main className="assurance-editor">
-              <EmptyState icon={icon} title={meta.emptyTitle} hint={meta.emptyHint} />
-            </main>
-          </>
-        )}
+        {tab === "goals" && <GoalsPanel project={project} />}
+        {tab === "claims" && <ClaimsPanel project={project} />}
+        {tab === "treatment" && <TreatmentPanel project={project} />}
 
         <aside className="assurance-inspector">
           <div className="assurance-panel-head">

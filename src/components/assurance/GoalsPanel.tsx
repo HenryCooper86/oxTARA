@@ -1,0 +1,324 @@
+// GoalsPanel — ISO/SAE 21434 clause 9.4 cybersecurity goals.
+//
+// A goal is a required *property* of the item ("the gateway shall reject unsigned
+// firmware"), never a mitigation and never a claim (clause 9.5, see ClaimsPanel). Each
+// goal traces to the threat scenarios it covers, elsewhere in the same project.
+//
+// CAL (Cybersecurity Assurance Level) is the one field on this record that needs extra
+// care. `calOf` (treatment.ts) can compute a *suggestion* from the goal's linked threats'
+// impact and an engineer-chosen attack vector, but nothing here ever writes `goal.cal`
+// except an explicit engineer action — either "Accept suggestion" or picking a value
+// directly in the CAL field. `CAL_TABLE`'s cells are transcribed in the style of Annex D
+// and have NOT been verified against the standard text (see treatment.ts); every CAL this
+// panel shows — badge, suggestion, field hint — repeats that qualifier rather than
+// presenting the value as certified.
+import React, { useEffect, useState } from "react";
+import { useApp } from "../../lib/store";
+import { assuranceReadiness, assuranceState, goalComplete, newGoal } from "../../lib/assurance";
+import { calOf } from "../../lib/treatment";
+import { SEC_PROP_LABELS, assetMaxImpact, impactValue, nowIso, threatRisk } from "../../lib/engine";
+import type {
+  Asset, AssuranceState, AttackVector, Cal, CybersecurityGoal, Item, Project, RiskValue, SecProp, ThreatScenario,
+} from "../../lib/types";
+import { Banner, Button, EmptyState, Field, IconBtn, Pill, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
+import { IconBadgeCheck, IconCheck, IconPlus, IconTrash, IconWarning } from "../icons";
+
+const SEC_PROPS: SecProp[] = ["confidentiality", "integrity", "availability", "authenticity", "authorization", "nonRepudiation"];
+const ATTACK_VECTORS: AttackVector[] = ["network", "adjacent", "local", "physical"];
+const ATTACK_VECTOR_LABELS: Record<AttackVector, string> = {
+  network: "Network", adjacent: "Adjacent network", local: "Local", physical: "Physical",
+};
+const CAL_ORDER: Cal[] = ["CAL1", "CAL2", "CAL3", "CAL4"];
+
+/** Repeated verbatim everywhere a CAL value appears — see the file header. */
+const CAL_QUALIFIER = "ISO/SAE 21434 Annex D style — transcribed, not verified against the standard text. An engineer holding the standard must confirm this before it ships to a customer.";
+
+interface ThreatEntry { item: Item; asset: Asset; threat: ThreatScenario; risk: RiskValue }
+
+function collectThreatEntries(project: Project): ThreatEntry[] {
+  const out: ThreatEntry[] = [];
+  for (const item of project.items) {
+    for (const asset of item.assets) {
+      for (const threat of asset.threatScenarios) {
+        out.push({ item, asset, threat, risk: threatRisk(asset, threat) });
+      }
+    }
+  }
+  return out;
+}
+
+/** Impact resolution mirrors `attackPathRisk`'s: a linked damage scenario wins over the
+ * asset's max impact, maxed across every attack path the threat has (1 when it has
+ * none). This is impact only — no feasibility folded in, since CAL is impact x vector. */
+function threatImpactValue(asset: Asset, threat: ThreatScenario): number {
+  if (threat.attackPaths.length === 0) return assetMaxImpact(asset);
+  return Math.max(...threat.attackPaths.map((path) => {
+    const dmg = path.damageScenarioId ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId) : undefined;
+    return dmg ? impactValue(dmg.impact) : assetMaxImpact(asset);
+  }));
+}
+
+function CalBadge({ cal }: { cal: Cal }) {
+  return (
+    <span className="cal-badge" title={CAL_QUALIFIER}>
+      <b>{cal}</b>
+      <small>Annex D style</small>
+    </span>
+  );
+}
+
+export function GoalsPanel({ project }: { project: Project }) {
+  const app = useApp();
+  const state = assuranceState(project);
+  const readiness = assuranceReadiness(project);
+  const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
+
+  const threatEntries = collectThreatEntries(project);
+  const uncoveredThreatIds = new Set(readiness.checks.find((c) => c.id === "goal-coverage")?.refIds ?? []);
+  const uncoveredThreats = threatEntries.filter((entry) => uncoveredThreatIds.has(entry.threat.id));
+
+  useEffect(() => {
+    if (!state.goals.some((g) => g.id === selectedGoalId)) setSelectedGoalId(state.goals[0]?.id ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.goals.map((g) => g.id).join(","), selectedGoalId]);
+
+  const mutateAssurance = (mutate: (s: AssuranceState) => void) => {
+    app.mutateProject((p) => {
+      p.assurance = assuranceState(p);
+      mutate(p.assurance);
+      p.assurance.updatedAt = nowIso();
+    });
+  };
+
+  const addGoal = (threatId?: string) => {
+    const goal = newGoal({ threatScenarioIds: threatId ? [threatId] : [] });
+    mutateAssurance((s) => { s.goals.push(goal); });
+    setSelectedGoalId(goal.id);
+  };
+
+  const removeGoal = (id: string) => {
+    mutateAssurance((s) => { s.goals = s.goals.filter((g) => g.id !== id); });
+  };
+
+  const selected = state.goals.find((g) => g.id === selectedGoalId) ?? null;
+
+  return (
+    <>
+      <aside className="assurance-nav">
+        <div className="assurance-panel-head">
+          <div><span>Cybersecurity goals</span><b>{state.goals.length} in analysis</b></div>
+          <Button variant="ghost" size="sm" icon={<IconPlus size={13} />} onClick={() => addGoal()}>New</Button>
+        </div>
+        <div className="assurance-nav-body">
+          {uncoveredThreats.length > 0 && (
+            <Banner tone="danger" icon={<IconWarning size={14} />}>
+              <b>{uncoveredThreats.length}</b> high or critical threat scenario{uncoveredThreats.length === 1 ? "" : "s"}{" "}
+              {uncoveredThreats.length === 1 ? "has" : "have"} no covering cybersecurity goal:{" "}
+              {uncoveredThreats.slice(0, 3).map((entry) => entry.threat.title).join(", ")}
+              {uncoveredThreats.length > 3 ? `, +${uncoveredThreats.length - 3} more` : ""}.
+            </Banner>
+          )}
+          {state.goals.length === 0 ? (
+            <EmptyState
+              icon={<IconBadgeCheck size={24} />}
+              title="No cybersecurity goals yet"
+              hint="Define the required properties (clause 9.4) that address the high and critical threats in this TARA."
+              action={<Button variant="subtle" icon={<IconPlus size={14} />} onClick={() => addGoal()}>Add goal</Button>}
+            />
+          ) : (
+            <div className="assurance-record-list">
+              {state.goals.map((goal) => {
+                const complete = goalComplete(goal);
+                return (
+                  <button
+                    key={goal.id}
+                    type="button"
+                    className={`assurance-record-row ${selectedGoalId === goal.id ? "active" : ""}`}
+                    onClick={() => setSelectedGoalId(goal.id)}
+                  >
+                    <span className="assurance-record-row-copy">
+                      <b>{goal.statement.trim() || "Untitled goal"}</b>
+                      <small>{goal.threatScenarioIds.length} threat{goal.threatScenarioIds.length === 1 ? "" : "s"} linked{goal.owner ? ` · ${goal.owner}` : ""}</small>
+                    </span>
+                    <span className="assurance-record-row-meta">
+                      {goal.cal && <CalBadge cal={goal.cal} />}
+                      <span className={`assurance-record-dot ${complete ? "dot-complete" : ""}`} title={complete ? "Statement and linked threat recorded" : "Needs a statement and at least one linked threat"} />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </aside>
+
+      <main className="assurance-editor">
+        {!selected ? (
+          <EmptyState
+            icon={<IconBadgeCheck size={24} />}
+            title={state.goals.length ? "Select a goal" : "Build the first cybersecurity goal"}
+            hint={state.goals.length
+              ? "Choose a goal from the list to edit its statement, coverage and CAL."
+              : "A goal is a required property of the item, not a mitigation — e.g. “the gateway shall reject unsigned firmware.”"}
+            action={!state.goals.length && <Button variant="subtle" icon={<IconPlus size={14} />} onClick={() => addGoal()}>Add goal</Button>}
+          />
+        ) : (
+          <GoalEditor
+            key={selected.id}
+            goal={selected}
+            threatEntries={threatEntries}
+            uncoveredThreatIds={uncoveredThreatIds}
+            onDelete={() => removeGoal(selected.id)}
+            mutateAssurance={mutateAssurance}
+          />
+        )}
+      </main>
+    </>
+  );
+}
+
+function GoalEditor({ goal, threatEntries, uncoveredThreatIds, onDelete, mutateAssurance }: {
+  goal: CybersecurityGoal;
+  threatEntries: ThreatEntry[];
+  uncoveredThreatIds: Set<string>;
+  onDelete: () => void;
+  mutateAssurance: (mutate: (s: AssuranceState) => void) => void;
+}) {
+  const mutateGoal = (mutate: (g: CybersecurityGoal) => void) => {
+    mutateAssurance((s) => {
+      const target = s.goals.find((g) => g.id === goal.id);
+      if (target) mutate(target);
+    });
+  };
+
+  const toggleProp = (sp: SecProp) => {
+    mutateGoal((g) => {
+      g.securityProperties = g.securityProperties.includes(sp)
+        ? g.securityProperties.filter((x) => x !== sp)
+        : [...g.securityProperties, sp];
+    });
+  };
+
+  const toggleThreat = (threatId: string) => {
+    mutateGoal((g) => {
+      g.threatScenarioIds = g.threatScenarioIds.includes(threatId)
+        ? g.threatScenarioIds.filter((id) => id !== threatId)
+        : [...g.threatScenarioIds, threatId];
+    });
+  };
+
+  const complete = goalComplete(goal);
+  const linkedThreats = threatEntries.filter((entry) => goal.threatScenarioIds.includes(entry.threat.id));
+  const maxImpact = linkedThreats.length ? Math.max(...linkedThreats.map((entry) => threatImpactValue(entry.asset, entry.threat))) : null;
+  const suggestedCal = maxImpact !== null && goal.attackVector ? calOf(maxImpact, goal.attackVector) : null;
+
+  return (
+    <div className="assurance-record-editor-scroll">
+      <div className="assurance-record-heading">
+        <span>Cybersecurity goal · clause 9.4</span>
+        <h3>{goal.statement.trim() || "Untitled cybersecurity goal"}</h3>
+        <div className="row justify-between">
+          <div className="row-wrap">
+            {goal.cal && <CalBadge cal={goal.cal} />}
+            <Pill tone={complete ? "success" : "warn"}>{complete ? "Complete" : "Needs statement and a linked threat"}</Pill>
+          </div>
+          <IconBtn danger icon={<IconTrash size={15} />} title="Delete goal" onClick={onDelete} />
+        </div>
+      </div>
+
+      <section className="assurance-record-section">
+        <div className="assurance-record-section-title"><span>01</span><div><b>Required property</b><small>What must be true of the item. Not a mitigation, not a claim.</small></div></div>
+        <Field label="Statement">
+          <TextArea rows={3} value={goal.statement} onChange={(e) => mutateGoal((g) => { g.statement = e.target.value; })}
+            placeholder="e.g. The gateway shall reject unsigned firmware images." />
+        </Field>
+        <div className="grid-2 mt-10">
+          <Field label="Owner (optional)">
+            <TextInput value={goal.owner ?? ""} onChange={(e) => mutateGoal((g) => { g.owner = e.target.value || undefined; })}
+              placeholder="Responsible engineer or team" />
+          </Field>
+          <Field label="Security properties">
+            <div className="row-wrap">
+              {SEC_PROPS.map((sp) => (
+                <button
+                  key={sp}
+                  type="button"
+                  className={`goal-prop-btn ${goal.securityProperties.includes(sp) ? "active" : ""}`}
+                  onClick={() => toggleProp(sp)}
+                >
+                  {SEC_PROP_LABELS[sp]}
+                </button>
+              ))}
+            </div>
+          </Field>
+        </div>
+      </section>
+
+      <section className="assurance-record-section">
+        <div className="assurance-record-section-title"><span>02</span><div><b>Linked threat scenarios</b><small>Every high or critical threat scenario should be covered by at least one goal.</small></div></div>
+        {threatEntries.length === 0 ? (
+          <p className="muted small">No threat scenarios exist yet — build the TARA first.</p>
+        ) : (
+          <div className="goal-threat-picker">
+            {threatEntries.map((entry, index) => {
+              const prev = threatEntries[index - 1];
+              const newGroup = !prev || prev.asset.id !== entry.asset.id;
+              const checked = goal.threatScenarioIds.includes(entry.threat.id);
+              const priority = uncoveredThreatIds.has(entry.threat.id);
+              return (
+                <React.Fragment key={entry.threat.id}>
+                  {newGroup && <div className="goal-threat-picker-group">{entry.item.name} / {entry.asset.name}</div>}
+                  <label className={`goal-threat-row ${checked ? "selected" : ""}`}>
+                    <input type="checkbox" checked={checked} onChange={() => toggleThreat(entry.threat.id)} />
+                    <StridePill stride={entry.threat.stride} />
+                    <span className="goal-threat-row-title">{entry.threat.title}</span>
+                    <RiskPill value={entry.risk} showLabel={false} />
+                    {priority && !checked && <Pill tone="danger">Uncovered</Pill>}
+                  </label>
+                </React.Fragment>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="assurance-record-section">
+        <div className="assurance-record-section-title"><span>03</span><div><b>Cybersecurity Assurance Level</b><small>Engineer-set. Never derived automatically — see the suggestion below.</small></div></div>
+        <Field label="Attack vector (for CAL determination)" hint="Chosen by the engineer; feeds only the suggestion below, never written to CAL by itself.">
+          <Select
+            value={goal.attackVector ?? ""}
+            onChange={(e) => mutateGoal((g) => { g.attackVector = (e.target.value || undefined) as AttackVector | undefined; })}
+            options={[{ value: "", label: "— not set —" }, ...ATTACK_VECTORS.map((v) => ({ value: v, label: ATTACK_VECTOR_LABELS[v] }))]}
+          />
+        </Field>
+
+        {suggestedCal && (
+          <div className="goal-cal-suggestion">
+            <div>
+              <span>Suggested CAL</span>
+              <b>{suggestedCal}</b>
+              <small>From linked threats&rsquo; max impact value ({maxImpact}) and attack vector &ldquo;{ATTACK_VECTOR_LABELS[goal.attackVector!]}&rdquo; — {CAL_QUALIFIER}</small>
+            </div>
+            <Button
+              variant={goal.cal === suggestedCal ? "ghost" : "accent"}
+              size="sm"
+              disabled={goal.cal === suggestedCal}
+              icon={<IconCheck size={14} />}
+              onClick={() => mutateGoal((g) => { g.cal = suggestedCal; })}
+            >
+              {goal.cal === suggestedCal ? "Suggestion accepted" : "Accept suggestion"}
+            </Button>
+          </div>
+        )}
+
+        <Field label="Cybersecurity Assurance Level (CAL)" className="mt-10" hint={`Set directly, or via the suggestion above — never inferred silently. ${CAL_QUALIFIER}`}>
+          <Select
+            value={goal.cal ?? ""}
+            onChange={(e) => mutateGoal((g) => { g.cal = (e.target.value || undefined) as Cal | undefined; })}
+            options={[{ value: "", label: "— not set —" }, ...CAL_ORDER.map((c) => ({ value: c, label: c }))]}
+          />
+        </Field>
+      </section>
+    </div>
+  );
+}

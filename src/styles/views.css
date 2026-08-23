@@ -682,3 +682,57 @@
 .treatment-residual-block .feas-grid, .treatment-residual-block .grid-2 { margin-top: 9px; }
 .treatment-editor-actions { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px; padding: 13px 18px 0; }
 
+/* ---------- Goals + Claims tabs (Task 8): shared record list ---------- */
+.assurance-record-list { flex: 1; min-height: 0; overflow: auto; padding: 6px; }
+.assurance-record-row { width: 100%; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 8px 7px; margin: 1px 0; color: var(--text-secondary); text-align: left; background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); }
+.assurance-record-row:hover { color: var(--text-primary); background: var(--surface-overlay); }
+.assurance-record-row.active { color: var(--text-primary); background: var(--accent-subtle); border-color: var(--accent-border); }
+.assurance-record-row-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.assurance-record-row-copy b, .assurance-record-row-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assurance-record-row-copy b { font-size: var(--text-2xs-size); }
+.assurance-record-row-copy small { color: var(--text-tertiary); font-size: var(--text-2xs-size); }
+.assurance-record-row-meta { flex: 0 0 auto; display: flex; align-items: center; gap: 5px; }
+.assurance-record-row-meta .pill { padding: 1px 6px; font-size: var(--text-2xs-size); }
+.assurance-record-dot { flex: 0 0 auto; width: 6px; height: 6px; background: var(--status-warning-fg); border-radius: var(--radius-full); }
+.assurance-record-dot.dot-complete { background: var(--status-success-fg); }
+
+/* ---------- Goals + Claims tabs: shared record editor scaffolding ---------- */
+.assurance-record-editor-scroll { height: 100%; overflow: auto; padding-bottom: 24px; }
+.assurance-record-heading { position: sticky; top: 0; z-index: 5; display: flex; flex-direction: column; gap: 6px; padding: 14px 18px; background: var(--surface-chrome); border-bottom: 1px solid var(--border-subtle); backdrop-filter: blur(12px); }
+.assurance-record-heading > span { color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .5px; }
+.assurance-record-heading h3 { margin: 0; font-size: var(--text-md-size); }
+.assurance-record-section { margin: 0 18px; padding: 18px 0; border-bottom: 1px solid var(--border-subtle); }
+.assurance-record-section:last-of-type { border-bottom: 0; }
+.assurance-record-section-title { display: flex; align-items: flex-start; gap: 9px; margin-bottom: 13px; }
+.assurance-record-section-title > span { min-width: 23px; color: var(--accent-text); font: var(--text-2xs-size) var(--font-mono); }
+.assurance-record-section-title > div { display: flex; flex-direction: column; }
+.assurance-record-section-title b { font-size: var(--text-2xs-size); }
+.assurance-record-section-title small { margin-top: 1px; color: var(--text-tertiary); font-size: var(--text-2xs-size); line-height: 1.4; }
+
+/* ---------- Goals tab: CAL badge, security-property toggles, threat-link picker ----------
+   Every CAL display carries the "Annex D style" qualifier (see treatment.ts CAL_TABLE) —
+   the compact badge shows it as visible text plus a full-disclaimer tooltip; the
+   suggestion box and field hint below carry the full sentence. */
+.cal-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; background: var(--accent-subtle); border: 1px solid var(--accent-border); border-radius: var(--radius-full); cursor: help; }
+.cal-badge b { font-size: var(--text-2xs-size); color: var(--accent-text); font-weight: 700; }
+.cal-badge small { font-size: var(--text-2xs-size); color: var(--text-tertiary); }
+.goal-prop-btn { padding: 4px 9px; color: var(--text-secondary); font-size: var(--text-2xs-size); background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-full); cursor: pointer; }
+.goal-prop-btn:hover { color: var(--text-primary); border-color: var(--border-strong); }
+.goal-prop-btn.active { color: var(--accent-text); font-weight: 600; background: var(--accent-subtle); border-color: var(--accent-border); }
+.goal-cal-suggestion { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-top: 10px; padding: 10px 12px; background: var(--surface-sunken); border: 1px solid var(--accent-border); border-radius: var(--radius-md); }
+.goal-cal-suggestion > div > span { color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .45px; }
+.goal-cal-suggestion > div > b { display: block; margin-top: 2px; color: var(--accent-text); font-size: var(--text-md-size); }
+.goal-cal-suggestion > div > small { display: block; margin-top: 4px; color: var(--text-secondary); font-size: var(--text-2xs-size); line-height: 1.4; }
+.goal-threat-picker { max-height: 260px; overflow: auto; padding: 4px; background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.goal-threat-picker-group { margin: 8px 4px 2px; padding: 2px 4px 0; color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .5px; }
+.goal-threat-picker-group:first-child { margin-top: 2px; }
+.goal-threat-row { display: flex; align-items: center; gap: 7px; padding: 6px 8px; color: var(--text-secondary); border-radius: var(--radius-md); cursor: pointer; }
+.goal-threat-row:hover { background: var(--surface-overlay); }
+.goal-threat-row.selected { color: var(--text-primary); background: var(--accent-subtle); }
+.goal-threat-row input[type="checkbox"] { accent-color: var(--accent); }
+.goal-threat-row-title { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-2xs-size); }
+.goal-threat-row .pill { padding: 1px 6px; font-size: var(--text-2xs-size); }
+
+/* ---------- Claims tab: acceptance guard ---------- */
+.claim-hint-danger { display: block; margin-top: 6px; color: var(--status-danger-fg); font-size: var(--text-2xs-size); }
+
