@@ -240,13 +240,30 @@ function normThreat(t: unknown) {
   };
 }
 
-/** Build the JSON-only prompt for a structured generation request. */
 /**
- * Exported for ai.test.ts. The feasibility-direction paragraph below is load-bearing: the five
- * metric names all read as attacker effort, so a model given a bare "1-5" range will happily
- * apply the attack-potential convention and return inverted ratings, which land in the project
- * via `parseGenerated` and flow straight into risk. The test pins that paragraph in place.
+ * The feasibility-direction paragraph, exported so ai.test.ts can pin it whole.
+ *
+ * It is load-bearing. The five metric names all read as attacker effort, so a model given a bare
+ * "1-5" range will happily apply the Common Criteria attack-potential convention and return
+ * inverted ratings, which land in the project via `parseGenerated` and flow straight into
+ * `attackPathRisk`, the treatment gates and the report.
+ *
+ * Every sentence here carries direction, and none of it is decoration:
+ *   - the two parenthesised halves say which end is hard and which is easy;
+ *   - "how much it HELPS an attacker, not by how much work it represents" names the trap;
+ *   - the list of hard cases says which way THEY score, because that is where a model slips;
+ *   - "the opposite of an attack-potential scale" names the convention being rejected;
+ *   - "Higher feasibility means higher risk" states the consequence, which is the one claim the
+ *     engine actually implements (RISK_MATRIX's rows ascend in feasibility).
+ *
+ * Pin these clauses whole in the test, never as isolated fragments. Fragments like
+ * "1 = very low feasibility" or "easy to mount" survive a complete semantic inversion of this
+ * paragraph, so a test built from them proves nothing about direction.
  */
+export const FEASIBILITY_SCALE_PROMPT =
+  "Feasibility scale — read this before rating anything. Each of the five feasibility metrics runs 1 = very low feasibility (the attack is hard to mount) to 5 = very high feasibility (the attack is easy to mount). Rate each metric by how much it HELPS an attacker, not by how much work it represents: a long elapsed time, rare specialist expertise, deep insider knowledge, a narrow window or specialised equipment all make an attack harder, so they score LOW. This is the opposite of an attack-potential scale — do not invert it. Higher feasibility means higher risk.";
+
+/** Build the JSON-only prompt for a structured generation request. */
 export function buildStructuredPrompt(kind: GenKind, ctx: GenContext): string {
   const asset = ctx.assetName ? `Asset: ${ctx.assetName} — ${ctx.assetDescription}` : "";
   const item = ctx.itemName ? `Item: ${ctx.itemName} — ${ctx.itemDescription}` : "";
@@ -280,7 +297,7 @@ Reply with one JSON object using this envelope:
     "evidence": [string]
   }
 }
-Feasibility scale — read this before rating anything. Each of the five feasibility metrics runs 1 = very low feasibility (the attack is hard to mount) to 5 = very high feasibility (the attack is easy to mount). Rate each metric by how much it HELPS an attacker, not by how much work it represents: a long elapsed time, rare specialist expertise, deep insider knowledge, a narrow window or specialised equipment all make an attack harder, so they score LOW. This is the opposite of an attack-potential scale — do not invert it. Higher feasibility means higher risk.
+${FEASIBILITY_SCALE_PROMPT}
 Evidence may reference only the supplied context or general automotive engineering knowledge. Do not invent document names, standards clauses, test results, or implementation facts. Always name at least one item in notChecked.
 Reply with ONLY that JSON. No markdown, no commentary.`;
 }
