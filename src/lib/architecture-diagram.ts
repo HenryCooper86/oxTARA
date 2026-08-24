@@ -16,6 +16,7 @@ import { flowCurve, NODE_HEIGHT, NODE_WIDTH, positionsFor } from "./canvas-geome
 import { nestingDepth, resolveRegions } from "./canvas-boundaries";
 import { curveMidpoint, curvePath, placeFlowLabels } from "./canvas-labels";
 import { contentBounds } from "./canvas-viewport";
+import { obstaclesForFlow, routeAround } from "./canvas-routing";
 
 export interface DiagramZone {
   id: string;
@@ -89,13 +90,22 @@ export function buildArchitectureDiagram(architecture: Architecture | undefined)
   const offsetX = bounds ? PAD - bounds.x : PAD;
   const offsetY = bounds ? PAD - bounds.y : PAD;
 
-  const anchors = architecture.flows.flatMap((flow) => {
+  // Routed exactly as the canvas routes them -- same function, same obstacles
+  // -- so a flow that bows around a node on screen bows the same way in print.
+  const routed = new Map<string, ReturnType<typeof flowCurve>>();
+  for (const flow of architecture.flows) {
     const source = positions.get(flow.sourceId);
     const target = positions.get(flow.targetId);
     // A flow whose endpoint was deleted is skipped, exactly as the canvas
     // skips it, so the figure never draws a line into nothing.
-    if (!source || !target) return [];
-    return [{ id: flow.id, point: curveMidpoint(flowCurve(source, target)) }];
+    if (!source || !target) continue;
+    const obstacles = obstaclesForFlow(nodeRects, flow.sourceId, flow.targetId);
+    routed.set(flow.id, routeAround(flowCurve(source, target), obstacles).curve);
+  }
+
+  const anchors = architecture.flows.flatMap((flow) => {
+    const curve = routed.get(flow.id);
+    return curve ? [{ id: flow.id, point: curveMidpoint(curve) }] : [];
   });
   const zoneLabelRects = regions.map((region) => ({ x: region.x + 4, y: region.y + 2, width: 150, height: 24 }));
   const placements = new Map(
@@ -103,11 +113,9 @@ export function buildArchitectureDiagram(architecture: Architecture | undefined)
   );
 
   const edges: DiagramEdge[] = architecture.flows.flatMap((flow) => {
-    const source = positions.get(flow.sourceId);
-    const target = positions.get(flow.targetId);
     const placement = placements.get(flow.id);
-    if (!source || !target || !placement) return [];
-    const curve = flowCurve(source, target);
+    const curve = routed.get(flow.id);
+    if (!curve || !placement) return [];
     const shifted = {
       p0: { x: curve.p0.x + offsetX, y: curve.p0.y + offsetY },
       p1: { x: curve.p1.x + offsetX, y: curve.p1.y + offsetY },

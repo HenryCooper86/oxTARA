@@ -20,6 +20,7 @@ import {
   type OverlayMode,
   type ThreatIndex,
 } from "../lib/canvas-overlays";
+import { obstaclesForFlow, routeAround } from "../lib/canvas-routing";
 import {
   curveMidpoint,
   curvePath,
@@ -524,15 +525,28 @@ export function ArchitectureCanvas({
     [architecture.elements, positions],
   );
 
+  // Flows are routed around the nodes they would otherwise cross, once, here.
+  // The drawn path and the label anchor both read from this map, so a bowed
+  // flow keeps its label on the line it actually takes.
+  const flowCurves = useMemo(() => {
+    const map = new Map<string, FlowCurve>();
+    for (const flow of architecture.flows) {
+      const source = positions.get(flow.sourceId);
+      const target = positions.get(flow.targetId);
+      if (!source || !target) continue;
+      const obstacles = obstaclesForFlow(nodeRects, flow.sourceId, flow.targetId);
+      map.set(flow.id, routeAround(flowCurve(source, target), obstacles).curve);
+    }
+    return map;
+  }, [architecture.flows, positions, nodeRects]);
+
   // Label anchors come off the same curve the flow draws, then move only far
   // enough to clear a node or another label. Flows are fed in their stable
   // array order so placement never reshuffles when a node moves.
   const labelPlacements = useMemo(() => {
     const anchors = architecture.flows.flatMap((flow) => {
-      const source = positions.get(flow.sourceId);
-      const target = positions.get(flow.targetId);
-      if (!source || !target) return [];
-      return [{ id: flow.id, point: curveMidpoint(flowCurve(source, target)) }];
+      const curve = flowCurves.get(flow.id);
+      return curve ? [{ id: flow.id, point: curveMidpoint(curve) }] : [];
     });
     // A zone's own name chip is an obstacle too. Without it, a flow label
     // routed clear of every node still lands on "VEHICLE PERIMETER" -- which
@@ -542,7 +556,7 @@ export function ArchitectureCanvas({
       x: region.x + 4, y: region.y + 2, width: 150, height: 24,
     }));
     return new Map(placeFlowLabels(anchors, [...nodeRects, ...zoneLabels]).map((placement) => [placement.id, placement]));
-  }, [architecture.flows, positions, nodeRects, boundaries]);
+  }, [architecture.flows, flowCurves, nodeRects, boundaries]);
 
   // The world grows to hold its content plus slack to drag into, so the
   // diagram is never boxed in by a constant.
@@ -814,7 +828,7 @@ export function ArchitectureCanvas({
             <path
               key={flow.id}
               className={`architecture-flow-path${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${overlayClass("flow", flow.id)}${traceClass("flow", flow.id)}`}
-              d={curvePath(flowCurve(source, target))}
+              d={curvePath(flowCurves.get(flow.id) ?? flowCurve(source, target))}
               markerEnd="url(#tara-flow-arrow)"
             />
           );
