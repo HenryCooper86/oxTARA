@@ -65,11 +65,11 @@ export function Reports() {
   const [generatingNarrative, setGeneratingNarrative] = useState(false);
   const narrativeSequence = useRef(0);
 
-  const summary = useMemo(() => project ? summarizeProject(project, app.feasibilityMethod) : null, [project]);
+  const summary = useMemo(() => project ? summarizeProject(project, app.feasibilityMethod) : null, [project, app.feasibilityMethod]);
   const studio = useMemo(() => project ? reportStudioState(project) : null, [project]);
-  const readiness = useMemo(() => project ? reportReadiness(project, app.feasibilityMethod) : null, [project]);
-  const claims = useMemo(() => project ? reportClaims(project, app.feasibilityMethod) : [], [project]);
-  const risks = useMemo(() => project ? priorityRisks(project, app.feasibilityMethod) : [], [project]);
+  const readiness = useMemo(() => project ? reportReadiness(project, app.feasibilityMethod) : null, [project, app.feasibilityMethod]);
+  const claims = useMemo(() => project ? reportClaims(project, app.feasibilityMethod) : [], [project, app.feasibilityMethod]);
+  const risks = useMemo(() => project ? priorityRisks(project, app.feasibilityMethod) : [], [project, app.feasibilityMethod]);
   const fingerprint = useMemo(
     () => project ? reportFingerprint(project, app.feasibilityMethod) : "",
     [project, app.feasibilityMethod],

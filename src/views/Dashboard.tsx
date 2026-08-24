@@ -46,7 +46,7 @@ export function Dashboard() {
     const merged = app.projects.map((project) => currentMeta?.id === project.id ? currentMeta : project);
     if (currentMeta && !merged.some((project) => project.id === currentMeta.id)) merged.unshift(currentMeta);
     return merged;
-  }, [app.current, app.projects]);
+  }, [app.current, app.projects, app.feasibilityMethod]);
 
   const totals = useMemo(() => projects.reduce((sum, project) => ({
     items: sum.items + n(project.itemCount),

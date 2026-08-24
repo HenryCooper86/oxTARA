@@ -915,14 +915,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshProjects = useCallback(async () => {
+    const method = feasibilityMethodRef.current;
     if (isTauri()) {
       try {
-        const list = await invoke<ProjectMeta[]>("list_projects");
-        setProjects(list);
+        // Derive meta here rather than trusting `list_projects`'s stored blob.
+        // highRiskCount, criticalRiskCount, openTreatmentCount, readinessScore and
+        // nextAction are all functions of the feasibility method, which the user can
+        // change at any time -- so a meta written under one method and read under
+        // another is wrong, and the dashboard would sum a mixture across projects
+        // (recomputing only the open one, which Dashboard.tsx does, hides it for
+        // exactly one row). Recomputing in Rust would mean a second implementation of
+        // the risk math; this keeps one, and matches the browser fallback below.
+        const all = await invoke<Project[]>("list_project_data");
+        setProjects(all.map((p) => projectMeta(p, method)).sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)));
         return;
       } catch { /* fall through to web */ }
     }
-    setProjects(webStore().list(feasibilityMethodRef.current));
+    setProjects(webStore().list(method));
   }, []);
 
   useEffect(() => {

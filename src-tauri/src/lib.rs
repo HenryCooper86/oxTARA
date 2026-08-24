@@ -244,6 +244,41 @@ fn list_projects(app: AppHandle) -> Result<Vec<ProjectMeta>, String> {
 }
 
 #[tauri::command]
+fn list_project_data(app: AppHandle) -> Result<Vec<serde_json::Value>, String> {
+    // Returns the stored `data` blob for every project, so the frontend can derive
+    // ProjectMeta itself.
+    //
+    // `list_projects` above returns the `meta` blob that was written at save time, and
+    // several of its fields -- highRiskCount, criticalRiskCount, openTreatmentCount,
+    // readinessScore, nextAction -- are now a function of the user's attack-feasibility
+    // aggregation method, which they can change at any time. A meta written under one
+    // method and read under another is simply wrong, and the dashboard would total a
+    // mixture of both across projects.
+    //
+    // Recomputing here would mean a second implementation of the ISO/SAE 21434 risk
+    // math in Rust, which would drift from engine.ts. Handing back the data instead
+    // keeps exactly one implementation and makes the desktop path behave the same as
+    // the browser fallback, which already recomputes from stored project data.
+    let dir = projects_dir(&app)?;
+    let mut out = Vec::new();
+    let entries = std::fs::read_dir(&dir).map_err(|e| e.to_string())?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+                if let Some(data) = v.get("data") {
+                    out.push(data.clone());
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
 fn load_project(app: AppHandle, id: String) -> Result<serde_json::Value, String> {
     let p = project_file(&app, &id)?;
     let text = std::fs::read_to_string(&p).map_err(|e| format!("cannot read project: {e}"))?;
@@ -840,6 +875,7 @@ pub fn run() {
             load_settings,
             save_settings,
             list_projects,
+            list_project_data,
             load_project,
             save_project,
             delete_project,

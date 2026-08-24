@@ -124,8 +124,9 @@ describe("the 255 rating numbers are pinned", () => {
     // at 5: the attack is brutally hard, but the kit is a laptop and standard tooling, which is
     // what the anchor says 5 means. An earlier round depressed equipment to 2 to satisfy an
     // ordering requirement that has since been withdrawn -- pin the honest value so that cannot
-    // recur silently. Note what this does downstream: `attackPathRisk` now takes the configured method (default "average"), so this
-    // path's gating feasibility is 5 while its average is 2.
+    // recur silently. Note what this does downstream: `attackPathRisk` now takes the
+    // configured method, so this path's gating feasibility is 5 under `max` and 2 under
+    // the default `average` -- F(1,1,1,2,5) sums to 10, which averages to exactly 2.
     expect(ratingFor("Compromised signing key in CI/CD")).toEqual({
       elapsedTime: 1, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 2, equipment: 5,
     });

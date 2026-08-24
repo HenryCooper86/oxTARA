@@ -784,3 +784,50 @@ describe("pre-phase-3 project fixture — migration safety", () => {
     expect(fixture).toEqual(before);
   });
 });
+
+/**
+ * The `goal-coverage` publication gate moves with the feasibility method.
+ *
+ * `priorityThreats` selects `threatRisk(...) >= 4`, and `threatRisk` now takes the
+ * configured method, so a threat that is high under `max` can be medium under `average` --
+ * and then it no longer requires a cybersecurity goal, flipping a BLOCKING gate to passed
+ * on a Settings toggle.
+ *
+ * That is intended: the gate should reflect the risk model the analysis is actually using.
+ * It is pinned here because it was entirely unasserted (a review noted `assurance.test.ts`
+ * contained zero occurrences of "average"), and because a publication gate that changes on
+ * a settings toggle is exactly the kind of behaviour a future reader must find documented
+ * rather than discover from a signed report.
+ */
+describe("goal-coverage responds to the feasibility method", () => {
+  // Lopsided: max = 5, mean = 9/5 = 1.8 -> 2. Against impact 5 that is risk 5 vs risk 2,
+  // straddling the >= 4 priority threshold.
+  const LOPSIDED = { elapsedTime: 5, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1 };
+
+  function uncoveredHighRiskProject(): Project {
+    return makeProject({
+      items: [makeItem({
+        assets: [makeAsset({
+          damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+          threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: LOPSIDED })] })],
+        })],
+      })],
+    });
+  }
+
+  function coverageCheck(project: Project, method: "max" | "average") {
+    const check = assuranceReadiness(project, method).checks.find((c) => c.id === "goal-coverage");
+    if (!check) throw new Error("goal-coverage check missing");
+    return check;
+  }
+
+  it("blocks under max and passes under average for the same uncovered threat", () => {
+    const project = uncoveredHighRiskProject();
+    expect(coverageCheck(project, "max").state).toBe("blocking");
+    expect(coverageCheck(project, "average").state).toBe("passed");
+    // The refIds are what the report links a reader to, so pin that they follow too --
+    // a gate that flipped state while still citing the threat would be worse than either.
+    expect(coverageCheck(project, "max").refIds).toHaveLength(1);
+    expect(coverageCheck(project, "average").refIds).toHaveLength(0);
+  });
+});

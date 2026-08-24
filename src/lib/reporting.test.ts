@@ -779,3 +779,27 @@ describe("deterministicNarrative", () => {
     expect(deterministicNarrative(project, "executive", "max")).not.toBe(deterministicNarrative(project, "engineering", "max"));
   });
 });
+
+/**
+ * The fingerprint must separate the two feasibility methods.
+ *
+ * This is the safety property the whole "average drives risk" change rests on: switching
+ * the method changes risk ratings on existing projects, and the only thing stopping an
+ * already-approved report from silently staying "current" over recomputed numbers is that
+ * its fingerprint moves. `method` is in the hashed payload, but a review found that
+ * removing it entirely was caught only incidentally, by the golden-hash migration test --
+ * nothing asserted the property directly.
+ */
+describe("reportFingerprint separates the feasibility methods", () => {
+  it("hashes max and average differently for the same project", () => {
+    const project = completeProject();
+    expect(reportFingerprint(project, "max")).not.toBe(reportFingerprint(project, "average"));
+  });
+
+  it("is still stable within a method", () => {
+    // Guards the assertion above against passing for the wrong reason -- a fingerprint
+    // that varied per call would satisfy "not equal" while meaning nothing.
+    const project = completeProject();
+    expect(reportFingerprint(project, "average")).toBe(reportFingerprint(project, "average"));
+  });
+});

@@ -86,7 +86,7 @@ describe("residualRisk", () => {
     expect(residualRisk(asset, path, "max")).toBe(2);
   });
 
-  it("uses the max feasibility metric for the residual rating, not the average", () => {
+  it("applies the method it is given to the residual rating", () => {
     // FEAS(n) sets all five metrics identically, so every other test here would pass
     // whether residualRisk used "max" or "average" — it can't distinguish the two.
     // This metric set is deliberately asymmetric: max = 5, average = (1+1+1+1+5)/5 = 1.8 -> rounds to 2.
@@ -426,5 +426,45 @@ describe("calOf — the ISO/SAE 21434 Annex D style CAL table", () => {
         expect(Object.keys(CAL_TABLE[band])).toEqual(["network", "adjacent", "local", "physical"]);
       }
     });
+  });
+});
+
+/**
+ * residualRisk must apply the method it is handed, and must agree with attackPathRisk
+ * on an untreated path.
+ *
+ * A review found the parameter completely dead: reverting `treatment.ts` to a hardcoded
+ * "max" left all 963 tests green. The existing "equals the initial risk when no treatment
+ * is recorded" sweep above does not catch it for two compounding reasons -- it passes the
+ * same literal to both sides, AND the shared fixture uses FEAS(n), which sets all five
+ * metrics identically so the two methods agree on every path in it. (Adding a both-methods
+ * loop to that sweep therefore also passes under the mutation; I tried it, and it does.)
+ *
+ * The consequence of the dead parameter, on this grid under "average": initial risk 3,
+ * residual risk 5 -- a residual ABOVE the initial on a path with no treatment recorded,
+ * which is nonsense in the treatment model.
+ */
+describe("residualRisk carries its feasibility method", () => {
+  // Deliberately lopsided: max = 5, mean = 9/5 = 1.8 -> 2. FEAS(n) cannot show this.
+  const LOPSIDED = { elapsedTime: 5, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1 };
+
+  it("agrees with attackPathRisk under BOTH methods on an untreated path", () => {
+    const asset = makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })] });
+    const path = makeAttackPath({ feasibility: LOPSIDED });
+    expect(path.treatment).toBeUndefined();
+    for (const method of ["max", "average"] as const) {
+      expect(residualRisk(asset, path, method)).toBe(attackPathRisk(asset, path, method));
+    }
+    // And the two methods must actually differ here, or the loop above proves nothing.
+    expect(residualRisk(asset, path, "max")).not.toBe(residualRisk(asset, path, "average"));
+  });
+
+  it("applies the method to a recorded residual feasibility too", () => {
+    const asset = makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })] });
+    const path = makeAttackPath({
+      feasibility: { elapsedTime: 1, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1 },
+      treatment: { option: "reduce", rationale: "hardened", decidedBy: "eng", residualFeasibility: LOPSIDED },
+    });
+    expect(residualRisk(asset, path, "max")).not.toBe(residualRisk(asset, path, "average"));
   });
 });

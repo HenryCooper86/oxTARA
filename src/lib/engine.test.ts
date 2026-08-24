@@ -135,7 +135,7 @@ describe("attackPathRisk", () => {
     expect(attackPathRisk(asset, path, "max")).toBe(EXPECTED_RISK[4][4]);
   });
 
-  it("always uses the max feasibility method regardless of settings", () => {
+  it("uses the equipment column when max is the chosen method", () => {
     const asset = makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })] });
     const path = makeAttackPath({ feasibility: { ...FEAS(1), equipment: 5 } });
     expect(attackPathRisk(asset, path, "max")).toBe(EXPECTED_RISK[4][4]);
