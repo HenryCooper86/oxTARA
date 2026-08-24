@@ -271,9 +271,27 @@
 .architecture-stencil b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-2xs-size); font-weight: 600; }
 .architecture-stencil small { color: var(--text-tertiary); font-size: var(--text-2xs-size); }
 .architecture-design-center { min-width: 0; display: flex; flex-direction: column; }
-.architecture-canvas { position: relative; width: 100%; min-height: 390px; aspect-ratio: 2 / 1; overflow: hidden; isolation: isolate; background: var(--surface-inset); user-select: none; }
+.architecture-canvas { position: relative; width: 100%; min-height: 390px; aspect-ratio: 2 / 1; overflow: hidden; isolation: isolate; background: var(--surface-inset); user-select: none; touch-action: none; cursor: grab; }
+/* The transformed layer every diagram object lives inside. `transform-origin`
+   MUST stay at the top-left: zoomAround() and fitViewport() solve for a
+   translate-then-scale about the origin, and the browser's default 50% 50%
+   origin would add a scale-dependent offset those functions do not model --
+   the diagram would slide sideways on every zoom step. */
+.architecture-world { position: absolute; top: 0; left: 0; transform-origin: 0 0; will-change: transform; }
+/* Alignment guides, drawn only while dragging. Sized past the world's own
+   bounds so a guide reads as a full-length line at any pan offset. */
+.architecture-guide { position: absolute; z-index: 5; background: var(--accent); opacity: .75; pointer-events: none; }
+.architecture-guide-v { top: 0; width: 1px; height: 100%; }
+.architecture-guide-h { left: 0; height: 1px; width: 100%; }
 .architecture-canvas-compact { min-height: 285px; height: 285px; aspect-ratio: auto; border: 0; }
 .architecture-canvas.is-dragging { cursor: grabbing; }
+/* Viewport controls sit outside the transformed layer, so they keep a constant
+   size and corner however far the diagram is zoomed or panned. */
+.architecture-viewport-controls { position: absolute; right: 10px; bottom: 10px; z-index: 6; display: flex; align-items: center; gap: 2px; padding: 3px; background: var(--surface-chrome); border: 1px solid var(--border-default); border-radius: var(--radius-md); box-shadow: var(--elev-1); }
+.architecture-viewport-controls button { display: grid; place-items: center; width: 26px; height: 26px; color: var(--text-secondary); border: 1px solid transparent; border-radius: var(--radius-sm); transition: background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard); }
+.architecture-viewport-controls button:hover:not(:disabled) { background: var(--surface-raised); color: var(--text-primary); }
+.architecture-viewport-controls button:disabled { opacity: .4; cursor: default; }
+.architecture-zoom-level { width: auto !important; min-width: 44px; padding: 0 6px; font-size: var(--text-2xs-size); font-weight: 600; font-variant-numeric: tabular-nums; }
 .architecture-canvas-grid { position: absolute; inset: 0; z-index: -3; opacity: .42; background-image: linear-gradient(var(--canvas-grid-strong) 1px, transparent 1px), linear-gradient(90deg, var(--canvas-grid-strong) 1px, transparent 1px), linear-gradient(var(--canvas-grid-soft) 1px, transparent 1px), linear-gradient(90deg, var(--canvas-grid-soft) 1px, transparent 1px); background-size: 80px 80px, 80px 80px, 16px 16px, 16px 16px; }
 .architecture-boundary { position: absolute; z-index: -1; border: 1px dashed var(--accent-border); border-radius: var(--radius-lg); background: var(--accent-subtle); pointer-events: none; }
 .architecture-boundary span { position: absolute; left: 9px; top: 7px; color: var(--accent-text); font-size: var(--text-2xs-size); font-weight: 650; text-transform: uppercase; letter-spacing: .55px; }

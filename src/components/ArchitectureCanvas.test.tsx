@@ -457,10 +457,18 @@ describe("ArchitectureCanvas (rendered markup) -- broken data flow", () => {
     expect(markup.match(/tabindex="0"/g) ?? []).toHaveLength(1);
   });
 
+  // Counts diagram items by their own classes rather than counting every
+  // `<button` in the markup. A raw button count stopped meaning "items on the
+  // canvas" once the viewport controls (zoom, fit, arrange) landed in the same
+  // subtree -- it would now read 7 here, and would drift again with any future
+  // canvas chrome. Asserting the two kinds separately also says what the test
+  // is actually about: two elements, one resolvable flow, and nothing for the
+  // broken one.
   it("renders no button at all for the broken flow -- only the two elements and the one resolvable flow", () => {
     const markup = renderToStaticMarkup(
       <ArchitectureCanvas architecture={architecture} selected={null} onSelect={() => {}} />,
     );
-    expect(markup.match(/<button/g) ?? []).toHaveLength(3);
+    expect(markup.match(/class="architecture-node /g) ?? []).toHaveLength(2);
+    expect(markup.match(/class="architecture-flow-label/g) ?? []).toHaveLength(1);
   });
 });

@@ -1,7 +1,25 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Architecture, ArchElement, CanvasPosition, ElementKind } from "../lib/types";
 import type { GeneratedThreat } from "../lib/dfd";
-import { IconCar, IconFile, IconFlow, IconShield } from "./icons";
+import {
+  IconCar, IconFile, IconFit, IconFlow, IconLayout, IconShield, IconZoomIn, IconZoomOut,
+} from "./icons";
+import {
+  alignmentGuides,
+  contentBounds,
+  fitViewport,
+  GRID,
+  IDENTITY,
+  layeredLayout,
+  MAX_SCALE,
+  MIN_SCALE,
+  panBy,
+  screenToWorld,
+  snapTo,
+  zoomAround,
+  type Rect,
+  type Viewport,
+} from "../lib/canvas-viewport";
 
 export type ArchitectureSelection = { kind: "element" | "flow"; id: string } | null;
 
@@ -29,6 +47,11 @@ interface ArchitectureCanvasProps {
   compact?: boolean;
   onSelect: (selection: ArchitectureSelection) => void;
   onMove?: (elementId: string, position: CanvasPosition) => void;
+  /** Apply a whole computed layout at once. The canvas owns the node metrics
+   *  and so computes the positions; the caller owns the model write, and must
+   *  apply them as ONE mutation -- an auto-layout that lands as one undo entry
+   *  per node would take fifty ⌘Z presses to take back. */
+  onLayout?: (positions: Map<string, CanvasPosition>) => void;
   /** Id of an element elsewhere in the page describing the canvas's keyboard
    *  path (Task 9 review, C2) -- wired onto the root as `aria-describedby`
    *  when given. Optional and omitted by the read-only Analyze-mode canvas
@@ -36,10 +59,23 @@ interface ArchitectureCanvasProps {
   describedById?: string;
 }
 
+// The area `defaultPosition` lays unpositioned elements out across. It is no
+// longer the canvas's size -- the world grows with its content (see
+// `worldSize`) -- only the region a brand-new diagram starts in.
 const CANVAS_WIDTH = 1000;
 const CANVAS_HEIGHT = 500;
 const NODE_WIDTH = 172;
 const NODE_HEIGHT = 76;
+
+// How far a node may be dragged or nudged from the origin. Positions stay in
+// the positive quadrant: `fitViewport` and the SVG export both take the world
+// as a box starting at 0,0, and letting nodes go negative would put content
+// outside it. 12000 is roughly 70 nodes across at the layout's own spacing --
+// far past any real vehicle architecture, but bounded, so a runaway drag
+// cannot push a node somewhere `fit` has to travel miles to find.
+const WORLD_MAX = 12000;
+// Slack kept beyond the content's own bounds so there is somewhere to drag to.
+const WORLD_MARGIN = 320;
 
 const KIND_LABELS: Record<ElementKind, string> = {
   process: "Process / ECU",
@@ -59,10 +95,15 @@ function defaultPosition(index: number, total: number): CanvasPosition {
   };
 }
 
+// Clamps a position into the world. Previously this clamped into the fixed
+// 1000x500 viewport, which meant the diagram could hold about a dozen nodes
+// before they had nowhere left to go -- a vehicle E/E architecture is 30-100
+// ECUs. The floor stays off the exact origin so a node at the top-left still
+// has its boundary label and drop shadow inside the world.
 function constrain(position: CanvasPosition): CanvasPosition {
   return {
-    x: Math.max(18, Math.min(CANVAS_WIDTH - NODE_WIDTH - 18, Math.round(position.x))),
-    y: Math.max(48, Math.min(CANVAS_HEIGHT - NODE_HEIGHT - 22, Math.round(position.y))),
+    x: Math.max(18, Math.min(WORLD_MAX - NODE_WIDTH, Math.round(position.x))),
+    y: Math.max(24, Math.min(WORLD_MAX - NODE_HEIGHT, Math.round(position.y))),
   };
 }
 
@@ -101,11 +142,16 @@ function boundaryRegions(elements: ArchElement[], positions: Map<string, CanvasP
       groups.set(boundary, current);
     }
   }
+  // No upper clamp: the region follows its members wherever they are in the
+  // world. Clamping the right and bottom edges to a fixed canvas size (as this
+  // did while the canvas was a fixed 1000x500) truncated any boundary whose
+  // members had been dragged past it, drawing a box that visibly excluded the
+  // very elements it contains.
   return [...groups.entries()].map(([name, members], index) => {
     const left = Math.max(8, Math.min(...members.map((position) => position.x)) - 24);
     const top = Math.max(30, Math.min(...members.map((position) => position.y)) - 38);
-    const right = Math.min(CANVAS_WIDTH - 8, Math.max(...members.map((position) => position.x + NODE_WIDTH)) + 24);
-    const bottom = Math.min(CANVAS_HEIGHT - 8, Math.max(...members.map((position) => position.y + NODE_HEIGHT)) + 28);
+    const right = Math.max(...members.map((position) => position.x + NODE_WIDTH)) + 24;
+    const bottom = Math.max(...members.map((position) => position.y + NODE_HEIGHT)) + 28;
     return { name, index, left, top, width: right - left, height: bottom - top };
   });
 }
@@ -278,6 +324,7 @@ export function ArchitectureCanvas({
   compact = false,
   onSelect,
   onMove,
+  onLayout,
   describedById,
 }: ArchitectureCanvasProps) {
   const [drag, setDrag] = useState<{ id: string; startX: number; startY: number; origin: CanvasPosition } | null>(null);
@@ -372,19 +419,163 @@ export function ArchitectureCanvas({
     ? new Set([highlightedThreat.interaction.sourceId, highlightedThreat.interaction.targetId].filter((value): value is string => Boolean(value)))
     : null;
 
-  const pointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!drag) return;
-    const bounds = event.currentTarget.getBoundingClientRect();
-    setDraftPosition(constrain({
-      x: drag.origin.x + (event.clientX - drag.startX) * (CANVAS_WIDTH / bounds.width),
-      y: drag.origin.y + (event.clientY - drag.startY) * (CANVAS_HEIGHT / bounds.height),
+  // ---- viewport ----------------------------------------------------------
+  //
+  // The diagram is drawn once, in world pixels, inside a single transformed
+  // layer. Before this it was positioned in percentages of the container
+  // (`left: ${x / 10}%`) over an SVG with preserveAspectRatio="none", so the
+  // whole diagram sheared with the container's aspect ratio: node boxes
+  // stretched while the text inside them did not, and flows met their nodes at
+  // an angle that changed with the window. One uniform scale cannot do that,
+  // and it is what makes zoom and pan possible at all.
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const [viewport, setViewport] = useState<Viewport>(IDENTITY);
+  const [frameSize, setFrameSize] = useState({ width: 0, height: 0 });
+  const [guides, setGuides] = useState<{ vertical: number[]; horizontal: number[] }>({ vertical: [], horizontal: [] });
+  // A background press is a pan *or* a deselect -- which one is only known
+  // once the pointer either moves or doesn't, so `moved` decides on release.
+  const [pan, setPan] = useState<{ startX: number; startY: number; origin: Viewport; moved: boolean } | null>(null);
+
+  const nodeRects = useMemo(
+    () => architecture.elements.map((element, index) => {
+      const position = positions.get(element.id) ?? defaultPosition(index, architecture.elements.length);
+      return { id: element.id, x: position.x, y: position.y, width: NODE_WIDTH, height: NODE_HEIGHT };
+    }),
+    [architecture.elements, positions],
+  );
+
+  // The world grows to hold its content plus slack to drag into, so the
+  // diagram is never boxed in by a constant.
+  const world = useMemo(() => {
+    const bounds = contentBounds(nodeRects);
+    const right = bounds ? bounds.x + bounds.width : CANVAS_WIDTH;
+    const bottom = bounds ? bounds.y + bounds.height : CANVAS_HEIGHT;
+    return {
+      width: Math.min(WORLD_MAX, Math.max(CANVAS_WIDTH, right + WORLD_MARGIN)),
+      height: Math.min(WORLD_MAX, Math.max(CANVAS_HEIGHT, bottom + WORLD_MARGIN)),
+    };
+  }, [nodeRects]);
+
+  useLayoutEffect(() => {
+    const frame = frameRef.current;
+    if (!frame || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      setFrameSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+    });
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, []);
+
+  const fitToContent = useCallback(() => {
+    const bounds = contentBounds(nodeRects);
+    if (!bounds || !frameSize.width) return;
+    setViewport(fitViewport(bounds, frameSize.width, frameSize.height));
+  }, [nodeRects, frameSize]);
+
+  // Fit once, when the canvas first has both a measured size and something to
+  // show. Deliberately not on every change: re-fitting after each edit would
+  // yank the viewport out from under someone who has zoomed in to work on one
+  // corner of the diagram.
+  const hasFitted = useRef(false);
+  useEffect(() => {
+    if (hasFitted.current || !frameSize.width || nodeRects.length === 0) return;
+    hasFitted.current = true;
+    fitToContent();
+  }, [frameSize, nodeRects, fitToContent]);
+
+  // Wheel is attached by hand rather than via onWheel because React registers
+  // its wheel listener as passive, where preventDefault() is a no-op that logs
+  // a console error -- the page would scroll away underneath the diagram while
+  // the canvas appeared to ignore the gesture.
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = frame.getBoundingClientRect();
+      const pivot = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      // ctrl+wheel is also what a trackpad pinch reports, so this one branch
+      // covers both "zoom" gestures; a plain wheel pans, as in every other
+      // canvas tool.
+      setViewport((current) => (event.ctrlKey || event.metaKey
+        ? zoomAround(current, Math.exp(-event.deltaY * 0.0022), pivot)
+        : panBy(current, -event.deltaX, -event.deltaY)));
+    };
+    frame.addEventListener("wheel", onWheel, { passive: false });
+    return () => frame.removeEventListener("wheel", onWheel);
+  }, []);
+
+  const zoomByButton = (factor: number) => {
+    setViewport((current) => zoomAround(current, factor, {
+      x: frameSize.width / 2,
+      y: frameSize.height / 2,
     }));
   };
 
-  const finishDrag = () => {
+  const runAutoLayout = () => {
+    if (!onLayout) return;
+    const next = layeredLayout(
+      architecture.elements.map((element) => ({ id: element.id, kind: element.kind })),
+      architecture.flows,
+      { nodeWidth: NODE_WIDTH, nodeHeight: NODE_HEIGHT, originX: 60, originY: 60 },
+    );
+    const constrained = new Map<string, CanvasPosition>();
+    for (const [id, point] of next) constrained.set(id, constrain(point));
+    onLayout(constrained);
+  };
+
+  const isBackground = (target: EventTarget | null) =>
+    target instanceof HTMLElement && target.dataset.canvasBg === "true";
+
+  const pointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (pan) {
+      const dx = event.clientX - pan.startX;
+      const dy = event.clientY - pan.startY;
+      if (!pan.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+      if (!pan.moved) setPan({ ...pan, moved: true });
+      setViewport(panBy(pan.origin, dx, dy));
+      return;
+    }
+    if (!drag) return;
+    // Screen delta -> world delta is a single divide by the scale, where the
+    // old percentage mapping needed the container's measured size and got the
+    // two axes independently wrong whenever it was not exactly 2:1.
+    const free = constrain({
+      x: drag.origin.x + (event.clientX - drag.startX) / viewport.k,
+      y: drag.origin.y + (event.clientY - drag.startY) / viewport.k,
+    });
+    // Alt suspends snapping for the one drag that needs to sit off-grid.
+    if (event.altKey) {
+      setGuides({ vertical: [], horizontal: [] });
+      setDraftPosition(free);
+      return;
+    }
+    const others = nodeRects.filter((rect) => rect.id !== drag.id);
+    // Tolerance is specified in screen pixels and converted, so the pull feels
+    // identical at every zoom instead of growing as you zoom in.
+    const aligned = alignmentGuides(
+      { x: free.x, y: free.y, width: NODE_WIDTH, height: NODE_HEIGHT },
+      others,
+      6 / viewport.k,
+    );
+    setGuides({ vertical: aligned.vertical, horizontal: aligned.horizontal });
+    setDraftPosition(constrain({
+      // An axis with no alignment guide falls back to the 8px grid -- the same
+      // step Alt+Arrow nudges by, so dragging and nudging land on one lattice.
+      x: aligned.vertical.length ? aligned.position.x : snapTo(free.x, GRID),
+      y: aligned.horizontal.length ? aligned.position.y : snapTo(free.y, GRID),
+    }));
+  };
+
+  const finishDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     if (drag && draftPosition && onMove) onMove(drag.id, draftPosition);
+    // A background press that never moved is a click on empty space, which
+    // clears the selection. One that moved was a pan, and must not.
+    if (pan && !pan.moved && isBackground(event.target)) onSelect(null);
     setDrag(null);
     setDraftPosition(null);
+    setPan(null);
+    setGuides({ vertical: [], horizontal: [] });
   };
 
   return (
@@ -407,27 +598,44 @@ export function ArchitectureCanvas({
       role="group"
       aria-label="Data-flow diagram"
       aria-describedby={describedById}
+      ref={frameRef}
+      onPointerDown={(event) => {
+        if (!isBackground(event.target)) return;
+        setPan({ startX: event.clientX, startY: event.clientY, origin: viewport, moved: false });
+      }}
       onPointerMove={pointerMove}
       onPointerUp={finishDrag}
       onPointerCancel={finishDrag}
-      onClick={(event) => { if (event.target === event.currentTarget) onSelect(null); }}
     >
       <SelectionAnnouncer architecture={architecture} selected={selected} />
       <span className="sr-only" aria-live="polite" aria-atomic="true">{nudgeText}</span>
-      <div className="architecture-canvas-grid" aria-hidden />
+
+      <div
+        className="architecture-world"
+        data-canvas-bg="true"
+        style={{
+          width: world.width,
+          height: world.height,
+          transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.k})`,
+        }}
+      >
+      <div className="architecture-canvas-grid" data-canvas-bg="true" aria-hidden />
 
       {boundaries.map((boundary) => (
         <div
           key={boundary.name}
           className={`architecture-boundary architecture-boundary-${boundary.index % 4}`}
-          style={{ left: `${boundary.left / 10}%`, top: `${boundary.top / 5}%`, width: `${boundary.width / 10}%`, height: `${boundary.height / 5}%` }}
+          style={{ left: boundary.left, top: boundary.top, width: boundary.width, height: boundary.height }}
           aria-hidden
         >
           <span>{boundary.name}</span>
         </div>
       ))}
 
-      <svg className="architecture-flow-layer" viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`} preserveAspectRatio="none" aria-hidden>
+      {guides.vertical.map((x) => <div key={`gv${x}`} className="architecture-guide architecture-guide-v" style={{ left: x }} aria-hidden />)}
+      {guides.horizontal.map((y) => <div key={`gh${y}`} className="architecture-guide architecture-guide-h" style={{ top: y }} aria-hidden />)}
+
+      <svg className="architecture-flow-layer" width={world.width} height={world.height} viewBox={`0 0 ${world.width} ${world.height}`} aria-hidden>
         <defs>
           <marker id="tara-flow-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth">
             <path d="M 0 0 L 8 4 L 0 8 z" fill="currentColor" />
@@ -474,7 +682,7 @@ export function ArchitectureCanvas({
             ref={(el) => { if (orderPos >= 0) itemRefs.current[orderPos] = el; }}
             type="button"
             className={`architecture-flow-label${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}`}
-            style={{ left: `${midpoint.x / 10}%`, top: `${midpoint.y / 5}%` }}
+            style={{ left: midpoint.x, top: midpoint.y }}
             onClick={(event) => { event.stopPropagation(); onSelect({ kind: "flow", id: flow.id }); }}
             onFocus={() => setRovingKey(`flow:${flow.id}`)}
             onKeyDown={(event) => onCanvasKeyDown(event, orderPos)}
@@ -514,7 +722,7 @@ export function ArchitectureCanvas({
             type="button"
             data-testid={`architecture-node-${element.id}`}
             className={`architecture-node architecture-node-${element.kind}${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${element.security?.outOfScope ? " is-out-of-scope" : ""}`}
-            style={{ left: `${position.x / 10}%`, top: `${position.y / 5}%`, width: `${NODE_WIDTH / 10}%`, height: `${NODE_HEIGHT / 5}%` }}
+            style={{ left: position.x, top: position.y, width: NODE_WIDTH, height: NODE_HEIGHT }}
             onClick={(event) => { event.stopPropagation(); onSelect({ kind: "element", id: element.id }); }}
             onPointerDown={(event) => {
               if (!interactive || !onMove) return;
@@ -538,6 +746,8 @@ export function ArchitectureCanvas({
         );
       })}
 
+      </div>
+
       {architecture.elements.length === 0 ? (
         <div className="architecture-canvas-empty">
           <IconFlow size={26} />
@@ -545,6 +755,30 @@ export function ArchitectureCanvas({
           <span>Add ECUs, stores and external systems, then connect their data flows.</span>
         </div>
       ) : null}
+
+      {/* Outside the transformed layer: the controls stay a constant size and
+          in a constant corner however far the diagram is zoomed or panned. */}
+      <div className="architecture-viewport-controls">
+        <button type="button" title="Zoom out" aria-label="Zoom out" onClick={() => zoomByButton(1 / 1.25)} disabled={viewport.k <= MIN_SCALE}>
+          <IconZoomOut size={14} />
+        </button>
+        {/* The readout doubles as the reset: every canvas tool puts "back to
+            100%" behind the number, and it saves a fifth button. */}
+        <button type="button" className="architecture-zoom-level" title="Reset to 100%" aria-label={`Zoom ${Math.round(viewport.k * 100)} percent. Reset to 100 percent`} onClick={() => zoomByButton(1 / viewport.k)}>
+          {Math.round(viewport.k * 100)}%
+        </button>
+        <button type="button" title="Zoom in" aria-label="Zoom in" onClick={() => zoomByButton(1.25)} disabled={viewport.k >= MAX_SCALE}>
+          <IconZoomIn size={14} />
+        </button>
+        <button type="button" title="Fit diagram" aria-label="Fit diagram to view" onClick={fitToContent} disabled={architecture.elements.length === 0}>
+          <IconFit size={14} />
+        </button>
+        {interactive && onLayout ? (
+          <button type="button" title="Arrange automatically" aria-label="Arrange the diagram automatically" onClick={runAutoLayout} disabled={architecture.elements.length === 0}>
+            <IconLayout size={14} />
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }

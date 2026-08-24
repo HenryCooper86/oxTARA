@@ -397,6 +397,16 @@ export function Architecture() {
     if (element) element.position = position;
   }, "Move architecture element");
 
+  // One mutation for the whole arrangement, not one per node: auto-layout that
+  // recorded an undo entry per element would take one ⌘Z press per node in the
+  // diagram to take back, which on a 40-ECU architecture is not an undo at all.
+  const applyLayout = (positions: Map<string, CanvasPosition>) => mutateArchitecture((current) => {
+    for (const element of current.elements) {
+      const next = positions.get(element.id);
+      if (next) element.position = next;
+    }
+  }, "Arrange architecture");
+
   const chooseThreat = (threat: GeneratedThreat) => {
     setSelectedThreatId(threat.id);
     setSelection(threat.interaction.flowId ? { kind: "flow", id: threat.interaction.flowId } : { kind: "element", id: threat.interaction.sourceId });
@@ -480,7 +490,7 @@ export function Architecture() {
             <div className="architecture-panel-head architecture-canvas-panel-head">
               <div><b>Data-flow diagram</b><span id="architecture-canvas-hint">Tab in, then Arrow keys move between elements and flows, Enter selects, and Alt+Arrow repositions the focused element (hold Shift for a larger step).</span></div>
             </div>
-            <ArchitectureCanvas architecture={architecture} selected={selection} interactive onSelect={setSelection} onMove={moveElement} describedById="architecture-canvas-hint" />
+            <ArchitectureCanvas architecture={architecture} selected={selection} interactive onSelect={setSelection} onMove={moveElement} onLayout={applyLayout} describedById="architecture-canvas-hint" />
             <ModelMessages messages={messages} onSelect={setSelection} />
           </section>
           <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} />

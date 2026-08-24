@@ -78,6 +78,24 @@ export const IconFile = (p: IconProps) => (
 export const IconSearch = (p: IconProps) => (
   <Icon {...p}><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /></Icon>
 );
+
+/* Canvas viewport controls. The two magnifiers deliberately reuse IconSearch's
+   circle and handle geometry so the zoom pair reads as a family with the search
+   icon rather than as a second, subtly different magnifier. */
+export const IconZoomIn = (p: IconProps) => (
+  <Icon {...p}><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /><path d="M11 8v6M8 11h6" /></Icon>
+);
+export const IconZoomOut = (p: IconProps) => (
+  <Icon {...p}><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /><path d="M8 11h6" /></Icon>
+);
+/* Fit-to-content: four corner brackets, the standard "frame the contents" mark. */
+export const IconFit = (p: IconProps) => (
+  <Icon {...p}><path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4" /></Icon>
+);
+/* Auto-layout: three columns of differing height, echoing the layered layout it runs. */
+export const IconLayout = (p: IconProps) => (
+  <Icon {...p}><rect x="3" y="7" width="5" height="10" rx="1.5" /><rect x="10" y="4" width="5" height="16" rx="1.5" /><rect x="17" y="9" width="4" height="6" rx="1.5" /></Icon>
+);
 export const IconBrain = (p: IconProps) => (
   <Icon {...p}><path d="M12 5a3 3 0 0 0-5.9-.6A3 3 0 0 0 3.5 8a3 3 0 0 0 .3 5.9A3 3 0 0 0 7 18.5 3 3 0 0 0 12 16" /><path d="M12 5a3 3 0 0 1 5.9-.6A3 3 0 0 1 20.5 8a3 3 0 0 1-.3 5.9A3 3 0 0 1 17 18.5 3 3 0 0 1 12 16" /><path d="M12 8v8" /></Icon>
 );
