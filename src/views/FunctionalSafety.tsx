@@ -49,6 +49,14 @@ function decisionLabel(event: HazardousEvent): string {
   return classificationComplete(event.classification) && eventDefinitionComplete(event) ? "Ready for review" : "Draft";
 }
 
+/** The DOM id a hazardous-event row renders with -- shared between the row's
+ *  own JSX and the reveal effect that scrolls it into view, so the two are one
+ *  string rather than two template literals that could drift apart. Same
+ *  reason, and the same shape, as TARAView.tsx's `treeRowDomId`. */
+export function safetyEventRowDomId(id: string): string {
+  return `safety-event-${id}`;
+}
+
 export function FunctionalSafety() {
   const app = useApp();
   const project = app.current;
@@ -120,6 +128,25 @@ export function FunctionalSafety() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [app.pendingSelection]);
+
+  // Bring the selected event's row into view. Without this a search hit for a
+  // hazardous event highlights a row that can sit entirely below the fold of
+  // its own scroll container -- measured at ~293px down in a 14-record list --
+  // so the mechanism worked and the user saw an unchanged list. Deferred one
+  // frame so the row exists at its final position; guarded on `document` and
+  // `requestAnimationFrame` because the test run has neither (vitest's "node"
+  // environment), which is also why this effect's imperative half stays
+  // unverified by the suite. The id comes from the same `safetyEventRowDomId`
+  // the rows render with rather than a second literal.
+  useEffect(() => {
+    if (!selectedEventId) return;
+    if (typeof document === "undefined" || typeof requestAnimationFrame === "undefined") return;
+    const targetId = safetyEventRowDomId(selectedEventId);
+    const raf = requestAnimationFrame(() => {
+      document.getElementById(targetId)?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [selectedEventId]);
 
   if (!project || !state || !readiness || !summary) {
     return <EmptyState icon={<IconShield size={24} />} title="No project open" hint="Open a project before starting a functional-safety analysis." />;
@@ -348,7 +375,7 @@ export function FunctionalSafety() {
               {events.map((event, index) => {
                 const item = project.items.find((candidate) => candidate.id === event.itemId);
                 return (
-                  <button key={event.id} className={selectedEventId === event.id ? "active" : ""} onClick={() => setSelectedEventId(event.id)}>
+                  <button key={event.id} id={safetyEventRowDomId(event.id)} className={selectedEventId === event.id ? "active" : ""} onClick={() => setSelectedEventId(event.id)}>
                     <span className="safety-event-index">HE-{String(index + 1).padStart(2, "0")}</span>
                     <span className="safety-event-copy"><b>{event.title}</b><small>{item?.name ?? "Unknown item"}</small></span>
                     <AsilPill asil={effectiveAsil(event)} />
