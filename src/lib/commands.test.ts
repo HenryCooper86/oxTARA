@@ -47,7 +47,7 @@ function stubApp(overrides: Partial<AppContext> = {}): AppContext {
     openProject: async () => {},
     closeProject: () => { app.current = null; },
     createProject: async () => makeProject(),
-    deleteProject: async () => {},
+    deleteProject: async () => true,
     updateProject: () => {},
     mutateProject: (mutate) => {
       if (!app.current) return;

@@ -35,6 +35,30 @@ export type OverlayId = "palette" | "search" | "shortcuts";
 
 export interface Toast { id: number; kind: ToastKind; msg: string }
 
+interface StoredLoadResult<T> {
+  data: T;
+  recovered: boolean;
+  warning?: string;
+}
+
+interface StoredProjectList {
+  projects: Project[];
+  warnings: string[];
+}
+
+/** Convert the different shapes Tauri rejections can take into one useful,
+ * bounded message for the save indicator, toast live region, and tests. */
+export function persistenceErrorMessage(action: string, error: unknown): string {
+  let detail = "Unknown storage error";
+  if (error instanceof Error && error.message.trim()) detail = error.message.trim();
+  else if (typeof error === "string" && error.trim()) detail = error.trim();
+  else if (error && typeof error === "object") {
+    try { detail = JSON.stringify(error); } catch { /* keep the safe fallback */ }
+  }
+  if (detail.length > 320) detail = `${detail.slice(0, 317)}…`;
+  return `${action}: ${detail}`;
+}
+
 export const isTauri = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -63,8 +87,8 @@ interface AppCtx {
   current: Project | null;
   openProject: (id: string) => Promise<void>;
   closeProject: () => void;
-  createProject: (data: { name: string; vehicleType: string; description: string }) => Promise<Project>;
-  deleteProject: (id: string) => Promise<void>;
+  createProject: (data: { name: string; vehicleType: string; description: string }) => Promise<Project | null>;
+  deleteProject: (id: string) => Promise<boolean>;
   updateProject: (fn: (p: Project) => Project, label?: string) => void;
   // `label` is optional (defaults to updateProject's own "Edit") for every
   // pre-Task-7 call site, which still passes none -- see commands.ts's
@@ -393,7 +417,7 @@ export function mutateProjectVia(
  * silently drop the edit rather than write it.
  */
 export async function runScheduledSave(
-  persistProject: (p: Project) => Promise<void>,
+  persistProject: (p: Project) => Promise<unknown>,
   setSaveState: (s: SaveState) => void,
   next: Project,
   isDeleted: (id: string) => boolean,
@@ -720,13 +744,18 @@ export function assuranceTabForPendingSelection(hit: SearchHit | null): "goals" 
  * then showed zero projects, with no toast and no error, while every file on disk was
  * intact. The Rust command this replaced degraded one row at a time; so does this.
  */
-export function deriveProjectMetas(all: Project[], method: FeasibilityMethod): ProjectMeta[] {
+export function deriveProjectMetas(
+  all: Project[],
+  method: FeasibilityMethod,
+  onFailure?: (project: Project, error: unknown) => void,
+): ProjectMeta[] {
   return all
     .flatMap((p) => {
       try {
         return [projectMeta(p, method)];
       } catch (e) {
         console.error("skipping a project whose meta could not be derived", e);
+        onFailure?.(p, e);
         return [];
       }
     })
@@ -942,6 +971,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4200);
   }, []);
 
+  const seenStorageWarnings = useRef<Set<string>>(new Set());
+  const notifyStorageWarning = useCallback((warning: string | undefined, recovered = false) => {
+    if (!warning || seenStorageWarnings.current.has(warning)) return;
+    seenStorageWarnings.current.add(warning);
+    toast(warning, recovered ? "info" : "error");
+  }, [toast]);
+
   const refreshSeq = useRef(0);
   const refreshProjects = useCallback(async () => {
     // Only the newest refresh may publish. Every call captures the method at call time
@@ -964,28 +1000,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // (recomputing only the open one, which Dashboard.tsx does, hides it for
         // exactly one row). Recomputing in Rust would mean a second implementation of
         // the risk math; this keeps one, and matches the browser fallback below.
-        publish(deriveProjectMetas(await invoke<Project[]>("list_project_data"), method));
+        const stored = await invoke<StoredProjectList>("list_project_data");
+        publish(deriveProjectMetas(stored.projects, method, (project, error) => {
+          const identity = project.name || project.id || "Unknown project";
+          notifyStorageWarning(persistenceErrorMessage(`${identity} could not be loaded`, error));
+        }));
+        stored.warnings.forEach((warning) => notifyStorageWarning(warning, warning.startsWith("Recovered ")));
         return;
-      } catch { /* fall through to web */ }
+      } catch (error) {
+        notifyStorageWarning(persistenceErrorMessage("Projects could not be loaded", error));
+        return;
+      }
     }
     publish(webStore().list(method));
-  }, []);
+  }, [notifyStorageWarning]);
 
   useEffect(() => {
     if (isTauri()) {
-      invoke<unknown>("load_settings")
-        .then((s) => {
-          const normalized = normalizeAiSettings(s);
+      invoke<StoredLoadResult<unknown>>("load_settings")
+        .then((stored) => {
+          const normalized = normalizeAiSettings(stored.data);
           setSettings(normalized);
           // The initial `settings` state is a placeholder default until this resolves
           // (see the useState initializer above) — persistedRef must track the real
           // loaded baseline once it arrives, or the first setTheme/setDensity call
           // would persist DEFAULT_AI_SETTINGS instead of what's actually on disk.
           persistedRef.current = normalized;
+          notifyStorageWarning(stored.warning, stored.recovered);
         })
-        .catch(() => { /* keep defaults */ });
+        .catch((error) => {
+          notifyStorageWarning(persistenceErrorMessage("Settings could not be loaded", error));
+        });
     }
-  }, []);
+  }, [notifyStorageWarning]);
 
   // Re-derive the project list on mount and whenever the aggregation method changes.
   //
@@ -1004,24 +1051,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // mixed-method sum the persisted-meta fix removed, re-entered through the toggle
   // instead of through an upgrade.
   //
-  // refreshProjects is useCallback(_, []), so this dependency cannot change its identity
-  // and cannot ripple into scheduleSave -- the autosave path that has already cost this
-  // file a Critical.
+  // refreshProjects only changes if its storage-warning notifier changes; that notifier
+  // is stable, so this dependency cannot ripple into the autosave path.
   useEffect(() => {
     void refreshProjects();
   }, [feasibilityMethod, refreshProjects]);
 
-  const persistSettings = useCallback(async (next: AiSettings) => {
+  const persistSettings = useCallback(async (next: AiSettings): Promise<boolean> => {
+    if (isTauri()) {
+      try {
+        await invoke("save_settings", { settings: next });
+      } catch {
+        return false;
+      }
+    }
     persistedRef.current = next;
     lsSave(LS_SETTINGS, next);
-    if (isTauri()) {
-      try { await invoke("save_settings", { settings: next }); } catch { /* ignore */ }
-    }
+    return true;
   }, []);
 
   const saveSettingsNow = useCallback(async () => {
-    await persistSettings(settingsRef.current);
-  }, [persistSettings]);
+    const saved = await persistSettings(settingsRef.current);
+    toast(saved ? "Settings saved" : "Settings could not be saved to the app data directory", saved ? "success" : "error");
+  }, [persistSettings, toast]);
 
   const updateSettings = useCallback((s: Partial<AiSettings>) => {
     setSettings((prev) => ({ ...prev, ...s }));
@@ -1042,14 +1094,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setTheme = useCallback((next: ThemePreference) => {
     const { memory, disk } = mergeAppearance(persistedRef.current, settingsRef.current, "theme", next);
     setSettings(memory);
-    void persistSettings(disk);
-  }, [persistSettings]);
+    void persistSettings(disk).then((saved) => {
+      if (!saved) toast("Theme preference could not be saved", "error");
+    });
+  }, [persistSettings, toast]);
 
   const setDensity = useCallback((next: DensityPreference) => {
     const { memory, disk } = mergeAppearance(persistedRef.current, settingsRef.current, "density", next);
     setSettings(memory);
-    void persistSettings(disk);
-  }, [persistSettings]);
+    void persistSettings(disk).then((saved) => {
+      if (!saved) toast("Density preference could not be saved", "error");
+    });
+  }, [persistSettings, toast]);
 
   useEffect(() => {
     if (theme !== "system" || typeof window === "undefined") return;
@@ -1065,21 +1121,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     lsSave(LS_METHOD, m);
   }, []);
 
+  const lastProjectSaveError = useRef<string | null>(null);
   const persistProject = useCallback(async (p: Project) => {
     if (isTauri()) {
       try {
         await invoke("save_project", { id: p.id, meta: projectMeta(p, feasibilityMethodRef.current), data: p });
+        lastProjectSaveError.current = null;
         setSaveState("saved");
-        return;
+        return true;
       } catch (e) {
         setSaveState("error");
         console.error("save failed", e);
-        return;
+        const message = persistenceErrorMessage("Project could not be saved", e);
+        if (lastProjectSaveError.current !== message) {
+          lastProjectSaveError.current = message;
+          toast(message, "error");
+        }
+        return false;
       }
     }
     webStore().save(p);
+    lastProjectSaveError.current = null;
     setSaveState("saved");
-  }, []);
+    return true;
+  }, [toast]);
 
   const saveNow = useCallback(async () => {
     if (saveTimer.current) { window.clearTimeout(saveTimer.current); saveTimer.current = null; }
@@ -1116,15 +1181,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const openProject = useCallback(async (id: string) => {
     let p: Project | null = null;
     if (isTauri()) {
-      try { p = await invoke<Project>("load_project", { id }); } catch { /* fall through */ }
+      try {
+        const stored = await invoke<StoredLoadResult<Project>>("load_project", { id });
+        p = stored.data;
+        notifyStorageWarning(stored.warning, stored.recovered);
+      } catch (error) {
+        notifyStorageWarning(persistenceErrorMessage("Project could not be opened", error));
+        return;
+      }
     }
-    if (!p) p = webStore().load(id);
+    if (!isTauri()) p = webStore().load(id);
     if (p) {
       clearHistory();
       applyCurrent(p);
       setView("tara");
     }
-  }, [clearHistory, applyCurrent]);
+  }, [clearHistory, applyCurrent, notifyStorageWarning]);
 
   const closeProject = useCallback(() => {
     if (saveTimer.current) { window.clearTimeout(saveTimer.current); saveTimer.current = null; }
@@ -1138,7 +1210,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const createProject = useCallback(
     async (data: { name: string; vehicleType: string; description: string }) => {
       const p = newProject({ name: data.name, vehicleType: data.vehicleType, description: data.description });
-      await persistProject(p);
+      if (!await persistProject(p)) return null;
       await refreshProjects();
       clearHistory();
       applyCurrent(p);
@@ -1184,7 +1256,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // the invoke below yields before anything else here runs.
       deletedIds.current.add(id);
       if (isTauri()) {
-        try { await invoke("delete_project", { id }); } catch { /* ignore */ }
+        try {
+          await invoke("delete_project", { id });
+        } catch (error) {
+          deletedIds.current.delete(id);
+          toast(persistenceErrorMessage("Project could not be deleted", error), "error");
+          return false;
+        }
       }
       webStore().remove(id);
       // currentRef.current, not `current`: deleteProject is async (the
@@ -1205,8 +1283,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         applyCurrent(null);
       }
       await refreshProjects();
+      return true;
     },
-    [refreshProjects, clearHistory, applyCurrent],
+    [refreshProjects, clearHistory, applyCurrent, toast],
   );
 
   const ctx: AppCtx = {

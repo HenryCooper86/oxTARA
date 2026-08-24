@@ -58,7 +58,8 @@ export function Dashboard() {
 
   const create = async () => {
     if (!name.trim()) return;
-    await app.createProject({ name: name.trim(), vehicleType: vehicleType.trim(), description: description.trim() });
+    const created = await app.createProject({ name: name.trim(), vehicleType: vehicleType.trim(), description: description.trim() });
+    if (!created) return;
     setShowNew(false);
     setName(""); setVehicleType(""); setDescription("");
     app.toast("Project created — define the first item to begin", "success");
@@ -67,11 +68,12 @@ export function Dashboard() {
   const createSample = async () => {
     setCreatingSample(true);
     try {
-      await app.createProject({
+      const created = await app.createProject({
         name: "Zonal Gateway Reference TARA",
         vehicleType: "Connected passenger vehicle",
         description: "Reference analysis for a zonal E/E architecture, its central gateway and safety-relevant vehicle networks.",
       });
+      if (!created) return;
       app.mutateProject((project) => {
         project.items.push(newItem({
           name: "Zonal E/E platform",
@@ -105,8 +107,7 @@ export function Dashboard() {
 
   const remove = async (id: string, projectName: string) => {
     if (window.confirm(`Delete project "${projectName}"? This cannot be undone.`)) {
-      await app.deleteProject(id);
-      app.toast("Project deleted", "info");
+      if (await app.deleteProject(id)) app.toast("Project deleted", "info");
     }
   };
 

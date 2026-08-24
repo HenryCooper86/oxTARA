@@ -246,7 +246,7 @@ export function Settings() {
 
       <div className="settings-savebar">
         <div><b>Local-first configuration</b><span>Provider profiles and keys are stored in Tara's local app settings.</span></div>
-        <Button variant="primary" onClick={() => void app.saveSettingsNow().then(() => app.toast("Settings saved", "success"))}>
+        <Button variant="primary" onClick={() => void app.saveSettingsNow()}>
           Save settings
         </Button>
       </div>

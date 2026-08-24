@@ -6,6 +6,7 @@ import {
   createProjectMutators,
   mergeAppearance,
   mutateProjectVia,
+  persistenceErrorMessage,
   resolveAssetRecordSelection,
   resolveTaraSelectionOnEffect,
   restoreFocusVia,
@@ -27,6 +28,25 @@ import type { SearchHit } from "./search";
 // plain string (typed via vite/client, referenced from src/vite-env.d.ts;
 // no node:fs needed, which this project has no @types/node to typecheck).
 import storeSource from "./store.tsx?raw";
+
+describe("persistenceErrorMessage", () => {
+  it("normalizes Error, string, and object-shaped Tauri failures", () => {
+    expect(persistenceErrorMessage("Save failed", new Error("disk is full")))
+      .toBe("Save failed: disk is full");
+    expect(persistenceErrorMessage("Open failed", "permission denied"))
+      .toBe("Open failed: permission denied");
+    expect(persistenceErrorMessage("Delete failed", { code: "EACCES" }))
+      .toBe('Delete failed: {"code":"EACCES"}');
+  });
+
+  it("uses a safe fallback and bounds untrusted storage details", () => {
+    expect(persistenceErrorMessage("Save failed", null))
+      .toBe("Save failed: Unknown storage error");
+    const message = persistenceErrorMessage("Save failed", "x".repeat(500));
+    expect(message).toHaveLength("Save failed: ".length + 318);
+    expect(message.endsWith("…")).toBe(true);
+  });
+});
 
 // setTheme/setDensity must not flush staged (unsaved) settings edits to disk.
 // The topbar's compact AppearanceControls is visible on every view, including
@@ -1301,8 +1321,14 @@ describe("store.tsx source — the default feasibility method", () => {
     // cover: swapping it back to the removed `list_projects` compiles and leaves every
     // behavioural test green, while restoring exactly the stale-meta bug -- meta written
     // under one feasibility method, read under another.
-    expect(storeSource).toMatch(/invoke<Project\[\]>\("list_project_data"\)/);
+    expect(storeSource).toMatch(/invoke<StoredProjectList>\("list_project_data"\)/);
     expect(storeSource).not.toMatch(/"list_projects"/);
+  });
+
+  it("uses recovery-aware envelopes for settings and individual projects", () => {
+    expect(storeSource).toMatch(/invoke<StoredLoadResult<unknown>>\("load_settings"\)/);
+    expect(storeSource).toMatch(/invoke<StoredLoadResult<Project>>\("load_project"/);
+    expect(storeSource).toMatch(/notifyStorageWarning\(stored\.warning, stored\.recovered\)/);
   });
 
   it("defaults to average, and only ever writes LS_METHOD on an explicit choice", () => {
@@ -1369,10 +1395,16 @@ describe("deriveProjectMetas", () => {
     // intact. `items: null` is the cheapest way to make projectMeta throw.
     const broken = { ...project("bad", "2026-06-01T00:00:00.000Z"), items: null } as unknown as Project;
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onFailure = vi.fn();
     try {
-      const metas = deriveProjectMetas([broken, project("ok", "2026-01-01T00:00:00.000Z")], "average");
+      const metas = deriveProjectMetas(
+        [broken, project("ok", "2026-01-01T00:00:00.000Z")],
+        "average",
+        onFailure,
+      );
       expect(metas.map((m) => m.id)).toEqual(["ok"]);
       expect(spy).toHaveBeenCalled();
+      expect(onFailure).toHaveBeenCalledWith(broken, expect.anything());
     } finally {
       spy.mockRestore();
     }

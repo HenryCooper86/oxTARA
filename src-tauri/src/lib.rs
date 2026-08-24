@@ -4,10 +4,16 @@
 // streaming (OpenAI-compatible, Anthropic, Gemini, and Ollama), settings, file export.
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter, Manager};
+use tempfile::NamedTempFile;
 
 const DEFAULT_SYSTEM_PROMPT: &str = "You are TARA Agent, an expert automotive cybersecurity analyst specialising in ISO/SAE 21434 Threat Analysis and Risk Assessment. Answer precisely, using automotive domain terminology (ECU, CAN, Ethernet, OTA, HSM, secure boot, etc.). When asked for structured data, reply with valid JSON only.";
+const STORAGE_SCHEMA_VERSION: u64 = 1;
+static STORAGE_WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 // ---------------- Settings ----------------
 
@@ -58,6 +64,20 @@ struct StatusEvent {
     message: Option<String>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredLoadResult {
+    data: serde_json::Value,
+    recovered: bool,
+    warning: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredProjectList {
+    projects: Vec<serde_json::Value>,
+    warnings: Vec<String>,
+}
 
 // ---------------- helpers ----------------
 
@@ -77,6 +97,7 @@ fn projects_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn project_file(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
+    validate_project_id(id)?;
     let mut name = id.to_string();
     if !name.ends_with(".tara.json") {
         name.push_str(".tara.json");
@@ -86,6 +107,251 @@ fn project_file(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
 
 fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app_dir(app)?.join("settings.json"))
+}
+
+fn validate_project_id(id: &str) -> Result<(), String> {
+    if id.is_empty() || id.len() > 128 {
+        return Err("project id must contain between 1 and 128 characters".into());
+    }
+    if !id
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+    {
+        return Err("project id contains unsupported characters".into());
+    }
+    Ok(())
+}
+
+fn backup_file(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".bak");
+    PathBuf::from(name)
+}
+
+fn storage_write_guard() -> Result<MutexGuard<'static, ()>, String> {
+    STORAGE_WRITE_LOCK
+        .lock()
+        .map_err(|_| "storage mutation lock is unavailable".to_string())
+}
+
+#[cfg(unix)]
+fn sync_parent(parent: &Path) -> Result<(), String> {
+    std::fs::File::open(parent)
+        .and_then(|dir| dir.sync_all())
+        .map_err(|e| format!("cannot sync storage directory: {e}"))
+}
+
+#[cfg(not(unix))]
+fn sync_parent(_parent: &Path) -> Result<(), String> {
+    Ok(())
+}
+
+/// Replace a file from a fully-written temporary file in the same directory.
+/// Keeping the temporary file beside the destination is what makes the final
+/// persist an atomic rename on supported filesystems; syncing both the file and
+/// its parent makes the rename durable across a sudden process or power loss.
+fn atomic_replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| "storage path has no parent directory".to_string())?;
+    std::fs::create_dir_all(parent).map_err(|e| format!("cannot create storage directory: {e}"))?;
+    let mut temp = NamedTempFile::new_in(parent)
+        .map_err(|e| format!("cannot create temporary storage file: {e}"))?;
+    temp.write_all(bytes)
+        .map_err(|e| format!("cannot write temporary storage file: {e}"))?;
+    temp.as_file()
+        .sync_all()
+        .map_err(|e| format!("cannot sync temporary storage file: {e}"))?;
+    temp.persist(path)
+        .map_err(|e| format!("cannot atomically replace storage file: {}", e.error))?;
+    sync_parent(parent)
+}
+
+fn validate_schema_version(document: &serde_json::Value) -> Result<(), String> {
+    let Some(version) = document.get("schemaVersion") else {
+        return Ok(()); // legacy documents predate explicit schema versions
+    };
+    let version = version
+        .as_u64()
+        .ok_or_else(|| "schemaVersion must be a positive integer".to_string())?;
+    if version != STORAGE_SCHEMA_VERSION {
+        return Err(format!(
+            "unsupported storage schema version {version}; this build supports version {STORAGE_SCHEMA_VERSION}"
+        ));
+    }
+    Ok(())
+}
+
+fn validate_project_data(
+    data: &serde_json::Value,
+    expected_id: Option<&str>,
+) -> Result<(), String> {
+    let object = data
+        .as_object()
+        .ok_or_else(|| "project data must be a JSON object".to_string())?;
+    let id = object
+        .get("id")
+        .and_then(serde_json::Value::as_str)
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| "project data is missing a valid id".to_string())?;
+    validate_project_id(id)?;
+    if let Some(expected) = expected_id {
+        if id != expected {
+            return Err(format!(
+                "project id {id:?} does not match storage filename id {expected:?}"
+            ));
+        }
+    }
+    if object
+        .get("name")
+        .and_then(serde_json::Value::as_str)
+        .is_none()
+    {
+        return Err("project data is missing a string name".into());
+    }
+    if object
+        .get("items")
+        .and_then(serde_json::Value::as_array)
+        .is_none()
+    {
+        return Err("project data is missing an items array".into());
+    }
+    Ok(())
+}
+
+fn project_data_from_document(
+    document: &serde_json::Value,
+    expected_id: Option<&str>,
+) -> Result<serde_json::Value, String> {
+    validate_schema_version(document)?;
+    let data = document.get("data").unwrap_or(document);
+    validate_project_data(data, expected_id)?;
+    Ok(data.clone())
+}
+
+fn settings_data_from_document(document: &serde_json::Value) -> Result<serde_json::Value, String> {
+    validate_schema_version(document)?;
+    let data = if document.get("schemaVersion").is_some() {
+        document
+            .get("data")
+            .ok_or_else(|| "versioned settings are missing their data field".to_string())?
+    } else {
+        document
+    };
+    if !data.is_object() {
+        return Err("settings data must be a JSON object".into());
+    }
+    Ok(data.clone())
+}
+
+fn read_validated<F>(path: &Path, validate: &F) -> Result<serde_json::Value, String>
+where
+    F: Fn(&serde_json::Value) -> Result<serde_json::Value, String>,
+{
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let document: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| format!("cannot parse {}: {e}", path.display()))?;
+    validate(&document).map_err(|e| format!("{} is invalid: {e}", path.display()))
+}
+
+fn read_with_recovery<F>(path: &Path, validate: &F) -> Result<StoredLoadResult, String>
+where
+    F: Fn(&serde_json::Value) -> Result<serde_json::Value, String>,
+{
+    match read_validated(path, validate) {
+        Ok(data) => Ok(StoredLoadResult {
+            data,
+            recovered: false,
+            warning: None,
+        }),
+        Err(_) => {
+            // A save may have completed between the first read and this lock.
+            // Re-read while holding the mutation lock before deciding recovery
+            // is still necessary, then keep the repair atomic with respect to
+            // saves and deletes.
+            let _write_guard = storage_write_guard()?;
+            let primary_error = match read_validated(path, validate) {
+                Ok(data) => {
+                    return Ok(StoredLoadResult {
+                        data,
+                        recovered: false,
+                        warning: None,
+                    })
+                }
+                Err(error) => error,
+            };
+            let backup = backup_file(path);
+            match read_validated(&backup, validate) {
+                Ok(data) => {
+                    let backup_bytes = std::fs::read(&backup)
+                        .map_err(|e| format!("cannot read recovery backup: {e}"))?;
+                    atomic_replace(path, &backup_bytes)?;
+                    Ok(StoredLoadResult {
+                        data,
+                        recovered: true,
+                        warning: Some(format!(
+                            "Recovered {} from its last valid backup. The primary copy failed validation: {primary_error}",
+                            path.file_name()
+                                .and_then(|name| name.to_str())
+                                .unwrap_or("stored data")
+                        )),
+                    })
+                }
+                Err(backup_error) => Err(format!(
+                    "stored data is unavailable. Primary error: {primary_error}. Backup error: {backup_error}"
+                )),
+            }
+        }
+    }
+}
+
+fn write_json_with_backup<F>(
+    path: &Path,
+    document: &serde_json::Value,
+    validate: &F,
+) -> Result<(), String>
+where
+    F: Fn(&serde_json::Value) -> Result<serde_json::Value, String>,
+{
+    validate(document)?;
+    let bytes = serde_json::to_vec_pretty(document)
+        .map_err(|e| format!("cannot serialize stored data: {e}"))?;
+    let _write_guard = storage_write_guard()?;
+
+    // Only a copy that still parses and validates is allowed to replace the
+    // last-known-good backup. If the primary is already damaged, preserve the
+    // existing backup and write the new document directly.
+    if let Ok(current_bytes) = std::fs::read(path) {
+        let current_valid = serde_json::from_slice::<serde_json::Value>(&current_bytes)
+            .ok()
+            .and_then(|value| validate(&value).ok())
+            .is_some();
+        if current_valid {
+            atomic_replace(&backup_file(path), &current_bytes)?;
+        }
+    }
+
+    atomic_replace(path, &bytes)
+}
+
+fn stored_project_paths(dir: &Path) -> Result<BTreeSet<PathBuf>, String> {
+    let mut paths = BTreeSet::new();
+    let entries =
+        std::fs::read_dir(dir).map_err(|e| format!("cannot read projects directory: {e}"))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("cannot inspect projects directory: {e}"))?;
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if name.ends_with(".tara.json") {
+            paths.insert(path);
+        } else if let Some(primary_name) = name.strip_suffix(".tara.json.bak") {
+            paths.insert(dir.join(format!("{primary_name}.tara.json")));
+        }
+    }
+    Ok(paths)
 }
 
 // ---------------- Commands: settings ----------------
@@ -111,28 +377,35 @@ fn default_settings_value() -> serde_json::Value {
 }
 
 #[tauri::command]
-fn load_settings(app: AppHandle) -> serde_json::Value {
-    match settings_file(&app).and_then(|p| {
-        std::fs::read_to_string(p)
-            .map_err(|e| e.to_string())
-            .and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
-    }) {
-        Ok(s) => s,
-        Err(_) => default_settings_value(),
+fn load_settings(app: AppHandle) -> Result<StoredLoadResult, String> {
+    let path = settings_file(&app)?;
+    if !path.exists() && !backup_file(&path).exists() {
+        return Ok(StoredLoadResult {
+            data: default_settings_value(),
+            recovered: false,
+            warning: None,
+        });
     }
+    read_with_recovery(&path, &settings_data_from_document)
 }
 
 #[tauri::command]
 fn save_settings(app: AppHandle, settings: serde_json::Value) -> Result<(), String> {
-    let p = settings_file(&app)?;
-    let json = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
-    std::fs::write(p, json).map_err(|e| e.to_string())
+    let path = settings_file(&app)?;
+    if !settings.is_object() {
+        return Err("settings data must be a JSON object".into());
+    }
+    let document = serde_json::json!({
+        "schemaVersion": STORAGE_SCHEMA_VERSION,
+        "data": settings,
+    });
+    write_json_with_backup(&path, &document, &settings_data_from_document)
 }
 
 // ---------------- Commands: projects ----------------
 
 #[tauri::command]
-fn list_project_data(app: AppHandle) -> Result<Vec<serde_json::Value>, String> {
+fn list_project_data(app: AppHandle) -> Result<StoredProjectList, String> {
     // Returns the stored `data` blob for every project, so the frontend can derive
     // the project metadata itself.
     //
@@ -148,30 +421,36 @@ fn list_project_data(app: AppHandle) -> Result<Vec<serde_json::Value>, String> {
     // keeps exactly one implementation and makes the desktop path behave the same as
     // the browser fallback, which already recomputes from stored project data.
     let dir = projects_dir(&app)?;
-    let mut out = Vec::new();
-    let entries = std::fs::read_dir(&dir).map_err(|e| e.to_string())?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+    let mut projects = Vec::new();
+    let mut warnings = Vec::new();
+    for path in stored_project_paths(&dir)? {
+        let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
             continue;
-        }
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-                if let Some(data) = v.get("data") {
-                    out.push(data.clone());
+        };
+        let Some(id) = file_name.strip_suffix(".tara.json") else {
+            continue;
+        };
+        let validate =
+            |document: &serde_json::Value| project_data_from_document(document, Some(id));
+        match read_with_recovery(&path, &validate) {
+            Ok(result) => {
+                projects.push(result.data);
+                if let Some(warning) = result.warning {
+                    warnings.push(warning);
                 }
             }
+            Err(error) => warnings.push(format!("Could not load {file_name}: {error}")),
         }
     }
-    Ok(out)
+    Ok(StoredProjectList { projects, warnings })
 }
 
 #[tauri::command]
-fn load_project(app: AppHandle, id: String) -> Result<serde_json::Value, String> {
-    let p = project_file(&app, &id)?;
-    let text = std::fs::read_to_string(&p).map_err(|e| format!("cannot read project: {e}"))?;
-    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    Ok(v.get("data").cloned().unwrap_or(v))
+fn load_project(app: AppHandle, id: String) -> Result<StoredLoadResult, String> {
+    let path = project_file(&app, &id)?;
+    read_with_recovery(&path, &|document| {
+        project_data_from_document(document, Some(&id))
+    })
 }
 
 /// `meta` is stored but never read back. It used to be returned by a `list_projects`
@@ -181,7 +460,8 @@ fn load_project(app: AppHandle, id: String) -> Result<serde_json::Value, String>
 /// under another is wrong by construction. The frontend now derives all of it from
 /// `data` via `list_project_data`, which keeps one implementation of the ISO/SAE 21434
 /// risk math instead of a second one here that would drift. The envelope key is kept so
-/// the on-disk format is unchanged; do not reintroduce a reader for it.
+/// the metadata key remains in the versioned on-disk envelope for forward
+/// compatibility; do not reintroduce a reader for it.
 #[tauri::command]
 fn save_project(
     app: AppHandle,
@@ -189,17 +469,28 @@ fn save_project(
     meta: serde_json::Value,
     data: serde_json::Value,
 ) -> Result<(), String> {
-    let p = project_file(&app, &id)?;
-    let doc = serde_json::json!({ "meta": meta, "data": data });
-    let json = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
-    std::fs::write(p, json).map_err(|e| e.to_string())
+    let path = project_file(&app, &id)?;
+    validate_project_data(&data, Some(&id))?;
+    let document = serde_json::json!({
+        "schemaVersion": STORAGE_SCHEMA_VERSION,
+        "meta": meta,
+        "data": data,
+    });
+    write_json_with_backup(&path, &document, &|document| {
+        project_data_from_document(document, Some(&id))
+    })
 }
 
 #[tauri::command]
 fn delete_project(app: AppHandle, id: String) -> Result<(), String> {
-    let p = project_file(&app, &id)?;
-    if p.exists() {
-        std::fs::remove_file(p).map_err(|e| e.to_string())?;
+    let path = project_file(&app, &id)?;
+    let _write_guard = storage_write_guard()?;
+    if path.exists() {
+        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+    }
+    let backup = backup_file(&path);
+    if backup.exists() {
+        std::fs::remove_file(backup).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -279,7 +570,12 @@ async fn ai_stream_chat(app: AppHandle, req: AiRequest) -> Result<(), String> {
     let base = req.provider.base_url.trim().to_string();
     let protocol = req.provider.protocol.as_str();
     if protocol == "offline" || base.is_empty() || req.provider.model.trim().is_empty() {
-        emit_status(&app, &req.signal_id, "error", Some("AI_NOT_CONFIGURED".into()));
+        emit_status(
+            &app,
+            &req.signal_id,
+            "error",
+            Some("AI_NOT_CONFIGURED".into()),
+        );
         return Ok(());
     }
 
@@ -342,7 +638,11 @@ async fn ai_stream_chat(app: AppHandle, req: AiRequest) -> Result<(), String> {
                 &app,
                 &req.signal_id,
                 "error",
-                Some(format!("Ollama returned {}: {}", status, truncate(&text, 400))),
+                Some(format!(
+                    "Ollama returned {}: {}",
+                    status,
+                    truncate(&text, 400)
+                )),
             );
             return Ok(());
         }
@@ -353,7 +653,12 @@ async fn ai_stream_chat(app: AppHandle, req: AiRequest) -> Result<(), String> {
             let chunk = match chunk {
                 Ok(c) => c,
                 Err(e) => {
-                    emit_status(&app, &req.signal_id, "error", Some(format!("stream error: {e}")));
+                    emit_status(
+                        &app,
+                        &req.signal_id,
+                        "error",
+                        Some(format!("stream error: {e}")),
+                    );
                     return Ok(());
                 }
             };
@@ -368,10 +673,7 @@ async fn ai_stream_chat(app: AppHandle, req: AiRequest) -> Result<(), String> {
                     if v.get("done").and_then(|d| d.as_bool()).unwrap_or(false) {
                         break;
                     }
-                    if let Some(content) = v
-                        .pointer("/message/content")
-                        .and_then(|c| c.as_str())
-                    {
+                    if let Some(content) = v.pointer("/message/content").and_then(|c| c.as_str()) {
                         emit_token(&app, &req.signal_id, content);
                     }
                 }
@@ -384,7 +686,12 @@ async fn ai_stream_chat(app: AppHandle, req: AiRequest) -> Result<(), String> {
     // ---------- Anthropic Messages API (SSE) ----------
     if protocol == "anthropic" {
         if req.provider.api_key.trim().is_empty() {
-            emit_status(&app, &req.signal_id, "error", Some("API key is required for Anthropic".into()));
+            emit_status(
+                &app,
+                &req.signal_id,
+                "error",
+                Some("API key is required for Anthropic".into()),
+            );
             return Ok(());
         }
         let url = anthropic_endpoint(&base);
@@ -406,14 +713,24 @@ async fn ai_stream_chat(app: AppHandle, req: AiRequest) -> Result<(), String> {
         {
             Ok(response) => response,
             Err(error) => {
-                emit_status(&app, &req.signal_id, "error", Some(format!("cannot reach Anthropic: {error}")));
+                emit_status(
+                    &app,
+                    &req.signal_id,
+                    "error",
+                    Some(format!("cannot reach Anthropic: {error}")),
+                );
                 return Ok(());
             }
         };
         let status = resp.status();
         if !status.is_success() {
             let text = truncate(&resp.text().await.unwrap_or_default(), 400);
-            emit_status(&app, &req.signal_id, "error", Some(format!("Anthropic returned {status}: {text}")));
+            emit_status(
+                &app,
+                &req.signal_id,
+                "error",
+                Some(format!("Anthropic returned {status}: {text}")),
+            );
             return Ok(());
         }
         emit_status(&app, &req.signal_id, "streaming", None);
@@ -423,21 +740,32 @@ async fn ai_stream_chat(app: AppHandle, req: AiRequest) -> Result<(), String> {
             match chunk {
                 Ok(bytes) => buf.extend_from_slice(&bytes),
                 Err(error) => {
-                    emit_status(&app, &req.signal_id, "error", Some(format!("stream error: {error}")));
+                    emit_status(
+                        &app,
+                        &req.signal_id,
+                        "error",
+                        Some(format!("stream error: {error}")),
+                    );
                     return Ok(());
                 }
             }
             while let Some(pos) = buf.iter().position(|&byte| byte == b'\n') {
                 let line: Vec<u8> = buf.drain(..=pos).collect();
                 let line = String::from_utf8_lossy(&line).trim().to_string();
-                let Some(payload) = line.strip_prefix("data:").map(str::trim) else { continue };
+                let Some(payload) = line.strip_prefix("data:").map(str::trim) else {
+                    continue;
+                };
                 if let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) {
                     if value.get("type").and_then(|item| item.as_str()) == Some("error") {
-                        let message = value.pointer("/error/message").and_then(|item| item.as_str()).unwrap_or("Anthropic stream error");
+                        let message = value
+                            .pointer("/error/message")
+                            .and_then(|item| item.as_str())
+                            .unwrap_or("Anthropic stream error");
                         emit_status(&app, &req.signal_id, "error", Some(truncate(message, 400)));
                         return Ok(());
                     }
-                    if let Some(delta) = value.pointer("/delta/text").and_then(|item| item.as_str()) {
+                    if let Some(delta) = value.pointer("/delta/text").and_then(|item| item.as_str())
+                    {
                         emit_token(&app, &req.signal_id, delta);
                     }
                     if value.get("type").and_then(|item| item.as_str()) == Some("message_stop") {
@@ -454,11 +782,20 @@ async fn ai_stream_chat(app: AppHandle, req: AiRequest) -> Result<(), String> {
     // ---------- Google Gemini generateContent API (SSE) ----------
     if protocol == "gemini" {
         if req.provider.api_key.trim().is_empty() {
-            emit_status(&app, &req.signal_id, "error", Some("API key is required for Gemini".into()));
+            emit_status(
+                &app,
+                &req.signal_id,
+                "error",
+                Some("API key is required for Gemini".into()),
+            );
             return Ok(());
         }
         let model = req.provider.model.trim().trim_start_matches("models/");
-        let url = format!("{}/models/{}:streamGenerateContent", base.trim_end_matches('/'), model);
+        let url = format!(
+            "{}/models/{}:streamGenerateContent",
+            base.trim_end_matches('/'),
+            model
+        );
         let contents: Vec<serde_json::Value> = chat_messages
             .iter()
             .filter_map(|message| {
@@ -499,7 +836,12 @@ async fn ai_stream_chat(app: AppHandle, req: AiRequest) -> Result<(), String> {
         let status = resp.status();
         if !status.is_success() {
             let text = truncate(&resp.text().await.unwrap_or_default(), 400);
-            emit_status(&app, &req.signal_id, "error", Some(format!("Gemini returned {status}: {text}")));
+            emit_status(
+                &app,
+                &req.signal_id,
+                "error",
+                Some(format!("Gemini returned {status}: {text}")),
+            );
             return Ok(());
         }
         emit_status(&app, &req.signal_id, "streaming", None);
@@ -509,20 +851,33 @@ async fn ai_stream_chat(app: AppHandle, req: AiRequest) -> Result<(), String> {
             match chunk {
                 Ok(bytes) => buf.extend_from_slice(&bytes),
                 Err(error) => {
-                    emit_status(&app, &req.signal_id, "error", Some(format!("stream error: {error}")));
+                    emit_status(
+                        &app,
+                        &req.signal_id,
+                        "error",
+                        Some(format!("stream error: {error}")),
+                    );
                     return Ok(());
                 }
             }
             while let Some(pos) = buf.iter().position(|&byte| byte == b'\n') {
                 let line: Vec<u8> = buf.drain(..=pos).collect();
                 let line = String::from_utf8_lossy(&line).trim().to_string();
-                let Some(payload) = line.strip_prefix("data:").map(str::trim) else { continue };
+                let Some(payload) = line.strip_prefix("data:").map(str::trim) else {
+                    continue;
+                };
                 if let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) {
-                    if let Some(message) = value.pointer("/error/message").and_then(|item| item.as_str()) {
+                    if let Some(message) = value
+                        .pointer("/error/message")
+                        .and_then(|item| item.as_str())
+                    {
                         emit_status(&app, &req.signal_id, "error", Some(truncate(message, 400)));
                         return Ok(());
                     }
-                    if let Some(parts) = value.pointer("/candidates/0/content/parts").and_then(|item| item.as_array()) {
+                    if let Some(parts) = value
+                        .pointer("/candidates/0/content/parts")
+                        .and_then(|item| item.as_array())
+                    {
                         for part in parts {
                             if let Some(delta) = part.get("text").and_then(|item| item.as_str()) {
                                 emit_token(&app, &req.signal_id, delta);
@@ -570,7 +925,11 @@ async fn ai_stream_chat(app: AppHandle, req: AiRequest) -> Result<(), String> {
             &app,
             &req.signal_id,
             "error",
-            Some(format!("endpoint returned {}: {}", status, truncate(&text, 400))),
+            Some(format!(
+                "endpoint returned {}: {}",
+                status,
+                truncate(&text, 400)
+            )),
         );
         return Ok(());
     }
@@ -581,7 +940,12 @@ async fn ai_stream_chat(app: AppHandle, req: AiRequest) -> Result<(), String> {
         let chunk = match chunk {
             Ok(c) => c,
             Err(e) => {
-                emit_status(&app, &req.signal_id, "error", Some(format!("stream error: {e}")));
+                emit_status(
+                    &app,
+                    &req.signal_id,
+                    "error",
+                    Some(format!("stream error: {e}")),
+                );
                 return Ok(());
             }
         };
@@ -649,7 +1013,11 @@ async fn test_provider(provider: AiProviderConfig) -> Result<serde_json::Value, 
             .and_then(|m| m.as_array())
             .map(|arr| {
                 arr.iter()
-                    .filter_map(|m| m.get("name").and_then(|n| n.as_str()).map(|s| s.to_string()))
+                    .filter_map(|m| {
+                        m.get("name")
+                            .and_then(|n| n.as_str())
+                            .map(|s| s.to_string())
+                    })
                     .collect()
             })
             .unwrap_or_default();
@@ -690,7 +1058,11 @@ async fn test_provider(provider: AiProviderConfig) -> Result<serde_json::Value, 
                     .filter(|item| {
                         item.get("supportedGenerationMethods")
                             .and_then(|methods| methods.as_array())
-                            .map(|methods| methods.iter().any(|method| method.as_str() == Some("generateContent")))
+                            .map(|methods| {
+                                methods
+                                    .iter()
+                                    .any(|method| method.as_str() == Some("generateContent"))
+                            })
                             .unwrap_or(true)
                     })
                     .filter_map(|item| item.get("name").and_then(|name| name.as_str()))
@@ -738,7 +1110,11 @@ async fn test_provider(provider: AiProviderConfig) -> Result<serde_json::Value, 
         .map(|items| {
             items
                 .iter()
-                .filter_map(|item| item.get("id").and_then(|id| id.as_str()).map(str::to_string))
+                .filter_map(|item| {
+                    item.get("id")
+                        .and_then(|id| id.as_str())
+                        .map(str::to_string)
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -755,7 +1131,7 @@ fn truncate(s: &str, max: usize) -> String {
         s.to_string()
     } else {
         let mut out: String = s.chars().take(max).collect();
-        out.push_str("…");
+        out.push('…');
         out
     }
 }
@@ -781,4 +1157,147 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod storage_tests {
+    use super::*;
+    use serde_json::json;
+    use tempfile::tempdir;
+
+    fn project(id: &str, name: &str) -> serde_json::Value {
+        json!({ "id": id, "name": name, "items": [] })
+    }
+
+    fn project_document(id: &str, name: &str) -> serde_json::Value {
+        json!({
+            "schemaVersion": STORAGE_SCHEMA_VERSION,
+            "meta": { "name": name },
+            "data": project(id, name),
+        })
+    }
+
+    #[test]
+    fn project_ids_reject_paths_and_unsupported_characters() {
+        for id in ["", "../settings", "project/name", "project.name", "a b"] {
+            assert!(
+                validate_project_id(id).is_err(),
+                "{id:?} should be rejected"
+            );
+        }
+        assert!(validate_project_id("prj_123-alpha").is_ok());
+        assert!(validate_project_id(&"a".repeat(128)).is_ok());
+        assert!(validate_project_id(&"a".repeat(129)).is_err());
+    }
+
+    #[test]
+    fn project_documents_support_legacy_data_and_reject_incompatible_versions() {
+        let legacy = project("prj_legacy", "Legacy");
+        assert_eq!(
+            project_data_from_document(&legacy, Some("prj_legacy")).unwrap(),
+            legacy
+        );
+
+        let previous_envelope = json!({
+            "meta": { "name": "Previous" },
+            "data": project("prj_previous", "Previous"),
+        });
+        assert_eq!(
+            project_data_from_document(&previous_envelope, Some("prj_previous")).unwrap(),
+            project("prj_previous", "Previous")
+        );
+
+        let future = json!({
+            "schemaVersion": STORAGE_SCHEMA_VERSION + 1,
+            "data": project("prj_future", "Future"),
+        });
+        assert!(project_data_from_document(&future, Some("prj_future")).is_err());
+        assert!(project_data_from_document(&legacy, Some("another_id")).is_err());
+    }
+
+    #[test]
+    fn settings_documents_support_legacy_and_versioned_shapes() {
+        let legacy = json!({ "temperature": 0.4 });
+        assert_eq!(settings_data_from_document(&legacy).unwrap(), legacy);
+
+        let versioned = json!({
+            "schemaVersion": STORAGE_SCHEMA_VERSION,
+            "data": { "temperature": 0.7 },
+        });
+        assert_eq!(
+            settings_data_from_document(&versioned).unwrap(),
+            json!({ "temperature": 0.7 })
+        );
+        assert!(settings_data_from_document(&json!({
+            "schemaVersion": STORAGE_SCHEMA_VERSION
+        }))
+        .is_err());
+    }
+
+    #[test]
+    fn writes_rotate_only_valid_primary_data_into_the_backup() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("prj_test.tara.json");
+        let validate =
+            |document: &serde_json::Value| project_data_from_document(document, Some("prj_test"));
+        let first = project_document("prj_test", "First");
+        let second = project_document("prj_test", "Second");
+
+        write_json_with_backup(&path, &first, &validate).unwrap();
+        assert!(!backup_file(&path).exists());
+        write_json_with_backup(&path, &second, &validate).unwrap();
+
+        assert_eq!(read_validated(&path, &validate).unwrap()["name"], "Second");
+        assert_eq!(
+            read_validated(&backup_file(&path), &validate).unwrap()["name"],
+            "First"
+        );
+
+        std::fs::write(&path, b"{ damaged primary").unwrap();
+        let third = project_document("prj_test", "Third");
+        write_json_with_backup(&path, &third, &validate).unwrap();
+        assert_eq!(read_validated(&path, &validate).unwrap()["name"], "Third");
+        assert_eq!(
+            read_validated(&backup_file(&path), &validate).unwrap()["name"],
+            "First",
+            "a corrupt primary must never replace the last-known-good backup"
+        );
+    }
+
+    #[test]
+    fn corrupt_primary_is_repaired_from_the_last_valid_backup() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("prj_test.tara.json");
+        let validate =
+            |document: &serde_json::Value| project_data_from_document(document, Some("prj_test"));
+
+        write_json_with_backup(&path, &project_document("prj_test", "First"), &validate).unwrap();
+        write_json_with_backup(&path, &project_document("prj_test", "Second"), &validate).unwrap();
+        std::fs::write(&path, b"not json").unwrap();
+
+        let recovered = read_with_recovery(&path, &validate).unwrap();
+        assert!(recovered.recovered);
+        assert!(recovered.warning.unwrap().contains("Recovered"));
+        assert_eq!(recovered.data["name"], "First");
+        assert_eq!(
+            read_validated(&path, &validate).unwrap()["name"],
+            "First",
+            "recovery should repair the primary copy"
+        );
+    }
+
+    #[test]
+    fn project_discovery_includes_backup_only_documents() {
+        let temp = tempdir().unwrap();
+        let primary = temp.path().join("prj_backup.tara.json");
+        std::fs::write(
+            backup_file(&primary),
+            serde_json::to_vec(&project_document("prj_backup", "Backup")).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(temp.path().join("ignore.txt"), b"ignore").unwrap();
+
+        let paths = stored_project_paths(temp.path()).unwrap();
+        assert_eq!(paths.into_iter().collect::<Vec<_>>(), vec![primary]);
+    }
 }
