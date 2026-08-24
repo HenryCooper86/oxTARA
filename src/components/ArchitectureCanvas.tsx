@@ -5,6 +5,12 @@ import {
   IconCar, IconFile, IconFit, IconFlow, IconLayout, IconShield, IconZoomIn, IconZoomOut,
 } from "./icons";
 import {
+  curveMidpoint,
+  curvePath,
+  placeFlowLabels,
+  type FlowCurve,
+} from "../lib/canvas-labels";
+import {
   materializeRegions,
   membershipFor,
   MIN_BOUNDARY_SIZE,
@@ -132,7 +138,10 @@ function kindIcon(kind: ElementKind) {
   return <IconCar size={17} />;
 }
 
-function flowPath(source: CanvasPosition, target: CanvasPosition): string {
+// The curve a flow draws, as control points. Returned rather than rendered
+// straight to a path string so the label can hang off the *same* curve -- see
+// canvas-labels.ts on the two-copies-of-the-geometry bug that caused.
+function flowCurve(source: CanvasPosition, target: CanvasPosition): FlowCurve {
   const startX = source.x + NODE_WIDTH;
   const startY = source.y + NODE_HEIGHT / 2;
   const endX = target.x;
@@ -140,12 +149,24 @@ function flowPath(source: CanvasPosition, target: CanvasPosition): string {
   const distance = endX - startX;
   if (distance >= 40) {
     const bend = Math.max(48, distance * 0.42);
-    return `M ${startX} ${startY} C ${startX + bend} ${startY}, ${endX - bend} ${endY}, ${endX} ${endY}`;
+    return {
+      p0: { x: startX, y: startY },
+      p1: { x: startX + bend, y: startY },
+      p2: { x: endX - bend, y: endY },
+      p3: { x: endX, y: endY },
+    };
   }
+  // Target is level with or behind the source: route under both instead of
+  // drawing a line that doubles back through them.
   const startCenterX = source.x + NODE_WIDTH / 2;
   const endCenterX = target.x + NODE_WIDTH / 2;
   const offset = Math.max(88, Math.abs(startCenterX - endCenterX) * 0.3);
-  return `M ${startCenterX} ${source.y + NODE_HEIGHT} C ${startCenterX} ${source.y + NODE_HEIGHT + offset}, ${endCenterX} ${target.y - offset}, ${endCenterX} ${target.y}`;
+  return {
+    p0: { x: startCenterX, y: source.y + NODE_HEIGHT },
+    p1: { x: startCenterX, y: source.y + NODE_HEIGHT + offset },
+    p2: { x: endCenterX, y: target.y - offset },
+    p3: { x: endCenterX, y: target.y },
+  };
 }
 
 // Element positions, resolved the same way in every consumer: stored position
@@ -507,6 +528,26 @@ export function ArchitectureCanvas({
     [architecture.elements, positions],
   );
 
+  // Label anchors come off the same curve the flow draws, then move only far
+  // enough to clear a node or another label. Flows are fed in their stable
+  // array order so placement never reshuffles when a node moves.
+  const labelPlacements = useMemo(() => {
+    const anchors = architecture.flows.flatMap((flow) => {
+      const source = positions.get(flow.sourceId);
+      const target = positions.get(flow.targetId);
+      if (!source || !target) return [];
+      return [{ id: flow.id, point: curveMidpoint(flowCurve(source, target)) }];
+    });
+    // A zone's own name chip is an obstacle too. Without it, a flow label
+    // routed clear of every node still lands on "VEHICLE PERIMETER" -- which
+    // reads worse than covering a node, since a half-hidden zone name is easy
+    // to misread as a different zone.
+    const zoneLabels = boundaries.map((region) => ({
+      x: region.x + 4, y: region.y + 2, width: 150, height: 24,
+    }));
+    return new Map(placeFlowLabels(anchors, [...nodeRects, ...zoneLabels]).map((placement) => [placement.id, placement]));
+  }, [architecture.flows, positions, nodeRects, boundaries]);
+
   // The world grows to hold its content plus slack to drag into, so the
   // diagram is never boxed in by a constant.
   const world = useMemo(() => {
@@ -777,7 +818,7 @@ export function ArchitectureCanvas({
             <path
               key={flow.id}
               className={`architecture-flow-path${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}`}
-              d={flowPath(source, target)}
+              d={curvePath(flowCurve(source, target))}
               markerEnd="url(#tara-flow-arrow)"
             />
           );
@@ -791,10 +832,8 @@ export function ArchitectureCanvas({
         const active = selected?.kind === "flow" && selected.id === flow.id;
         const highlighted = highlightedThreat?.interaction.flowId === flow.id;
         const dimmed = Boolean(highlightedThreat && !highlighted);
-        const midpoint = {
-          x: (source.x + target.x + NODE_WIDTH) / 2,
-          y: (source.y + target.y + NODE_HEIGHT) / 2 + ((index % 3) - 1) * 18,
-        };
+        const placement = labelPlacements.get(flow.id);
+        if (!placement) return null;
         const orderPos = orderIndexById.get(`flow:${flow.id}`) ?? -1;
         // The endpoints, built once and used for both the `title` tooltip
         // and the accessible name below (I3, Phase 4 review) -- the same two
@@ -807,7 +846,7 @@ export function ArchitectureCanvas({
             ref={(el) => { if (orderPos >= 0) itemRefs.current[orderPos] = el; }}
             type="button"
             className={`architecture-flow-label${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}`}
-            style={{ left: midpoint.x, top: midpoint.y }}
+            style={{ left: placement.x, top: placement.y }}
             onClick={(event) => { event.stopPropagation(); onSelect({ kind: "flow", id: flow.id }); }}
             onFocus={() => setRovingKey(`flow:${flow.id}`)}
             onKeyDown={(event) => onCanvasKeyDown(event, orderPos)}
