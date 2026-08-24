@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ArchitectureCanvas, type ArchitectureSelection } from "../components/ArchitectureCanvas";
+import { ArchitectureCanvas, NODE_HEIGHT, NODE_WIDTH, type ArchitectureSelection } from "../components/ArchitectureCanvas";
+import { materializeRegions, membershipFor, resolveRegions } from "../lib/canvas-boundaries";
 import { useApp } from "../lib/store";
 import { getArchitecture, newAttackPath, newThreat, uid } from "../lib/engine";
 import {
@@ -24,6 +25,7 @@ import type {
   FlowSecurityProfile,
   StrideCat,
   ThreatScenario,
+  TrustBoundaryRegion,
 } from "../lib/types";
 import {
   Button,
@@ -163,11 +165,13 @@ function SecurityFact({ label, checked }: { label: string; checked: boolean }) {
   return <span className={checked ? "security-fact is-covered" : "security-fact"}>{checked ? <IconCheck size={12} /> : <IconWarning size={12} />}{label}</span>;
 }
 
-function SelectionInspector({ architecture, selection, onEdit, onDelete }: {
+function SelectionInspector({ architecture, selection, onEdit, onDelete, onRenameBoundary, onDeleteBoundary }: {
   architecture: ArchitectureModel;
   selection: ArchitectureSelection;
   onEdit: (selection: Exclude<ArchitectureSelection, null>) => void;
   onDelete: (selection: Exclude<ArchitectureSelection, null>) => void;
+  onRenameBoundary: (id: string, name: string) => void;
+  onDeleteBoundary: (id: string) => void;
 }) {
   const element = selection?.kind === "element" ? architecture.elements.find((entry) => entry.id === selection.id) : undefined;
   const flow = selection?.kind === "flow" ? architecture.flows.find((entry) => entry.id === selection.id) : undefined;
@@ -218,9 +222,42 @@ function SelectionInspector({ architecture, selection, onEdit, onDelete }: {
     );
   }
 
+  if (selection?.kind === "boundary") {
+    const positions = new Map<string, CanvasPosition>();
+    architecture.elements.forEach((element, index) => positions.set(element.id, element.position ?? initialPosition(index)));
+    const regions = resolveRegions(architecture.boundaries, architecture.elements, positions, NODE_WIDTH, NODE_HEIGHT);
+    const region = regions.find((entry) => entry.id === selection.id);
+    if (region) {
+      const members = architecture.elements.filter((element) => (element.boundaries ?? []).includes(region.name));
+      return (
+        <aside className="architecture-inspector">
+          <div className="architecture-panel-head">
+            <div><span>Trust boundary</span><b>{region.name}</b></div>
+            <div className="row"><IconBtn danger icon={<IconTrash size={14} />} title="Delete trust boundary" onClick={() => onDeleteBoundary(region.id)} /></div>
+          </div>
+          <Field label="Zone name" hint="The name the rule pack matches on, and the one elements carry as their trust-zone tag.">
+            <TextInput value={region.name} onChange={(event) => onRenameBoundary(region.id, event.target.value)} />
+          </Field>
+          <div className="architecture-inspector-grid">
+            <div><span>Position</span><b>{Math.round(region.x)}, {Math.round(region.y)}</b></div>
+            <div><span>Size</span><b>{Math.round(region.width)} × {Math.round(region.height)}</b></div>
+          </div>
+          <div className="architecture-inspector-section">
+            <span>Contains · {members.length}</span>
+            <div className="row-wrap">{members.length ? members.map((element) => <Pill key={element.id}>{element.name}</Pill>) : <em>Drag elements inside to include them</em>}</div>
+          </div>
+          <div className="architecture-inspector-section">
+            <span>Editing</span>
+            <small>Drag the label to move the zone, or its handles to resize. Alt+Arrow nudges it from the keyboard.</small>
+          </div>
+        </aside>
+      );
+    }
+  }
+
   return (
     <aside className="architecture-inspector architecture-inspector-empty">
-      <div className="architecture-panel-head"><div><b>Diagram inspector</b><span>Select a node or flow</span></div></div>
+      <div className="architecture-panel-head"><div><b>Diagram inspector</b><span>Select a node, flow or zone</span></div></div>
       <IconShield size={28} />
       <b>{architecture.elements.length} elements · {architecture.flows.length} flows</b>
       <p>Choose an object on the canvas to inspect its trust zones and modeled controls.</p>
@@ -395,7 +432,70 @@ export function Architecture() {
   const moveElement = (elementId: string, position: CanvasPosition) => mutateArchitecture((current) => {
     const element = current.elements.find((entry) => entry.id === elementId);
     if (element) element.position = position;
+    syncMembership(current);
   }, "Move architecture element");
+
+  const positionsOf = (current: ArchitectureModel) => {
+    const map = new Map<string, CanvasPosition>();
+    current.elements.forEach((element, index) => map.set(element.id, element.position ?? initialPosition(index)));
+    return map;
+  };
+
+  // Rewrites every element's `boundaries` tags from what the geometry actually
+  // contains. Runs ONLY once a project has stored regions: while regions are
+  // still derived they are computed *from* these same tags, so recomputing the
+  // tags from them would be circular -- and would quietly erase a tag whose
+  // element sits outside the box its own tag produced.
+  //
+  // The tags stay the interchange value on purpose. dfd.ts's rule pack, the
+  // inspector and the report all read `element.boundaries`, so keeping them in
+  // sync means geometry became the source of truth without any consumer having
+  // to learn about geometry.
+  const syncMembership = (current: ArchitectureModel) => {
+    if (!current.boundaries || current.boundaries.length === 0) return;
+    const regions = current.boundaries;
+    current.elements.forEach((element, index) => {
+      if (element.kind === "trustBoundary") return;
+      const position = element.position ?? initialPosition(index);
+      element.boundaries = membershipFor(regions, {
+        x: position.x, y: position.y, width: NODE_WIDTH, height: NODE_HEIGHT,
+      });
+    });
+  };
+
+  const applyBoundaries = (regions: TrustBoundaryRegion[]) => mutateArchitecture((current) => {
+    current.boundaries = regions;
+    syncMembership(current);
+  }, "Edit trust boundary");
+
+  const addBoundary = () => mutateArchitecture((current) => {
+    // Materialize whatever is on screen before appending, so adding the first
+    // explicit zone does not make the existing derived ones disappear.
+    const existing = materializeRegions(
+      resolveRegions(current.boundaries, current.elements, positionsOf(current), NODE_WIDTH, NODE_HEIGHT),
+    );
+    existing.push({
+      id: uid("bnd"),
+      name: `Trust zone ${existing.length + 1}`,
+      x: 60, y: 60, width: 520, height: 340,
+    });
+    current.boundaries = existing;
+    syncMembership(current);
+  }, "Add trust boundary");
+
+  const renameBoundary = (id: string, name: string) => mutateArchitecture((current) => {
+    const region = current.boundaries?.find((entry) => entry.id === id);
+    if (region) region.name = name;
+    syncMembership(current);
+  }, "Rename trust boundary");
+
+  const removeBoundary = (id: string) => mutateArchitecture((current) => {
+    const existing = materializeRegions(
+      resolveRegions(current.boundaries, current.elements, positionsOf(current), NODE_WIDTH, NODE_HEIGHT),
+    );
+    current.boundaries = existing.filter((region) => region.id !== id);
+    syncMembership(current);
+  }, "Delete trust boundary");
 
   // One mutation for the whole arrangement, not one per node: auto-layout that
   // recorded an undo entry per element would take one ⌘Z press per node in the
@@ -405,6 +505,7 @@ export function Architecture() {
       const next = positions.get(element.id);
       if (next) element.position = next;
     }
+    syncMembership(current);
   }, "Arrange architecture");
 
   const chooseThreat = (threat: GeneratedThreat) => {
@@ -452,7 +553,7 @@ export function Architecture() {
         </div>
         <div className="architecture-toolbar-spacer" />
         {mode === "design" ? (
-          <><Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => setEditing({ mode: "flow" })}>Add flow</Button><Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => setEditing({ mode: "element" })}>Custom element</Button><Button variant="accent" size="sm" icon={<IconSearch size={14} />} onClick={() => setMode("analyze")}>Analyze architecture</Button></>
+          <><Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => setEditing({ mode: "flow" })}>Add flow</Button><Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => setEditing({ mode: "element" })}>Custom element</Button><Button variant="subtle" size="sm" icon={<IconShield size={14} />} onClick={addBoundary}>Trust zone</Button><Button variant="accent" size="sm" icon={<IconSearch size={14} />} onClick={() => setMode("analyze")}>Analyze architecture</Button></>
         ) : (
           <><Pill tone={messages.some((message) => message.severity === "error") ? "danger" : messages.length ? "warn" : "success"}>{messages.length ? `${messages.length} model message${messages.length === 1 ? "" : "s"}` : "Model valid"}</Pill><Button variant="subtle" size="sm" icon={<IconRefresh size={14} />} onClick={() => setSelectedThreatId(null)}>Reset focus</Button></>
         )}
@@ -490,10 +591,10 @@ export function Architecture() {
             <div className="architecture-panel-head architecture-canvas-panel-head">
               <div><b>Data-flow diagram</b><span id="architecture-canvas-hint">Tab in, then Arrow keys move between elements and flows, Enter selects, and Alt+Arrow repositions the focused element (hold Shift for a larger step).</span></div>
             </div>
-            <ArchitectureCanvas architecture={architecture} selected={selection} interactive onSelect={setSelection} onMove={moveElement} onLayout={applyLayout} describedById="architecture-canvas-hint" />
+            <ArchitectureCanvas architecture={architecture} selected={selection} interactive onSelect={setSelection} onMove={moveElement} onLayout={applyLayout} onBoundaries={applyBoundaries} describedById="architecture-canvas-hint" />
             <ModelMessages messages={messages} onSelect={setSelection} />
           </section>
-          <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} />
+          <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} onRenameBoundary={renameBoundary} onDeleteBoundary={removeBoundary} />
         </div>
       ) : (
         <div className="architecture-analysis-workbench">

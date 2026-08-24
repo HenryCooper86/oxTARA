@@ -293,14 +293,29 @@
 .architecture-viewport-controls button:disabled { opacity: .4; cursor: default; }
 .architecture-zoom-level { width: auto !important; min-width: 44px; padding: 0 6px; font-size: var(--text-2xs-size); font-weight: 600; font-variant-numeric: tabular-nums; }
 .architecture-canvas-grid { position: absolute; inset: 0; z-index: -3; opacity: .42; background-image: linear-gradient(var(--canvas-grid-strong) 1px, transparent 1px), linear-gradient(90deg, var(--canvas-grid-strong) 1px, transparent 1px), linear-gradient(var(--canvas-grid-soft) 1px, transparent 1px), linear-gradient(90deg, var(--canvas-grid-soft) 1px, transparent 1px); background-size: 80px 80px, 80px 80px, 16px 16px, 16px 16px; }
-.architecture-boundary { position: absolute; z-index: -1; border: 1px dashed var(--accent-border); border-radius: var(--radius-lg); background: var(--accent-subtle); pointer-events: none; }
-.architecture-boundary span { position: absolute; left: 9px; top: 7px; color: var(--accent-text); font-size: var(--text-2xs-size); font-weight: 650; text-transform: uppercase; letter-spacing: .55px; }
+/* The region box itself stays click-through so a node inside it is still
+   grabbable; only its label and grips take pointer events. */
+.architecture-boundary { position: absolute; border: 1px dashed var(--accent-border); border-radius: var(--radius-lg); background: var(--accent-subtle); pointer-events: none; }
+.architecture-boundary.is-selected { border-style: solid; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-border); }
+.architecture-boundary-label { position: absolute; left: 9px; top: 7px; padding: 1px 5px; margin: -1px -5px; pointer-events: auto; cursor: grab; color: var(--accent-text); background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm); font-size: var(--text-2xs-size); font-weight: 650; text-transform: uppercase; letter-spacing: .55px; }
+.architecture-boundary-label:hover { border-color: var(--accent-border); background: var(--surface-canvas); }
+.architecture-boundary.is-selected .architecture-boundary-label { cursor: grabbing; }
+/* Eight resize grips, shown only while the region is selected. */
+.architecture-boundary-grip { position: absolute; width: 10px; height: 10px; pointer-events: auto; background: var(--surface-canvas); border: 1px solid var(--accent); border-radius: var(--radius-sm); }
+.architecture-boundary-grip-nw { left: -5px; top: -5px; cursor: nwse-resize; }
+.architecture-boundary-grip-n { left: calc(50% - 5px); top: -5px; cursor: ns-resize; }
+.architecture-boundary-grip-ne { right: -5px; top: -5px; cursor: nesw-resize; }
+.architecture-boundary-grip-e { right: -5px; top: calc(50% - 5px); cursor: ew-resize; }
+.architecture-boundary-grip-se { right: -5px; bottom: -5px; cursor: nwse-resize; }
+.architecture-boundary-grip-s { left: calc(50% - 5px); bottom: -5px; cursor: ns-resize; }
+.architecture-boundary-grip-sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
+.architecture-boundary-grip-w { left: -5px; top: calc(50% - 5px); cursor: ew-resize; }
 .architecture-boundary-1 { border-color: var(--status-info-border); background: var(--status-info-bg); }
-.architecture-boundary-1 span { color: var(--status-info-fg); }
+.architecture-boundary-1 .architecture-boundary-label { color: var(--status-info-fg); }
 .architecture-boundary-2 { border-color: var(--status-warning-border); background: var(--status-warning-bg); }
-.architecture-boundary-2 span { color: var(--status-warning-fg); }
+.architecture-boundary-2 .architecture-boundary-label { color: var(--status-warning-fg); }
 .architecture-boundary-3 { border-color: var(--diagram-violet-border); background: var(--diagram-violet-bg); }
-.architecture-boundary-3 span { color: var(--diagram-violet-fg); }
+.architecture-boundary-3 .architecture-boundary-label { color: var(--diagram-violet-fg); }
 .architecture-flow-layer { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; overflow: visible; pointer-events: none; color: var(--text-tertiary); }
 .architecture-flow-path { fill: none; color: var(--text-tertiary); stroke: currentColor; stroke-width: 2.2; vector-effect: non-scaling-stroke; transition: opacity .18s, color .18s, stroke-width .18s; }
 .architecture-flow-path.is-selected { color: var(--accent-text); stroke-width: 3; }

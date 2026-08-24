@@ -426,12 +426,30 @@ describe("ArchitectureCanvas.tsx source -- the nudge branch", () => {
     expect(canvasSource.length).toBeGreaterThan(5000);
   });
 
-  it("announces the nudge from the same branch that performs it, using the same constrained position", () => {
-    const match = canvasSource.match(/if \(effect\.kind === "nudge"[\s\S]*?\n {4}\}/);
-    if (!match) throw new Error("ArchitectureCanvas.tsx: no `effect.kind === \"nudge\"` branch found");
-    const branch = match[0];
+  // Two nudge branches now: an element's, and a trust boundary's. Each has to
+  // announce from the branch that performs its own move -- matching only the
+  // first branch found would let the second one lose its announcement
+  // silently, which is the exact regression this describe block exists to
+  // catch. Splitting on the marker rather than matching one branch also fails
+  // loudly if a third is added without a matching assertion here.
+  const nudgeBranches = () => canvasSource.split('if (effect.kind === "nudge"').slice(1).map((part) => part.slice(0, 800));
+
+  it("has exactly the two nudge branches this file knows how to check", () => {
+    expect(nudgeBranches()).toHaveLength(2);
+  });
+
+  it("announces an element nudge from the same branch that performs it, using the same constrained position", () => {
+    const branch = nudgeBranches().find((part) => part.startsWith(" && nudgeTarget"));
+    if (!branch) throw new Error("ArchitectureCanvas.tsx: no element nudge branch found");
     expect(branch).toContain("onMove(nudgeTarget.element.id, next);");
     expect(branch).toContain("setNudgeText(nudgeAnnouncement(nudgeTarget.element.name, next));");
+  });
+
+  it("announces a boundary nudge from the same branch that performs it", () => {
+    const branch = nudgeBranches().find((part) => part.startsWith(" && boundaryTarget"));
+    if (!branch) throw new Error("ArchitectureCanvas.tsx: no boundary nudge branch found");
+    expect(branch).toContain("commitBoundary(next);");
+    expect(branch).toContain("setNudgeText(nudgeAnnouncement(boundaryTarget.name,");
   });
 });
 

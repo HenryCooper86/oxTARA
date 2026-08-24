@@ -72,9 +72,30 @@ export interface DataFlow {
   security?: FlowSecurityProfile;
 }
 
+/**
+ * A trust boundary drawn on the canvas, in world coordinates.
+ *
+ * Optional on Architecture, and absent from every project saved before
+ * boundaries had geometry. `resolveRegions` (canvas-boundaries.ts) synthesizes
+ * the old name-derived bounding boxes when it is missing, so an existing
+ * project opens unchanged and is only rewritten once someone edits a boundary.
+ * `name` stays the interchange value -- it is what `ArchElement.boundaries`
+ * lists and what the rule pack matches on -- so geometry is additive rather
+ * than a replacement for the name tags.
+ */
+export interface TrustBoundaryRegion {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface Architecture {
   elements: ArchElement[];
   flows: DataFlow[];
+  boundaries?: TrustBoundaryRegion[];
   diagramName?: string;
   template?: {
     id: string;

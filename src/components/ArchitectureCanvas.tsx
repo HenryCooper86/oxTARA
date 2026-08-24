@@ -1,9 +1,19 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Architecture, ArchElement, CanvasPosition, ElementKind } from "../lib/types";
+import type { Architecture, ArchElement, CanvasPosition, ElementKind, TrustBoundaryRegion } from "../lib/types";
 import type { GeneratedThreat } from "../lib/dfd";
 import {
   IconCar, IconFile, IconFit, IconFlow, IconLayout, IconShield, IconZoomIn, IconZoomOut,
 } from "./icons";
+import {
+  materializeRegions,
+  membershipFor,
+  MIN_BOUNDARY_SIZE,
+  nestingDepth,
+  resizeRegion,
+  resolveRegions,
+  RESIZE_HANDLES,
+  type ResizeHandle,
+} from "../lib/canvas-boundaries";
 import {
   alignmentGuides,
   contentBounds,
@@ -21,11 +31,11 @@ import {
   type Viewport,
 } from "../lib/canvas-viewport";
 
-export type ArchitectureSelection = { kind: "element" | "flow"; id: string } | null;
+export type ArchitectureSelection = { kind: "element" | "flow" | "boundary"; id: string } | null;
 
 // One entry in the canvas's documented keyboard order (Spec §4.5).
 export interface FocusableRef {
-  kind: "element" | "flow";
+  kind: "element" | "flow" | "boundary";
   id: string;
 }
 
@@ -35,7 +45,7 @@ export interface FocusableRef {
 // key off this same string so a re-sort of `focusOrder`'s output can move an
 // item's numeric position without ever invalidating the key that still
 // names it.
-function focusKey(ref: { kind: "element" | "flow"; id: string }): string {
+function focusKey(ref: { kind: "element" | "flow" | "boundary"; id: string }): string {
   return `${ref.kind}:${ref.id}`;
 }
 
@@ -52,6 +62,11 @@ interface ArchitectureCanvasProps {
    *  apply them as ONE mutation -- an auto-layout that lands as one undo entry
    *  per node would take fifty ⌘Z presses to take back. */
   onLayout?: (positions: Map<string, CanvasPosition>) => void;
+  /** Persist boundary geometry. Receives the full region list, already
+   *  materialized: the first edit to any boundary freezes all of them, so a
+   *  diagram never mixes regions that stay put with regions that still snap
+   *  back around their members. */
+  onBoundaries?: (regions: TrustBoundaryRegion[]) => void;
   /** Id of an element elsewhere in the page describing the canvas's keyboard
    *  path (Task 9 review, C2) -- wired onto the root as `aria-describedby`
    *  when given. Optional and omitted by the read-only Analyze-mode canvas
@@ -64,8 +79,11 @@ interface ArchitectureCanvasProps {
 // `worldSize`) -- only the region a brand-new diagram starts in.
 const CANVAS_WIDTH = 1000;
 const CANVAS_HEIGHT = 500;
-const NODE_WIDTH = 172;
-const NODE_HEIGHT = 76;
+// Exported so membership-by-containment in Architecture.tsx measures nodes
+// with the same box the canvas draws them in -- two copies of these numbers
+// would put an element in a trust zone on screen and out of it in the model.
+export const NODE_WIDTH = 172;
+export const NODE_HEIGHT = 76;
 
 // How far a node may be dragged or nudged from the origin. Positions stay in
 // the positive quadrant: `fitViewport` and the SVG export both take the world
@@ -130,30 +148,22 @@ function flowPath(source: CanvasPosition, target: CanvasPosition): string {
   return `M ${startCenterX} ${source.y + NODE_HEIGHT} C ${startCenterX} ${source.y + NODE_HEIGHT + offset}, ${endCenterX} ${target.y - offset}, ${endCenterX} ${target.y}`;
 }
 
-function boundaryRegions(elements: ArchElement[], positions: Map<string, CanvasPosition>) {
-  const groups = new Map<string, CanvasPosition[]>();
-  for (const element of elements) {
-    if (element.kind === "trustBoundary") continue;
-    const position = positions.get(element.id);
-    if (!position) continue;
-    for (const boundary of element.boundaries ?? []) {
-      const current = groups.get(boundary) ?? [];
-      current.push(position);
-      groups.set(boundary, current);
-    }
-  }
-  // No upper clamp: the region follows its members wherever they are in the
-  // world. Clamping the right and bottom edges to a fixed canvas size (as this
-  // did while the canvas was a fixed 1000x500) truncated any boundary whose
-  // members had been dragged past it, drawing a box that visibly excluded the
-  // very elements it contains.
-  return [...groups.entries()].map(([name, members], index) => {
-    const left = Math.max(8, Math.min(...members.map((position) => position.x)) - 24);
-    const top = Math.max(30, Math.min(...members.map((position) => position.y)) - 38);
-    const right = Math.max(...members.map((position) => position.x + NODE_WIDTH)) + 24;
-    const bottom = Math.max(...members.map((position) => position.y + NODE_HEIGHT)) + 28;
-    return { name, index, left, top, width: right - left, height: bottom - top };
+// Element positions, resolved the same way in every consumer: stored position
+// first, `defaultPosition` for an element that has never been placed.
+function positionsFor(architecture: Architecture): Map<string, CanvasPosition> {
+  const positions = new Map<string, CanvasPosition>();
+  architecture.elements.forEach((element, index) => {
+    positions.set(element.id, element.position ?? defaultPosition(index, architecture.elements.length));
   });
+  return positions;
+}
+
+// The boundary regions to draw: the project's own geometry once it has any,
+// and the old name-derived bounding boxes until then (canvas-boundaries.ts
+// explains why there is no migration). Shared by `focusOrder` and the render so
+// the keyboard order can never list a region the canvas does not draw.
+function regionsFor(architecture: Architecture, positions: Map<string, CanvasPosition>): TrustBoundaryRegion[] {
+  return resolveRegions(architecture.boundaries, architecture.elements, positions, NODE_WIDTH, NODE_HEIGHT);
 }
 
 // Spec §4.5's "documented order": reading order, top-to-bottom then
@@ -204,7 +214,14 @@ export function focusOrder(architecture: Architecture): FocusableRef[] {
   const flowRefs: FocusableRef[] = architecture.flows
     .filter((flow) => elementIds.has(flow.sourceId) && elementIds.has(flow.targetId))
     .map((flow) => ({ kind: "flow", id: flow.id }));
-  return [...orderedElements, ...flowRefs];
+  // Boundaries come last, after every element and flow. They are the diagram's
+  // containers rather than its contents: a keyboard user arrowing through the
+  // canvas wants the things inside the zones before the zones themselves, and
+  // putting them first would mean tabbing past every trust zone to reach the
+  // first ECU.
+  const boundaryRefs: FocusableRef[] = regionsFor(architecture, positionsFor(architecture))
+    .map((region) => ({ kind: "boundary", id: region.id }));
+  return [...orderedElements, ...flowRefs, ...boundaryRefs];
 }
 
 // Roving-tabindex step for the canvas's single tab stop, mirroring
@@ -284,6 +301,10 @@ export function selectionAnnouncement(architecture: Architecture, selected: Arch
     const element = architecture.elements.find((entry) => entry.id === selected.id);
     return element ? `Selected element: ${element.name}` : "";
   }
+  if (selected.kind === "boundary") {
+    const region = regionsFor(architecture, positionsFor(architecture)).find((entry) => entry.id === selected.id);
+    return region ? `Selected trust boundary: ${region.name}` : "";
+  }
   const flow = architecture.flows.find((entry) => entry.id === selected.id);
   if (!flow) return "";
   const source = architecture.elements.find((entry) => entry.id === flow.sourceId)?.name ?? "Unknown";
@@ -325,10 +346,20 @@ export function ArchitectureCanvas({
   onSelect,
   onMove,
   onLayout,
+  onBoundaries,
   describedById,
 }: ArchitectureCanvasProps) {
   const [drag, setDrag] = useState<{ id: string; startX: number; startY: number; origin: CanvasPosition } | null>(null);
   const [draftPosition, setDraftPosition] = useState<CanvasPosition | null>(null);
+  const [boundaryDrag, setBoundaryDrag] = useState<{
+    id: string;
+    /** null = moving the whole region; otherwise the grip being pulled. */
+    handle: ResizeHandle | null;
+    startX: number;
+    startY: number;
+    origin: TrustBoundaryRegion;
+  } | null>(null);
+  const [boundaryDraft, setBoundaryDraft] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   // The Alt+Arrow nudge announcement (M8). Its own live region, separate
   // from SelectionAnnouncer's: a nudge and a selection are different events,
   // and pushing both through one region would mean a nudge that lands on the
@@ -369,13 +400,27 @@ export function ArchitectureCanvas({
   // (`nudgeTarget` omitted for flows, which can never be nudged) so
   // Alt+Arrow's "blocked" case can't drift between the two button types
   // (Task 9 review, I3).
+  // Writes one region back through `onBoundaries`, materializing the rest in
+  // the same call -- see canvas-boundaries.ts on why the first edit freezes
+  // every region rather than only the one touched.
+  const commitBoundary = (next: TrustBoundaryRegion) => {
+    if (!onBoundaries) return;
+    onBoundaries(materializeRegions(boundaries).map((region) => (region.id === next.id ? { ...region, ...next } : region)));
+  };
+
   const onCanvasKeyDown = (
     event: React.KeyboardEvent<HTMLButtonElement>,
     orderPos: number,
     nudgeTarget?: { element: ArchElement; position: CanvasPosition },
+    boundaryTarget?: TrustBoundaryRegion,
   ) => {
     if (orderPos < 0) return;
-    const canMove = Boolean(nudgeTarget && interactive && onMove);
+    // A boundary is nudgeable on exactly the same terms an element is, so the
+    // whole Alt+Arrow contract (including "blocked" when it cannot move)
+    // applies to it unchanged rather than growing a second code path.
+    const canMove = Boolean(
+      (nudgeTarget && interactive && onMove) || (boundaryTarget && interactive && onBoundaries),
+    );
     const effect = canvasKeyEffect(event.key, event.altKey, canMove);
     if (effect.kind === "none") return;
     // Every other case -- move, nudge, or an Alt+Arrow this item can't act
@@ -387,6 +432,17 @@ export function ArchitectureCanvas({
       const nextItem = order[next];
       if (nextItem) setRovingKey(focusKey(nextItem));
       itemRefs.current[next]?.focus();
+      return;
+    }
+    if (effect.kind === "nudge" && boundaryTarget && onBoundaries) {
+      const step = event.shiftKey ? 20 : 8;
+      const next = {
+        ...boundaryTarget,
+        x: Math.max(0, boundaryTarget.x + effect.dx * step),
+        y: Math.max(0, boundaryTarget.y + effect.dy * step),
+      };
+      commitBoundary(next);
+      setNudgeText(nudgeAnnouncement(boundaryTarget.name, { x: next.x, y: next.y }));
       return;
     }
     if (effect.kind === "nudge" && nudgeTarget && onMove) {
@@ -414,7 +470,14 @@ export function ArchitectureCanvas({
   }, [architecture.elements, drag, draftPosition]);
 
   const byId = useMemo(() => new Map(architecture.elements.map((element) => [element.id, element])), [architecture.elements]);
-  const boundaries = useMemo(() => boundaryRegions(architecture.elements, positions), [architecture.elements, positions]);
+  // Draft geometry while a boundary is being dragged or resized, so the box
+  // tracks the pointer without a model write per frame.
+  const boundaries = useMemo(() => {
+    const resolved = regionsFor({ ...architecture, elements: architecture.elements }, positions);
+    if (!boundaryDrag || !boundaryDraft) return resolved;
+    return resolved.map((region) => (region.id === boundaryDrag.id ? { ...region, ...boundaryDraft } : region));
+  }, [architecture, positions, boundaryDrag, boundaryDraft]);
+  const boundaryDepth = useMemo(() => nestingDepth(boundaries), [boundaries]);
   const threatElementIds = highlightedThreat
     ? new Set([highlightedThreat.interaction.sourceId, highlightedThreat.interaction.targetId].filter((value): value is string => Boolean(value)))
     : null;
@@ -528,6 +591,19 @@ export function ArchitectureCanvas({
     target instanceof HTMLElement && target.dataset.canvasBg === "true";
 
   const pointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (boundaryDrag) {
+      const dx = (event.clientX - boundaryDrag.startX) / viewport.k;
+      const dy = (event.clientY - boundaryDrag.startY) / viewport.k;
+      setBoundaryDraft(boundaryDrag.handle
+        ? resizeRegion(boundaryDrag.origin, boundaryDrag.handle, dx, dy)
+        : {
+          x: Math.max(0, snapTo(boundaryDrag.origin.x + dx, GRID)),
+          y: Math.max(0, snapTo(boundaryDrag.origin.y + dy, GRID)),
+          width: boundaryDrag.origin.width,
+          height: boundaryDrag.origin.height,
+        });
+      return;
+    }
     if (pan) {
       const dx = event.clientX - pan.startX;
       const dy = event.clientY - pan.startY;
@@ -568,6 +644,13 @@ export function ArchitectureCanvas({
   };
 
   const finishDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (boundaryDrag && boundaryDraft) {
+      const region = boundaries.find((entry) => entry.id === boundaryDrag.id);
+      if (region) commitBoundary({ ...region, ...boundaryDraft });
+      setBoundaryDrag(null);
+      setBoundaryDraft(null);
+      return;
+    }
     if (drag && draftPosition && onMove) onMove(drag.id, draftPosition);
     // A background press that never moved is a click on empty space, which
     // clears the selection. One that moved was a pan, and must not.
@@ -621,16 +704,58 @@ export function ArchitectureCanvas({
       >
       <div className="architecture-canvas-grid" data-canvas-bg="true" aria-hidden />
 
-      {boundaries.map((boundary) => (
-        <div
-          key={boundary.name}
-          className={`architecture-boundary architecture-boundary-${boundary.index % 4}`}
-          style={{ left: boundary.left, top: boundary.top, width: boundary.width, height: boundary.height }}
-          aria-hidden
-        >
-          <span>{boundary.name}</span>
-        </div>
-      ))}
+      {boundaries.map((boundary, index) => {
+        const depth = boundaryDepth.get(boundary.id) ?? 0;
+        const active = selected?.kind === "boundary" && selected.id === boundary.id;
+        const orderPos = orderIndexById.get(`boundary:${boundary.id}`) ?? -1;
+        const editable = interactive && Boolean(onBoundaries);
+        return (
+          <div
+            key={boundary.id}
+            className={`architecture-boundary architecture-boundary-${index % 4}${active ? " is-selected" : ""}`}
+            // A nested region must paint above its parent or it is invisible
+            // inside it; depth is derived from containment, so this needs no
+            // maintenance when a boundary is dragged into another.
+            style={{ left: boundary.x, top: boundary.y, width: boundary.width, height: boundary.height, zIndex: -2 + depth }}
+          >
+            <button
+              type="button"
+              ref={(el) => { if (orderPos >= 0) itemRefs.current[orderPos] = el; }}
+              className="architecture-boundary-label"
+              onClick={(event) => { event.stopPropagation(); onSelect({ kind: "boundary", id: boundary.id }); }}
+              onPointerDown={(event) => {
+                if (!editable) return;
+                event.stopPropagation();
+                event.currentTarget.setPointerCapture(event.pointerId);
+                setBoundaryDrag({ id: boundary.id, handle: null, startX: event.clientX, startY: event.clientY, origin: boundary });
+                setBoundaryDraft({ x: boundary.x, y: boundary.y, width: boundary.width, height: boundary.height });
+              }}
+              onFocus={() => setRovingKey(`boundary:${boundary.id}`)}
+              onKeyDown={(event) => onCanvasKeyDown(event, orderPos, undefined, editable ? boundary : undefined)}
+              tabIndex={orderPos === effectiveRovingIndex ? 0 : -1}
+              aria-pressed={active}
+              aria-label={`${boundary.name}, trust boundary`}
+            >
+              {boundary.name}
+            </button>
+            {editable && active
+              ? RESIZE_HANDLES.map((handle) => (
+                <span
+                  key={handle}
+                  className={`architecture-boundary-grip architecture-boundary-grip-${handle}`}
+                  onPointerDown={(event) => {
+                    event.stopPropagation();
+                    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+                    setBoundaryDrag({ id: boundary.id, handle, startX: event.clientX, startY: event.clientY, origin: boundary });
+                    setBoundaryDraft({ x: boundary.x, y: boundary.y, width: boundary.width, height: boundary.height });
+                  }}
+                  aria-hidden
+                />
+              ))
+              : null}
+          </div>
+        );
+      })}
 
       {guides.vertical.map((x) => <div key={`gv${x}`} className="architecture-guide architecture-guide-v" style={{ left: x }} aria-hidden />)}
       {guides.horizontal.map((y) => <div key={`gh${y}`} className="architecture-guide architecture-guide-h" style={{ top: y }} aria-hidden />)}
