@@ -34,7 +34,8 @@ in the background between them, so there is no REPL to hold open.
 |---|---|
 | `launch` | `npm run tauri dev`, then wait for the window |
 | `wait` | wait on an already-starting app, or report the build error |
-| `bounds` | print the window frame as `x y w h` |
+| `bounds` | print the app window frame as `x y w h`, or nothing if there is none |
+| `windows` | list every window the process owns -- for diagnosing a missing one |
 | `shot [name]` | capture the window -> `$SHOT_DIR/<name>.png`, plus `<name>-view.png` |
 | `sidebar [name]` | capture, then crop the sidebar column and the brand block |
 | `palette <query>` | open ⌘K, type the query, screenshot it **without committing** |
@@ -114,6 +115,16 @@ those.
   `position` is the frame origin, so a capture of `{position, size}`
   starts at the title bar and web content begins 28pt lower. The crop
   offsets in `sidebar` assume the default 1440x900 window.
+- **A live process does not mean a live window.** The app window can go
+  away -- closed, or mid-relaunch after an HMR invalidation -- while the
+  process stays up owning only the 1728x33 menu bar. `bounds` used to
+  read `window 1` and hand that back as a perfectly plausible frame,
+  which produced a 33pt-tall "screenshot" and surfaced two commands
+  later as an ImageMagick *geometry does not contain image* error. It
+  now skips anything under 400x300 (`OXTARA_MIN_W` / `OXTARA_MIN_H`),
+  well below the app's own 1080x680 minimum, so an absent window reads
+  as absent. Trust the empty output: it means there is nothing to
+  capture, not that the check failed.
 - **A first `⌘K` right after launch once landed a stray "Start a new
   TARA" dialog** alongside the command it ran. It did not reproduce on a
   later attempt with the same key sequence, so treat it as a timing race
@@ -131,6 +142,12 @@ those.
   this terminal.
 - **`osascript` error -1728 / no window** -> the app is not running or
   has no window yet; `driver.sh wait`.
+- **`shot` says the process owns no window >= 400x300** -> the window
+  went away but the process did not. `driver.sh windows` shows what is
+  left (a lone `0 0 1728 33` is the menu bar). `quit` then `launch`.
+- **A screenshot that is a thin strip, or a crop error about geometry**
+  -> an older driver captured a non-app window. Re-check with
+  `driver.sh bounds`; it now refuses to return one.
 - **`launch` reports BUILD FAILED** -> read `/tmp/oxtara-dev.log`; the
   first five cargo errors are printed.
 - **Port 1420 in use** -> a previous `tauri dev` or `vite` survived.
