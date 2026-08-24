@@ -25,7 +25,7 @@ describe("residualRisk", () => {
   it("equals the initial risk when no treatment is recorded", () => {
     const asset = makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })] });
     const path = makeAttackPath({ feasibility: FEAS(5) });
-    expect(residualRisk(asset, path)).toBe(5);
+    expect(residualRisk(asset, path, "max")).toBe(5);
   });
 
   it("equals the initial risk when the decision carries no residual ratings", () => {
@@ -34,7 +34,7 @@ describe("residualRisk", () => {
       feasibility: FEAS(5),
       treatment: { option: "reduce", rationale: "Signed firmware." },
     });
-    expect(residualRisk(asset, path)).toBe(5);
+    expect(residualRisk(asset, path, "max")).toBe(5);
   });
 
   it("uses the residual feasibility when present", () => {
@@ -44,7 +44,7 @@ describe("residualRisk", () => {
       treatment: { option: "reduce", rationale: "Signed firmware.", residualFeasibility: FEAS(1) },
     });
     // AF 1, impact 5 -> RISK_MATRIX[0][4]
-    expect(residualRisk(asset, path)).toBe(2);
+    expect(residualRisk(asset, path, "max")).toBe(2);
   });
 
   it("uses the residual impact when present", () => {
@@ -54,7 +54,7 @@ describe("residualRisk", () => {
       treatment: { option: "reduce", rationale: "Isolated.", residualImpact: IMPACT(0) },
     });
     // AF 5, impact 1 -> RISK_MATRIX[4][0]
-    expect(residualRisk(asset, path)).toBe(2);
+    expect(residualRisk(asset, path, "max")).toBe(2);
   });
 
   it("reports what the recorded ratings say, even if they are worse than the initial risk", () => {
@@ -74,7 +74,7 @@ describe("residualRisk", () => {
     });
     // initial: AF 1, impact 1 -> RISK_MATRIX[0][0] = 1
     // residual: AF 5, impact 5 -> RISK_MATRIX[4][4] = 5
-    expect(residualRisk(asset, path)).toBe(5);
+    expect(residualRisk(asset, path, "max")).toBe(5);
   });
 
   it("mirrors attackPathRisk's impact resolution — linked damage scenario wins over asset max", () => {
@@ -83,7 +83,7 @@ describe("residualRisk", () => {
     const asset = makeAsset({ damageScenarios: [low, high] });
     const path = makeAttackPath({ feasibility: FEAS(5), damageScenarioId: low.id });
     // linked scenario gives impact 1, not the asset max of 5 -> RISK_MATRIX[4][0]
-    expect(residualRisk(asset, path)).toBe(2);
+    expect(residualRisk(asset, path, "max")).toBe(2);
   });
 
   it("uses the max feasibility metric for the residual rating, not the average", () => {
@@ -100,7 +100,7 @@ describe("residualRisk", () => {
       },
     });
     // impact 1 (IMPACT(0)); max AF 5 -> RISK_MATRIX[4][0] = 2; average AF 2 -> RISK_MATRIX[1][0] = 1.
-    expect(residualRisk(asset, path)).toBe(2);
+    expect(residualRisk(asset, path, "max")).toBe(2);
   });
 });
 
@@ -129,7 +129,7 @@ describe("treatmentSummary", () => {
     const project = makeProject({
       items: [makeItem({ assets: [makeAsset({ threatScenarios: [] })] })],
     });
-    const summary = treatmentSummary(project);
+    const summary = treatmentSummary(project, "max");
     expect(summary.required).toBe(0);
     expect(summary.decided).toBe(0);
   });
@@ -140,7 +140,7 @@ describe("treatmentSummary", () => {
       threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(1) })] })],
     });
     const project = makeProject({ items: [makeItem({ assets: [asset] })] });
-    const summary = treatmentSummary(project);
+    const summary = treatmentSummary(project, "max");
     // AF 1, impact 1 -> RISK_MATRIX[0][0] = 1, which is <= 2 (isRiskAcceptable) and needs no decision.
     expect(summary.required).toBe(0);
     expect(summary.decided).toBe(0);
@@ -152,7 +152,7 @@ describe("treatmentSummary", () => {
       threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(5) })] })],
     });
     const project = makeProject({ items: [makeItem({ assets: [asset] })] });
-    const summary = treatmentSummary(project);
+    const summary = treatmentSummary(project, "max");
     // AF 5, impact 5 -> RISK_MATRIX[4][4] = 5, above the acceptable threshold.
     expect(summary.required).toBe(1);
     expect(summary.decided).toBe(0);
@@ -169,7 +169,7 @@ describe("treatmentSummary", () => {
       })],
     });
     const project = makeProject({ items: [makeItem({ assets: [asset] })] });
-    const summary = treatmentSummary(project);
+    const summary = treatmentSummary(project, "max");
     expect(summary.required).toBe(1);
     expect(summary.decided).toBe(1);
   });
@@ -185,7 +185,7 @@ describe("treatmentSummary", () => {
       })],
     });
     const project = makeProject({ items: [makeItem({ assets: [asset] })] });
-    const summary = treatmentSummary(project);
+    const summary = treatmentSummary(project, "max");
     expect(summary.required).toBe(1);
     expect(summary.decided).toBe(0);
   });
@@ -204,8 +204,8 @@ describe("treatmentSummary", () => {
     const project = makeProject({ items: [makeItem({ assets: [asset] })] });
     const path = asset.threatScenarios[0].attackPaths[0];
     // AF 1, impact 4 -> RISK_MATRIX[0][3] = 2 (row 0 = AF 1: [1, 1, 1, 2, 2]).
-    expect(attackPathRisk(asset, path)).toBe(2);
-    const summary = treatmentSummary(project);
+    expect(attackPathRisk(asset, path, "max")).toBe(2);
+    const summary = treatmentSummary(project, "max");
     expect(summary.required).toBe(0);
     expect(summary.decided).toBe(0);
   });
@@ -218,8 +218,8 @@ describe("treatmentSummary", () => {
     const project = makeProject({ items: [makeItem({ assets: [asset] })] });
     const path = asset.threatScenarios[0].attackPaths[0];
     // AF 2, impact 5 -> RISK_MATRIX[1][4] = 3 (row 1 = AF 2: [1, 1, 2, 2, 3]).
-    expect(attackPathRisk(asset, path)).toBe(3);
-    const summary = treatmentSummary(project);
+    expect(attackPathRisk(asset, path, "max")).toBe(3);
+    const summary = treatmentSummary(project, "max");
     expect(summary.required).toBe(1);
     expect(summary.decided).toBe(0);
   });
@@ -268,13 +268,13 @@ describe("treatmentSummary and treatmentDecisionRows select the same population"
     // Guards the two tests below from passing vacuously: if every path were above (or
     // below) the threshold, "the same population" would hold for any threshold at all.
     const paths = everyPath(spanningProject());
-    expect(paths.map(({ asset, path }) => attackPathRisk(asset, path))).toEqual([1, 2, 3, 5]);
+    expect(paths.map(({ asset, path }) => attackPathRisk(asset, path, "max"))).toEqual([1, 2, 3, 5]);
   });
 
   it("counts exactly the paths reporting.ts puts in the report's treatment table", () => {
     const project = spanningProject();
-    const rows = treatmentDecisionRows(project);
-    const summary = treatmentSummary(project);
+    const rows = treatmentDecisionRows(project, "max");
+    const summary = treatmentSummary(project, "max");
 
     expect(rows.map((row) => row.pathTitle).sort()).toEqual(["Risk 3 path", "Risk 5 path"]);
     expect(summary.required).toBe(rows.length);
@@ -286,8 +286,8 @@ describe("treatmentSummary and treatmentDecisionRows select the same population"
     const risk3 = project.items[0].assets[2].threatScenarios[0].attackPaths[0];
     risk3.treatment = { option: "retain", rationale: "Accepted by the OEM security board." };
 
-    const summary = treatmentSummary(project);
-    const rows = treatmentDecisionRows(project);
+    const summary = treatmentSummary(project, "max");
+    const rows = treatmentDecisionRows(project, "max");
     expect(summary.decided).toBe(rows.filter((row) => row.decisionComplete).length);
     expect(summary.decided).toBe(1);
     expect(summary.decided).toBeLessThan(summary.required);
@@ -295,9 +295,9 @@ describe("treatmentSummary and treatmentDecisionRows select the same population"
 
   it("agrees on the pre-phase-3 fixture, whose paths were rated without either function in mind", () => {
     const fixture = loadPrePhase3Fixture();
-    expect(treatmentSummary(fixture).required).toBe(treatmentDecisionRows(fixture).length);
+    expect(treatmentSummary(fixture, "max").required).toBe(treatmentDecisionRows(fixture, "max").length);
     // 5 of the fixture's 6 paths — pinned so an agreement of two zeros cannot pass.
-    expect(treatmentSummary(fixture).required).toBe(5);
+    expect(treatmentSummary(fixture, "max").required).toBe(5);
   });
 });
 
@@ -318,10 +318,10 @@ describe("projectReadiness — treatmentDecision step, the vacuously-complete ca
     });
     const project = makeProject({ items: [makeItem({ assets: [asset] })] });
     // AF 1, impact 1 -> RISK_MATRIX[0][0] = 1, well under the threshold.
-    const summary = treatmentSummary(project);
+    const summary = treatmentSummary(project, "max");
     expect(summary.required).toBe(0);
 
-    const step = projectReadiness(project).steps.find((s) => s.id === "treatmentDecision");
+    const step = projectReadiness(project, "max").steps.find((s) => s.id === "treatmentDecision");
     expect(step?.complete).toBe(true);
     expect(step?.progress).toBe(1);
   });
@@ -336,7 +336,7 @@ describe("pre-phase-3 project fixture — treatment.ts stays additive", () => {
         for (const threat of asset.threatScenarios) {
           for (const path of threat.attackPaths) {
             expect(path.treatment).toBeUndefined();
-            expect(residualRisk(asset, path)).toBe(attackPathRisk(asset, path));
+            expect(residualRisk(asset, path, "max")).toBe(attackPathRisk(asset, path, "max"));
             checked++;
           }
         }
@@ -357,7 +357,7 @@ describe("pre-phase-3 project fixture — treatment.ts stays additive", () => {
     //   OTA tamper / forced rollback:     AF 3, impact 4 -> RISK_MATRIX[2][3] = 3 (required)
     //   CAN gateway / cross-domain flood: AF 3, impact 3 -> RISK_MATRIX[2][2] = 2 (acceptable)
     // 5 of the fixture's 6 attack paths require a decision; none carries a `treatment`.
-    const summary = treatmentSummary(fixture);
+    const summary = treatmentSummary(fixture, "max");
     expect(summary.required).toBe(5);
     expect(summary.decided).toBe(0);
   });

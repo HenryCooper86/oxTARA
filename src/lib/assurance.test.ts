@@ -382,14 +382,14 @@ function highRiskAsset() {
 
 describe("assuranceReadiness", () => {
   it("has no blocking checks for an empty project", () => {
-    const readiness = assuranceReadiness(makeProject());
+    const readiness = assuranceReadiness(makeProject(), "max");
     expect(readiness.blockers).toBe(0);
     for (const check of readiness.checks) expect(check.state).toBe("passed");
   });
 
   it("blocks goal coverage when a high or critical threat scenario has no linked goal", () => {
     const project = makeProject({ items: [makeItem({ assets: [highRiskAsset()] })] });
-    const readiness = assuranceReadiness(project);
+    const readiness = assuranceReadiness(project, "max");
     const coverage = readiness.checks.find((check) => check.id === "goal-coverage");
     expect(coverage?.state).toBe("blocking");
     for (const check of readiness.checks.filter((c) => c.id !== "goal-coverage")) {
@@ -405,7 +405,7 @@ describe("assuranceReadiness", () => {
       items: [makeItem({ assets: [asset] })],
       assurance: { goals: [goal], claims: [] },
     });
-    const coverage = assuranceReadiness(project).checks.find((check) => check.id === "goal-coverage");
+    const coverage = assuranceReadiness(project, "max").checks.find((check) => check.id === "goal-coverage");
     expect(coverage?.state).toBe("passed");
   });
 
@@ -417,7 +417,7 @@ describe("assuranceReadiness", () => {
       rationale: "Verified against three firmware samples.",
     });
     const project = makeProject({ assurance: { goals: [goal], claims: [claim] } });
-    const readiness = assuranceReadiness(project);
+    const readiness = assuranceReadiness(project, "max");
     const definition = readiness.checks.find((check) => check.id === "goal-definition");
     expect(definition?.state).toBe("blocking");
     for (const check of readiness.checks.filter((c) => c.id !== "goal-definition")) {
@@ -438,7 +438,7 @@ describe("assuranceReadiness", () => {
     const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: ["thr_1"], attackVector: "network" });
     const claim = newClaim({ goalId: goal.id, statement: "Bench testing confirms the behaviour.", rationale: "Verified against three firmware samples." });
     const project = makeProject({ assurance: { goals: [goal], claims: [claim] } });
-    const readiness = assuranceReadiness(project);
+    const readiness = assuranceReadiness(project, "max");
     const cal = readiness.checks.find((check) => check.id === "goal-cal");
     expect(cal?.state).toBe("warning");
     expect(cal?.refIds).toEqual([goal.id]);
@@ -455,7 +455,7 @@ describe("assuranceReadiness", () => {
     const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: ["thr_1"] });
     const claim = newClaim({ goalId: goal.id, statement: "Bench testing confirms the behaviour.", rationale: "Verified against three firmware samples." });
     const project = makeProject({ assurance: { goals: [goal], claims: [claim] } });
-    const readiness = assuranceReadiness(project);
+    const readiness = assuranceReadiness(project, "max");
     const cal = readiness.checks.find((check) => check.id === "goal-cal");
     expect(cal?.state).toBe("passed");
     expect(readiness.score).toBe(100);
@@ -464,7 +464,7 @@ describe("assuranceReadiness", () => {
   it("does not warn on goal-cal for a goal that is already incomplete — that gap belongs to goal-definition", () => {
     const goal = newGoal({ statement: "", threatScenarioIds: [], attackVector: "network" });
     const project = makeProject({ assurance: { goals: [goal], claims: [] } });
-    const cal = assuranceReadiness(project).checks.find((check) => check.id === "goal-cal");
+    const cal = assuranceReadiness(project, "max").checks.find((check) => check.id === "goal-cal");
     expect(cal?.state).toBe("passed");
   });
 
@@ -472,7 +472,7 @@ describe("assuranceReadiness", () => {
     const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: ["thr_1"], attackVector: "network", cal: "CAL2" });
     const claim = newClaim({ goalId: goal.id, statement: "Bench testing confirms the behaviour.", rationale: "Verified against three firmware samples." });
     const project = makeProject({ assurance: { goals: [goal], claims: [claim] } });
-    const readiness = assuranceReadiness(project);
+    const readiness = assuranceReadiness(project, "max");
     const cal = readiness.checks.find((check) => check.id === "goal-cal");
     expect(cal?.state).toBe("passed");
     expect(readiness.score).toBe(100);
@@ -484,7 +484,7 @@ describe("assuranceReadiness", () => {
     // purely a claim-coverage test.
     const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: ["thr_1"] });
     const project = makeProject({ assurance: { goals: [goal], claims: [] } });
-    const readiness = assuranceReadiness(project);
+    const readiness = assuranceReadiness(project, "max");
     const claimCoverage = readiness.checks.find((check) => check.id === "goal-claim-coverage");
     expect(claimCoverage?.state).toBe("blocking");
     for (const check of readiness.checks.filter((c) => c.id !== "goal-claim-coverage")) {
@@ -506,7 +506,7 @@ describe("assuranceReadiness", () => {
     statement: "Bench testing confirms unsigned firmware is rejected.",
     rationale: "Verified against three firmware samples.",
   });
-  const claimCoverageOf = (project: Project) => assuranceReadiness(project).checks.find((check) => check.id === "goal-claim-coverage");
+  const claimCoverageOf = (project: Project) => assuranceReadiness(project, "max").checks.find((check) => check.id === "goal-claim-coverage");
 
   it("blocks claim coverage when a goal's only supporting claim was rejected", () => {
     const goal = supportedGoal();
@@ -563,7 +563,7 @@ describe("assuranceReadiness", () => {
   it("blocks claim definition when a claim has a blank rationale, independent of goal checks", () => {
     const claim = newClaim({ statement: "Bench testing confirms the behaviour.", rationale: "" });
     const project = makeProject({ assurance: { goals: [], claims: [claim] } });
-    const readiness = assuranceReadiness(project);
+    const readiness = assuranceReadiness(project, "max");
     const claimDefinition = readiness.checks.find((check) => check.id === "claim-definition");
     expect(claimDefinition?.state).toBe("blocking");
     for (const check of readiness.checks.filter((c) => c.id !== "claim-definition")) {
@@ -582,7 +582,7 @@ describe("assuranceReadiness", () => {
       status: "accepted",
     };
     const project = makeProject({ assurance: { goals: [], claims: [bypassedClaim] } });
-    const readiness = assuranceReadiness(project);
+    const readiness = assuranceReadiness(project, "max");
     const acceptance = readiness.checks.find((check) => check.id === "claim-acceptance");
     expect(acceptance?.state).toBe("blocking");
     expect(acceptance?.refIds).toEqual(["clm_bypassed"]);
@@ -599,7 +599,7 @@ describe("assuranceReadiness", () => {
       status: "accepted",
     });
     const project = makeProject({ assurance: { goals: [], claims: [claim] } });
-    const acceptance = assuranceReadiness(project).checks.find((check) => check.id === "claim-acceptance");
+    const acceptance = assuranceReadiness(project, "max").checks.find((check) => check.id === "claim-acceptance");
     expect(acceptance?.state).toBe("passed");
   });
 
@@ -613,7 +613,7 @@ describe("assuranceReadiness", () => {
       rationale: "Verified against three firmware samples.",
     });
     const project = makeProject({ assurance: { goals: [], claims: [claim] } });
-    const readiness = assuranceReadiness(project);
+    const readiness = assuranceReadiness(project, "max");
     const link = readiness.checks.find((check) => check.id === "claim-goal-link");
     expect(link?.state).toBe("blocking");
     expect(link?.refIds).toEqual([claim.id]);
@@ -630,7 +630,7 @@ describe("assuranceReadiness", () => {
       rationale: "Verified against three firmware samples.",
     });
     const project = makeProject({ assurance: { goals: [goal], claims: [claim] } });
-    const link = assuranceReadiness(project).checks.find((check) => check.id === "claim-goal-link");
+    const link = assuranceReadiness(project, "max").checks.find((check) => check.id === "claim-goal-link");
     expect(link?.state).toBe("passed");
     expect(link?.refIds).toEqual([]);
   });
@@ -645,7 +645,7 @@ describe("assuranceReadiness", () => {
     });
     const project = makeProject({ assurance: { goals: [], claims: [claim] } });
     expect(claim.goalId).toBeUndefined();
-    const link = assuranceReadiness(project).checks.find((check) => check.id === "claim-goal-link");
+    const link = assuranceReadiness(project, "max").checks.find((check) => check.id === "claim-goal-link");
     expect(link?.state).toBe("passed");
     expect(link?.refIds).toEqual([]);
   });
@@ -669,7 +669,7 @@ describe("assuranceReadiness", () => {
     const project = makeProject({
       assurance: { goals: [goal], claims: [healthyClaim, unlinkedClaim, severedClaim] },
     });
-    const link = assuranceReadiness(project).checks.find((check) => check.id === "claim-goal-link");
+    const link = assuranceReadiness(project, "max").checks.find((check) => check.id === "claim-goal-link");
     expect(link?.state).toBe("blocking");
     expect(link?.refIds).toEqual([severedClaim.id]);
   });
@@ -743,7 +743,7 @@ describe("pre-phase-3 project fixture — migration safety", () => {
 
   it("projectReadiness returns the treatmentDecision step without throwing", () => {
     const fixture = loadPrePhase3Fixture();
-    const readiness = projectReadiness(fixture);
+    const readiness = projectReadiness(fixture, "max");
     const step = readiness.steps.find((s) => s.id === "treatmentDecision");
     expect(step).toBeDefined();
     expect(typeof step?.progress).toBe("number");
@@ -752,8 +752,8 @@ describe("pre-phase-3 project fixture — migration safety", () => {
 
   it("reportClaims and reportReadiness still run against a pre-phase-3 project and return real content", () => {
     const fixture = loadPrePhase3Fixture();
-    const claims = reportClaims(fixture);
-    const readiness = reportReadiness(fixture);
+    const claims = reportClaims(fixture, "max");
+    const readiness = reportReadiness(fixture, "max");
     // Both are fixed-length lists of named checks/claims in this codebase (see
     // reporting.ts), so a non-empty fixture always produces a non-empty result here —
     // this is not a claim about fixture size, only that the calls actually ran.
@@ -769,14 +769,14 @@ describe("pre-phase-3 project fixture — migration safety", () => {
     for (const item of fixture.items) {
       for (const asset of item.assets) {
         for (const threat of asset.threatScenarios) {
-          for (const path of threat.attackPaths) residualRisk(asset, path);
+          for (const path of threat.attackPaths) residualRisk(asset, path, "max");
         }
       }
     }
-    treatmentSummary(fixture);
-    projectReadiness(fixture);
-    reportClaims(fixture);
-    reportReadiness(fixture);
+    treatmentSummary(fixture, "max");
+    projectReadiness(fixture, "max");
+    reportClaims(fixture, "max");
+    reportReadiness(fixture, "max");
 
     // Full structural comparison against a snapshot taken before any call, not just a
     // check that `assurance` is still undefined — a mutating accessor could touch any

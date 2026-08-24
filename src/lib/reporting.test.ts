@@ -109,27 +109,27 @@ describe("reportFingerprint", () => {
 
 describe("reportReadiness", () => {
   it("blocks scope when the project has no items", () => {
-    const checks = reportReadiness(makeProject({ items: [] })).checks;
+    const checks = reportReadiness(makeProject({ items: [] }), "max").checks;
     expect(checks.find((check) => check.id === "scope")?.state).toBe("blocking");
   });
 
   it("blocks scope when the project has no description", () => {
     const project = completeProject();
     project.description = "";
-    expect(reportReadiness(project).checks.find((check) => check.id === "scope")?.state).toBe("blocking");
+    expect(reportReadiness(project, "max").checks.find((check) => check.id === "scope")?.state).toBe("blocking");
   });
 
   it("passes asset coverage once an asset exists", () => {
-    expect(reportReadiness(completeProject()).checks.find((check) => check.id === "assets")?.state).toBe("passed");
+    expect(reportReadiness(completeProject(), "max").checks.find((check) => check.id === "assets")?.state).toBe("passed");
   });
 
   it("blocks asset coverage for a project with no assets", () => {
     const project = makeProject({ items: [makeItem({ assets: [] })] });
-    expect(reportReadiness(project).checks.find((check) => check.id === "assets")?.state).toBe("blocking");
+    expect(reportReadiness(project, "max").checks.find((check) => check.id === "assets")?.state).toBe("blocking");
   });
 
   it("gives every check a stable id, a label and a valid state", () => {
-    for (const check of reportReadiness(completeProject()).checks) {
+    for (const check of reportReadiness(completeProject(), "max").checks) {
       expect(check.id).toBeTruthy();
       expect(check.label).toBeTruthy();
       // Correction 2: the check-state vocabulary is "passed" | "warning" | "blocking" — no "advisory".
@@ -138,11 +138,11 @@ describe("reportReadiness", () => {
   });
 
   it("attaches source references to each check so claims stay traceable", () => {
-    const scope = reportReadiness(completeProject()).checks.find((check) => check.id === "scope");
+    const scope = reportReadiness(completeProject(), "max").checks.find((check) => check.id === "scope");
     expect(scope?.sourceRefs.length).toBeGreaterThan(0);
   });
 
-  const check = (project: Project, id: string) => reportReadiness(project).checks.find((c) => c.id === id)!;
+  const check = (project: Project, id: string) => reportReadiness(project, "max").checks.find((c) => c.id === id)!;
 
   /** completeProject() plus an assurance case that clears every clause 9.4–9.5 gate. */
   function assuredProject(): Project {
@@ -316,7 +316,7 @@ describe("reportReadiness", () => {
     }
 
     it("leaves exactly the treatment-decision gate blocking when everything else is in order", () => {
-      const readiness = reportReadiness(reviewedProject());
+      const readiness = reportReadiness(reviewedProject(), "max");
       expect(readiness.checks.filter((c) => c.state === "blocking").map((c) => c.id)).toEqual(["treatment-decisions"]);
     });
 
@@ -326,7 +326,7 @@ describe("reportReadiness", () => {
         option: "reduce",
         rationale: "Rollback-protected secure boot verified on bench hardware.",
       };
-      const readiness = reportReadiness(project);
+      const readiness = reportReadiness(project, "max");
       expect(readiness.checks.filter((c) => c.state === "blocking")).toEqual([]);
       expect(readiness.blockers).toBe(0);
     });
@@ -348,7 +348,7 @@ describe("priorityRisks", () => {
         })],
       })],
     });
-    const rows = priorityRisks(project);
+    const rows = priorityRisks(project, "max");
     expect(rows).toHaveLength(1);
     expect(rows[0].treatmentState).toBe("acceptable");
     expect(rows.filter((row) => row.risk >= 4)).toEqual([]);
@@ -357,12 +357,12 @@ describe("priorityRisks", () => {
   it("marks an unmitigated high risk as a treatment gap", () => {
     const project = completeProject();
     project.items[0].assets[0].threatScenarios[0].mitigations = [];
-    const gap = priorityRisks(project).find((row) => row.risk >= 4);
+    const gap = priorityRisks(project, "max").find((row) => row.risk >= 4);
     expect(gap?.treatmentState).toBe("gap");
   });
 
   it("marks a mitigated high risk as covered", () => {
-    const covered = priorityRisks(completeProject()).find((row) => row.risk >= 4);
+    const covered = priorityRisks(completeProject(), "max").find((row) => row.risk >= 4);
     expect(covered?.treatmentState).toBe("covered");
     expect(covered?.threatTitle).toBe("Firmware tampering");
   });
@@ -370,30 +370,30 @@ describe("priorityRisks", () => {
 
 describe("reportClaims", () => {
   it("returns claims with unique ids", () => {
-    const ids = reportClaims(completeProject()).map((claim) => claim.id);
+    const ids = reportClaims(completeProject(), "max").map((claim) => claim.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
   it("gives every claim a non-empty statement", () => {
-    for (const claim of reportClaims(completeProject())) {
+    for (const claim of reportClaims(completeProject(), "max")) {
       expect(claim.statement.trim().length).toBeGreaterThan(0);
     }
   });
 
   it("is deterministic for the same project", () => {
     const project = completeProject();
-    expect(reportClaims(project)).toEqual(reportClaims(project));
+    expect(reportClaims(project, "max")).toEqual(reportClaims(project, "max"));
   });
 
   it("includes the treatment-decision completeness and assurance-coverage claims", () => {
-    const ids = reportClaims(completeProject()).map((claim) => claim.id);
+    const ids = reportClaims(completeProject(), "max").map((claim) => claim.id);
     expect(ids).toContain("C-008");
     expect(ids).toContain("C-009");
   });
 
   describe("C-008 treatment-decision completeness", () => {
     it("is kind 'treatment' and references every attack path that requires treatment", () => {
-      const claim = reportClaims(completeProject()).find((c) => c.id === "C-008")!;
+      const claim = reportClaims(completeProject(), "max").find((c) => c.id === "C-008")!;
       expect(claim.kind).toBe("treatment");
       expect(claim.sourceRefs.length).toBeGreaterThan(0);
       expect(claim.sourceRefs.every((ref) => ref.kind === "attackPath")).toBe(true);
@@ -402,7 +402,7 @@ describe("reportClaims", () => {
     it("reports the path as undecided when no risk-treatment decision is recorded", () => {
       // completeProject() has a mitigation *string* but no formal RiskTreatmentDecision —
       // C-007 tracks the former, C-008 tracks the latter; they must not read the same signal.
-      const claim = reportClaims(completeProject()).find((c) => c.id === "C-008")!;
+      const claim = reportClaims(completeProject(), "max").find((c) => c.id === "C-008")!;
       expect(claim.statement).toContain("0 of 1");
       expect(claim.statement).toContain("leaving 1 undecided");
     });
@@ -413,7 +413,7 @@ describe("reportClaims", () => {
         option: "reduce",
         rationale: "Rollback-protected secure boot verified in bench test.",
       };
-      const claim = reportClaims(project).find((c) => c.id === "C-008")!;
+      const claim = reportClaims(project, "max").find((c) => c.id === "C-008")!;
       expect(claim.statement).toContain("1 of 1");
       expect(claim.statement).not.toContain("undecided");
     });
@@ -427,7 +427,7 @@ describe("reportClaims", () => {
           })],
         })],
       });
-      const claim = reportClaims(project).find((c) => c.id === "C-008")!;
+      const claim = reportClaims(project, "max").find((c) => c.id === "C-008")!;
       expect(claim.statement).toMatch(/not required/);
       expect(claim.sourceRefs).toEqual([]);
     });
@@ -435,7 +435,7 @@ describe("reportClaims", () => {
 
   describe("C-009 assurance coverage", () => {
     it("is kind 'assurance' and reports no goals or claims for a project with an empty assurance workspace", () => {
-      const claim = reportClaims(completeProject()).find((c) => c.id === "C-009")!;
+      const claim = reportClaims(completeProject(), "max").find((c) => c.id === "C-009")!;
       expect(claim.kind).toBe("assurance");
       expect(claim.statement).toMatch(/not yet been started/);
       expect(claim.sourceRefs).toEqual([]);
@@ -448,7 +448,7 @@ describe("reportClaims", () => {
       const claim = newClaim({ statement: "Secure boot enforces signature verification.", goalId: goal.id, rationale: "Verified in bench test." });
       project.assurance = { goals: [goal], claims: [claim] };
 
-      const reportClaim = reportClaims(project).find((c) => c.id === "C-009")!;
+      const reportClaim = reportClaims(project, "max").find((c) => c.id === "C-009")!;
       expect(reportClaim.statement).toContain("1 cybersecurity goal");
       expect(reportClaim.statement).toContain("1 cybersecurity claim");
       expect(reportClaim.sourceRefs).toHaveLength(2);
@@ -461,7 +461,7 @@ describe("reportClaims", () => {
       // A goal that links to no threat scenario at all — so the one high/critical threat
       // in completeProject() stays uncovered, and the goal itself carries no claim.
       project.assurance = { goals: [newGoal({ statement: "Untargeted goal", threatScenarioIds: [] })], claims: [] };
-      const claim = reportClaims(project).find((c) => c.id === "C-009")!;
+      const claim = reportClaims(project, "max").find((c) => c.id === "C-009")!;
       expect(claim.statement).toContain("1 high or critical threat scenario");
       expect(claim.statement).toContain("still lacks a covering goal");
       expect(claim.statement).toContain("1 goal still lacks a supporting claim");
@@ -471,7 +471,7 @@ describe("reportClaims", () => {
 
 describe("treatmentDecisionRows", () => {
   it("returns one row per attack path whose initial risk exceeds the acceptable threshold", () => {
-    const rows = treatmentDecisionRows(completeProject());
+    const rows = treatmentDecisionRows(completeProject(), "max");
     expect(rows).toHaveLength(1);
     expect(rows[0].initialRisk).toBe(5);
     expect(rows[0].hasDecision).toBe(false);
@@ -489,7 +489,7 @@ describe("treatmentDecisionRows", () => {
         })],
       })],
     });
-    expect(treatmentDecisionRows(project)).toEqual([]);
+    expect(treatmentDecisionRows(project, "max")).toEqual([]);
   });
 
   it("carries the recorded option, rationale and a lower residual risk once a decision improves the rating", () => {
@@ -499,7 +499,7 @@ describe("treatmentDecisionRows", () => {
       rationale: "Signed firmware with rollback protection.",
       residualFeasibility: FEAS(1),
     };
-    const [row] = treatmentDecisionRows(project);
+    const [row] = treatmentDecisionRows(project, "max");
     expect(row.hasDecision).toBe(true);
     expect(row.decisionComplete).toBe(true);
     expect(row.option).toBe("reduce");
@@ -509,7 +509,7 @@ describe("treatmentDecisionRows", () => {
 
   it("is deterministic for the same project", () => {
     const project = completeProject();
-    expect(treatmentDecisionRows(project)).toEqual(treatmentDecisionRows(project));
+    expect(treatmentDecisionRows(project, "max")).toEqual(treatmentDecisionRows(project, "max"));
   });
 });
 
@@ -555,7 +555,7 @@ describe("reportExport", () => {
     const [row] = bundle.treatmentDecisions;
     expect(row.hasDecision).toBe(true);
     expect("residualRisk" in row).toBe(true);
-    expect(row.residualRisk).toBe(residualRisk(project.items[0].assets[0], project.items[0].assets[0].threatScenarios[0].attackPaths[0]));
+    expect(row.residualRisk).toBe(residualRisk(project.items[0].assets[0], project.items[0].assets[0].threatScenarios[0].attackPaths[0], "max"));
   });
 
   it("is deterministic for the same project, ignoring the generation timestamp", () => {
@@ -621,7 +621,7 @@ describe("generateReport — cybersecurity assurance case and CAL table", () => 
   // the heading is present either way — so this test counts actual data rows.
   it("prints one Risk treatment decisions row per attack path requiring treatment, not just the first", () => {
     const fixture = loadPrePhase3Fixture();
-    const rows = treatmentDecisionRows(fixture);
+    const rows = treatmentDecisionRows(fixture, "max");
     expect(rows.length).toBe(5); // sanity: the fixture really has 5, not 0 or 1
     const md = generateReport(fixture, "max");
     const start = md.indexOf("### Risk treatment decisions");
@@ -725,7 +725,7 @@ describe("generateReport — a cybersecurity claim whose goal was deleted", () =
 describe("pre-Phase-3 project fixture — Task 9 exports stay additive", () => {
   it("treatmentDecisionRows does not throw and reports every row as undecided", () => {
     const fixture = loadPrePhase3Fixture();
-    const rows = treatmentDecisionRows(fixture);
+    const rows = treatmentDecisionRows(fixture, "max");
     expect(rows.length).toBe(5);
     expect(rows.every((row) => row.hasDecision === false)).toBe(true);
   });
@@ -740,7 +740,7 @@ describe("pre-Phase-3 project fixture — Task 9 exports stay additive", () => {
 
   it("reportClaims still includes C-008 and C-009 with real, non-empty statements", () => {
     const fixture = loadPrePhase3Fixture();
-    const claims = reportClaims(fixture);
+    const claims = reportClaims(fixture, "max");
     const c008 = claims.find((c) => c.id === "C-008")!;
     const c009 = claims.find((c) => c.id === "C-009")!;
     expect(c008.statement.trim().length).toBeGreaterThan(0);
@@ -752,10 +752,10 @@ describe("pre-Phase-3 project fixture — Task 9 exports stay additive", () => {
     const fixture = loadPrePhase3Fixture();
     const before = JSON.parse(JSON.stringify(fixture));
 
-    reportClaims(fixture);
+    reportClaims(fixture, "max");
     generateReport(fixture, "max");
     reportExport(fixture, "max");
-    treatmentDecisionRows(fixture);
+    treatmentDecisionRows(fixture, "max");
 
     expect(fixture).toEqual(before);
   });
@@ -765,17 +765,17 @@ describe("deterministicNarrative", () => {
   it("produces a non-empty narrative for every audience", () => {
     const project = completeProject();
     for (const audience of ["executive", "engineering", "audit", "supplier"] as const) {
-      expect(deterministicNarrative(project, audience).trim().length).toBeGreaterThan(0);
+      expect(deterministicNarrative(project, audience, "max").trim().length).toBeGreaterThan(0);
     }
   });
 
   it("is deterministic — the same project yields identical text", () => {
     const project = completeProject();
-    expect(deterministicNarrative(project, "engineering")).toBe(deterministicNarrative(project, "engineering"));
+    expect(deterministicNarrative(project, "engineering", "max")).toBe(deterministicNarrative(project, "engineering", "max"));
   });
 
   it("differentiates audiences", () => {
     const project = completeProject();
-    expect(deterministicNarrative(project, "executive")).not.toBe(deterministicNarrative(project, "engineering"));
+    expect(deterministicNarrative(project, "executive", "max")).not.toBe(deterministicNarrative(project, "engineering", "max"));
   });
 });

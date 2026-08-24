@@ -77,7 +77,7 @@ export function ReportDocument({
   selectedClaimId: string;
   onSelectClaim: (id: string) => void;
 }) {
-  const summary = summarizeProject(project);
+  const summary = summarizeProject(project, method);
   const edition = REPORT_EDITIONS[studio.audience];
   const priority = risks.filter((risk) => risk.risk >= 4);
   const riskCounts = ([5, 4, 3, 2, 1] as RiskValue[]).map((risk) => ({ risk, count: summary.riskCounts[risk] ?? 0 }));
@@ -89,7 +89,7 @@ export function ReportDocument({
   const safety = safetySummary(project);
   const safetyGate = safetyReadiness(project);
   const assurance = assuranceState(project);
-  const treatmentRows = treatmentDecisionRows(project);
+  const treatmentRows = treatmentDecisionRows(project, method);
 
   return (
     <article className="report-document report-print-root" aria-label={`${edition.label} report preview`}>
@@ -241,7 +241,7 @@ export function ReportDocument({
               <p>{asset.description || "No asset description recorded."}</p>
               {asset.threatScenarios.map((threat) => (
                 <div className="report-threat-line" key={threat.id}>
-                  <RiskBand risk={threatRisk(asset, threat)} />
+                  <RiskBand risk={threatRisk(asset, threat, method)} />
                   <div><b>{threat.title}</b><span>{threat.attackPaths.length} attack path{threat.attackPaths.length === 1 ? "" : "s"} · {threat.mitigations.length} mitigation{threat.mitigations.length === 1 ? "" : "s"}</span></div>
                   <code>{threat.architectureSource?.ruleId ?? threat.stride}</code>
                 </div>

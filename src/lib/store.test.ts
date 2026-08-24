@@ -1264,3 +1264,32 @@ describe("assuranceTabForPendingSelection", () => {
     expect(assuranceTabForPendingSelection(hit({ kind: "element", id: "elm-1", view: "architecture" }))).toBeNull();
   });
 });
+
+/**
+ * The default feasibility method.
+ *
+ * Pinned at source because the value lives in a `useState` lazy initializer inside
+ * AppProvider, which this suite has no DOM to mount. It is worth pinning at all because
+ * flipping it back to "max" changes every risk rating in the product and, before this
+ * test, left all 957 other tests green -- every one of them passes an explicit method,
+ * so none of them can see the default.
+ *
+ * The assertion is the whole call including `LS_METHOD`, not a bare search for
+ * "average": the string "average" appears elsewhere in this file's prose, and a test
+ * that matched it anywhere would pass on a file that had lost the default entirely.
+ */
+describe("store.tsx source — the default feasibility method", () => {
+  it("imports real source text, not an empty stub", () => {
+    // Vitest stubs *.css imports to empty modules by default; nothing guards `.tsx?raw`
+    // the same way, so this is the independent defence against a vacuous pass below.
+    expect(storeSource.length).toBeGreaterThan(1000);
+  });
+
+  it("defaults to average, and only ever writes LS_METHOD on an explicit choice", () => {
+    expect(storeSource).toMatch(/lsLoad<FeasibilityMethod>\(LS_METHOD,\s*"average"\)/);
+    // The default only reaches installs that never chose, which is what makes flipping it
+    // safe for anyone who deliberately selected "max". That property is exactly "nothing
+    // writes LS_METHOD except setFeasibilityMethod" -- so pin the write count at one.
+    expect(storeSource.match(/lsSave\(LS_METHOD/g) ?? []).toHaveLength(1);
+  });
+});

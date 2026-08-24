@@ -27,8 +27,7 @@ import { useApp } from "../../lib/store";
 import { FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, attackFeasibility, attackPathRisk, formatDate, isRiskAcceptable, nowIso } from "../../lib/engine";
 import { TREATMENT_LABELS, residualRisk, treatmentComplete } from "../../lib/treatment";
 import type {
-  Asset, AttackPath, FeasibilityMetrics, ImpactRating, Item, Project, RiskTreatmentOption, RiskValue, ThreatScenario,
-} from "../../lib/types";
+  Asset, AttackPath, FeasibilityMetrics, ImpactRating, Item, Project, RiskTreatmentOption, RiskValue, FeasibilityMethod, ThreatScenario } from "../../lib/types";
 import { Button, EmptyState, Field, Pill, RiskPill, SegmentedControl, StridePill, TextArea, TextInput } from "../ui";
 import { FeasGrid, NumSelect } from "../builder/AssetEditor";
 import { IconCheck, IconChevronRight, IconWarning } from "../icons";
@@ -48,13 +47,13 @@ interface TreatmentEntry {
 /** Every attack path above the acceptable threshold, in item -> asset -> threat -> path
  * order — the same order the nav list groups by, so consecutive entries sharing an asset
  * or threat are always adjacent. */
-function collectTreatmentEntries(project: Project): TreatmentEntry[] {
+function collectTreatmentEntries(project: Project, method: FeasibilityMethod): TreatmentEntry[] {
   const out: TreatmentEntry[] = [];
   for (const item of project.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
         for (const path of threat.attackPaths) {
-          const risk = attackPathRisk(asset, path);
+          const risk = attackPathRisk(asset, path, method);
           if (isRiskAcceptable(risk)) continue;
           out.push({ item, asset, threat, path, risk });
         }
@@ -77,17 +76,19 @@ function residualStatus(risk: RiskValue): { label: string; tone: "success" | "da
 }
 
 /**
- * The attack-feasibility number this panel displays — always "max", never
- * `app.feasibilityMethod`. This number sits on the same line as `risk`, and `risk` comes
- * from `attackPathRisk`, which hardcodes "max" (engine.ts). With the Settings method on
- * "average" this panel would otherwise contradict itself, printing e.g. "Attack
- * feasibility: 3 · risk 5" with the raw metrics grid right below showing a 5. Whether the
- * max | average setting should drive risk at all is a separate open question; this only
- * keeps the panel consistent with the risk it already shows. Exported so
- * TreatmentPanel.test.tsx can pin the "max", not "average", choice directly.
+ * The attack-feasibility number this panel displays. It sits on the same line as `risk`,
+ * so it MUST be computed the same way `risk` is — that is the whole reason this exists
+ * as a named function rather than an inline call.
+ *
+ * It used to hardcode "max" because `attackPathRisk` did too, and the panel would
+ * otherwise have contradicted itself (printing "Attack feasibility: 3 · risk 5" over a
+ * metrics grid showing 5). The open question that comment named — whether the
+ * max | average setting should drive risk at all — has since been answered: it does.
+ * So both sides now take the same `method`, and the consistency is structural rather
+ * than a matched pair of hardcoded literals that a later edit could separate.
  */
-export function treatmentAttackFeasibility(path: AttackPath): number {
-  return attackFeasibility(path.feasibility, "max");
+export function treatmentAttackFeasibility(path: AttackPath, method: FeasibilityMethod): number {
+  return attackFeasibility(path.feasibility, method);
 }
 
 // ---------- unsaved drafts ----------
@@ -196,7 +197,8 @@ export function treatmentDraftDiffers(draft: TreatmentDraft, path: AttackPath): 
 }
 
 export function TreatmentPanel({ project }: { project: Project }) {
-  const entries = collectTreatmentEntries(project);
+  const app = useApp();
+  const entries = collectTreatmentEntries(project, app.feasibilityMethod);
   const [selectedPathId, setSelectedPathId] = useState<string | null>(null);
   // Seeded from the module store, so a draft typed before a tab switch is still here.
   const [drafts, setDrafts] = useState<Record<string, TreatmentDraft>>(draftStore);
@@ -257,7 +259,7 @@ export function TreatmentPanel({ project }: { project: Project }) {
                 const newThreat = newAsset || prev.threat.id !== entry.threat.id;
                 const complete = treatmentComplete(entry.path);
                 const showResidual = hasPersistedResidual(entry.path);
-                const residual = showResidual ? residualRisk(entry.asset, entry.path) : null;
+                const residual = showResidual ? residualRisk(entry.asset, entry.path, app.feasibilityMethod) : null;
                 const unsaved = hasUnsavedDraft(entry);
                 return (
                   <React.Fragment key={entry.path.id}>
@@ -341,11 +343,11 @@ function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
   const setResidualImpact = (value: ImpactRating | undefined) => update({ residualImpact: value });
 
   const linkedDamage = path.damageScenarioId ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId) : undefined;
-  const af = treatmentAttackFeasibility(path);
+  const af = treatmentAttackFeasibility(path, app.feasibilityMethod);
   const complete = treatmentComplete(path);
   const canSave = rationale.trim().length > 0;
 
-  const draftRisk = residualRisk(asset, { ...path, treatment: { option, rationale, decidedBy, residualFeasibility, residualImpact } });
+  const draftRisk = residualRisk(asset, { ...path, treatment: { option, rationale, decidedBy, residualFeasibility, residualImpact } }, app.feasibilityMethod);
   const draftHasResidual = !!(residualFeasibility || residualImpact);
   const draftStatus = residualStatus(draftRisk);
 

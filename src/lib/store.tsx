@@ -708,10 +708,10 @@ export function assuranceTabForPendingSelection(hit: SearchHit | null): "goals" 
 // ---- web fallback (plain browser dev): store projects in localStorage ----
 function webStore() {
   return {
-    list: (): ProjectMeta[] => {
+    list: (method: FeasibilityMethod): ProjectMeta[] => {
       const all = lsLoad<Project[]>(LS_PROJECTS, []);
       return all
-        .map((p) => projectMeta(p))
+        .map((p) => projectMeta(p, method))
         .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
     },
     load: (id: string): Project | null => {
@@ -754,9 +754,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => { applyAppearance(theme, density); }, [theme, density]);
 
+  // Default: average. `max` discards four of the five ISO/SAE 21434 metrics and
+  // saturates -- roughly a third of template attack paths rate 5 under it, which
+  // destroys the discrimination the risk matrix exists to provide. Averaging is
+  // monotonic in the Annex G sum, so it preserves that ordering. `max` stays
+  // available as a deliberately conservative posture (5 = easy to mount, so the
+  // maximum is the most pessimistic reading), and an explicitly stored choice is
+  // never overwritten -- LS_METHOD is only ever written by setFeasibilityMethod
+  // below, so this default reaches exactly the installs that never chose.
   const [feasibilityMethod, setFeasibilityMethodState] = useState<FeasibilityMethod>(() =>
-    lsLoad<FeasibilityMethod>(LS_METHOD, "max"),
+    lsLoad<FeasibilityMethod>(LS_METHOD, "average"),
   );
+  // Mirrors the state for the callbacks that must NOT be re-created when the
+  // method changes: persistProject and refreshProjects are `useCallback(_, [])`
+  // on the autosave path, and giving them a dependency would change their
+  // identity and ripple into scheduleSave -- the path that has already cost this
+  // file a Critical. Written only in setFeasibilityMethod (an event handler),
+  // never in render, so it carries none of the render-mirroring hazard the
+  // comment above `currentRef` warns about.
+  const feasibilityMethodRef = useRef<FeasibilityMethod>(feasibilityMethod);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [overlay, setOverlayState] = useState<OverlayId | null>(null);
@@ -906,7 +922,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       } catch { /* fall through to web */ }
     }
-    setProjects(webStore().list());
+    setProjects(webStore().list(feasibilityMethodRef.current));
   }, []);
 
   useEffect(() => {
@@ -975,6 +991,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [theme, density]);
 
   const setFeasibilityMethod = useCallback((m: FeasibilityMethod) => {
+    feasibilityMethodRef.current = m;   // eagerly, before setState -- see applyCurrent
     setFeasibilityMethodState(m);
     lsSave(LS_METHOD, m);
   }, []);
@@ -982,7 +999,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const persistProject = useCallback(async (p: Project) => {
     if (isTauri()) {
       try {
-        await invoke("save_project", { id: p.id, meta: projectMeta(p), data: p });
+        await invoke("save_project", { id: p.id, meta: projectMeta(p, feasibilityMethodRef.current), data: p });
         setSaveState("saved");
         return;
       } catch (e) {

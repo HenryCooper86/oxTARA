@@ -65,10 +65,10 @@ const F = (elapsedTime: number, specialistExpertise: number, knowledge: number, 
  *     Level 1 is reserved for attacks that need the secret material itself — keys, certificates,
  *     credentials. If reverse engineering or observation of the target yields it, that is 3.
  *
- * EQUIPMENT COVERS SOFTWARE TOO. This is the column `attackFeasibility(…, "max")` most often
- * reads, and `attackPathRisk` in engine.ts hardcodes `"max"` for every risk that reaches the
- * treatment gates and the report, so the reading has to be written down rather than left to
- * taste. Rate everything the attacker must OBTAIN — hardware and software alike — by how readily
+ * EQUIPMENT COVERS SOFTWARE TOO. Under `max` this is the column `attackFeasibility` most
+ * often reads, so the reading has to be written down rather than left to taste. It matters
+ * under `average` too, just less sharply: there it contributes a fifth of the result instead
+ * of, often, all of it. Rate everything the attacker must OBTAIN — hardware and software alike — by how readily
  * available it is. This follows ISO/SAE 21434 Annex G, which counts software available on the
  * internet as standard equipment and software that must be specially produced as bespoke:
  *   5  nothing beyond a computer, phone or browser they already own, plus freely available tools:
@@ -85,9 +85,12 @@ const F = (elapsedTime: number, specialistExpertise: number, knowledge: number, 
  *   1  lab-grade — an optical bench, fault-injection or probe-station rigs, or several bespoke
  *      items needed together
  * The consequence is deliberate and worth knowing: a cloud or web intrusion that needs only a
- * laptop and free tools scores 5 here, and under `"max"` that one column then sets the whole
- * attack feasibility to 5 however long, skilled or well-informed the rest of the attack is. That
- * is a property of the aggregation, not an error in these numbers.
+ * laptop and free tools scores 5 here. Under `max` that one column then sets the whole attack
+ * feasibility to 5 however long, skilled or well-informed the rest of the attack is — a property
+ * of that aggregation, not an error in these numbers. It is also the reason `average` is now the
+ * default (store.tsx): averaging keeps all five columns in the answer, so these ratings
+ * discriminate between paths instead of collapsing a third of them onto 5. `max` remains
+ * selectable as a deliberately pessimistic reading.
  *
  * A long elapsed time, rare expertise, deep insider knowledge, a narrow window or specialised
  * equipment all make an attack HARDER, so they score LOW. Do not invert.

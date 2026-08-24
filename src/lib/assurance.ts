@@ -12,6 +12,7 @@ import { nowIso, threatRisk, uid } from "./engine";
 import type { SearchHit } from "./search";
 import type {
   Asset, AssuranceState, CybersecurityClaim, CybersecurityClaimStatus, CybersecurityGoal, Project, ThreatScenario,
+  FeasibilityMethod,
 } from "./types";
 
 /**
@@ -264,12 +265,12 @@ interface RatedThreat {
 }
 
 /** Threat scenarios rated high (4) or critical (5), mirroring `RISK_LABELS`. */
-function priorityThreats(project: Project): RatedThreat[] {
+function priorityThreats(project: Project, method: FeasibilityMethod): RatedThreat[] {
   const out: RatedThreat[] = [];
   for (const item of project.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
-        if (threatRisk(asset, threat) >= 4) out.push({ asset, threat });
+        if (threatRisk(asset, threat, method) >= 4) out.push({ asset, threat });
       }
     }
   }
@@ -307,10 +308,10 @@ export interface AssuranceReadiness {
  * one supporting claim ("goal-claim-coverage"), and every claim that links to a goal
  * must link to one that still exists ("claim-goal-link").
  */
-export function assuranceReadiness(project: Project): AssuranceReadiness {
+export function assuranceReadiness(project: Project, method: FeasibilityMethod): AssuranceReadiness {
   const state = assuranceState(project);
 
-  const priority = priorityThreats(project);
+  const priority = priorityThreats(project, method);
   const coveredThreatIds = new Set(state.goals.flatMap((goal) => goal.threatScenarioIds));
   const uncoveredThreats = priority.filter(({ threat }) => !coveredThreatIds.has(threat.id));
 

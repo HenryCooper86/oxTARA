@@ -60,9 +60,9 @@ export function Assurance() {
   }, [app.pendingSelection]);
 
   const state = project ? assuranceState(project) : null;
-  const readiness = project ? assuranceReadiness(project) : null;
+  const readiness = project ? assuranceReadiness(project, app.feasibilityMethod) : null;
   const summary = project ? assuranceSummary(project) : null;
-  const treatment = project ? treatmentSummary(project) : null;
+  const treatment = project ? treatmentSummary(project, app.feasibilityMethod) : null;
 
   if (!project || !state || !readiness || !summary || !treatment) {
     return (

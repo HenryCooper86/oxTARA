@@ -7,6 +7,7 @@ import {
 import {
   FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat,
 } from "./__fixtures__/project";
+import type { FeasibilityMetrics } from "./types";
 
 // Literal duplicate of RISK_MATRIX in engine.ts. Rows = attack feasibility 1..5,
 // columns = impact value 1..5. A change to the source must fail here.
@@ -123,7 +124,7 @@ describe("attackPathRisk", () => {
     const asset = makeAsset({ damageScenarios: [low, high] });
     const path = makeAttackPath({ feasibility: FEAS(5), damageScenarioId: low.id });
     // AF 5, impact 1 -> EXPECTED_RISK[4][0]
-    expect(attackPathRisk(asset, path)).toBe(EXPECTED_RISK[4][0]);
+    expect(attackPathRisk(asset, path, "max")).toBe(EXPECTED_RISK[4][0]);
   });
 
   it("falls back to the asset's worst impact when no damage scenario is linked", () => {
@@ -131,19 +132,19 @@ describe("attackPathRisk", () => {
       damageScenarios: [makeDamage({ impact: IMPACT(0) }), makeDamage({ impact: IMPACT(4) })],
     });
     const path = makeAttackPath({ feasibility: FEAS(5) });
-    expect(attackPathRisk(asset, path)).toBe(EXPECTED_RISK[4][4]);
+    expect(attackPathRisk(asset, path, "max")).toBe(EXPECTED_RISK[4][4]);
   });
 
   it("always uses the max feasibility method regardless of settings", () => {
     const asset = makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })] });
     const path = makeAttackPath({ feasibility: { ...FEAS(1), equipment: 5 } });
-    expect(attackPathRisk(asset, path)).toBe(EXPECTED_RISK[4][4]);
+    expect(attackPathRisk(asset, path, "max")).toBe(EXPECTED_RISK[4][4]);
   });
 });
 
 describe("threatRisk", () => {
   it("returns 1 for a threat with no attack paths", () => {
-    expect(threatRisk(makeAsset(), makeThreat({ attackPaths: [] }))).toBe(1);
+    expect(threatRisk(makeAsset(), makeThreat({ attackPaths: [] }), "max")).toBe(1);
   });
 
   it("returns the worst risk across the threat's attack paths", () => {
@@ -151,7 +152,7 @@ describe("threatRisk", () => {
     const threat = makeThreat({
       attackPaths: [makeAttackPath({ feasibility: FEAS(1) }), makeAttackPath({ feasibility: FEAS(5) })],
     });
-    expect(threatRisk(asset, threat)).toBe(EXPECTED_RISK[4][4]);
+    expect(threatRisk(asset, threat, "max")).toBe(EXPECTED_RISK[4][4]);
   });
 });
 
@@ -261,7 +262,7 @@ describe("isSafetyRelevant", () => {
 
 describe("summarizeProject", () => {
   it("counts an empty project as all zeroes", () => {
-    const summary = summarizeProject(makeProject({ items: [] }));
+    const summary = summarizeProject(makeProject({ items: [] }), "max");
     expect(summary.itemCount).toBe(0);
     expect(summary.assetCount).toBe(0);
     expect(summary.threatCount).toBe(0);
@@ -284,7 +285,7 @@ describe("summarizeProject", () => {
         }),
       ],
     });
-    const summary = summarizeProject(project);
+    const summary = summarizeProject(project, "max");
     expect(summary.itemCount).toBe(1);
     expect(summary.assetCount).toBe(2);
     expect(summary.threatCount).toBe(1);
@@ -302,7 +303,7 @@ describe("summarizeProject", () => {
       })],
     });
     // AF 5, impact 5 -> risk 5
-    expect(summarizeProject(project).riskCounts[5]).toBe(1);
+    expect(summarizeProject(project, "max").riskCounts[5]).toBe(1);
   });
 
   it("surfaces the worst threats with their asset name", () => {
@@ -318,7 +319,7 @@ describe("summarizeProject", () => {
         })],
       })],
     });
-    const worst = summarizeProject(project).worst;
+    const worst = summarizeProject(project, "max").worst;
     expect(worst.length).toBeGreaterThan(0);
     expect(worst[0].assetName).toBe("Central Gateway");
     expect(worst[0].threatTitle).toBe("Firmware tampering");
@@ -328,7 +329,7 @@ describe("summarizeProject", () => {
 
 describe("projectReadiness", () => {
   it("scores an empty project at zero and reports every step incomplete", () => {
-    const readiness = projectReadiness(makeProject({ items: [] }));
+    const readiness = projectReadiness(makeProject({ items: [] }), "max");
     expect(readiness.score).toBe(0);
     // ReadinessStep has `complete`, not `done` — see task-3 brief correction 1.
     expect(readiness.steps.every((step) => !step.complete)).toBe(true);
@@ -343,7 +344,7 @@ describe("projectReadiness", () => {
         })],
       })],
     });
-    expect(projectReadiness(project).openTreatmentCount).toBe(1);
+    expect(projectReadiness(project, "max").openTreatmentCount).toBe(1);
   });
 
   it("closes the treatment gap once a mitigation exists", () => {
@@ -358,11 +359,11 @@ describe("projectReadiness", () => {
         })],
       })],
     });
-    expect(projectReadiness(project).openTreatmentCount).toBe(0);
+    expect(projectReadiness(project, "max").openTreatmentCount).toBe(0);
   });
 
   it("produces a score between 0 and 100", () => {
-    const score = projectReadiness(makeProject()).score;
+    const score = projectReadiness(makeProject(), "max").score;
     expect(score).toBeGreaterThanOrEqual(0);
     expect(score).toBeLessThanOrEqual(100);
   });
@@ -382,7 +383,7 @@ describe("projectReadiness", () => {
         })],
       })],
     });
-    const step = projectReadiness(project).steps.find((s) => s.id === "treatment");
+    const step = projectReadiness(project, "max").steps.find((s) => s.id === "treatment");
     expect(step?.progress).toBe(1);
     expect(step?.complete).toBe(true);
   });
@@ -402,10 +403,10 @@ describe("projectReadiness", () => {
     });
     const project = makeProject({ items: [makeItem({ assets: [asset] })] });
     // AF 2, impact 5 -> RISK_MATRIX[1][4] = 3, the first value isRiskAcceptable rejects.
-    expect(threatRisk(asset, asset.threatScenarios[0])).toBe(3);
+    expect(threatRisk(asset, asset.threatScenarios[0], "max")).toBe(3);
     expect(isRiskAcceptable(3)).toBe(false);
 
-    const readiness = projectReadiness(project);
+    const readiness = projectReadiness(project, "max");
     expect(readiness.openTreatmentCount).toBe(1);
     expect(readiness.steps.find((s) => s.id === "treatment")?.complete).toBe(false);
   });
@@ -417,10 +418,10 @@ describe("projectReadiness", () => {
     });
     const project = makeProject({ items: [makeItem({ assets: [asset] })] });
     // AF 1, impact 4 -> RISK_MATRIX[0][3] = 2, the highest value isRiskAcceptable accepts.
-    expect(threatRisk(asset, asset.threatScenarios[0])).toBe(2);
+    expect(threatRisk(asset, asset.threatScenarios[0], "max")).toBe(2);
     expect(isRiskAcceptable(2)).toBe(true);
 
-    const readiness = projectReadiness(project);
+    const readiness = projectReadiness(project, "max");
     expect(readiness.openTreatmentCount).toBe(0);
     // Nothing requires treatment, and there is a threat scenario, so the step
     // reads complete -- an off-by-one in either direction changes this pair.
@@ -430,7 +431,7 @@ describe("projectReadiness", () => {
 
 describe("projectReadiness — treatmentDecision step", () => {
   it("adds a 'treatmentDecision' step distinct from the existing 'treatment' step", () => {
-    const ids = projectReadiness(makeProject()).steps.map((s) => s.id);
+    const ids = projectReadiness(makeProject(), "max").steps.map((s) => s.id);
     expect(ids).toContain("treatmentDecision");
     expect(ids).toContain("treatment");
   });
@@ -447,7 +448,7 @@ describe("projectReadiness — treatmentDecision step", () => {
         })],
       })],
     });
-    const step = projectReadiness(project).steps.find((s) => s.id === "treatmentDecision");
+    const step = projectReadiness(project, "max").steps.find((s) => s.id === "treatmentDecision");
     // Controls exist (mitigations above), so the pre-existing 'treatment' step would be
     // complete here — but no decision is recorded, so this new step must not be.
     expect(step?.complete).toBe(false);
@@ -467,7 +468,7 @@ describe("projectReadiness — treatmentDecision step", () => {
         })],
       })],
     });
-    const step = projectReadiness(project).steps.find((s) => s.id === "treatmentDecision");
+    const step = projectReadiness(project, "max").steps.find((s) => s.id === "treatmentDecision");
     expect(step?.complete).toBe(true);
   });
 });
@@ -492,5 +493,59 @@ describe("countByStride", () => {
     expect(counts.spoofing).toBe(2);
     expect(counts.tampering).toBe(1);
     expect(counts.repudiation).toBe(0);
+  });
+});
+
+/**
+ * The feasibility method now drives real risk, not just a displayed number.
+ *
+ * Every other test in this suite passes an explicit "max", which is deliberate: those
+ * expectations were written against max and keeping them there proves the threading
+ * change was behaviour-preserving. The cost is that nothing else in the suite exercises
+ * "average" through the risk functions at all, so without this block the entire point of
+ * the change is unpinned -- reverting `attackPathRisk` to a hardcoded "max" would leave
+ * the suite green.
+ */
+describe("feasibility method drives risk", () => {
+  // Uniform metrics make max and average agree, so they cannot tell the methods apart.
+  // This grid is deliberately lopsided: max = 5, mean = 9/5 = 1.8, which clamp rounds to 2.
+  const LOPSIDED: FeasibilityMetrics = {
+    elapsedTime: 5, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1,
+  };
+
+  it("attackFeasibility separates the two methods on a lopsided grid", () => {
+    expect(attackFeasibility(LOPSIDED, "max")).toBe(5);
+    expect(attackFeasibility(LOPSIDED, "average")).toBe(2);
+  });
+
+  it("attackPathRisk carries the method through to the risk value", () => {
+    const asset = makeAsset({ damageScenarios: [makeDamage({ impact: { safety: 3, financial: 0, operational: 0, privacy: 0 } })] });
+    const path = makeAttackPath({ feasibility: LOPSIDED });
+    const high = attackPathRisk(asset, path, "max");
+    const low = attackPathRisk(asset, path, "average");
+    // Not just "different": the max reading must be the more pessimistic one, because on
+    // this scale 5 = easiest to mount = highest risk.
+    expect(high).toBeGreaterThan(low);
+    expect(high).toBe(riskValue(5, impactValue(asset.damageScenarios[0].impact)));
+    expect(low).toBe(riskValue(2, impactValue(asset.damageScenarios[0].impact)));
+  });
+
+  it("threatRisk carries the method through its worst-path aggregation", () => {
+    const asset = makeAsset({ damageScenarios: [makeDamage({ impact: { safety: 3, financial: 0, operational: 0, privacy: 0 } })] });
+    const threat = makeThreat({ attackPaths: [makeAttackPath({ feasibility: LOPSIDED })] });
+    expect(threatRisk(asset, threat, "max")).toBeGreaterThan(threatRisk(asset, threat, "average"));
+  });
+
+  it("averaging discriminates where max saturates", () => {
+    // The concrete reason for the default. Three paths that max rates identically at 5,
+    // and that averaging separates -- so under max they are indistinguishable for
+    // prioritisation, which is what the 5x5 matrix exists to provide.
+    const grids: FeasibilityMetrics[] = [
+      { elapsedTime: 5, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1 },
+      { elapsedTime: 5, specialistExpertise: 3, knowledge: 3, windowOfOpportunity: 3, equipment: 3 },
+      { elapsedTime: 5, specialistExpertise: 5, knowledge: 5, windowOfOpportunity: 5, equipment: 5 },
+    ];
+    expect(grids.map((g) => attackFeasibility(g, "max"))).toEqual([5, 5, 5]);
+    expect(grids.map((g) => attackFeasibility(g, "average"))).toEqual([2, 3, 5]);
   });
 });

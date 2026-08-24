@@ -238,7 +238,7 @@ export function Settings() {
             onChange={(event) => app.setFeasibilityMethod(event.target.value as "max" | "average")}
             options={[
               { value: "max", label: "Maximum of the five metrics (conservative)" },
-              { value: "average", label: "Average of the five metrics" },
+              { value: "average", label: "Average of the five metrics (default)" },
             ]}
           />
         </Field>

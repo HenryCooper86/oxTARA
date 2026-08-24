@@ -212,21 +212,21 @@ export function assetMaxImpact(asset: Asset): number {
   return Math.max(...asset.damageScenarios.map((d) => impactValue(d.impact)));
 }
 
-export function attackPathRisk(asset: Asset, path: AttackPath): RiskValue {
+export function attackPathRisk(asset: Asset, path: AttackPath, method: FeasibilityMethod): RiskValue {
   const dmg = path.damageScenarioId
     ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId)
     : undefined;
   const imp = dmg ? impactValue(dmg.impact) : assetMaxImpact(asset);
-  return riskValue(attackFeasibility(path.feasibility, "max"), imp);
+  return riskValue(attackFeasibility(path.feasibility, method), imp);
 }
 
 /** Risk of a threat = worst risk over its attack paths (1 if none). */
-export function threatRisk(asset: Asset, threat: ThreatScenario): RiskValue {
+export function threatRisk(asset: Asset, threat: ThreatScenario, method: FeasibilityMethod): RiskValue {
   if (threat.attackPaths.length === 0) return 1;
-  return Math.max(...threat.attackPaths.map((p) => attackPathRisk(asset, p))) as RiskValue;
+  return Math.max(...threat.attackPaths.map((p) => attackPathRisk(asset, p, method))) as RiskValue;
 }
 
-export function summarizeProject(p: Project): ProjectSummary {
+export function summarizeProject(p: Project, method: FeasibilityMethod): ProjectSummary {
   const riskCounts: { [k: number]: number } = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   const worst: { threatTitle: string; assetName: string; risk: RiskValue }[] = [];
   let assetCount = 0, threatCount = 0, attackPathCount = 0, mitigationCount = 0;
@@ -239,7 +239,7 @@ export function summarizeProject(p: Project): ProjectSummary {
         threatCount++;
         attackPathCount += threat.attackPaths.length;
         mitigationCount += threat.mitigations.length;
-        const r = threatRisk(asset, threat);
+        const r = threatRisk(asset, threat, method);
         riskCounts[r] = (riskCounts[r] ?? 0) + 1;
         worst.push({ threatTitle: threat.title, assetName: asset.name, risk: r });
         if (isSafetyRelevant(threatAsil(asset, threat))) safetyRelevantThreatCount++;
@@ -261,7 +261,7 @@ export function summarizeProject(p: Project): ProjectSummary {
 }
 
 /** A product-facing view of how far an analysis has progressed towards a reviewable TARA. */
-export function projectReadiness(p: Project): ProjectReadiness {
+export function projectReadiness(p: Project, method: FeasibilityMethod): ProjectReadiness {
   const items = p.items;
   const assets = items.flatMap((item) => item.assets);
   const threats = assets.flatMap((asset) => asset.threatScenarios.map((threat) => ({ asset, threat })));
@@ -276,7 +276,7 @@ export function projectReadiness(p: Project): ProjectReadiness {
   // still green (proven by mutation -- flipping isRiskAcceptable to `r <= 3`
   // failed 11 tests, not one of them a readiness treatment-gate test). Same
   // divergence class already closed at treatment.ts:65.
-  const treatmentRequired = threats.filter(({ asset, threat }) => !isRiskAcceptable(threatRisk(asset, threat)));
+  const treatmentRequired = threats.filter(({ asset, threat }) => !isRiskAcceptable(threatRisk(asset, threat, method)));
   const treated = treatmentRequired.filter(({ threat }) => threat.mitigations.length > 0);
 
   const ratio = (done: number, total: number, empty = 0) => total > 0 ? done / total : empty;
@@ -293,7 +293,7 @@ export function projectReadiness(p: Project): ProjectReadiness {
   // Decision coverage (ISO/SAE 21434): a distinct gate from control coverage above.
   // A threat can have controls (treatmentProgress complete) and still have no recorded
   // avoid/reduce/share/retain decision — this step tracks that separately, per attack path.
-  const decisions = treatmentSummary(p);
+  const decisions = treatmentSummary(p, method);
   const treatmentDecisionProgress = decisions.required > 0
     ? ratio(decisions.decided, decisions.required)
     : (threats.length > 0 ? 1 : 0);
@@ -415,9 +415,9 @@ export function newAttackPath(partial: Partial<AttackPath> = {}): AttackPath {
   };
 }
 
-export function projectMeta(p: Project): ProjectMeta {
-  const summary = summarizeProject(p);
-  const readiness = projectReadiness(p);
+export function projectMeta(p: Project, method: FeasibilityMethod): ProjectMeta {
+  const summary = summarizeProject(p, method);
+  const readiness = projectReadiness(p, method);
   return {
     id: p.id,
     name: p.name,
@@ -443,7 +443,7 @@ function esc(s: string): string {
 }
 
 export function generateReport(p: Project, method: FeasibilityMethod): string {
-  const sum = summarizeProject(p);
+  const sum = summarizeProject(p, method);
   const reportStudio = p.reportStudio;
   const functionalSafety = p.functionalSafety;
   const haraEvents = functionalSafety?.hazardousEvents ?? [];
@@ -501,7 +501,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   for (const item of p.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
-        const r = threatRisk(asset, threat);
+        const r = threatRisk(asset, threat, method);
         const ap = threat.attackPaths[0];
         const af = ap ? attackFeasibility(ap.feasibility, method) : 1;
         push(`| ${esc(item.name)} | ${esc(asset.name)} | ${esc(threat.title)} | ${assetMaxImpact(asset)} | ${af} | **${r}** |`);
@@ -545,7 +545,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
         push("_None defined._");
       }
       asset.threatScenarios.forEach((threat, k) => {
-        const r = threatRisk(asset, threat);
+        const r = threatRisk(asset, threat, method);
         push();
         push(`**T${k + 1}: ${threat.title}** (STRIDE: ${STRIDE_LABELS[threat.stride]}) — risk value **${r}** (${RISK_NAMES[r]}, priority ${TMT_PRIORITY_LABELS[r]})`);
         push();
@@ -586,7 +586,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   for (const item of p.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
-        const r = threatRisk(asset, threat);
+        const r = threatRisk(asset, threat, method);
         if (!isRiskAcceptable(r)) {
           open.push(
             `- **${RISK_NAMES[r]}** ${esc(item.name)} / ${esc(asset.name)} / ${esc(threat.title)} — ${threat.mitigations.length ? "mitigations defined (" + threat.mitigations.length + ")" : "⚠ no mitigations defined yet"}`,
@@ -646,10 +646,10 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
         for (const path of threat.attackPaths) {
-          const initial = attackPathRisk(asset, path);
+          const initial = attackPathRisk(asset, path, method);
           if (isRiskAcceptable(initial)) continue;
           const decided = treatmentComplete(path);
-          const residual = path.treatment ? residualRisk(asset, path) : undefined;
+          const residual = path.treatment ? residualRisk(asset, path, method) : undefined;
           treatmentRows.push(
             `| ${esc(threat.title)} / ${esc(path.title)} | ${initial} | ${path.treatment ? TREATMENT_LABELS[path.treatment.option] : "Undecided"} | ${decided ? "Yes" : "No"} | ${residual !== undefined ? residual : "—"} |`,
           );

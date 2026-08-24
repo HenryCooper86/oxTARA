@@ -42,7 +42,7 @@ export function Dashboard() {
   const [description, setDescription] = useState("");
 
   const projects = useMemo(() => {
-    const currentMeta = app.current ? projectMeta(app.current) : null;
+    const currentMeta = app.current ? projectMeta(app.current, app.feasibilityMethod) : null;
     const merged = app.projects.map((project) => currentMeta?.id === project.id ? currentMeta : project);
     if (currentMeta && !merged.some((project) => project.id === currentMeta.id)) merged.unshift(currentMeta);
     return merged;

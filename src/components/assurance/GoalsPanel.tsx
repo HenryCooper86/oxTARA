@@ -18,8 +18,7 @@ import { assuranceReadiness, assuranceState, consumeAssuranceSelection, goalComp
 import { CAL_QUALIFIER, calOf } from "../../lib/treatment";
 import { ATTACK_VECTOR_LABELS, SEC_PROP_LABELS, assetMaxImpact, impactValue, nowIso, threatRisk } from "../../lib/engine";
 import type {
-  Asset, AssuranceState, AttackVector, Cal, CybersecurityGoal, Item, Project, RiskValue, SecProp, ThreatScenario,
-} from "../../lib/types";
+  Asset, AssuranceState, AttackVector, Cal, CybersecurityGoal, Item, Project, RiskValue, SecProp, FeasibilityMethod, ThreatScenario } from "../../lib/types";
 import { Banner, Button, EmptyState, Field, IconBtn, Pill, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
 import { IconBadgeCheck, IconCheck, IconPlus, IconTrash, IconWarning } from "../icons";
 
@@ -29,12 +28,12 @@ const CAL_ORDER: Cal[] = ["CAL1", "CAL2", "CAL3", "CAL4"];
 
 interface ThreatEntry { item: Item; asset: Asset; threat: ThreatScenario; risk: RiskValue }
 
-function collectThreatEntries(project: Project): ThreatEntry[] {
+function collectThreatEntries(project: Project, method: FeasibilityMethod): ThreatEntry[] {
   const out: ThreatEntry[] = [];
   for (const item of project.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
-        out.push({ item, asset, threat, risk: threatRisk(asset, threat) });
+        out.push({ item, asset, threat, risk: threatRisk(asset, threat, method) });
       }
     }
   }
@@ -72,10 +71,10 @@ function CalBadge({ cal }: { cal: Cal }) {
 export function GoalsPanel({ project }: { project: Project }) {
   const app = useApp();
   const state = assuranceState(project);
-  const readiness = assuranceReadiness(project);
+  const readiness = assuranceReadiness(project, app.feasibilityMethod);
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
 
-  const threatEntries = collectThreatEntries(project);
+  const threatEntries = collectThreatEntries(project, app.feasibilityMethod);
   const uncoveredThreatIds = new Set(readiness.checks.find((c) => c.id === "goal-coverage")?.refIds ?? []);
   const uncoveredThreats = threatEntries.filter((entry) => uncoveredThreatIds.has(entry.threat.id));
 
