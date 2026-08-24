@@ -5,21 +5,106 @@
 // comment on createOverlayMutators in store.tsx), but share the same
 // entry-focus/Tab-trap mechanics below via `useFocusTrap` so neither
 // reinvents it.
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useId, useRef } from "react";
 import { IconX } from "../icons";
 import { IconBtn } from "./button";
 
 // Elements Tab can land on inside a trapped region.
-const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), ' +
-  'select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+//
+// Every base clause carries the same two exclusions:
+//
+//   :not([hidden])              -- the `hidden` attribute takes an element out
+//                                  of the tab order entirely; matching it would
+//                                  make Tab appear to do nothing.
+//   :not([aria-disabled="true"]) -- an element the app has declared disabled to
+//                                  assistive tech. `:not([disabled])` above only
+//                                  covers the native form attribute; the palette's
+//                                  own disabled options (listbox.tsx) and every
+//                                  aria-disabled button use the ARIA one instead.
+//
+// `[contenteditable]:not([contenteditable="false"])` is here because a rich-text
+// region is focusable and tabbable with no tabindex and no native disabled
+// attribute, so none of the other clauses reach it.
+//
+// The CSS-hidden case (`display: none` on a collapsed section, a `hidden`
+// ancestor) can't be expressed as a selector at all -- querySelectorAll happily
+// returns descendants of a display:none subtree -- so `visible()` below filters
+// those out by measurement instead, which is what keeps `first`/`last` from
+// being computed against elements the user cannot see.
+const FOCUSABLE_BASES = [
+  "a[href]",
+  "button:not([disabled])",
+  "textarea:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  '[contenteditable]:not([contenteditable="false"])',
+  '[tabindex]:not([tabindex="-1"])',
+];
+export const FOCUSABLE_EXCLUSIONS = ':not([hidden]):not([aria-disabled="true"])';
+export const FOCUSABLE_SELECTOR = FOCUSABLE_BASES.map((base) => base + FOCUSABLE_EXCLUSIONS).join(", ");
+
+/** Whether an element actually occupies space on screen. The `getClientRects`
+ *  fallback matters for `position: fixed` and inline elements, whose
+ *  offsetWidth/offsetHeight can both read 0 while they are perfectly
+ *  visible. Exported for its own test: this repo's vitest environment is
+ *  `node`, so there is no layout engine to build a really-collapsed section
+ *  against, but the three-way OR is exactly the part worth pinning. */
+export function isVisible(element: HTMLElement): boolean {
+  return element.offsetWidth > 0 || element.offsetHeight > 0 || element.getClientRects().length > 0;
+}
 
 export function firstFocusable(container: HTMLElement): HTMLElement | null {
-  return container.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+  return focusableElements(container)[0] ?? null;
 }
 
 function focusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(isVisible);
+}
+
+/**
+ * The stack of focus traps that are active right now, outermost first.
+ *
+ * Both `Modal` and `OverlayHost` register a document-level Tab handler through
+ * `useFocusTrap`, and both listeners run for every Tab when both are open at
+ * once (a Modal with the ⌘K palette on top of it -- reachable because
+ * matchShortcut only suppresses BARE-key shortcuts inside text fields, so ⌘K
+ * fires from a modal's own input). Without this stack the two fight: the
+ * Modal's handler sees focus outside its container and yanks it in, the
+ * overlay's handler yanks it straight back, and the net effect is that Tab
+ * inside the palette always resets to the query input -- its results are
+ * unreachable by keyboard entirely.
+ *
+ * The token is the caller's own `containerRef`, which is stable for the life
+ * of the component instance and unique per trap, so nothing extra has to be
+ * minted or threaded through.
+ */
+export type FocusTrapToken = object;
+const activeTraps: FocusTrapToken[] = [];
+
+export function pushFocusTrap(token: FocusTrapToken): void {
+  activeTraps.push(token);
+}
+
+/** Removes the LAST occurrence, not the first: React's StrictMode double-invokes
+ *  an effect on mount (setup -> cleanup -> setup), and a trap that pushed twice
+ *  must pop the entry it pushed most recently to leave the stack's ordering
+ *  intact. */
+export function popFocusTrap(token: FocusTrapToken): void {
+  const index = activeTraps.lastIndexOf(token);
+  if (index !== -1) activeTraps.splice(index, 1);
+}
+
+/** Whether `token` names the innermost active trap -- the only one allowed to
+ *  act on a Tab. False for a token that was never pushed, so a trap can never
+ *  act by accident. */
+export function isTopFocusTrap(token: FocusTrapToken): boolean {
+  return activeTraps.length > 0 && activeTraps[activeTraps.length - 1] === token;
+}
+
+/** Test seam only: drops every registered trap. Effects never run under this
+ *  repo's DOM-less vitest environment, so nothing pops on its own there. */
+export function resetFocusTraps(): void {
+  activeTraps.length = 0;
 }
 
 /**
@@ -34,6 +119,10 @@ function focusableElements(container: HTMLElement): HTMLElement[] {
  * between the two callers (Modal restores via its own `previouslyFocusedRef`;
  * OverlayHost delegates to store.tsx's `closeOverlay`/`openerRef`) and stay
  * in each caller.
+ *
+ * While active, the trap registers itself on `activeTraps` above and its Tab
+ * handler no-ops unless it is the innermost one -- see that stack's own doc
+ * for the two-traps-fighting bug this closes.
  */
 export function useFocusTrap(containerRef: React.RefObject<HTMLElement | null>, active: boolean): void {
   useEffect(() => {
@@ -49,8 +138,13 @@ export function useFocusTrap(containerRef: React.RefObject<HTMLElement | null>, 
 
   useEffect(() => {
     if (!active) return;
+    pushFocusTrap(containerRef);
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Tab") return;
+      // Only the innermost trap acts. Both listeners are on `document` and
+      // both run for every Tab, so without this the outer one drags focus
+      // back out of the inner layer on every keystroke.
+      if (!isTopFocusTrap(containerRef)) return;
       const container = containerRef.current;
       if (!container) return;
       const focusables = focusableElements(container);
@@ -82,7 +176,10 @@ export function useFocusTrap(containerRef: React.RefObject<HTMLElement | null>, 
       }
     }
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      popFocusTrap(containerRef);
+    };
   }, [active, containerRef]);
 }
 
@@ -92,6 +189,12 @@ export function Modal({ open, title, onClose, children, footer, width = 560 }: {
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  // Ties aria-labelledby on the dialog container to the title element below,
+  // so the dialog has an accessible name without any of the nine call sites
+  // having to supply one. useId (not a hand-rolled counter) because several
+  // Modals can be mounted at once across the app and every id has to stay
+  // unique and stable across re-renders.
+  const titleId = useId();
   // Tracks the previous render's `open`, purely to detect the closed->open
   // transition below. `if (!open) return null` means this component instance
   // never unmounts across an open/close cycle -- only its rendered output
@@ -169,7 +272,14 @@ export function Modal({ open, title, onClose, children, footer, width = 560 }: {
     };
   }, [open]);
 
-  // Esc-to-close.
+  // Esc-to-close. Registered in the BUBBLE phase on purpose: OverlayHost's
+  // own Esc listener is a CAPTURE-phase listener on this same node, so
+  // whenever an overlay is open on top of this modal that one runs first and
+  // stops the event outright (see OverlayHost.tsx's own comment). That
+  // ordering is what makes "one Esc closes exactly one layer, the topmost"
+  // structurally true regardless of which component mounted first -- before
+  // it, a single Esc closed the palette AND the modal underneath, discarding
+  // the user's whole in-progress draft with no confirmation.
   useEffect(() => {
     if (!open) return;
     function onKeyDown(event: KeyboardEvent) {
@@ -185,9 +295,24 @@ export function Modal({ open, title, onClose, children, footer, width = 560 }: {
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       {/* width is a per-call layout knob (data-driven), not a static style — stays inline */}
-      <div className="modal" ref={containerRef} tabIndex={-1} style={{ width }}>
+      {/* role="dialog" + aria-modal + aria-labelledby: this container traps Tab
+          and swallows Esc, so assistive tech has to be told it IS a dialog and
+          what it is called. Without them the trap reads as an unexplained cage
+          -- a region focus cannot leave, with no accessible name and no reason
+          for a screen reader to treat it as modal. OverlayHost's panel carries
+          the same three (see OverlayHost.tsx); this is the same contract, not
+          a second convention. */}
+      <div
+        className="modal"
+        ref={containerRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        style={{ width }}
+      >
         <div className="modal-head">
-          <div className="modal-title">{title}</div>
+          <div className="modal-title" id={titleId}>{title}</div>
           <IconBtn icon={<IconX size={16} />} onClick={onClose} title="Close" />
         </div>
         <div className="modal-body">{children}</div>

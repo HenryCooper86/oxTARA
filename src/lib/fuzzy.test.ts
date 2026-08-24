@@ -57,11 +57,21 @@ describe("fuzzyRank", () => {
     expect(ranked[0]).toBe("Case");
   });
 
-  it("is stable for equal scores, so an unrelated edit cannot reshuffle the list", () => {
-    const items = ["alpha", "alpaca"];
-    const ranked = fuzzyRank("alp", items, (s) => s);
-    const rankedAgain = fuzzyRank("alp", items, (s) => s);
-    expect(ranked).toEqual(rankedAgain);
+  // "alp" scores identically against both of these (both are prefix matches
+  // of three consecutive characters and nothing after position 2 contributes),
+  // so the *only* thing deciding which comes out first is the `a.index -
+  // b.index` tie-break in fuzzyRank's comparator. Asserting the order both
+  // ways round is what makes that tie-break load-bearing: an earlier version
+  // of this test ranked the same input twice and compared the two results,
+  // which a pure function passes no matter how it sorts -- flipping the
+  // tie-break to `b.index - a.index` left all 772 tests green.
+  it("breaks a score tie by input order, so an unrelated edit cannot reshuffle the list", () => {
+    expect(fuzzyScore("alp", "alpha")).toBe(fuzzyScore("alp", "alpaca"));
+    expect(fuzzyRank("alp", ["alpha", "alpaca"], (s) => s)).toEqual(["alpha", "alpaca"]);
+    // Reversed input, reversed output: pins the tie-break to the caller's own
+    // order rather than to anything intrinsic to the two strings (alphabetical,
+    // length, ...), which the single-direction assertion above cannot tell apart.
+    expect(fuzzyRank("alp", ["alpaca", "alpha"], (s) => s)).toEqual(["alpaca", "alpha"]);
   });
 
   it("returns everything unchanged for an empty query", () => {

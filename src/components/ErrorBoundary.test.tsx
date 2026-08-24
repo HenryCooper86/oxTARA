@@ -1,6 +1,8 @@
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { Button } from "./ui";
 
 describe("ErrorBoundary", () => {
   it("moves into the error state when a child throws", () => {
@@ -65,5 +67,114 @@ describe("ErrorBoundary", () => {
       expect(alertStart).toBeGreaterThan(wrapperStart);
       expect(markup).toContain("Command palette hit an error");
     });
+  });
+
+  // I5 (Phase 4 whole-branch review): the fallback's ONLY affordance provably
+  // could not work for the overlay boundary. "Try again" calls reset(), which
+  // clears `failed` and re-renders the same children from the same unchanged
+  // `app.overlay` -- the same deterministic throw, the same card, forever. ⌘K
+  // was dead too (setOverlay with the identical value bails out, so the
+  // boundary's key never changes), leaving Escape, which the card never
+  // mentioned, as the only real way out. Both pieces of on-screen advice were
+  // wrong: trying again looped, and switching views left `app.overlay`
+  // untouched.
+  describe("dismiss affordance", () => {
+    /** The Button element inside the rendered fallback tree -- inspected as a
+     *  React element rather than as markup, because what has to be pinned is
+     *  which handler the button is wired to, and `renderToStaticMarkup` throws
+     *  every handler away. */
+    function fallbackButton(boundary: ErrorBoundary): ReactElement {
+      boundary.state = { failed: true };
+      const found = findButton(boundary.render());
+      expect(found).not.toBeNull();
+      return found!;
+    }
+
+    function findButton(node: ReactNode): ReactElement | null {
+      if (Array.isArray(node)) {
+        for (const child of node) {
+          const found = findButton(child);
+          if (found) return found;
+        }
+        return null;
+      }
+      if (!isValidElement(node)) return null;
+      if (node.type === Button) return node;
+      return findButton((node.props as { children?: ReactNode }).children);
+    }
+
+    function buttonProps(element: ReactElement): { children?: ReactNode; onClick?: () => void } {
+      return element.props as { children?: ReactNode; onClick?: () => void };
+    }
+
+    it("offers Try again, wired to its own reset, when no dismiss action is supplied", () => {
+      const boundary = new ErrorBoundary({ fallbackLabel: "Assurance workspace", children: null });
+      const props = buttonProps(fallbackButton(boundary));
+      expect(props.children).toBe("Try again");
+      // `reset` is TypeScript-private, which is compile-time only -- at runtime
+      // it is an own instance property, so this pins the exact wiring.
+      expect(props.onClick).toBe((boundary as unknown as { reset: () => void }).reset);
+    });
+
+    // The fix: the button calls the CALLER's dismiss (OverlayShell's
+    // closeOverlay), which changes `app.overlay`, which changes the boundary's
+    // key, which remounts it clean. That is the one action that reliably clears
+    // this failure -- reset() cannot.
+    it("offers Close, wired to the supplied dismiss action, when one is given", () => {
+      const onDismiss = vi.fn();
+      const boundary = new ErrorBoundary({ fallbackLabel: "Search this project", children: null, presentation: "overlay", onDismiss });
+      const props = buttonProps(fallbackButton(boundary));
+      expect(props.children).toBe("Close");
+      expect(props.onClick).toBe(onDismiss);
+      expect(props.onClick).not.toBe((boundary as unknown as { reset: () => void }).reset);
+    });
+
+    function hint(props: Partial<ConstructorParameters<typeof ErrorBoundary>[0]>): string {
+      const boundary = new ErrorBoundary({ fallbackLabel: "Command palette", children: null, ...props });
+      boundary.state = { failed: true };
+      const markup = renderToStaticMarkup(boundary.render() as ReactElement);
+      const start = markup.indexOf('<div class="empty-hint">');
+      expect(start).toBeGreaterThan(-1);
+      return markup.slice(start, markup.indexOf("</div>", start));
+    }
+
+    // The advice on screen has to match the button in front of it. "Try again,
+    // or switch views" is right for a routed view (its boundary is keyed on
+    // app.view, so navigating away really does remount it) and was flatly wrong
+    // for the overlay boundary.
+    it("keeps the try-again advice for the boundary that offers Try again", () => {
+      const text = hint({});
+      expect(text).toContain("try again");
+      expect(text).toContain("switch views");
+      expect(text).toContain("unsaved");
+      expect(text).not.toContain("close this");
+    });
+
+    it("advises closing -- not trying again or switching views -- for the boundary that offers Close", () => {
+      const text = hint({ onDismiss: () => {}, presentation: "overlay" });
+      expect(text).toContain("close this");
+      expect(text).toContain("unsaved");
+      expect(text).not.toContain("try again");
+      expect(text).not.toContain("switch views");
+    });
+  });
+
+  // I5: componentDidCatch's console.error is, per its own comment, the only
+  // record of the failure that exists anywhere -- so it has to name the region
+  // that actually broke. App.tsx used to hand this boundary a hardcoded
+  // "Command palette" for all three overlays, mislabelling a GlobalSearch or
+  // ShortcutSheet crash in the log as well as on screen.
+  it("logs the failed region's own name, so the only failure record names the right region", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const boundary = new ErrorBoundary({ fallbackLabel: "Search this project", children: null });
+      const error = new Error("boom");
+      boundary.componentDidCatch(error, { componentStack: "" } as React.ErrorInfo);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(String(spy.mock.calls[0][0])).toContain("Search this project");
+      expect(spy.mock.calls[0][1]).toBe(error);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

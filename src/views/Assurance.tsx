@@ -119,7 +119,14 @@ export function Assurance() {
         <aside className="assurance-inspector">
           <div className="assurance-panel-head">
             <div><span>Case readiness</span><b>Publication gates</b></div>
-            <Pill tone={statusTone}>{readiness.blockers ? `${readiness.blockers} blocked` : "Ready"}</Pill>
+            {/* `statusLabel`, not a literal "Ready": until this phase every assurance
+                check was blocking, so `blockers === 0` implied everything passed and
+                the literal was correct by construction. "goal-cal" is advisory, which
+                makes `blockers === 0 && warnings > 0` reachable -- and the literal then
+                rendered an amber "Ready" directly above a check list showing a warning
+                icon, contradicting the "Needs attention" the metric strip shows from
+                this same computed label a few pixels away. */}
+            <Pill tone={statusTone}>{readiness.blockers ? `${readiness.blockers} blocked` : statusLabel}</Pill>
           </div>
           <div className="assurance-inspector-scroll">
             <div className="assurance-readiness-ring"><b>{readiness.score}%</b><span>assurance readiness</span><div><i style={{ width: `${readiness.score}%` }} /></div></div>

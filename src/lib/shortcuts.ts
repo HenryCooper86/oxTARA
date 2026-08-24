@@ -107,7 +107,15 @@ const DEFS: ShortcutDef[] = [
 const CANVAS_DISPLAY_ONLY: { id: string; keys: string; label: string; group: string }[] = [
   { id: "canvas-focus", keys: "Arrow keys", label: "Move focus between elements and flows", group: "Architecture canvas" },
   { id: "canvas-select", keys: "Enter", label: "Select the focused element or flow", group: "Architecture canvas" },
-  { id: "canvas-nudge", keys: "Alt+Arrow", label: "Move the selected element", group: "Architecture canvas" },
+  // "focused", not "selected" (Phase 4 review, M7): `onCanvasKeyDown` nudges
+  // whichever button the keydown fired on (its `nudgeTarget`), and `onFocus`
+  // moves the roving stop without ever selecting -- so arrowing to a node
+  // and pressing Alt+Arrow moves *that* node while the inspector and the
+  // live region still name a different one. The two qualifiers are the other
+  // half of the same accuracy fix: `canMove` is false for the read-only
+  // Analyze-mode canvas (Alt+Arrow there does nothing at all), and holding
+  // Shift swaps the 8px step for 20px.
+  { id: "canvas-nudge", keys: "Alt+Arrow", label: "Move the focused element in Design mode (hold Shift for a larger step)", group: "Architecture canvas" },
 ];
 
 export const SHORTCUTS: { id: string; keys: string; label: string; group: string }[] = [
@@ -122,29 +130,58 @@ const NON_TEXT_INPUT_TYPES = new Set([
   "checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image", "hidden",
 ]);
 
-// True for an <input> whose type takes keyboard text (including the default,
-// untyped <input>, which is type="text"), a <textarea>, a <select>, or a
-// contenteditable region — the targets a bare-key shortcut must not steal a
-// keystroke from. Reads duck-typed fields rather than `instanceof
-// HTMLElement` so the test suite's plain-object event targets (there is no
-// DOM under vitest's "node" environment) exercise the exact same code path
-// production events do.
+// The uppercased tag name of a duck-typed event target, or "" when the
+// target isn't element-shaped at all. Reads duck-typed fields rather than
+// `instanceof HTMLElement` so the test suite's plain-object event targets
+// (there is no DOM under vitest's "node" environment) exercise the exact
+// same code path production events do.
+function tagNameOf(target: EventTarget | null): string {
+  if (target === null || typeof target !== "object") return "";
+  const tag = (target as { tagName?: unknown }).tagName;
+  return typeof tag === "string" ? tag.toUpperCase() : "";
+}
+
+// True for a target that owns a real, engine-provided undo stack of its
+// own: an <input> whose type takes keyboard text (including the default,
+// untyped <input>, which is type="text"), a <textarea>, or a contenteditable
+// region. This is the ⌘Z/⌘⇧Z rule's predicate (commands.ts's
+// `shouldSkipForTextEntry`), and it is deliberately NARROWER than
+// `isTextEntryTarget` below.
 //
-// Exported (Task 7): commands.ts's `shouldSkipForTextEntry` reuses this
-// exact predicate for the ⌘Z/⌘⇧Z text-input rule (spec §4.2) instead of
-// duplicating the tag/type/contenteditable duck-typing a second time — a
-// second copy is exactly the kind of thing that silently drifts the day
-// NON_TEXT_INPUT_TYPES above gains or loses an entry.
-export function isTextEntryTarget(target: EventTarget | null): boolean {
+// The two rules are NOT the same rule and must never be re-merged (Phase 4
+// review, I1). `isTextEntryTarget` includes <select>, which is right for the
+// bare-`?` rule — a <select> does character type-ahead, so a literal "?"
+// keystroke belongs to it. It is wrong for undo/redo: **a <select> has no
+// native undo stack in any engine**, so deferring ⌘Z to it hands the
+// keystroke to nobody at all — the app skips its own undo and the browser
+// does nothing either, silently swallowing the one shortcut a user reaching
+// for it while a rating dropdown has focus most wants (30 `<Select>` call
+// sites, concentrated in exactly the impact/feasibility ratings work).
+//
+// The "a second copy will drift" argument that originally justified sharing
+// one predicate is exactly what conflated them. Sharing is preserved where
+// it is real — both read the same `NON_TEXT_INPUT_TYPES` set and the same
+// duck-typing, because `isTextEntryTarget` is literally defined as this
+// function plus <select> — so the ONE place the two rules differ is the one
+// visible line below, not a second copy that can drift on input types.
+export function isNativeUndoTarget(target: EventTarget | null): boolean {
   if (target === null || typeof target !== "object") return false;
-  const el = target as { tagName?: unknown; isContentEditable?: unknown; type?: unknown };
+  const el = target as { isContentEditable?: unknown; type?: unknown };
   if (el.isContentEditable === true) return true;
-  if (typeof el.tagName !== "string") return false;
-  const tag = el.tagName.toUpperCase();
-  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  const tag = tagNameOf(target);
+  if (tag === "TEXTAREA") return true;
   if (tag !== "INPUT") return false;
   const type = typeof el.type === "string" ? el.type.toLowerCase() : "text";
   return !NON_TEXT_INPUT_TYPES.has(type);
+}
+
+// True for every target a *bare-key* shortcut must not steal a keystroke
+// from: everything `isNativeUndoTarget` covers, plus <select>, whose
+// character type-ahead consumes printable keys (including "?") even though
+// it has no undo history to defer ⌘Z to. Used only by `matchShortcut`'s
+// `mods: "none"` branch below.
+export function isTextEntryTarget(target: EventTarget | null): boolean {
+  return isNativeUndoTarget(target) || tagNameOf(target) === "SELECT";
 }
 
 function modsMatch(event: KeyboardEvent, platform: Platform, mods: ModSpec): boolean {

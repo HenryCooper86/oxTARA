@@ -612,13 +612,9 @@ describe("CommandPalette", () => {
     expect(prefSegment).not.toContain("Alpha command");
   });
 
-  it("renders an empty-results message when there are no commands to show, as a role=\"status\" live region and NOT as a child of the listbox", () => {
+  it("renders an empty-results message when there are no commands to show, and NOT as a child of the listbox", () => {
     const markup = renderPalette([]);
     expect(markup).toContain("No matching commands");
-
-    const emptyTag = markup.match(/<div class="cmdpal-empty"[^>]*>/)?.[0];
-    expect(emptyTag).toBeDefined();
-    expect(emptyTag).toContain('role="status"');
 
     // WAI-ARIA 1.2 permits only "option" and "group" as listbox's owned
     // elements -- a role="status" row (or any other element) nested inside
@@ -629,6 +625,54 @@ describe("CommandPalette", () => {
     // nested divs to confuse the match) and asserts it's genuinely empty.
     const listboxInner = markup.match(/<div[^>]*id="command-palette-listbox"[^>]*>([\s\S]*?)<\/div>/)?.[1];
     expect(listboxInner).toBe("");
+  });
+
+  // I4/I6 (Phase 4 whole-branch review): this file only ever rendered
+  // `renderPalette([])`, so it could not tell "the live region exists when the
+  // palette is empty" apart from "the live region ONLY exists when the palette
+  // is empty" -- and the second was the actual bug. A live region that enters
+  // the DOM in the same commit as its text commonly announces nothing at all,
+  // so the one message it existed to deliver was exactly the one it could not.
+  // Rendering a NON-empty palette is what distinguishes the two.
+  describe("result-count live region", () => {
+    function liveRegionTag(markup: string): string | undefined {
+      return markup.match(/<div class="sr-only"[^>]*>/)?.[0];
+    }
+
+    function liveRegionText(markup: string): string {
+      const tag = liveRegionTag(markup);
+      expect(tag).toBeDefined();
+      const start = markup.indexOf(tag!);
+      return markup.slice(start + tag!.length, markup.indexOf("</div>", start));
+    }
+
+    it("is mounted with results on screen, not only when there are none", () => {
+      const markup = renderPalette([
+        command({ id: "a", label: "Alpha command", group: "One" }),
+        command({ id: "b", label: "Bravo command", group: "One" }),
+      ]);
+      const tag = liveRegionTag(markup);
+      expect(tag).toBeDefined();
+      expect(tag).toContain('role="status"');
+      expect(tag).toContain('aria-atomic="true"');
+      expect(liveRegionText(markup)).toBe("2 results");
+    });
+
+    it("is the identical element with no results, carrying the empty message as its text", () => {
+      const empty = renderPalette([]);
+      const populated = renderPalette([command({ id: "a", label: "Alpha command", group: "One" })]);
+      // Byte-identical opening tag: only the TEXT may differ between the two
+      // states, or the region is being remounted and the announcement is lost.
+      expect(liveRegionTag(empty)).toBe(liveRegionTag(populated));
+      expect(liveRegionText(empty)).toBe("No matching commands");
+    });
+
+    it("hides the visible empty box from assistive tech so its text is not announced twice", () => {
+      const emptyTag = renderPalette([]).match(/<div class="cmdpal-empty"[^>]*>/)?.[0];
+      expect(emptyTag).toBeDefined();
+      expect(emptyTag).toContain('aria-hidden="true"');
+      expect(emptyTag).not.toContain('role="status"');
+    });
   });
 
   describe("rankedGroups", () => {

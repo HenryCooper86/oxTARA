@@ -36,11 +36,32 @@ interface ErrorBoundaryProps {
    * just crashed -- so reusing its inset:0 blocker here would leave a modal
    * shape with no way to click through it. The wrapper is pointer-events:
    * none (re-enabled on the card itself in primitives.css's `.empty-overlay
-   * .empty`), so the rest of the app stays clickable, and Shell.tsx's
-   * Escape safety net (which calls the same idempotent closeOverlay()
-   * regardless of what's on screen) remains the dismiss path.
+   * .empty`), so the rest of the app stays clickable. Dismissal is the card's
+   * own "Close" button (see `onDismiss` below), with Shell.tsx's Escape
+   * safety net -- which calls the same idempotent closeOverlay() regardless
+   * of what's on screen -- as the keyboard path to the same thing.
    */
   presentation?: "inline" | "overlay";
+  /**
+   * A dismiss action that actually changes the state the crashed subtree
+   * renders from -- supplied by OverlayShell (App.tsx) as `closeOverlay`.
+   *
+   * Without it the fallback's only affordance is "Try again", which calls
+   * `reset()` -- and `reset()` alone cannot help a subtree whose input is
+   * unchanged. For the overlay boundary that was provably a loop: `reset()`
+   * clears `failed`, the children re-render, `app.overlay` is still
+   * "palette", the same deterministic throw happens, and the same card comes
+   * back. ⌘K was dead too (setOverlay with the identical value bails out of
+   * re-rendering, so the boundary's `key` never changes) leaving Escape --
+   * which the card never mentioned -- as the only real way out.
+   *
+   * When this is present the button becomes "Close" and calls it. Closing
+   * changes `app.overlay`, which changes the boundary's `key`, which remounts
+   * it clean: the one action that reliably clears the failure. The hint text
+   * changes with the button, so the on-screen advice matches what the button
+   * in front of it actually does.
+   */
+  onDismiss?: () => void;
   children: React.ReactNode;
 }
 
@@ -65,16 +86,25 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
   render() {
     if (this.state.failed) {
+      // The hint tracks the button, so the card never advises an action the
+      // button in front of it can't perform (see `onDismiss` above: "try
+      // again, or switch views" is right for a routed view, and was flatly
+      // wrong for the overlay boundary, where trying again looped and
+      // switching views left `app.overlay` untouched).
+      const onDismiss = this.props.onDismiss;
       const body = (
         <div className="empty" role="alert">
           <div className="empty-icon"><IconWarning size={24} /></div>
           <div className="empty-title">{this.props.fallbackLabel} hit an error</div>
           <div className="empty-hint">
-            Something went wrong while rendering this area. Your unsaved work may still be
-            in memory -- try again, or switch views, before closing the app.
+            {onDismiss
+              ? "Something went wrong while rendering this area. Your unsaved work is still in memory -- close this and carry on where you left off, rather than reloading the app."
+              : "Something went wrong while rendering this area. Your unsaved work may still be in memory -- try again, or switch views, before closing the app."}
           </div>
           <div className="empty-action">
-            <Button variant="primary" onClick={this.reset}>Try again</Button>
+            {onDismiss
+              ? <Button variant="primary" onClick={onDismiss}>Close</Button>
+              : <Button variant="primary" onClick={this.reset}>Try again</Button>}
           </div>
         </div>
       );

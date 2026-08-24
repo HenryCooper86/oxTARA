@@ -16,11 +16,18 @@
 // confirmation instead, so the transition reads as deliberate in the UI, not incidental.
 import React, { useEffect, useState } from "react";
 import { useApp } from "../../lib/store";
-import { acceptClaim, assuranceReadiness, assuranceState, claimComplete, newClaim } from "../../lib/assurance";
+import { acceptClaim, assuranceReadiness, assuranceState, claimComplete, consumeAssuranceSelection, newClaim } from "../../lib/assurance";
 import { CLAIM_STATUS_LABELS, formatDate, nowIso } from "../../lib/engine";
 import type { AssuranceState, CybersecurityClaim, CybersecurityClaimStatus, Project } from "../../lib/types";
 import { Banner, Button, EmptyState, Field, IconBtn, Pill, Select, TextArea, TextInput } from "../ui";
 import { IconCheck, IconPlus, IconTrash, IconWarning } from "../icons";
+
+/** DOM id of a claim's row in the nav list — the scroll-into-view effect's target.
+ *  Exported for the same reason as `goalRowDomId` (GoalsPanel.tsx): so the test can
+ *  read the rendered row back off its own id instead of trusting the two sites match. */
+export function claimRowDomId(claimId: string): string {
+  return `assurance-claim-row-${claimId}`;
+}
 
 function statusTone(status: CybersecurityClaimStatus): "success" | "warn" | "danger" {
   if (status === "accepted") return "success";
@@ -43,15 +50,29 @@ export function ClaimsPanel({ project }: { project: Project }) {
   }, [state.claims.map((c) => c.id).join(","), selectedClaimId]);
 
   // Mirrors GoalsPanel.tsx's pending-selection effect exactly, for "claim"
-  // instead of "goal" -- see its comment for the full reasoning (why reading
-  // here is safe without racing Assurance.tsx's tab choice, why this runs
-  // after the reconcile effect above, and why it's keyed on
-  // `app.pendingSelection` rather than `[]`).
+  // instead of "goal" -- see its comment for the full reasoning (why this runs
+  // after the reconcile effect above, why it's keyed on `app.pendingSelection`
+  // rather than `[]`, and above all why `consumeAssuranceSelection`'s guard
+  // must not be dropped back to an unconditional consume: this panel sitting
+  // mounted while a *goal* hit arrives is the exact case that opened the wrong
+  // record in the editor).
   useEffect(() => {
-    const pending = app.consumePendingSelection();
-    if (pending?.kind === "claim") setSelectedClaimId(pending.id);
+    const id = consumeAssuranceSelection(app.pendingSelection, "claim", app.consumePendingSelection);
+    if (id) setSelectedClaimId(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [app.pendingSelection]);
+
+  // Scrolls the selected row into view -- see GoalsPanel.tsx's counterpart for
+  // why this exists, why it's deferred a frame, and why `block: "nearest"`
+  // makes keying on the selected id (not only on search hits) harmless.
+  useEffect(() => {
+    if (!selectedClaimId) return;
+    if (typeof document === "undefined" || typeof requestAnimationFrame === "undefined") return;
+    const raf = requestAnimationFrame(() => {
+      document.getElementById(claimRowDomId(selectedClaimId))?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [selectedClaimId]);
 
   const mutateAssurance = (mutate: (s: AssuranceState) => void, label: string) => {
     app.mutateProject((p) => {
@@ -103,6 +124,7 @@ export function ClaimsPanel({ project }: { project: Project }) {
                 return (
                   <button
                     key={claim.id}
+                    id={claimRowDomId(claim.id)}
                     type="button"
                     className={`assurance-record-row ${selectedClaimId === claim.id ? "active" : ""}`}
                     onClick={() => setSelectedClaimId(claim.id)}

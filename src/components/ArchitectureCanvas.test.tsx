@@ -22,11 +22,15 @@ import {
   canvasKeyEffect,
   focusOrder,
   nextCanvasFocusIndex,
+  nudgeAnnouncement,
   resolveRovingIndex,
   selectionAnnouncement,
   SelectionAnnouncer,
 } from "./ArchitectureCanvas";
 import type { Architecture, ArchElement, CanvasPosition, DataFlow } from "../lib/types";
+// The literal text of ArchitectureCanvas.tsx, for the nudge-branch source
+// pin at the bottom of this file -- see Shell.test.tsx for the technique.
+import canvasSource from "./ArchitectureCanvas.tsx?raw";
 
 function el(id: string, name: string, position?: CanvasPosition): ArchElement {
   return { id, name, kind: "process", description: "", boundaries: [], position };
@@ -319,6 +323,115 @@ describe("ArchitectureCanvas (rendered markup)", () => {
   it("embeds the selection live region unconditionally -- present and empty with nothing selected", () => {
     const markup = renderCanvas();
     expect(markup).toContain('<span class="sr-only" aria-live="polite" aria-atomic="true"></span>');
+  });
+
+  // M8 (Phase 4 review): the nudge announcement needs its own region, not a
+  // share of the selection one -- so there are two, both mounted empty. A
+  // region that only appears once it has something to say announces nothing
+  // the first time (the subtlety SelectionAnnouncer's own tests document).
+  it("embeds a second, separate polite region for nudge announcements, also present and empty", () => {
+    const markup = renderCanvas();
+    expect(markup.match(/aria-live="polite"/g) ?? []).toHaveLength(2);
+    expect(markup.match(/<span class="sr-only" aria-live="polite" aria-atomic="true"><\/span>/g) ?? []).toHaveLength(2);
+  });
+
+  // I3 (Phase 4 review): the primary accessible name of every focusable
+  // element on the canvas. Deleting it drops each node back to its subtree
+  // text, which repeats the kind label already in the name.
+  it("names every element button by its name and kind", () => {
+    const markup = renderCanvas();
+    expect(markup).toContain('aria-label="Top left, Process / ECU"');
+    expect(markup).toContain('aria-label="Bottom, Process / ECU"');
+  });
+
+  // I3, the half that was missing entirely: flow buttons got the roving
+  // tabindex, the keydown handler and the focus ring, but no name -- so an
+  // unnamed CAN flow fell back to its subtree text and announced as
+  // "CANCAN, toggle button, not pressed", identically to every other
+  // unnamed CAN flow on the diagram. `title` does not fix that: it is a
+  // description, not a name, and only some screen readers surface it.
+  it("names an unnamed flow by its endpoints and protocol, not by its own repeated subtree text", () => {
+    const markup = renderCanvas();
+    expect(markup).toContain('aria-label="Data flow: Bottom to Top left, CAN"');
+    expect(markup).not.toContain('aria-label="CANCAN"');
+  });
+
+  it("uses a flow's own name when it has one, still qualified by both endpoints", () => {
+    const named: Architecture = {
+      elements: [el("gw", "Central Gateway", { x: 0, y: 0 }), el("tcu", "Telematics unit", { x: 400, y: 0 })],
+      flows: [{ ...flow("f1", "gw", "tcu"), name: "Diagnostic session", protocol: "UDS" }],
+    };
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas architecture={named} selected={null} onSelect={() => {}} />,
+    );
+    expect(markup).toContain('aria-label="Diagnostic session: Central Gateway to Telematics unit, UDS"');
+  });
+
+  // I4 (Phase 4 review): `aria-describedby` used to land on a role-less
+  // <div> -- implicit `role="generic"`, never focused, a pass-through in
+  // every screen reader's virtual buffer, and explicitly prohibited from
+  // carrying a description by ARIA 1.3. The hint was announced by nothing,
+  // at no point, while Architecture.tsx's own comment claimed the opposite.
+  it("gives the canvas a container role and name that assistive tech actually exposes", () => {
+    const markup = renderCanvas();
+    expect(markup).toContain('role="group"');
+    expect(markup).toContain('aria-label="Data-flow diagram"');
+  });
+
+  it("hangs aria-describedby off that same role=group element, not off a role-less div", () => {
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas architecture={architecture} selected={null} onSelect={() => {}} describedById="hint-id" />,
+    );
+    const groupAt = markup.indexOf('role="group"');
+    expect(groupAt).toBeGreaterThan(-1);
+    // Same opening tag: no ">" between the role and the description.
+    const openTagEnd = markup.indexOf(">", groupAt);
+    expect(markup.slice(groupAt, openTagEnd)).toContain('aria-describedby="hint-id"');
+  });
+
+  it("still names the canvas when no description is supplied -- the read-only Analyze canvas passes none", () => {
+    const markup = renderCanvas();
+    expect(markup).toContain('aria-label="Data-flow diagram"');
+    expect(markup).not.toContain("aria-describedby");
+  });
+});
+
+describe("nudgeAnnouncement", () => {
+  // M8: Alt+Arrow wrote a new position and announced nothing -- and the
+  // shortcut sheet now teaches the binding, so the silence became newly
+  // discoverable. SelectionAnnouncer cannot cover this: it reacts only to
+  // `selected`, and a nudge deliberately never selects.
+  it("names the moved element and reports where it landed", () => {
+    expect(nudgeAnnouncement("Central Gateway", { x: 108, y: 200 })).toBe("Central Gateway moved to x 108, y 200");
+  });
+
+  it("reports the post-constrain position, so a clamped nudge repeats itself and correctly announces nothing new", () => {
+    // Two presses against the canvas edge produce the same text; a live
+    // region only announces *changes*, and nothing changed -- the node did
+    // not move.
+    expect(nudgeAnnouncement("Sensor", { x: 18, y: 48 })).toBe(nudgeAnnouncement("Sensor", { x: 18, y: 48 }));
+  });
+});
+
+// The nudge's own wiring. `onCanvasKeyDown` runs off a real keydown against
+// a real button, which this repo's DOM-less "node" test environment has no
+// way to produce (see the file header) -- so the decision it acts on is
+// unit-tested through `canvasKeyEffect` above, the text it announces through
+// `nudgeAnnouncement` above, and the one line joining them is pinned here in
+// source text, the same technique Shell.test.tsx and store.test.ts use.
+// Without this, deleting the announcement while keeping the move leaves
+// every test in this file green.
+describe("ArchitectureCanvas.tsx source -- the nudge branch", () => {
+  it("imports real source text, not an empty stub", () => {
+    expect(canvasSource.length).toBeGreaterThan(5000);
+  });
+
+  it("announces the nudge from the same branch that performs it, using the same constrained position", () => {
+    const match = canvasSource.match(/if \(effect\.kind === "nudge"[\s\S]*?\n {4}\}/);
+    if (!match) throw new Error("ArchitectureCanvas.tsx: no `effect.kind === \"nudge\"` branch found");
+    const branch = match[0];
+    expect(branch).toContain("onMove(nudgeTarget.element.id, next);");
+    expect(branch).toContain("setNudgeText(nudgeAnnouncement(nudgeTarget.element.name, next));");
   });
 });
 

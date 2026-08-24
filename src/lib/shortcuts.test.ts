@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { matchShortcut, SHORTCUTS, type ShortcutId } from "./shortcuts";
+import { isNativeUndoTarget, isTextEntryTarget, matchShortcut, SHORTCUTS, type ShortcutId } from "./shortcuts";
+// commands.ts's `shouldSkipForTextEntry` is exercised from here, not from
+// commands.test.ts, because the behaviour under test is which of this
+// module's two predicates it consumes -- see the I1 block near the bottom.
+import { shouldSkipForTextEntry } from "./commands";
 import { NAV } from "./nav";
 
 function key(init: Partial<KeyboardEvent> & { key: string }): KeyboardEvent {
@@ -113,7 +117,27 @@ describe("SHORTCUTS", () => {
   it("documents the Architecture canvas's own bindings in their own group", () => {
     const canvasGroup = SHORTCUTS.filter((s) => s.group === "Architecture canvas");
     expect(canvasGroup.map((s) => s.keys)).toEqual(["Arrow keys", "Enter", "Alt+Arrow"]);
-    expect(canvasGroup.some((s) => /Alt\+Arrow/.test(s.keys) && /selected element/.test(s.label))).toBe(true);
+    expect(canvasGroup.some((s) => /Alt\+Arrow/.test(s.keys) && /focused element/.test(s.label))).toBe(true);
+  });
+
+  // M7 (Phase 4 review): this row used to read "Move the selected element",
+  // and the assertion above used to pin that wording -- so the sheet taught,
+  // and the suite enforced, something the canvas does not do.
+  // ArchitectureCanvas's `onCanvasKeyDown` nudges whichever button the
+  // keydown fired on (its own `nudgeTarget`), and `onFocus` moves the roving
+  // stop without ever calling `onSelect` -- so arrowing to a node and
+  // pressing Alt+Arrow moves *that* node while the inspector and the
+  // selection live region still name a different one. The same row is also
+  // the only place two further facts are documented at all: the nudge is
+  // Design-mode-only (`canMove` is false for the read-only Analyze canvas,
+  // where Alt+Arrow does nothing), and Shift swaps the 8px step for 20px.
+  it("describes Alt+Arrow as moving the FOCUSED element, and says it is Design-mode-only with a Shift step", () => {
+    const nudge = SHORTCUTS.find((s) => s.keys === "Alt+Arrow");
+    expect(nudge).toBeDefined();
+    expect(nudge?.label).toContain("focused element");
+    expect(nudge?.label).not.toContain("selected element");
+    expect(nudge?.label).toContain("Design mode");
+    expect(nudge?.label).toContain("Shift");
   });
 });
 
@@ -189,5 +213,73 @@ describe("matchShortcut and text-entry focus", () => {
 
   it("still opens the palette (Ctrl+K) on other platforms while an input has focus", () => {
     expect(matchShortcut(key({ key: "k", ctrlKey: true, target: textInput }), "other")).toBe("palette");
+  });
+});
+
+// I1 (Phase 4 review). Two rules, deliberately two predicates:
+//
+//   isTextEntryTarget  -> "would this target consume a printable key?"
+//                         (the bare-`?` rule; <select> DOES, via type-ahead)
+//   isNativeUndoTarget -> "does this target own a native undo stack?"
+//                         (the ⌘Z/⌘⇧Z rule; a <select> does NOT, in any engine)
+//
+// They were one predicate, and the conflation made ⌘Z/⌘⇧Z dead while a
+// <select> had focus: shouldSkipForTextEntry returned true, Shell.tsx's
+// listener returned early without preventDefault and without app.undo(),
+// and the browser had no per-field undo to fall back on either -- the
+// keystroke was swallowed by nobody, at exactly the moment (a rating
+// dropdown just changed, focus still on it) a user reaches for undo. The
+// pair below is what keeps them from being re-merged: any single predicate
+// serving both rules fails one of these two describe blocks.
+describe("isNativeUndoTarget (the ⌘Z/⌘⇧Z predicate)", () => {
+  it("is FALSE for a <select> -- no engine gives one an undo stack to defer to", () => {
+    expect(isNativeUndoTarget(selectEl)).toBe(false);
+  });
+
+  it("is true for a text input, a textarea and a contenteditable region", () => {
+    expect(isNativeUndoTarget(textInput)).toBe(true);
+    expect(isNativeUndoTarget(textarea)).toBe(true);
+    expect(isNativeUndoTarget(editableDiv)).toBe(true);
+  });
+
+  it("is false for click-target inputs and for ordinary elements", () => {
+    expect(isNativeUndoTarget(checkbox)).toBe(false);
+    expect(isNativeUndoTarget(radio)).toBe(false);
+    expect(isNativeUndoTarget(plainDiv)).toBe(false);
+    expect(isNativeUndoTarget(null)).toBe(false);
+  });
+
+  // The one line the two predicates differ by, asserted as a difference
+  // rather than as two independent facts: everything else must agree, so a
+  // future edit to NON_TEXT_INPUT_TYPES (which both read) can't move one
+  // without the other.
+  it("agrees with isTextEntryTarget on every target except <select>", () => {
+    for (const target of [textInput, textarea, editableDiv, checkbox, radio, plainDiv, null]) {
+      expect(isNativeUndoTarget(target)).toBe(isTextEntryTarget(target));
+    }
+    expect(isTextEntryTarget(selectEl)).toBe(true);
+    expect(isNativeUndoTarget(selectEl)).toBe(false);
+  });
+});
+
+// The wiring, not just the predicate: `shouldSkipForTextEntry` lives in
+// commands.ts, and pinning `isNativeUndoTarget` alone would not catch it
+// being pointed back at `isTextEntryTarget`. (commands.test.ts owns that
+// function's other cases -- text input, checkbox, non-undo ids -- and none
+// of them involves a <select>, which is why the regression could live there
+// undetected.)
+describe("shouldSkipForTextEntry over a <select>", () => {
+  it("does NOT skip undo while a <select> has focus -- app undo is the only undo there is", () => {
+    expect(shouldSkipForTextEntry("undo", selectEl)).toBe(false);
+  });
+
+  it("does NOT skip redo while a <select> has focus either", () => {
+    expect(shouldSkipForTextEntry("redo", selectEl)).toBe(false);
+  });
+
+  it("still skips undo/redo for a real text field, which does own its own history", () => {
+    expect(shouldSkipForTextEntry("undo", textInput)).toBe(true);
+    expect(shouldSkipForTextEntry("redo", textarea)).toBe(true);
+    expect(shouldSkipForTextEntry("undo", editableDiv)).toBe(true);
   });
 });

@@ -245,6 +245,20 @@ export function selectionAnnouncement(architecture: Architecture, selected: Arch
   return `Selected flow: ${source} to ${target}`;
 }
 
+// What the canvas announces after an Alt+Arrow nudge (M8, Phase 4 review).
+// A nudge writes a new position and nothing else: `SelectionAnnouncer` above
+// reacts only to `selected`, and a nudge deliberately never selects, so a
+// screen-reader user pressing Alt+Arrow got no confirmation that anything
+// moved and no way to tell how far -- silence the shortcut sheet now teaches
+// people to discover. Names the element (the nudge target is the *focused*
+// item, which need not be the selected one -- see shortcuts.ts's canvas-nudge
+// row) and reports the post-`constrain` coordinates, so a nudge that the
+// canvas edge clamped announces the same position twice and, correctly,
+// re-announces nothing: the node did not move.
+export function nudgeAnnouncement(name: string, position: CanvasPosition): string {
+  return `${name} moved to x ${position.x}, y ${position.y}`;
+}
+
 // Screen-reader-only companion to the canvas: a live region only announces
 // *changes* to content already in the DOM (the same subtlety Shell.tsx's
 // SaveIndicator documents), so this mounts unconditionally and empty, and
@@ -268,6 +282,12 @@ export function ArchitectureCanvas({
 }: ArchitectureCanvasProps) {
   const [drag, setDrag] = useState<{ id: string; startX: number; startY: number; origin: CanvasPosition } | null>(null);
   const [draftPosition, setDraftPosition] = useState<CanvasPosition | null>(null);
+  // The Alt+Arrow nudge announcement (M8). Its own live region, separate
+  // from SelectionAnnouncer's: a nudge and a selection are different events,
+  // and pushing both through one region would mean a nudge that lands on the
+  // text already there (re-selecting the same item, say) silently announces
+  // nothing. Mounts empty, like every other live region in this app.
+  const [nudgeText, setNudgeText] = useState("");
 
   // The canvas's roving tab stop (Spec §4.5): elements and flows are one
   // stop, not dozens. Deliberately keyed to whichever item last *received
@@ -324,10 +344,14 @@ export function ArchitectureCanvas({
     }
     if (effect.kind === "nudge" && nudgeTarget && onMove) {
       const step = event.shiftKey ? 20 : 8;
-      onMove(nudgeTarget.element.id, constrain({
+      const next = constrain({
         x: nudgeTarget.position.x + effect.dx * step,
         y: nudgeTarget.position.y + effect.dy * step,
-      }));
+      });
+      onMove(nudgeTarget.element.id, next);
+      // M8: announce the move. A state write from an event handler, never
+      // from the render path.
+      setNudgeText(nudgeAnnouncement(nudgeTarget.element.name, next));
     }
     // "blocked": already prevented above; there is nothing left to do --
     // deliberately not falling through to roving navigation (I3).
@@ -367,6 +391,21 @@ export function ArchitectureCanvas({
     <div
       className={`architecture-canvas${compact ? " architecture-canvas-compact" : ""}${drag ? " is-dragging" : ""}`}
       data-testid="architecture-canvas"
+      // I4 (Phase 4 review): `aria-describedby` was landing on a plain
+      // <div> -- no role (implicit `generic`), no tabIndex, never focused.
+      // A screen reader surfaces a description when a *widget* takes focus;
+      // a generic container is a pass-through in the virtual buffer, and
+      // descriptions do not inherit down to descendants, so the hint was
+      // announced at no point by any AT (ARIA 1.3 additionally prohibits
+      // `aria-describedby` on `role="generic"` outright). `role="group"`
+      // with a name is a container role AT actually exposes -- it is
+      // announced on entering the group, once, rather than re-read on every
+      // arrow key the way the same description attached to each of the
+      // element/flow buttons would be. The name is unconditional (both
+      // modes render a diagram); only the description is optional, and only
+      // Design mode has an Alt+Arrow nudge to describe.
+      role="group"
+      aria-label="Data-flow diagram"
       aria-describedby={describedById}
       onPointerMove={pointerMove}
       onPointerUp={finishDrag}
@@ -374,6 +413,7 @@ export function ArchitectureCanvas({
       onClick={(event) => { if (event.target === event.currentTarget) onSelect(null); }}
     >
       <SelectionAnnouncer architecture={architecture} selected={selected} />
+      <span className="sr-only" aria-live="polite" aria-atomic="true">{nudgeText}</span>
       <div className="architecture-canvas-grid" aria-hidden />
 
       {boundaries.map((boundary) => (
@@ -423,6 +463,11 @@ export function ArchitectureCanvas({
           y: (source.y + target.y + NODE_HEIGHT) / 2 + ((index % 3) - 1) * 18,
         };
         const orderPos = orderIndexById.get(`flow:${flow.id}`) ?? -1;
+        // The endpoints, built once and used for both the `title` tooltip
+        // and the accessible name below (I3, Phase 4 review) -- the same two
+        // strings, not two independently-assembled copies of them.
+        const sourceName = byId.get(flow.sourceId)?.name ?? "Unknown";
+        const targetName = byId.get(flow.targetId)?.name ?? "Unknown";
         return (
           <button
             key={flow.id}
@@ -435,7 +480,20 @@ export function ArchitectureCanvas({
             onKeyDown={(event) => onCanvasKeyDown(event, orderPos)}
             tabIndex={orderPos === effectiveRovingIndex ? 0 : -1}
             aria-pressed={active}
-            title={`${byId.get(flow.sourceId)?.name ?? "Unknown"} to ${byId.get(flow.targetId)?.name ?? "Unknown"}`}
+            // I3 (Phase 4 review): a flow button got the roving tabindex, the
+            // keydown handler and the focus ring -- but no accessible name,
+            // so its name fell back to its own subtree text. `flow.name` is
+            // optional, so an unnamed CAN flow rendered "CAN" + <small>CAN
+            // </small> and announced as "CANCAN, toggle button, not pressed"
+            // -- identically to every other unnamed CAN flow on the diagram.
+            // `title` alone does not fix that: it is a description, not a
+            // name, and only some screen readers surface it at all. Naming
+            // the endpoints here is what makes a flow identifiable BEFORE
+            // committing to it; SelectionAnnouncer names them only after
+            // Enter, i.e. only once you have selected the flow you could not
+            // identify.
+            aria-label={`${flow.name || "Data flow"}: ${sourceName} to ${targetName}, ${flow.protocol || "data"}`}
+            title={`${sourceName} to ${targetName}`}
           >
             {flow.name || flow.protocol || "data"}
             <small>{flow.protocol || "data"}</small>

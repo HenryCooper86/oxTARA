@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
-  acceptClaim, assuranceReadiness, assuranceState, assuranceSummary, claimComplete, goalComplete, newClaim, newGoal,
+  acceptClaim, assuranceReadiness, assuranceState, assuranceSummary, claimComplete, consumeAssuranceSelection,
+  goalComplete, newClaim, newGoal, shouldConsumeAssuranceSelection,
 } from "./assurance";
 import { projectReadiness } from "./engine";
 import { reportClaims, reportReadiness } from "./reporting";
@@ -9,7 +10,8 @@ import {
   FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat,
 } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
-import type { CybersecurityClaim, Project } from "./types";
+import type { SearchHit } from "./search";
+import type { CybersecurityClaim, CybersecurityGoal, Project } from "./types";
 
 /**
  * A realistic pre-Phase-3 project — item, asset, damage scenarios, threat scenarios with
@@ -39,6 +41,232 @@ describe("assuranceState", () => {
     // Full structural comparison, not just the one field: a lazily-mutating accessor
     // could touch anything on the object, not only `assurance`.
     expect(project).toEqual(before);
+  });
+});
+
+describe("assuranceState — normalization of stored records", () => {
+  // A stored project is JSON: a goal written by an older build, hand-edited, or produced
+  // by anything that never went through `newGoal` can be missing a required field that
+  // TypeScript still believes is present. Before normalization, one such goal reaching
+  // GoalsPanel's `goal.securityProperties.includes(sp)` threw a TypeError and took the
+  // whole Assurance view down to its error boundary — on a file that opened fine
+  // everywhere else in the app. These fixtures are cast, not built by the factories, on
+  // purpose: the factories cannot produce the shape under test.
+  function malformedGoal(over: Partial<Record<keyof CybersecurityGoal, unknown>> = {}): CybersecurityGoal {
+    return { id: "goal_stored", createdAt: "2026-01-01T00:00:00.000Z", ...over } as unknown as CybersecurityGoal;
+  }
+
+  it("gives a stored goal with no securityProperties array an empty one", () => {
+    const project = makeProject({ assurance: { goals: [malformedGoal({ statement: "S", threatScenarioIds: [] })], claims: [] } });
+    const goal = assuranceState(project).goals[0];
+    expect(goal.securityProperties).toEqual([]);
+    // The array is real, not just non-null: this is the exact call that crashed.
+    expect(goal.securityProperties.includes("integrity")).toBe(false);
+  });
+
+  it("gives a stored goal with no threatScenarioIds array an empty one, so goalComplete answers instead of throwing", () => {
+    const project = makeProject({ assurance: { goals: [malformedGoal({ statement: "S", securityProperties: [] })], claims: [] } });
+    const goal = assuranceState(project).goals[0];
+    expect(goal.threatScenarioIds).toEqual([]);
+    expect(goalComplete(goal)).toBe(false);
+  });
+
+  it("gives a stored goal with no statement an empty string, and preserves every field it did carry", () => {
+    const project = makeProject({
+      assurance: { goals: [malformedGoal({ owner: "J. Rivera", cal: "CAL3" })], claims: [] },
+    });
+    const goal = assuranceState(project).goals[0];
+    expect(goal.statement).toBe("");
+    expect(goal.owner).toBe("J. Rivera");
+    expect(goal.cal).toBe("CAL3");
+    // Identity is never invented — a repaired shape must still be the same record.
+    expect(goal.id).toBe("goal_stored");
+    expect(goal.createdAt).toBe("2026-01-01T00:00:00.000Z");
+  });
+
+  it("gives a stored claim with no rationale an empty string, so claimComplete answers instead of throwing", () => {
+    const claim = { id: "clm_stored", statement: "S", status: "draft" } as unknown as CybersecurityClaim;
+    const project = makeProject({ assurance: { goals: [], claims: [claim] } });
+    const normalized = assuranceState(project).claims[0];
+    expect(normalized.rationale).toBe("");
+    expect(claimComplete(normalized)).toBe(false);
+  });
+
+  it("defaults a stored claim with no status to draft, never leaving it undefined", () => {
+    const claim = { id: "clm_stored", statement: "S", rationale: "R" } as unknown as CybersecurityClaim;
+    const project = makeProject({ assurance: { goals: [], claims: [claim] } });
+    expect(assuranceState(project).claims[0].status).toBe("draft");
+  });
+
+  it("treats a stored goals/claims field that is not an array at all as empty", () => {
+    const project = makeProject({ assurance: { goals: "corrupt", claims: null } as unknown as Project["assurance"] });
+    const state = assuranceState(project);
+    expect(state.goals).toEqual([]);
+    expect(state.claims).toEqual([]);
+  });
+
+  it("returns a well-formed goal by reference — normalization adds no per-render object churn", () => {
+    const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: ["thr_1"] });
+    const project = makeProject({ assurance: { goals: [goal], claims: [] } });
+    // `toBe`, not `toEqual`: a copy would pass an equality check and still churn the
+    // object identity both panels' render paths hold across renders.
+    expect(assuranceState(project).goals[0]).toBe(goal);
+  });
+
+  it("repairs its result without writing the repair back into the project", () => {
+    const project = makeProject({ assurance: { goals: [malformedGoal()], claims: [] } });
+    const before = JSON.parse(JSON.stringify(project));
+    const state = assuranceState(project);
+    expect(state.goals[0].securityProperties).toEqual([]);
+    // Still pure: the repair lands on the returned copy, never on `project` during a
+    // render (a render-path write loops against the autosave debounce).
+    expect(project).toEqual(before);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Global-search selection: which assurance panel consumes a pending hit.
+// ---------------------------------------------------------------------------
+
+function hitOfKind(kind: SearchHit["kind"], id: string): SearchHit {
+  return { kind, id, label: `label of ${id}`, context: "", view: "assurance" };
+}
+
+/**
+ * `createPendingSelectionMutators`' read-and-clear contract (store.tsx), reduced to what
+ * a panel's effect actually touches: `peek` is what the panel's render closure sees in
+ * `app.pendingSelection`, `consume` is `app.consumePendingSelection` — it returns the
+ * pending hit and clears it, so the *second* caller gets null.
+ */
+function pendingSelectionStore(initial: SearchHit | null) {
+  let pending = initial;
+  return {
+    peek: () => pending,
+    consume: () => { const hit = pending; pending = null; return hit; },
+  };
+}
+
+describe("shouldConsumeAssuranceSelection", () => {
+  it("lets the goals panel consume a goal hit", () => {
+    expect(shouldConsumeAssuranceSelection(hitOfKind("goal", "goal_9"), "goal")).toBe(true);
+  });
+
+  it("lets the claims panel consume a claim hit", () => {
+    expect(shouldConsumeAssuranceSelection(hitOfKind("claim", "clm_9"), "claim")).toBe(true);
+  });
+
+  // The two cases the bug turned on: the panel that is merely *still mounted* when a hit
+  // for the other panel arrives must not touch it.
+  it("stops the claims panel from consuming a goal hit", () => {
+    expect(shouldConsumeAssuranceSelection(hitOfKind("goal", "goal_9"), "claim")).toBe(false);
+  });
+
+  it("stops the goals panel from consuming a claim hit", () => {
+    expect(shouldConsumeAssuranceSelection(hitOfKind("claim", "clm_9"), "goal")).toBe(false);
+  });
+
+  it("consumes nothing when nothing is pending", () => {
+    expect(shouldConsumeAssuranceSelection(null, "goal")).toBe(false);
+    expect(shouldConsumeAssuranceSelection(null, "claim")).toBe(false);
+  });
+
+  // Not routed to this workspace today (only goal/claim hits carry view "assurance"),
+  // but an assurance panel destroying a hit another view is about to mount for would be
+  // the same failure one layer out — so neither panel claims a kind that isn't its own.
+  it("stops either panel from consuming a hit belonging to another view", () => {
+    const assetHit = hitOfKind("asset", "ast_1");
+    expect(shouldConsumeAssuranceSelection(assetHit, "goal")).toBe(false);
+    expect(shouldConsumeAssuranceSelection(assetHit, "claim")).toBe(false);
+  });
+});
+
+describe("consumeAssuranceSelection", () => {
+  it("returns the pending record's id and clears the store when the hit is this panel's", () => {
+    const store = pendingSelectionStore(hitOfKind("goal", "goal_9"));
+    expect(consumeAssuranceSelection(store.peek(), "goal", store.consume)).toBe("goal_9");
+    expect(store.peek()).toBeNull();
+  });
+
+  it("never calls the store's read-and-clear for a hit of the other kind", () => {
+    const store = pendingSelectionStore(hitOfKind("goal", "goal_9"));
+    const consume = vi.fn(store.consume);
+    expect(consumeAssuranceSelection(store.peek(), "claim", consume)).toBeNull();
+    // The call count is the assertion that matters: `consumePendingSelection` clears on
+    // *every* call, so calling it at all — even discarding the result — destroys the hit.
+    expect(consume).toHaveBeenCalledTimes(0);
+  });
+
+  it("never calls the store's read-and-clear when nothing is pending", () => {
+    const consume = vi.fn(() => null);
+    expect(consumeAssuranceSelection(null, "goal", consume)).toBeNull();
+    expect(consume).toHaveBeenCalledTimes(0);
+  });
+
+  // The guard reads the panel's render-time closure; `consume` reads the store's live
+  // ref. StrictMode's dev-only double invoke re-runs an effect body against the stale
+  // closure after the ref is already cleared, so the kind is re-checked on what came
+  // back, not assumed from what the closure saw.
+  it("trusts what the store actually returned, not the stale value the guard saw", () => {
+    const stale = hitOfKind("goal", "goal_9");
+    expect(consumeAssuranceSelection(stale, "goal", () => null)).toBeNull();
+    expect(consumeAssuranceSelection(stale, "goal", () => hitOfKind("claim", "clm_1"))).toBeNull();
+  });
+});
+
+describe("pending-selection hand-off between the two assurance panels", () => {
+  // React flushes effects child-first, and Assurance.tsx's tab switch is a *parent*
+  // effect — so when a search runs from inside the assurance workspace, the panel
+  // already on screen gets its effect run first, while the panel the hit belongs to has
+  // not mounted yet. Both panels used to consume unconditionally and discard a hit of
+  // the wrong kind, which meant the loser cleared it: the winner then mounted, found
+  // nothing pending, and its reconcile effect fell back to `records[0]`, opening a
+  // plausible *wrong record* in an editor whose writes land in a clause 9.4/9.5 record.
+  // These four cases are the four cross-kind directions, driven through the same shared
+  // function both panels' effects call.
+  it("a goal searched from the claims tab reaches the goals panel, not the mounted claims panel", () => {
+    const hit = hitOfKind("goal", "goal_9");
+    const store = pendingSelectionStore(hit);
+
+    // 1. ClaimsPanel is still mounted; its effect flushes first.
+    expect(consumeAssuranceSelection(store.peek(), "claim", store.consume)).toBeNull();
+    // 2. It must have left the hit intact — this is the assertion the bug failed.
+    expect(store.peek()).toBe(hit);
+    // 3. Assurance.tsx switches the tab; GoalsPanel mounts and its effect runs.
+    expect(consumeAssuranceSelection(store.peek(), "goal", store.consume)).toBe("goal_9");
+    expect(store.peek()).toBeNull();
+  });
+
+  it("a claim searched from the goals tab reaches the claims panel, not the mounted goals panel", () => {
+    const hit = hitOfKind("claim", "clm_9");
+    const store = pendingSelectionStore(hit);
+
+    expect(consumeAssuranceSelection(store.peek(), "goal", store.consume)).toBeNull();
+    expect(store.peek()).toBe(hit);
+    expect(consumeAssuranceSelection(store.peek(), "claim", store.consume)).toBe("clm_9");
+    expect(store.peek()).toBeNull();
+  });
+
+  it("a goal searched from the goals tab is applied on the spot by the panel already showing", () => {
+    const store = pendingSelectionStore(hitOfKind("goal", "goal_7"));
+    expect(consumeAssuranceSelection(store.peek(), "goal", store.consume)).toBe("goal_7");
+    // The echo: clearing the value re-fires the same effect (it is keyed on
+    // `app.pendingSelection`). It must be a stable no-op, not a second selection.
+    expect(consumeAssuranceSelection(store.peek(), "goal", store.consume)).toBeNull();
+  });
+
+  it("a claim searched from the claims tab is applied on the spot by the panel already showing", () => {
+    const store = pendingSelectionStore(hitOfKind("claim", "clm_3"));
+    expect(consumeAssuranceSelection(store.peek(), "claim", store.consume)).toBe("clm_3");
+    expect(consumeAssuranceSelection(store.peek(), "claim", store.consume)).toBeNull();
+  });
+
+  it("the losing panel's echo firing leaves the waiting hit alone however many times it runs", () => {
+    const hit = hitOfKind("goal", "goal_9");
+    const store = pendingSelectionStore(hit);
+    for (let i = 0; i < 3; i += 1) {
+      expect(consumeAssuranceSelection(store.peek(), "claim", store.consume)).toBeNull();
+    }
+    expect(store.peek()).toBe(hit);
   });
 });
 
@@ -262,6 +490,74 @@ describe("assuranceReadiness", () => {
     for (const check of readiness.checks.filter((c) => c.id !== "goal-claim-coverage")) {
       expect(check.state).toBe("passed");
     }
+  });
+
+  // Which claim statuses count as *support* for the goal they link to — the standards
+  // judgment argued on `claimSupportsGoal` in assurance.ts. "goal-claim-coverage" is a
+  // blocking publication gate on a document an OEM signs off, and it used to count every
+  // claim carrying a `goalId` regardless of status: a goal whose only argument had been
+  // explicitly *rejected* passed the check asserting it "carries at least one supporting
+  // claim". Each status gets its own case, with the same goal and the same claim text, so
+  // the only thing separating the expectations is the status itself.
+  const supportedGoal = () => newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: ["thr_1"] });
+  const supportingClaim = (goalId: string, status: CybersecurityClaim["status"]) => newClaim({
+    goalId,
+    status,
+    statement: "Bench testing confirms unsigned firmware is rejected.",
+    rationale: "Verified against three firmware samples.",
+  });
+  const claimCoverageOf = (project: Project) => assuranceReadiness(project).checks.find((check) => check.id === "goal-claim-coverage");
+
+  it("blocks claim coverage when a goal's only supporting claim was rejected", () => {
+    const goal = supportedGoal();
+    const project = makeProject({ assurance: { goals: [goal], claims: [supportingClaim(goal.id, "rejected")] } });
+    const claimCoverage = claimCoverageOf(project);
+    expect(claimCoverage?.state).toBe("blocking");
+    // Named, not just counted: the workspace banner and the report both list these.
+    expect(claimCoverage?.refIds).toEqual([goal.id]);
+    expect(claimCoverage?.detail).toBe("1 cybersecurity goal has no supporting claim.");
+  });
+
+  it("does not block claim coverage when the supporting claim is accepted", () => {
+    const goal = supportedGoal();
+    const project = makeProject({ assurance: { goals: [goal], claims: [supportingClaim(goal.id, "accepted")] } });
+    expect(claimCoverageOf(project)?.state).toBe("passed");
+  });
+
+  // Deliberate: this check asks whether a goal is argued at all, not whether the argument
+  // has been signed off — acceptance is reported separately. Blocking on a draft would
+  // also mean the fastest way to publish is to accept a claim.
+  it("does not block claim coverage when the supporting claim is still a draft", () => {
+    const goal = supportedGoal();
+    const project = makeProject({ assurance: { goals: [goal], claims: [supportingClaim(goal.id, "draft")] } });
+    expect(claimCoverageOf(project)?.state).toBe("passed");
+  });
+
+  it("a rejected claim does not cancel out a second, still-live claim on the same goal", () => {
+    const goal = supportedGoal();
+    const project = makeProject({
+      assurance: { goals: [goal], claims: [supportingClaim(goal.id, "rejected"), supportingClaim(goal.id, "draft")] },
+    });
+    expect(claimCoverageOf(project)?.state).toBe("passed");
+  });
+
+  it("names only the goals left unsupported when one goal's claim was rejected and another's was not", () => {
+    const rejectedOnly = supportedGoal();
+    const stillSupported = newGoal({ statement: "The gateway shall rate-limit diagnostic sessions.", threatScenarioIds: ["thr_2"] });
+    const project = makeProject({
+      assurance: {
+        goals: [rejectedOnly, stillSupported],
+        claims: [supportingClaim(rejectedOnly.id, "rejected"), supportingClaim(stillSupported.id, "accepted")],
+      },
+    });
+    expect(claimCoverageOf(project)?.refIds).toEqual([rejectedOnly.id]);
+  });
+
+  it("assuranceSummary counts a rejected-only goal as uncovered too — the metric strip cannot contradict the gate", () => {
+    const goal = supportedGoal();
+    const project = makeProject({ assurance: { goals: [goal], claims: [supportingClaim(goal.id, "rejected")] } });
+    expect(assuranceSummary(project).goalsWithoutClaimCount).toBe(1);
+    expect(assuranceSummary(project).rejectedClaimCount).toBe(1);
   });
 
   it("blocks claim definition when a claim has a blank rationale, independent of goal checks", () => {

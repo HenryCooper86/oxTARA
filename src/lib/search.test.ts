@@ -135,10 +135,13 @@ describe("searchProject", () => {
     expect(byKind.get("claim")?.view).toBe("assurance");
   });
 
-  // Prerequisite for record-level selection-on-navigate (out of this task's
-  // scope, see the report): collectSearchHits already has every ancestor id
-  // in scope at push time, so it keeps them on the hit rather than
-  // discarding them down to just the display breadcrumb in `context`.
+  // What record-level selection-on-navigate is built on (shipped in Phase 4
+  // Task 12): collectSearchHits already has every ancestor id in scope at push
+  // time, so it keeps them on the hit rather than discarding them down to just
+  // the display breadcrumb in `context`. TARAView.tsx routes on `itemId`/
+  // `assetId` and AssetEditor.tsx expands the parent named by `threatId`, so a
+  // kind that silently stopped carrying one of these would land the user on the
+  // right view with nothing highlighted.
   it("carries ancestor ids where the record actually has them, and omits them where it doesn't", () => {
     const { project, item, asset, threat } = fullProject();
     const byKind = new Map(searchProject(project, "").map((hit) => [hit.kind, hit] as const));

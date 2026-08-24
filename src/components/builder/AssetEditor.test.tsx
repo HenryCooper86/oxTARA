@@ -30,8 +30,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   AssetEditor,
   isRecordSelected,
+  mitigationRemovalSelection,
+  mitigationSelectionIndex,
   recordDomId,
   recordRowClass,
+  reconcileRecordSelection,
   threatIdToExpandFor,
   threatToggleSelection,
 } from "./AssetEditor";
@@ -289,5 +292,108 @@ describe("AssetEditor row wiring", () => {
     // path and mitigation rows are always rendered".
     expect(hasRow(markup, recordDomId("attackPath", "atk-1"))).toBe(false);
     expect(hasRow(markup, recordDomId("mitigation", "thr-1::mitigation-0"))).toBe(false);
+  });
+});
+
+// ---------------- selection survives edits to the list underneath it ----------------
+
+describe("mitigationSelectionIndex", () => {
+  it("reads the position back out of the synthetic id", () => {
+    expect(mitigationSelectionIndex({ kind: "mitigation", id: "thr-1::mitigation-2" }, "thr-1")).toBe(2);
+  });
+
+  it("is null for a mitigation belonging to a different threat", () => {
+    expect(mitigationSelectionIndex({ kind: "mitigation", id: "thr-9::mitigation-0" }, "thr-1")).toBeNull();
+  });
+
+  it("is null for a kind that has no position at all", () => {
+    expect(mitigationSelectionIndex({ kind: "threat", id: "thr-1", threatId: "thr-1" }, "thr-1")).toBeNull();
+  });
+
+  // `Number("")` is 0, so a bare prefix with nothing after it would otherwise
+  // read as "the first mitigation" and silently move the highlight there.
+  it("is null for an id with no digits after the prefix", () => {
+    expect(mitigationSelectionIndex({ kind: "mitigation", id: "thr-1::mitigation-" }, "thr-1")).toBeNull();
+  });
+
+  it("is null when nothing is selected", () => {
+    expect(mitigationSelectionIndex(null, "thr-1")).toBeNull();
+  });
+});
+
+describe("mitigationRemovalSelection", () => {
+  const second: AssetRecordSelection = { kind: "mitigation", id: "thr-1::mitigation-1", threatId: "thr-1" };
+
+  // The bug this exists for: mitigation ids are positional, so deleting the one
+  // *above* the selected row leaves the id pointing at a different string. Kept
+  // as-is, the highlight would stay lit while the text under it changed.
+  it("drops a selection sitting after the mitigation being deleted", () => {
+    expect(mitigationRemovalSelection(second, "thr-1", 0)).toBeNull();
+  });
+
+  it("drops the selection naming the mitigation being deleted itself", () => {
+    expect(mitigationRemovalSelection(second, "thr-1", 1)).toBeNull();
+  });
+
+  // The other half: an earlier row's id is unaffected by a later deletion, so
+  // dropping it would lose a highlight that is still correct. `toBe` because
+  // the caller compares by identity before handing anything upward.
+  it("keeps a selection sitting before the mitigation being deleted", () => {
+    const first: AssetRecordSelection = { kind: "mitigation", id: "thr-1::mitigation-0", threatId: "thr-1" };
+    expect(mitigationRemovalSelection(first, "thr-1", 1)).toBe(first);
+  });
+
+  it("leaves a mitigation selection in another threat alone", () => {
+    expect(mitigationRemovalSelection(second, "thr-9", 0)).toBe(second);
+  });
+
+  it("leaves a non-mitigation selection alone", () => {
+    const path: AssetRecordSelection = { kind: "attackPath", id: "atk-1", threatId: "thr-1" };
+    expect(mitigationRemovalSelection(path, "thr-1", 0)).toBe(path);
+  });
+});
+
+describe("reconcileRecordSelection", () => {
+  // Identity, not equality, on every "kept" case: the effect that calls this
+  // hands the result upward only when it differs by reference, so a version
+  // returning a fresh-but-equal object would write to TARAView's state on every
+  // single render of this editor.
+  it.each([
+    ["damage", { kind: "damage", id: "dmg-1" } as AssetRecordSelection],
+    ["threat", { kind: "threat", id: "thr-1", threatId: "thr-1" } as AssetRecordSelection],
+    ["attackPath", { kind: "attackPath", id: "atk-2", threatId: "thr-1" } as AssetRecordSelection],
+    ["mitigation", { kind: "mitigation", id: "thr-1::mitigation-1", threatId: "thr-1" } as AssetRecordSelection],
+  ])("keeps a live %s selection by identity", (_kind, selection) => {
+    expect(reconcileRecordSelection(fixtureAsset(), selection)).toBe(selection);
+  });
+
+  it.each([
+    ["damage", { kind: "damage", id: "dmg-gone" } as AssetRecordSelection],
+    ["threat", { kind: "threat", id: "thr-gone", threatId: "thr-gone" } as AssetRecordSelection],
+    ["attackPath", { kind: "attackPath", id: "atk-gone", threatId: "thr-1" } as AssetRecordSelection],
+  ])("drops a %s selection whose record was deleted", (_kind, selection) => {
+    expect(reconcileRecordSelection(fixtureAsset(), selection)).toBeNull();
+  });
+
+  // `thr-1` has exactly two mitigations, so index 2 is one past the end -- what
+  // is left behind when the list is shortened under a selection near its tail.
+  it("drops a mitigation selection pointing past the end of a shortened list", () => {
+    expect(reconcileRecordSelection(fixtureAsset(), { kind: "mitigation", id: "thr-1::mitigation-2", threatId: "thr-1" })).toBeNull();
+  });
+
+  it("drops a mitigation selection whose parent threat was deleted", () => {
+    expect(reconcileRecordSelection(fixtureAsset(), { kind: "mitigation", id: "thr-gone::mitigation-0", threatId: "thr-gone" })).toBeNull();
+  });
+
+  // Guards the "same id, wrong kind" bleed one more time, on the deletion path:
+  // `shared-1` is a live damage scenario *and* a live threat scenario in this
+  // fixture, so a reconcile that ignored `kind` would keep an attackPath
+  // selection named `shared-1` alive on the strength of the other two.
+  it("does not keep a selection alive on a record of a different kind sharing its id", () => {
+    expect(reconcileRecordSelection(fixtureAsset(), { kind: "attackPath", id: "shared-1", threatId: "thr-1" })).toBeNull();
+  });
+
+  it("leaves an empty selection empty", () => {
+    expect(reconcileRecordSelection(fixtureAsset(), null)).toBeNull();
   });
 });

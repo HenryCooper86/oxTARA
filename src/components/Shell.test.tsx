@@ -52,6 +52,28 @@ describe("Shell (rendered inside AppProvider)", () => {
     expect(markup.match(/tabindex="0"/g) ?? []).toHaveLength(1);
   });
 
+  // I2 (Phase 4 review), part 1 of 3: before this, `grep -rn "aria-current"
+  // src` returned zero hits in the whole codebase -- which of the eight
+  // workspaces is current was conveyed by a CSS class and nothing else.
+  it("marks exactly one nav item as the current page for assistive tech", () => {
+    const markup = renderShell();
+    expect(markup.match(/aria-current="page"/g) ?? []).toHaveLength(1);
+    // A freshly-mounted AppProvider opens on "dashboard" -- Command center.
+    const currentAt = markup.indexOf('aria-current="page"');
+    expect(markup.slice(currentAt, markup.indexOf("</button>", currentAt))).toContain("Command center");
+  });
+
+  // I2, part 2 of 3: a workspace switch announced nothing at all, while a
+  // ⌘-digit that *failed* did (runShortcut toasts, and ToastHost is a
+  // correct polite region). The visible title is itself the live region, so
+  // it is present from first paint (a region and its first content arriving
+  // together announces nothing) and the workspace name is not duplicated
+  // into a second, sr-only copy beside it.
+  it("makes the topbar view title a polite live region, present from first paint", () => {
+    const markup = renderShell();
+    expect(markup).toContain('<span class="topbar-title" aria-live="polite" aria-atomic="true">Command center</span>');
+  });
+
   it("renders two save-status live regions, polite and assertive, both empty while idle", () => {
     const markup = renderShell();
     // No project is open yet in a freshly-mounted AppProvider, so saveState
@@ -80,6 +102,15 @@ describe("SidebarNav", () => {
     const architectureButtonStart = markup.indexOf('class="nav-item active"');
     const nextTabindex = markup.indexOf("tabindex=", architectureButtonStart);
     expect(markup.slice(nextTabindex, nextTabindex + 12)).toBe('tabindex="0"');
+  });
+
+  it("puts aria-current=page on the active item, and on no other", () => {
+    const markup = renderToStaticMarkup(<SidebarNav {...baseProps} activeView="architecture" />);
+    expect(markup.match(/aria-current="page"/g) ?? []).toHaveLength(1);
+    // Specifically on the *active* button, not merely somewhere in the nav.
+    expect(markup).toContain('class="nav-item active" aria-current="page"');
+    const currentAt = markup.indexOf('aria-current="page"');
+    expect(markup.slice(currentAt, markup.indexOf("</button>", currentAt))).toContain("Architecture");
   });
 
   it("marks project-required items disabled, and non-disabled items enabled, when no project is open", () => {
@@ -202,5 +233,87 @@ describe("Shell.tsx source — global keydown listener", () => {
 
   it("tears the listener down on unmount", () => {
     expect(shellSource).toContain('document.removeEventListener("keydown", onKeyDown)');
+  });
+
+  // The gap the assertion above left open: it pinned matchShortcut,
+  // preventDefault, runShortcut and their ordering, and omitted the one call
+  // that stands between them. Deleting `if (shouldSkipForTextEntry(...))
+  // return;` left all of that green while making ⌘Z inside every text field
+  // revert the last *project mutation* instead of the last characters typed
+  // -- a data-loss-shaped bug that no test could see.
+  it("gates undo/redo on shouldSkipForTextEntry, before it claims the key with preventDefault", () => {
+    const onKeyDown = extractOnKeyDown(shellSource);
+    expect(onKeyDown).toContain("if (shouldSkipForTextEntry(id, event.target)) return;");
+    expect(onKeyDown.indexOf("if (shouldSkipForTextEntry(id, event.target)) return;"))
+      .toBeLessThan(onKeyDown.indexOf("event.preventDefault()"));
+  });
+
+  // I2 (Phase 4 review), part 3 of 3: a ⌘-digit that lands on a different
+  // workspace unmounts whatever held focus, dropping it to <body> so the
+  // next Tab restarts at the skip link. The arming condition is as much of
+  // the fix as the focus call: armed unconditionally, a later *click* on a
+  // nav item would yank focus off the button the user just clicked.
+  it("arms a focus move only for a shortcut that resolves a workspace other than the current one", () => {
+    const onKeyDown = extractOnKeyDown(shellSource);
+    expect(onKeyDown).toContain("navTargetForShortcut(id, !!project)");
+    expect(onKeyDown).toContain("if (navTarget && navTarget !== view) focusMainOnViewChangeRef.current = true;");
+  });
+
+  /** The effect that consumes the flag armed above, isolated so the
+   *  `mainRef.current?.focus()` assertion below can't be satisfied by the
+   *  skip link's own call to the same method. Throws rather than matching
+   *  nothing, for the same reason extractOnKeyDown does. */
+  function extractViewFocusEffect(source: string): string {
+    const match = source.match(
+      /useEffect\(\(\) => \{\s*if \(!focusMainOnViewChangeRef\.current\) return;[\s\S]*?\}, \[app\.view\]\);/,
+    );
+    if (!match) throw new Error("Shell.tsx: no [app.view] effect consuming focusMainOnViewChangeRef found");
+    return match[0];
+  }
+
+  it("moves focus into <main> once the switched-to view has rendered, and disarms the flag", () => {
+    const effect = extractViewFocusEffect(shellSource);
+    expect(effect).toContain("mainRef.current?.focus()");
+    // Disarming matters as much: a flag left set would fire on the next
+    // unrelated view change, whenever that happened to be.
+    expect(effect).toContain("focusMainOnViewChangeRef.current = false;");
+    expect(effect.indexOf("focusMainOnViewChangeRef.current = false;"))
+      .toBeLessThan(effect.indexOf("mainRef.current?.focus()"));
+  });
+
+  /** The skip link element, isolated for the same reason: `mainRef.current?.focus()`
+   *  now appears twice in this file, and each occurrence needs its own pin. */
+  function extractSkipLink(source: string): string {
+    const match = source.match(/<a\s+href="#main-content"[\s\S]*?<\/a>/);
+    if (!match) throw new Error('Shell.tsx: no <a href="#main-content"> skip link found');
+    return match[0];
+  }
+
+  // Three tests above pin the skip link's markup -- that it is first in the
+  // DOM, that it has an accessible name, and that #main-content is
+  // programmatically focusable. None pinned that activating it actually
+  // moves focus, which is the link's entire purpose: `href="#main-content"`
+  // alone would, at best, only scroll.
+  it("moves focus itself when the skip link is activated, rather than relying on the href", () => {
+    const skipLink = extractSkipLink(shellSource);
+    expect(skipLink).toContain("event.preventDefault();");
+    expect(skipLink).toContain("mainRef.current?.focus();");
+  });
+
+  // Click-then-Tab focus tracking: without this, clicking the fifth nav item
+  // and tabbing away and back returns to whichever item last held the stop,
+  // not the one just clicked.
+  it("moves the sidebar's roving tab stop to whichever item receives DOM focus", () => {
+    expect(shellSource).toContain("onFocus={() => setRovingIndex(index)}");
+  });
+
+  // M9 (Phase 4 review): the stop seeded from `activeView` and then never
+  // resynced, so ⌘1-8 and the palette's "Go to ..." commands moved the
+  // active item without moving the stop -- Tab into the sidebar after ⌘3
+  // landed on Command center while Architecture was on screen.
+  it("keeps that stop following the active workspace when the view changes from elsewhere", () => {
+    expect(shellSource).toMatch(
+      /useEffect\(\(\) => \{[\s\S]*?setRovingIndex\(activeIndex\);[\s\S]*?\}, \[items, activeView\]\);/,
+    );
   });
 });

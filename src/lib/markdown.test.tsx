@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { safeLinkHref } from "./markdown";
+import { describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Md, openExternalLink, safeLinkHref } from "./markdown";
 
 describe("safeLinkHref", () => {
   it.each(["https://example.com/a", "http://example.com", "mailto:a@b.c"])(
@@ -31,5 +32,45 @@ describe("safeLinkHref", () => {
 
   it("refuses a URL with a raw embedded space instead of silently rewriting it away", () => {
     expect(safeLinkHref("https://example.com/a b")).toBeUndefined();
+  });
+});
+
+// safeLinkHref only settles the *scheme*. The destination host is still chosen
+// by whatever the model wrote, so the window handed to it must not be able to
+// reach back and navigate the workbench (reverse tabnabbing). These two pin the
+// two independent halves of that: the feature string on the programmatic open,
+// and the `rel` on the anchor for every path that never runs the handler.
+describe("openExternalLink", () => {
+  it("passes noopener, so the opened page gets no handle on the Tara window", () => {
+    const open = vi.fn();
+    // Node has no `window`; this defines one for the duration of the test. Also
+    // the only way to see the third argument at all -- it leaves no trace in the
+    // rendered anchor, so dropping it is invisible to a markup assertion.
+    vi.stubGlobal("window", { open });
+    try {
+      openExternalLink("https://example.com/a");
+      expect(open).toHaveBeenCalledWith("https://example.com/a", "_blank", "noopener");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("Md link rendering", () => {
+  // Asserts the whole tag, not a substring of it: a `toContain("rel=")` would
+  // still pass if the href moved, the text changed, or the anchor picked up an
+  // unrelated attribute.
+  it("renders an allowed href as an anchor carrying rel=noopener noreferrer", () => {
+    const markup = renderToStaticMarkup(<Md text="[docs](https://example.com/a)" />);
+    expect(markup).toContain('<a href="https://example.com/a" rel="noopener noreferrer">docs</a>');
+  });
+
+  // The other half of safeLinkHref's contract, at the render site rather than
+  // in isolation: a refused href must produce no anchor at all, not an anchor
+  // with an empty or undefined href.
+  it("renders a refused href as plain text, never as a link", () => {
+    const markup = renderToStaticMarkup(<Md text="[click](javascript:void)" />);
+    expect(markup).toContain("<span>click</span>");
+    expect(markup).not.toContain("<a ");
   });
 });

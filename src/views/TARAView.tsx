@@ -9,11 +9,46 @@ import { ErrorBoundary } from "../components/ErrorBoundary";
 import { Button, EmptyState, Modal, Field, TextInput, TextArea, Pill } from "../components/ui";
 import { IconCar, IconLibrary, IconPlus, IconShield, IconWarning } from "../components/icons";
 
+/** The DOM id an item-tree row renders with -- shared between the row's own
+ *  JSX below and the reveal effect that scrolls it into view, so the two are
+ *  one string rather than two template literals that could drift apart. Same
+ *  reason, and the same shape, as AssetEditor.tsx's `recordDomId`. The `kind`
+ *  segment keeps an item and an asset that happened to share a raw id apart. */
+export function treeRowDomId(kind: "item" | "asset", id: string): string {
+  return `tara-tree-${kind}-${id}`;
+}
+
 export function TARAView() {
   const app = useApp();
   const project = app.current;
-  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
-  const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
+  // Seeded at mount from the *unconsumed* pending hit. `app.pendingSelection`
+  // is a plain field read -- the same one the effect's dependency array below
+  // already performs every render -- never `consumePendingSelection`, which
+  // clears the store and belongs in an effect, never on the render path.
+  //
+  // Without this, a search hit that navigates into this view renders the first
+  // item (or, on the very first commit, the "no item selected" empty state) for
+  // one frame and swaps to the real target a frame later. That flash is the
+  // small version of the problem; the load-bearing version is that it left the
+  // whole record-level highlight unreachable from any render-only test, since
+  // the only path that ever set it ran inside an effect. Seeding the three
+  // states from the same two pure functions the effect uses makes the first
+  // commit already correct -- exactly the argument AssetEditor.tsx's own
+  // `expandedThreats` initializer makes one layer down.
+  //
+  // `true` for `projectChanged` because mount *is* a project change as far as
+  // this component is concerned: with nothing pending, that branch yields the
+  // first-item fallback the effect's own first run would apply anyway, so this
+  // changes when the value appears, not what it is. The effect below still owns
+  // every update after mount and still performs the read-and-clear; re-applying
+  // the same hit there sets the two id states to the values they already hold
+  // (React bails out) and the record selection to a fresh, equal object.
+  const [mountSelection] = useState(() => ({
+    ids: resolveTaraSelectionOnEffect(app.pendingSelection, true, app.current?.items[0]?.id ?? null),
+    record: resolveAssetRecordSelection(app.pendingSelection),
+  }));
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(mountSelection.ids?.itemId ?? null);
+  const [selectedAssetId, setSelectedAssetId] = useState<string | null>(mountSelection.ids?.assetId ?? null);
   // Phase 4 Task 12: the record-level counterpart to selectedItemId/
   // selectedAssetId above -- which single damage scenario, threat scenario,
   // attack path or mitigation (the four kinds AssetEditor.tsx renders, none
@@ -29,7 +64,7 @@ export function TARAView() {
   // derived, not re-declared) reads for the Assistant -- so the Assistant's
   // threat context is now honest (sometimes populated, from a real search
   // selection) rather than permanently absent.
-  const [assetRecordSelection, setAssetRecordSelection] = useState<AssetRecordSelection | null>(null);
+  const [assetRecordSelection, setAssetRecordSelection] = useState<AssetRecordSelection | null>(mountSelection.record);
   const [showNewItem, setShowNewItem] = useState(false);
   const [itemName, setItemName] = useState("");
   const [itemDesc, setItemDesc] = useState("");
@@ -105,6 +140,34 @@ export function TARAView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project?.id, project?.items[0]?.id, app.pendingSelection]);
 
+  // Scrolls the selected tree row into view. A search hit can name a row far
+  // below the fold of a long item tree, and the tree is its own scroll
+  // container: measured with 14 items, the row selected by search sat ~293px
+  // below the visible area with the list still at scrollTop 0, permanently.
+  // AssetEditor's four record kinds already reveal themselves this way; the
+  // nav tree inherited nothing.
+  //
+  // `block: "nearest"` rather than "center" so an ordinary click -- on a row
+  // that is by definition already visible -- scrolls nothing at all; only a
+  // row genuinely off-screen moves, and only far enough to be on-screen.
+  // Deferred one frame for the same reason AssetEditor's reveal is: the row may
+  // have been committed in this very render. Guarded on `document` and
+  // `requestAnimationFrame` because the test run has neither (vitest's "node"
+  // environment) -- which is also why this effect's *imperative* half stays
+  // unverified by the suite, and why the id it targets comes from the same
+  // `treeRowDomId` the rows render with rather than a second literal.
+  useEffect(() => {
+    const targetId = selectedAssetId
+      ? treeRowDomId("asset", selectedAssetId)
+      : selectedItemId ? treeRowDomId("item", selectedItemId) : null;
+    if (!targetId) return;
+    if (typeof document === "undefined" || typeof requestAnimationFrame === "undefined") return;
+    const raf = requestAnimationFrame(() => {
+      document.getElementById(targetId)?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [selectedItemId, selectedAssetId]);
+
   if (!project) {
     return (
       <EmptyState icon={<IconShield size={24} />} title="No project open" hint="Create or open a project from the dashboard." />
@@ -171,6 +234,7 @@ export function TARAView() {
           {project.items.map((it) => (
             <div key={it.id}>
               <button
+                id={treeRowDomId("item", it.id)}
                 className={`tree-item ${selectedItemId === it.id && !selectedAssetId ? "active" : ""}`}
                 onClick={() => { setSelectedItemId(it.id); setSelectedAssetId(null); setAssetRecordSelection(null); }}
               >
@@ -180,6 +244,7 @@ export function TARAView() {
               {it.assets.map((a) => (
                 <button
                   key={a.id}
+                  id={treeRowDomId("asset", a.id)}
                   className={`tree-item tree-asset ${selectedAssetId === a.id ? "active" : ""}`}
                   onClick={() => { setSelectedItemId(it.id); selectAsset(a.id); }}
                 >

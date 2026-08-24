@@ -7,9 +7,20 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-  activeItem, groupItems, hoverActivate, listboxKeyEffect, nextActiveId, OverlayListbox,
-  queryChanged, resolveActiveId, selectItem, type OverlayListboxProps,
+  activeItem, groupItems, hoverActivate, listboxKeyEffect, listboxStatus, NEVER_DISABLED,
+  nextActiveId, OverlayListbox, queryChanged, resolveActiveId, selectItem,
+  type OverlayListboxProps,
 } from "./listbox";
+// The literal text of listbox.tsx. Every interactive handler on this component
+// (the input's onChange/onKeyDown, each option's onClick/onMouseEnter, the
+// preventDefault inside onKeyDown, autoFocus and the scrollIntoView effect) is
+// either a DOM event body or an effect, and this repo's vitest environment is
+// `node` -- there is no DOM to type into, click, or run an effect against. A
+// reviewer unwired each of those individually with the whole suite still green.
+// The `?raw` source assertions below close the highest-value ones, the same
+// technique OverlayHost.test.tsx, base.test.ts, store.test.ts and Shell.test.tsx
+// already use.
+import listboxSource from "./listbox.tsx?raw";
 
 interface Thing { id: string; group: string; label: string; disabled?: boolean }
 function thing(over: Partial<Thing> = {}): Thing {
@@ -162,6 +173,43 @@ describe("selectItem", () => {
   });
 });
 
+// M8: written inline as `= () => false`, this default was a FRESH FUNCTION
+// IDENTITY on every render -- and `OverlayListbox` uses `isDisabled` as a
+// useMemo dependency, so for GlobalSearch (which never passes one) `navigable`
+// recomputed on every keystroke render. A module constant has one identity for
+// the life of the module.
+describe("NEVER_DISABLED", () => {
+  it("reports nothing as disabled", () => {
+    expect(NEVER_DISABLED()).toBe(false);
+  });
+
+  it("is the same function object every time it is read, so it is a stable memo dependency", () => {
+    expect(NEVER_DISABLED).toBe(NEVER_DISABLED);
+    // Both defaults have to point at it, or the one that doesn't is still
+    // minting a fresh closure per render/call.
+    expect(listboxSource).toMatch(/isDisabled\??:?\s*\(item: T\) => boolean = NEVER_DISABLED/);
+    expect(listboxSource).toMatch(/isDisabled = NEVER_DISABLED/);
+  });
+});
+
+// I4: the live region's text. Counting `items.length` (every result on screen)
+// rather than only the navigable ones is deliberate -- this number has to agree
+// with whether the visible empty box is showing, and groupItems returns no
+// groups exactly when `items` is empty.
+describe("listboxStatus", () => {
+  it("announces the empty message when there are no results", () => {
+    expect(listboxStatus(0, "No matching things")).toBe("No matching things");
+  });
+
+  it("announces the result count when there are results", () => {
+    expect(listboxStatus(4, "No matching things")).toBe("4 results");
+  });
+
+  it("says \"1 result\", not \"1 results\"", () => {
+    expect(listboxStatus(1, "No matching things")).toBe("1 result");
+  });
+});
+
 describe("queryChanged", () => {
   it("forwards the new value and resets rawActiveId to null", () => {
     let queried: string | null = null;
@@ -260,13 +308,9 @@ describe("OverlayListbox", () => {
   // regardless. CommandPalette.tsx had already fixed the identical bug
   // (commit a35ceec) by the time this was written; this pins the fix once,
   // generically, so neither caller can reintroduce it independently.
-  it("renders an empty-results message as a role=\"status\" live region and NOT as a child of the listbox", () => {
+  it("shows the empty-results message, and NOT as a child of the listbox", () => {
     const markup = renderListbox([]);
     expect(markup).toContain("No matching things");
-
-    const emptyTag = markup.match(/<div class="cmdpal-empty"[^>]*>/)?.[0];
-    expect(emptyTag).toBeDefined();
-    expect(emptyTag).toContain('role="status"');
 
     // WAI-ARIA 1.2 permits only "option" and "group" as listbox's owned
     // elements -- a role="status" row (or any other element) nested inside
@@ -276,6 +320,77 @@ describe("OverlayListbox", () => {
     // asserts it's genuinely empty.
     const listboxInner = markup.match(/<div[^>]*id="test-listbox"[^>]*>([\s\S]*?)<\/div>/)?.[1];
     expect(listboxInner).toBe("");
+  });
+
+  // I4 (Phase 4 whole-branch review): the live region used to be mounted
+  // CONDITIONALLY -- `{groups.length === 0 && <div role="status">...}` -- so
+  // the region and its text entered the DOM in the same commit, which is the
+  // case that commonly announces nothing at all. The one message it existed
+  // to announce was exactly the one it could not deliver. toast-host.tsx and
+  // Shell.tsx's SaveIndicator both already hold the opposite invariant, with
+  // tests; these pin it here too.
+  describe("result-count live region", () => {
+    function liveRegionTag(markup: string): string | undefined {
+      return markup.match(/<div class="sr-only"[^>]*>/)?.[0];
+    }
+
+    function liveRegionText(markup: string): string {
+      const tag = liveRegionTag(markup);
+      expect(tag).toBeDefined();
+      const start = markup.indexOf(tag!);
+      return markup.slice(start + tag!.length, markup.indexOf("</div>", start));
+    }
+
+    it("mounts the live region even when there ARE results, so it is already in the DOM to announce into", () => {
+      const markup = renderListbox([thing({ id: "a" }), thing({ id: "b" })]);
+      const tag = liveRegionTag(markup);
+      expect(tag).toBeDefined();
+      expect(tag).toContain('role="status"');
+      expect(tag).toContain('aria-atomic="true"');
+    });
+
+    it("carries the result count as its text when there are results", () => {
+      expect(liveRegionText(renderListbox([thing({ id: "a" }), thing({ id: "b" })]))).toBe("2 results");
+    });
+
+    it("carries the empty message as its text when there are none", () => {
+      expect(liveRegionText(renderListbox([]))).toBe("No matching things");
+    });
+
+    // Only the TEXT changes between the two states -- the region element
+    // itself must be byte-identical, or it is being remounted and the
+    // announcement is lost again.
+    it("renders the identical region element in both states, changing only its text", () => {
+      expect(liveRegionTag(renderListbox([]))).toBe(liveRegionTag(renderListbox([thing({ id: "a" })])));
+    });
+
+    // The visible box is what a sighted user reads; the live region is what a
+    // screen reader reads. Both showing the same text would announce it twice,
+    // so the visible one is hidden from assistive tech.
+    it("hides the visible empty box from assistive tech so its text is not announced twice", () => {
+      const emptyTag = renderListbox([]).match(/<div class="cmdpal-empty"[^>]*>/)?.[0];
+      expect(emptyTag).toBeDefined();
+      expect(emptyTag).toContain('aria-hidden="true"');
+      expect(emptyTag).not.toContain('role="status"');
+    });
+
+    it("does not render the visible empty box while there are results", () => {
+      expect(renderListbox([thing({ id: "a" })])).not.toContain("cmdpal-empty");
+    });
+
+    // The live region is a SIBLING of role="listbox", never a child -- the
+    // same owned-element rule the empty box has always had to respect.
+    it("keeps the live region outside the listbox's owned elements", () => {
+      const markup = renderListbox([thing({ id: "a" })]);
+      const listboxStart = markup.indexOf('id="test-listbox"');
+      const liveStart = markup.indexOf('class="sr-only"');
+      expect(listboxStart).toBeGreaterThan(-1);
+      expect(liveStart).toBeGreaterThan(-1);
+      expect(markup.indexOf('role="listbox"')).toBeLessThan(liveStart);
+      // ...and it is genuinely after the listbox element closes, not nested
+      // somewhere inside it.
+      expect(markup.slice(liveStart)).not.toContain('role="option"');
+    });
   });
 
   // I1: passed with role="group"/aria-label stripped entirely (the label
@@ -354,5 +469,83 @@ describe("OverlayListbox", () => {
 
     const activeDescendantMatch = markup.match(/aria-activedescendant="([^"]+)"/);
     expect(activeDescendantMatch![1]).toBe(idOf(ready));
+  });
+});
+
+// I6 (Phase 4 whole-branch review): a reviewer unwired each of these handlers
+// individually with 772/772 still green -- `onChange` (the user types and no
+// text appears), `onKeyDown` (arrows and Enter dead), an option's `onClick`
+// (clicking a result does nothing), the `preventDefault` (arrows move the text
+// caret instead of the selection), `autoFocus` (the palette opens with focus
+// nowhere) and `scrollIntoView` (arrowing past the fold leaves the active
+// option off screen). That is the entire interactive surface of BOTH overlays.
+// None of it is reachable from a test here: vitest runs `environment: "node"`,
+// so there is no DOM to type into or click, and effects never run. Pinning the
+// wiring in source text is the only lever this repo has -- and it is the one it
+// already uses for exactly this class of gap (see this file's import comment).
+//
+// The regexes are whitespace-tolerant on purpose: an exact string match on
+// source breaks on a reformat that changes no behaviour, which is a false
+// failure rather than a caught regression.
+describe("listbox.tsx source — interactive wiring", () => {
+  it("imports real source text, not an empty stub", () => {
+    expect(listboxSource.length).toBeGreaterThan(1000);
+  });
+
+  const inputTag = () => {
+    const tag = listboxSource.match(/<input\b[\s\S]*?\/>/)?.[0];
+    expect(tag).toBeDefined();
+    return tag!;
+  };
+
+  it("routes the input's onChange through queryChanged, with the new value", () => {
+    expect(inputTag()).toMatch(
+      /onChange=\{\s*\([^)]*\)\s*=>\s*queryChanged\(\s*\w+\.target\.value\s*,\s*onQueryChange\s*,\s*setRawActiveId\s*\)\s*\}/,
+    );
+  });
+
+  it("wires the input's onKeyDown to the listbox key handler", () => {
+    expect(inputTag()).toMatch(/onKeyDown=\{\s*onKeyDown\s*\}/);
+  });
+
+  // React deliberately omits autoFocus from server-rendered markup, so this
+  // cannot be asserted against renderToStaticMarkup output at all.
+  it("autofocuses the input, so the overlay opens ready to type", () => {
+    expect(inputTag()).toMatch(/\bautoFocus\b/);
+  });
+
+  it("wires each option's click and hover to select and hoverActivate", () => {
+    expect(listboxSource).toMatch(/onClick=\{\s*\(\)\s*=>\s*select\(\s*item\s*\)\s*\}/);
+    expect(listboxSource).toMatch(
+      /onMouseEnter=\{\s*\(\)\s*=>\s*hoverActivate\(\s*id\s*,\s*disabled\s*,\s*setRawActiveId\s*\)\s*\}/,
+    );
+  });
+
+  it("acts on listboxKeyEffect's decision, and suppresses the default only for keys it handles", () => {
+    const start = listboxSource.indexOf("const onKeyDown = (event");
+    expect(start).toBeGreaterThan(-1);
+    const end = listboxSource.indexOf("return (", start);
+    expect(end).toBeGreaterThan(start);
+    const body = listboxSource.slice(start, end);
+
+    expect(body).toMatch(/listboxKeyEffect\(\s*event\.key\s*,\s*navigable\s*,\s*activeId\s*,\s*idOf\s*\)/);
+    expect(body).toMatch(/moveActive\(\s*effect\.delta\s*\)/);
+    expect(body).toMatch(/select\(\s*effect\.item\s*\)/);
+
+    // Order matters, not just presence: preventDefault has to sit AFTER the
+    // "none" early return. Ahead of it, every ordinary letter key would be
+    // suppressed too and the user could not type into the box at all.
+    const bail = body.indexOf('if (effect.type === "none") return;');
+    const prevent = body.indexOf("event.preventDefault();");
+    expect(bail).toBeGreaterThan(-1);
+    expect(prevent).toBeGreaterThan(bail);
+  });
+
+  // Focus never moves to the options (aria-activedescendant, not real focus),
+  // so nothing scrolls the active one into view for free.
+  it("scrolls the active option into view by hand, by the id activedescendant points at", () => {
+    expect(listboxSource).toMatch(
+      /document\.getElementById\(\s*activeId\s*\)\?\.scrollIntoView\(\s*\{\s*block:\s*"nearest"\s*\}\s*\)/,
+    );
   });
 });

@@ -7,17 +7,136 @@
 // nothing in `engine.ts` may import from here (see the Phase 3 plan's constraint on not
 // adding a second import cycle).
 import { nowIso, threatRisk, uid } from "./engine";
+// Type-only, so nothing is imported at runtime and no import cycle is created (search.ts
+// does not import this module, but the type-only form makes that impossible to regress).
+import type { SearchHit } from "./search";
 import type {
   Asset, AssuranceState, CybersecurityClaim, CybersecurityClaimStatus, CybersecurityGoal, Project, ThreatScenario,
 } from "./types";
 
-/** Lazily resolves the assurance workspace state. Pure — never assigns to `project`. */
-export function assuranceState(project: Project): AssuranceState {
+/**
+ * Repairs a stored goal's *shape* — never its identity.
+ *
+ * `CybersecurityGoal` declares `statement`, `securityProperties` and `threatScenarioIds`
+ * as required, and every goal this module builds (`newGoal`) has all three. A *stored*
+ * project is JSON, though: one hand-edited, written by an older build, or produced by any
+ * path that never went through `newGoal` can be missing any of them. TypeScript still
+ * believes they are present, so the first reader that trusts the type crashes on real
+ * data — `goal.securityProperties.includes(sp)` in GoalsPanel's security-property toggles
+ * throws a TypeError and takes the whole Assurance view down to its error boundary, on a
+ * project file that opens fine everywhere else in the app.
+ *
+ * `id` and `createdAt` are deliberately left alone: a missing id degrades selection, but
+ * inventing one here would mint a fresh identity on every render and silently detach the
+ * record from anything that references it. Repairing shape is safe; repairing identity is
+ * not this function's call to make.
+ *
+ * A well-formed goal is returned *by reference*, not copied — `assuranceState` runs on
+ * every render of both assurance panels, and the common case should add no object churn.
+ */
+function normalizeGoal(goal: CybersecurityGoal): CybersecurityGoal {
+  if (
+    typeof goal.statement === "string"
+    && Array.isArray(goal.securityProperties)
+    && Array.isArray(goal.threatScenarioIds)
+  ) return goal;
   return {
-    goals: project.assurance?.goals ?? [],
-    claims: project.assurance?.claims ?? [],
-    updatedAt: project.assurance?.updatedAt,
+    ...goal,
+    statement: typeof goal.statement === "string" ? goal.statement : "",
+    securityProperties: Array.isArray(goal.securityProperties) ? goal.securityProperties : [],
+    threatScenarioIds: Array.isArray(goal.threatScenarioIds) ? goal.threatScenarioIds : [],
   };
+}
+
+/**
+ * The claim-side counterpart to `normalizeGoal`, same reasoning. `statement` and
+ * `rationale` are `.trim()`-ed by `claimComplete`, by the "claim-acceptance" backstop
+ * below and by both panels; a missing `status` is worse than a crash — it is silent, and
+ * it would fall through `claimSupportsGoal`'s status filter as *supporting* a goal. It
+ * normalizes to "draft", the same status `newClaim` gives a claim nobody has decided on.
+ */
+function normalizeClaim(claim: CybersecurityClaim): CybersecurityClaim {
+  if (
+    typeof claim.statement === "string"
+    && typeof claim.rationale === "string"
+    && typeof claim.status === "string"
+  ) return claim;
+  return {
+    ...claim,
+    statement: typeof claim.statement === "string" ? claim.statement : "",
+    rationale: typeof claim.rationale === "string" ? claim.rationale : "",
+    status: typeof claim.status === "string" ? claim.status : "draft",
+  };
+}
+
+/**
+ * Lazily resolves the assurance workspace state, normalizing what it hands back (see
+ * `normalizeGoal`). Pure — never assigns to `project`.
+ *
+ * Every reader in the app goes through this one accessor — both panels, the readiness
+ * gate, the summary and the report — so normalizing here covers all of them at once. It
+ * also repairs the file for good the next time anything is edited, because both panels'
+ * `mutateAssurance` writes `p.assurance = assuranceState(p)` before applying their change.
+ */
+export function assuranceState(project: Project): AssuranceState {
+  const stored = project.assurance;
+  return {
+    goals: (Array.isArray(stored?.goals) ? stored.goals : []).map(normalizeGoal),
+    claims: (Array.isArray(stored?.claims) ? stored.claims : []).map(normalizeClaim),
+    updatedAt: stored?.updatedAt,
+  };
+}
+
+/** Which assurance panel is asking — GoalsPanel or ClaimsPanel. Matches `SearchHit.kind`
+ *  for the two kinds that route to the assurance workspace. */
+export type AssurancePanelKind = "goal" | "claim";
+
+/**
+ * Whether the panel showing `panel` records should be the one to consume a pending
+ * search selection — the guard that keeps the two assurance panels from stealing each
+ * other's search hits.
+ *
+ * `consumePendingSelection` (store.tsx) is read-and-*clear*: whoever calls it first wins
+ * the hit and everyone else gets `null`. Both panels used to call it unconditionally and
+ * throw away a hit of the wrong kind — which is fine for a top-level view, whose losing
+ * sibling has fully unmounted before the winner's effect runs, but wrong for these two:
+ * a search started from the Claims tab commits with ClaimsPanel *still mounted*, and
+ * React flushes effects child-first, so ClaimsPanel's effect ran before Assurance.tsx's
+ * parent effect could switch `tab` to "goals". The claim panel consumed the goal hit,
+ * discarded it, and left nothing for GoalsPanel to find when it mounted a moment later —
+ * so GoalsPanel's reconcile effect fell back to `goals[0]` and opened the *wrong goal*
+ * in the editor. Not a crash, not a blank screen: a plausible wrong record, in an editor
+ * whose writes land in an ISO/SAE 21434 clause 9.4/9.5 record an OEM signs off.
+ *
+ * So: consume only a hit that is actually this panel's. A hit of the other kind is left
+ * pending for the panel that is about to mount, and a hit belonging to some other view
+ * entirely (never routed here today, but nothing stops it) is left for that view rather
+ * than silently destroyed. `null` — nothing pending, including this effect's own echo
+ * once the value has just been cleared back to null — is nothing to consume either.
+ */
+export function shouldConsumeAssuranceSelection(hit: SearchHit | null, panel: AssurancePanelKind): boolean {
+  return hit?.kind === panel;
+}
+
+/**
+ * The whole body of GoalsPanel's and ClaimsPanel's pending-selection effect, shared so
+ * the two cannot drift apart again — they carried the same three lines and therefore the
+ * same bug. Returns the record id the panel should select, or `null` for "do nothing".
+ *
+ * `hit` is the panel's render-time read of `app.pendingSelection` (what the guard
+ * decides on); `consume` is the store's read-and-clear. They can disagree by one tick —
+ * an effect body re-invoked against a stale closure (React StrictMode's dev-only double
+ * invoke) sees the old `hit` while the store's ref is already cleared — so the kind is
+ * re-checked on what `consume` actually returned, not assumed from `hit`.
+ */
+export function consumeAssuranceSelection(
+  hit: SearchHit | null,
+  panel: AssurancePanelKind,
+  consume: () => SearchHit | null,
+): string | null {
+  if (!shouldConsumeAssuranceSelection(hit, panel)) return null;
+  const pending = consume();
+  return pending?.kind === panel ? pending.id : null;
 }
 
 export function newGoal(partial: Partial<CybersecurityGoal> = {}): CybersecurityGoal {
@@ -86,6 +205,47 @@ export function acceptClaim(claim: CybersecurityClaim, decidedBy?: string): Clai
     },
     accepted: true,
   };
+}
+
+/**
+ * Whether a claim counts as *support* for the goal it links to — the filter behind the
+ * blocking "goal-claim-coverage" gate and the `goalsWithoutClaimCount` the workspace
+ * metric strip and the report narrative both show. This is a standards judgment, not a
+ * mechanical filter, so each status is argued:
+ *
+ *  - `rejected` does **not** support. This is the case that matters. A rejected claim is
+ *    an argument an engineer examined and explicitly found not to hold; counting it is
+ *    the exact opposite of what the gate asserts ("every cybersecurity goal carries at
+ *    least one supporting claim"), and it let a goal whose only argument was refuted
+ *    pass a *blocking* publication gate on a document an OEM signs off. A false negative
+ *    in a gate that exists to catch precisely that gap.
+ *  - `accepted` supports. Uncontroversial: the argument was made and signed off.
+ *  - `draft` supports, deliberately. The question this check asks is "is this goal
+ *    argued at all", not "has the argument been signed off" — those are two different
+ *    dimensions, and the second one is already surfaced separately and prominently
+ *    (`acceptedClaimCount`, the "Claims accepted n/m" metric, and the report's own claim
+ *    table). Folding them together would make every goal whose claim is still being
+ *    written read as *unsupported* rather than *undecided*, which is a different and
+ *    false statement about the case; and because the gate is blocking, it would put
+ *    steady pressure on an engineer to accept a claim in order to publish — the same
+ *    "clear the gate by rubber-stamping" failure mode `goalsMissingCal`'s narrowing
+ *    below exists to avoid. A claim that is still a draft *and* substantively empty is
+ *    already caught by the separate blocking "claim-definition" check.
+ *
+ * A claim with no `goalId` supports nothing: it never claimed to.
+ */
+function claimSupportsGoal(claim: CybersecurityClaim): boolean {
+  return claim.status !== "rejected";
+}
+
+/** The set of goal ids that at least one supporting claim (see `claimSupportsGoal`) links to. */
+function supportedGoalIds(claims: CybersecurityClaim[]): Set<string> {
+  const ids = new Set<string>();
+  for (const claim of claims) {
+    const goalId = claim.goalId;
+    if (goalId && claimSupportsGoal(claim)) ids.add(goalId);
+  }
+  return ids;
 }
 
 /** A goal is complete once it has a real statement and covers at least one threat scenario. */
@@ -178,9 +338,7 @@ export function assuranceReadiness(project: Project): AssuranceReadiness {
   // team that deliberately hasn't started CAL on a goal at all.
   const goalsMissingCal = state.goals.filter((goal) => goalComplete(goal) && !!goal.attackVector && !goal.cal);
 
-  const claimedGoalIds = new Set(
-    state.claims.map((claim) => claim.goalId).filter((id): id is string => !!id),
-  );
+  const claimedGoalIds = supportedGoalIds(state.claims);
   const goalsWithoutClaim = state.goals.filter((goal) => !claimedGoalIds.has(goal.id));
 
   const incompleteClaims = state.claims.filter((claim) => !claimComplete(claim));
@@ -298,9 +456,11 @@ export interface AssuranceSummary {
 
 export function assuranceSummary(project: Project): AssuranceSummary {
   const state = assuranceState(project);
-  const claimedGoalIds = new Set(
-    state.claims.map((claim) => claim.goalId).filter((id): id is string => !!id),
-  );
+  // Same `claimSupportsGoal` filter the "goal-claim-coverage" gate uses, on purpose: the
+  // "Goals w/o claim" metric sits inches from that gate's own check row in the workspace,
+  // and the report's executive narrative states both. Two different definitions of
+  // "supported" would put a contradiction on the same screen and in the same document.
+  const claimedGoalIds = supportedGoalIds(state.claims);
   return {
     goalCount: state.goals.length,
     claimCount: state.claims.length,

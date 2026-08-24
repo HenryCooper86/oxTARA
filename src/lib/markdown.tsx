@@ -38,6 +38,27 @@ export function safeLinkHref(href: string): string | undefined {
   return SAFE_LINK_SCHEME.test(cleaned) ? href : undefined;
 }
 
+/**
+ * Opens an already-validated link in a new tab with the opener connection cut.
+ *
+ * `safeLinkHref` guarantees the *scheme* is http/https/mailto, but not the
+ * destination: this markdown comes from a model, so the host on the other end
+ * is effectively attacker-chosen. Without "noopener" in the feature string the
+ * opened page keeps a live `window.opener` handle on the Tara window and can
+ * navigate it somewhere else while the engineer is looking at the new tab
+ * (reverse tabnabbing) -- a workbench whose output gets OEM sign-off is exactly
+ * the window you do not want silently replaced. The anchor also carries
+ * rel="noopener noreferrer", which covers the paths that never reach this
+ * handler at all (middle-click, meta-click, "Open link in new tab").
+ *
+ * Exported so the feature string itself is assertable (markdown.test.tsx): the
+ * third argument of `window.open` leaves no trace in rendered markup, so a test
+ * that only reads the anchor back could not tell it was dropped.
+ */
+export function openExternalLink(href: string): void {
+  window.open(href, "_blank", "noopener");
+}
+
 function renderInline(text: string): InlineNode[] {
   const out: InlineNode[] = [];
   let buf = "";
@@ -89,7 +110,7 @@ function Inline({ text }: { text: string }) {
           const href = safeLinkHref(n.href);
           if (href === undefined) return <span key={i}>{n.text}</span>;
           return (
-            <a key={i} href={href} onClick={(e) => { e.preventDefault(); window.open(href, "_blank"); }}>
+            <a key={i} href={href} rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); openExternalLink(href); }}>
               {n.text}
             </a>
           );

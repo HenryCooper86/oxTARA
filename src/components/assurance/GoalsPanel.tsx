@@ -14,7 +14,7 @@
 // presenting the value as certified.
 import React, { useEffect, useState } from "react";
 import { useApp } from "../../lib/store";
-import { assuranceReadiness, assuranceState, goalComplete, newGoal } from "../../lib/assurance";
+import { assuranceReadiness, assuranceState, consumeAssuranceSelection, goalComplete, newGoal } from "../../lib/assurance";
 import { CAL_QUALIFIER, calOf } from "../../lib/treatment";
 import { ATTACK_VECTOR_LABELS, SEC_PROP_LABELS, assetMaxImpact, impactValue, nowIso, threatRisk } from "../../lib/engine";
 import type {
@@ -53,6 +53,13 @@ function threatImpactValue(asset: Asset, threat: ThreatScenario): number {
   }));
 }
 
+/** DOM id of a goal's row in the nav list — the scroll-into-view effect's target.
+ *  Exported so the test can read the rendered row back off its own id rather than
+ *  trusting that the render site and the effect agree on the format. */
+export function goalRowDomId(goalId: string): string {
+  return `assurance-goal-row-${goalId}`;
+}
+
 function CalBadge({ cal }: { cal: Cal }) {
   return (
     <span className="cal-badge" title={CAL_QUALIFIER}>
@@ -77,31 +84,52 @@ export function GoalsPanel({ project }: { project: Project }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.goals.map((g) => g.id).join(","), selectedGoalId]);
 
-  // This panel only mounts when Assurance.tsx's `tab` is "goals" -- which,
-  // on this component's first render, Assurance's own lazy `useState`
-  // initializer already arranged to be true whenever the pending hit is
-  // kind "goal" (a plain read of app.pendingSelection there, not a consuming
-  // one -- see Assurance.tsx). So consuming here always gets the right hit
-  // when there is one for this panel: nothing else calls
-  // consumePendingSelection before this effect can. Declared after the
-  // reconcile effect above so its setSelectedGoalId call -- if any -- is the
-  // one that wins the same-commit race described on that effect's
-  // FunctionalSafety.tsx counterpart. Keyed on `app.pendingSelection` (the
-  // field), not `[]`: GoalsPanel mounts fresh each time `tab` becomes
-  // "goals" (a conditional `&&`, same unmount/remount shape as a top-level
-  // view), so this still fires once on a fresh mount the same as `[]`
-  // would -- but keying on the field also fires it again when a goal hit is
-  // selected while the goals tab is already showing (Assurance.tsx's own
-  // tab-switch effect has nothing to do in that case, since the tab doesn't
-  // need to change), which `[]` could never catch since GoalsPanel isn't
-  // remounting. No extra guard needed for the no-op branch: it sets
-  // nothing, so the second firing this produces once consumePendingSelection
-  // clears the value back to null is a stable no-op, not a loop.
+  // Applies a pending search hit of kind "goal". Declared after the reconcile
+  // effect above so its setSelectedGoalId call -- if any -- is the one that
+  // wins the same-commit race described on that effect's FunctionalSafety.tsx
+  // counterpart. Keyed on `app.pendingSelection` (the field), not `[]`:
+  // GoalsPanel mounts fresh each time `tab` becomes "goals" (a conditional
+  // `&&`, same unmount/remount shape as a top-level view), so this still
+  // fires once on a fresh mount the same as `[]` would -- but keying on the
+  // field also fires it again when a goal hit is selected while the goals tab
+  // is already showing (Assurance.tsx's own tab-switch effect has nothing to
+  // do in that case, since the tab doesn't need to change), which `[]` could
+  // never catch since GoalsPanel isn't remounting.
+  //
+  // `consumeAssuranceSelection` (assurance.ts) is the shared body, and it is
+  // NOT an unconditional consume: an earlier version of this effect consumed
+  // read-and-clear first and checked the kind afterwards, which silently ate
+  // ClaimsPanel's hits whenever a claim was searched from the goals tab --
+  // this panel is still mounted at that commit, and effects flush child-first,
+  // so it cleared the hit before Assurance.tsx's parent effect could switch
+  // tabs. See that function's doc for the full sequence; the guard is what
+  // makes the losing panel leave the hit alone. The echo firing (this effect
+  // re-running once its own consume clears the value back to null) stays a
+  // stable no-op, not a loop: the guard returns null and nothing is set.
   useEffect(() => {
-    const pending = app.consumePendingSelection();
-    if (pending?.kind === "goal") setSelectedGoalId(pending.id);
+    const id = consumeAssuranceSelection(app.pendingSelection, "goal", app.consumePendingSelection);
+    if (id) setSelectedGoalId(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [app.pendingSelection]);
+
+  // Highlighting the selected row is not enough on its own: with a nav list
+  // this long the row a search just selected can sit hundreds of pixels below
+  // the fold, so the user sees an editor open on a record they cannot find in
+  // the list. Same shape the four AssetEditor record kinds already use
+  // (requestAnimationFrame, then `getElementById(...)?.scrollIntoView`): the
+  // frame's delay is what lets React commit the row -- freshly mounted on the
+  // tab switch a search hit arrives through -- before we look for it in the
+  // DOM. `block: "nearest"` keeps a click on an already-visible row from
+  // moving the list at all, which is why this can key on `selectedGoalId`
+  // itself rather than only on search-driven selections.
+  useEffect(() => {
+    if (!selectedGoalId) return;
+    if (typeof document === "undefined" || typeof requestAnimationFrame === "undefined") return;
+    const raf = requestAnimationFrame(() => {
+      document.getElementById(goalRowDomId(selectedGoalId))?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [selectedGoalId]);
 
   const mutateAssurance = (mutate: (s: AssuranceState) => void, label: string) => {
     app.mutateProject((p) => {
@@ -153,6 +181,7 @@ export function GoalsPanel({ project }: { project: Project }) {
                 return (
                   <button
                     key={goal.id}
+                    id={goalRowDomId(goal.id)}
                     type="button"
                     className={`assurance-record-row ${selectedGoalId === goal.id ? "active" : ""}`}
                     onClick={() => setSelectedGoalId(goal.id)}

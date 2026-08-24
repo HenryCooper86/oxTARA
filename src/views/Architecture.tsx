@@ -458,11 +458,27 @@ export function Architecture() {
                 keyboard-only user hitting a plain arrow's changed meaning had
                 no way to learn what actually moves a node now. This is the
                 visible half of the fix (see shortcuts.ts's own "Architecture
-                canvas" group for the shortcut-sheet half); `id` here is also
-                what the canvas's own `aria-describedby` points at below, so a
-                screen reader hears it even if the sighted hint is skipped over. */}
+                canvas" group for the shortcut-sheet half); `id` here is what
+                the canvas's `aria-describedby` points at below.
+
+                I4 (Phase 4 review) corrected what this comment used to claim.
+                It said "a screen reader hears it even if the sighted hint is
+                skipped over", which was false: the description landed on a
+                role-less <div> that never takes focus, where no AT surfaces
+                it. The canvas now carries `role="group"` with a name, which
+                is a container role AT does expose and which may carry a
+                description -- so the hint is reachable on entering the group
+                rather than announced nowhere. That is a weaker, true claim
+                than the one it replaces: a group's *name* is announced on
+                entry reliably, its *description* less uniformly across
+                engines, which is exactly why the same text also stays
+                visible on screen and in the shortcut sheet.
+
+                Alt+Arrow moves the FOCUSED element, not the selected one
+                (M7) -- `onCanvasKeyDown` nudges whichever button the keydown
+                fired on, and moving focus never selects. */}
             <div className="architecture-panel-head architecture-canvas-panel-head">
-              <div><b>Data-flow diagram</b><span id="architecture-canvas-hint">Tab in, then Arrow keys move between elements and flows, Enter selects, and Alt+Arrow repositions the selected element.</span></div>
+              <div><b>Data-flow diagram</b><span id="architecture-canvas-hint">Tab in, then Arrow keys move between elements and flows, Enter selects, and Alt+Arrow repositions the focused element (hold Shift for a larger step).</span></div>
             </div>
             <ArchitectureCanvas architecture={architecture} selected={selection} interactive onSelect={setSelection} onMove={moveElement} describedById="architecture-canvas-hint" />
             <ModelMessages messages={messages} onSelect={setSelection} />

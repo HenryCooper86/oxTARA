@@ -69,10 +69,14 @@ export interface SearchHit {
    *  and the assurance case (goal/claim), neither of which is scoped to a
    *  single item. `collectSearchHits` already has every one of these in
    *  scope at push time — this keeps them on the hit instead of discarding
-   *  them down to just the display breadcrumb in `context`, so a future
-   *  record-level "select this exact node" feature (out of this task's
-   *  scope — see search.test.ts's and the report's own notes) doesn't have
-   *  to re-derive ancestry this traversal already knew.
+   *  them down to just the display breadcrumb in `context`, so record-level
+   *  selection doesn't have to re-derive ancestry this traversal already
+   *  knew. That selection shipped in Phase 4 Task 12 and reads these fields
+   *  directly: `itemId`/`assetId` route TARAView.tsx to the right item and
+   *  asset, and `threatId` is what tells AssetEditor.tsx which collapsed
+   *  threat card to expand before highlighting an attack path or mitigation
+   *  nested inside it (store.tsx's `resolveTaraSelectionOnEffect` and
+   *  `resolveAssetRecordSelection` are the two functions that read them).
    */
   itemId?: string;
   assetId?: string;

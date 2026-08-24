@@ -66,8 +66,31 @@
   color: var(--text-primary); font-weight: 500; border: 1px solid transparent; text-align: left; width: 100%;
   background: transparent; appearance: none;
 }
+/* Selected-row state, shared contract for the four record lists in this file
+   (.tree-item, .safety-event-list > button, .treatment-row and
+   .assurance-record-row -- the landing targets of search for item/asset,
+   hazardousEvent, goal and claim respectively).
+
+   Each used to say only `background: var(--accent-subtle); border-color:
+   var(--accent-border)` over an otherwise transparent 1px border on
+   --surface-raised, which measures 1.20:1 dark / 1.12:1 light for the
+   background against an unselected row, 1.74:1 / 1.46:1 for the border, and
+   1.05:1 / 1.12:1 against :hover -- i.e. selected and merely hovered were
+   very nearly the same pixels, and WCAG 1.4.11 wants 3:1 for a state
+   indicator. This is the identical defect this phase already fixed on
+   .architecture-flow-label.is-selected, so it gets the identical fix:
+   --accent-text for the border (8.9:1 dark / 7.7:1 light against the
+   transparent-border baseline) plus a 3px --accent-border ring, which reads
+   as selection at a glance and cannot be confused with a hover tint.
+
+   :hover deliberately stays a separate declaration on each list rather than
+   being folded in here, so the two states can never again collapse into the
+   same pixels by someone editing one of them. (Standing, unfixed here: in
+   light theme --surface-overlay is pure white, identical to --surface-raised,
+   so :hover on these rows changes no background at all -- a tokens.css
+   question, not a views.css one.) */
 .tree-item:hover { background: var(--surface-overlay); }
-.tree-item.active { background: var(--accent-subtle); border-color: var(--accent-border); color: var(--accent); }
+.tree-item.active { background: var(--accent-subtle); border-color: var(--accent-text); box-shadow: 0 0 0 3px var(--accent-border); color: var(--accent); }
 .tree-asset { padding-left: 30px; font-size: var(--text-sm-size); color: var(--text-secondary); }
 .tree-asset.active { color: var(--accent); }
 
@@ -303,6 +326,28 @@
   outline-offset: -2px;
   z-index: 5;
 }
+/* ...but `opacity` composites the outline along with everything else, so the
+   ring above inherits whatever the node's own dimming does to it. Measured
+   against the node's own background: 7.54:1 dark / 4.83:1 light at full
+   opacity, 2.78:1 / 2.05:1 under .is-out-of-scope's `opacity: .5`, and
+   1.46:1 / 1.35:1 under .is-dimmed's `opacity: .22` -- no visible focus
+   indicator at all, failing WCAG 1.4.11 and 2.4.7. And .is-dimmed is not an
+   edge case: it is every node and flow not involved in the currently
+   selected threat, i.e. the normal working state of Analyze mode, where a
+   keyboard user arrowing across the diagram spends all of their time.
+   Restoring full opacity (and dropping .is-out-of-scope's grayscale) on the
+   ONE focused item is also simply the right behavior for a sighted keyboard
+   user regardless of the numbers: the item they are on should be legible.
+   Everything else on the canvas stays dimmed, so the de-emphasis this exists
+   for is untouched. `.architecture-flow-label` has no out-of-scope state --
+   only elements carry `security.outOfScope` -- hence the three selectors,
+   not four. */
+.architecture-node.is-dimmed:focus-visible,
+.architecture-node.is-out-of-scope:focus-visible,
+.architecture-flow-label.is-dimmed:focus-visible {
+  opacity: 1;
+  filter: none;
+}
 .architecture-node-icon { width: 32px; height: 32px; display: grid; place-items: center; color: var(--accent); background: var(--accent-subtle); border: 1px solid var(--accent-border); border-radius: var(--radius-md); }
 .architecture-node-externalInteractor .architecture-node-icon { color: var(--status-warning-fg); background: var(--status-warning-bg); border-color: var(--status-warning-border); }
 .architecture-node-dataStore .architecture-node-icon { color: var(--status-info-fg); background: var(--status-info-bg); border-color: var(--status-info-border); }
@@ -537,7 +582,8 @@
 .safety-event-list { flex: 1; min-height: 0; overflow: auto; padding: 6px; }
 .safety-event-list > button { position: relative; width: 100%; min-width: 0; display: grid; grid-template-columns: 39px minmax(0,1fr) auto; align-items: center; gap: 5px; padding: 8px 7px; color: var(--text-secondary); text-align: left; background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); }
 .safety-event-list > button:hover { color: var(--text-primary); background: var(--surface-overlay); }
-.safety-event-list > button.active { color: var(--text-primary); background: var(--accent-subtle); border-color: var(--accent-border); }
+/* Selected-row contract -- see .tree-item.active's comment for the measurements. */
+.safety-event-list > button.active { color: var(--text-primary); background: var(--accent-subtle); border-color: var(--accent-text); box-shadow: 0 0 0 3px var(--accent-border); }
 .safety-event-index { color: var(--accent-text); font: var(--text-2xs-size) var(--font-mono); }
 .safety-event-copy { min-width: 0; display: flex; flex-direction: column; }
 .safety-event-copy b, .safety-event-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -721,7 +767,8 @@
 .treatment-group-threat .pill { padding: 1px 6px; font-size: var(--text-2xs-size); }
 .treatment-row { width: 100%; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 8px 7px; margin: 1px 0; color: var(--text-secondary); text-align: left; background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); }
 .treatment-row:hover { color: var(--text-primary); background: var(--surface-overlay); }
-.treatment-row.active { color: var(--text-primary); background: var(--accent-subtle); border-color: var(--accent-border); }
+/* Selected-row contract -- see .tree-item.active's comment for the measurements. */
+.treatment-row.active { color: var(--text-primary); background: var(--accent-subtle); border-color: var(--accent-text); box-shadow: 0 0 0 3px var(--accent-border); }
 .treatment-row-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; }
 .treatment-row-copy b, .treatment-row-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .treatment-row-copy b { font-size: var(--text-2xs-size); }
@@ -767,7 +814,8 @@
 .assurance-record-list { flex: 1; min-height: 0; overflow: auto; padding: 6px; }
 .assurance-record-row { width: 100%; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 8px 7px; margin: 1px 0; color: var(--text-secondary); text-align: left; background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); }
 .assurance-record-row:hover { color: var(--text-primary); background: var(--surface-overlay); }
-.assurance-record-row.active { color: var(--text-primary); background: var(--accent-subtle); border-color: var(--accent-border); }
+/* Selected-row contract -- see .tree-item.active's comment for the measurements. */
+.assurance-record-row.active { color: var(--text-primary); background: var(--accent-subtle); border-color: var(--accent-text); box-shadow: 0 0 0 3px var(--accent-border); }
 .assurance-record-row-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; }
 .assurance-record-row-copy b, .assurance-record-row-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assurance-record-row-copy b { font-size: var(--text-2xs-size); }

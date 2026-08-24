@@ -249,7 +249,20 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
     if (!prev) return;
     // Snapshot *before* the change -- see the ProjectMutationPorts comment
     // above for why reading currentRef.current here is safe now.
-    ports.historyRef.current.push(structuredClone(prev), label, Date.now());
+    //
+    // The clone is passed as a thunk, not evaluated here: history.push
+    // returns early on a coalescing push (same label, inside its 500ms
+    // window), which is the *normal* case while typing -- one push per
+    // character -- and an eagerly-evaluated argument would deep-clone the
+    // whole project for every one of them only for push to discard it.
+    // That was the second full clone per keystroke, on top of the one
+    // mutateProjectVia has to make to produce `next`: +0.5ms per character
+    // on a 181KiB project, +4.7ms at 1.9MiB (12 items x 8 assets x 10
+    // threats) and +20.8ms at 7.5MiB (25 x 10 x 12) -- a visible typing
+    // stall at OEM scale, spent on a value nothing ever reads. history.push
+    // invokes this synchronously before it returns (never later), so the
+    // snapshot is still taken strictly before `fn(prev)` mutates anything.
+    ports.historyRef.current.push(() => structuredClone(prev), label, Date.now());
     // Any new change invalidates redo, same as history.push does to its own
     // redoStack -- keep the two in lockstep.
     ports.redoBufferRef.current = [];
@@ -358,20 +371,100 @@ export function mutateProjectVia(
  * must not repeat that: it awaits `persistProject` and reports nothing
  * further of its own, trusting persistProject's own `setSaveState` call as
  * the single source of truth for the outcome. See store.test.ts.
+ *
+ * `isDeleted` is the second thing this owns, and the reason it takes a
+ * project id rather than trusting `next`: the debounce closes over a project
+ * *value*, captured 700ms ago, so by the time this runs that project may
+ * have been deleted. Writing it then re-creates it on disk -- the user
+ * confirms "This cannot be undone", the project vanishes from the dashboard,
+ * and the queued callback puts a full copy of it straight back (and flips
+ * saveState to "saved" with nothing open). Deterministic on the
+ * web/localStorage path, a race under Tauri: `window.confirm` blocks the
+ * event loop, so an already-expired timer's task is still queued when the
+ * delete runs. Bail *before* setSaveState("saving") -- a save that must not
+ * happen must not report itself as happening either.
+ *
+ * "Has this project been deleted", not "is this project still the current
+ * one": those differ, and only the first is this function's business. A
+ * pending save whose project merely stopped being current is still a save
+ * that has to land -- openProject replaces `current` without cancelling or
+ * flushing the debounce, so editing a project and opening another one within
+ * 700ms leaves exactly that state, and an "is it still current" bail would
+ * silently drop the edit rather than write it.
  */
 export async function runScheduledSave(
   persistProject: (p: Project) => Promise<void>,
   setSaveState: (s: SaveState) => void,
   next: Project,
+  isDeleted: (id: string) => boolean,
 ): Promise<void> {
+  if (isDeleted(next.id)) return;
   setSaveState("saving");
   await persistProject(next);
 }
 
 /** Anything `createOverlayMutators` can hand focus back to. Real callers pass
  *  an `HTMLElement`; kept this narrow (not `HTMLElement` itself) so a test
- *  harness can substitute a plain `{ focus() {} }` object with no DOM at all. */
-export interface Focusable { focus(): void }
+ *  harness can substitute a plain `{ focus() {} }` object with no DOM at all.
+ *
+ *  `isConnected` is optional for exactly that reason: every real
+ *  `HTMLElement` has it (false once React has unmounted the element), and a
+ *  plain test double that omits it is treated as still connected. See
+ *  `restoreFocusVia`. */
+export interface Focusable { focus(): void; readonly isConnected?: boolean }
+
+/**
+ * How `closeOverlay`'s focus restore actually has to happen, and why it is a
+ * port rather than a plain `opener.focus()` inside `createOverlayMutators`.
+ *
+ * `closeOverlay` runs inside a discrete event handler (Escape, a click on the
+ * backdrop, choosing a search result -- see OverlayHost.tsx). React has not
+ * committed anything at that point, so the opener element is still mounted
+ * and still connected: calling `focus()` synchronously *succeeds*, and an
+ * `isConnected` guard around it would not catch a thing. React then commits,
+ * App.tsx's view chain unmounts the view the opener belonged to, and the
+ * element that was just focused goes with it -- leaving `document.activeElement`
+ * on `<body>`.
+ *
+ * The user-visible failure that produces: a keyboard user in the TARA
+ * workspace presses Cmd-F, types a query and hits Enter on a result in
+ * another view. The record highlights, but their focus is on `<body>`, so
+ * the next Tab restarts at the skip link, eight nav items away from what
+ * they just jumped to, and a screen reader announces nothing about having
+ * arrived anywhere. (None of the six `consumePendingSelection` consumers
+ * calls `focus()` either, so nothing downstream picks the focus back up.)
+ *
+ * So the restore has to be deferred past React's commit -- `defer` is
+ * `requestAnimationFrame` in AppProvider -- and re-checked at that point:
+ *
+ *  - opener still connected: focus it, as before.
+ *  - opener gone (or there was none): fall back to `#main-content`, which
+ *    already carries `tabIndex={-1}` for the skip link (Shell.tsx) and is
+ *    therefore a ready-made, already-tested landing spot. Landing at the top
+ *    of the main region beats landing on `<body>`: Tab continues from the
+ *    content the user was sent to rather than from the start of the page.
+ *
+ * `defer` and `fallback` are injected so this whole decision is unit-testable
+ * with no DOM under vitest's "node" environment -- a test can capture the
+ * deferred callback instead of running it, which is the only way to pin
+ * "nothing is focused synchronously" at all.
+ */
+export function restoreFocusVia(
+  defer: (run: () => void) => void,
+  opener: Focusable | null,
+  fallback: () => Focusable | null,
+): void {
+  defer(() => {
+    // `!== false`, not `=== true`: a real HTMLElement always answers this
+    // (false once unmounted), while a plain `{ focus() {} }` test double
+    // leaves it undefined and must count as connected.
+    if (opener && opener.isConnected !== false) {
+      opener.focus();
+      return;
+    }
+    fallback()?.focus();
+  });
+}
 
 /**
  * `openOverlay`/`closeOverlay`, factored out for the same reason as
@@ -395,6 +488,11 @@ export interface OverlayMutationPorts {
   openerRef: { current: Focusable | null };
   getActiveElement: () => Focusable | null;
   setOverlay: (next: OverlayId | null) => void;
+  // Called with whatever `openOverlay` captured, including `null` -- see
+  // `restoreFocusVia` above for why this cannot be a synchronous
+  // `opener?.focus()` here, and why it must still be called when there is no
+  // opener to restore to.
+  restoreFocus: (opener: Focusable | null) => void;
 }
 
 export function createOverlayMutators(ports: OverlayMutationPorts) {
@@ -410,7 +508,11 @@ export function createOverlayMutators(ports: OverlayMutationPorts) {
     ports.setOverlay(null);
     const opener = ports.openerRef.current;
     ports.openerRef.current = null;
-    opener?.focus();
+    // Unconditional, even when `opener` is null: the port owns the "there is
+    // nothing left to focus" case too, and its fallback (#main-content) is
+    // exactly what a keyboard user needs when the overlay's opener has been
+    // unmounted by the navigation the overlay just triggered.
+    ports.restoreFocus(opener);
   }
 
   return { openOverlay, closeOverlay };
@@ -675,6 +777,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         openerRef,
         getActiveElement: () => (document.activeElement instanceof HTMLElement ? document.activeElement : null),
         setOverlay: setOverlayState,
+        // requestAnimationFrame, not a synchronous focus() call: closeOverlay
+        // runs inside a discrete event handler, before React has committed
+        // the unmount of whatever view the opener belonged to. See
+        // restoreFocusVia above for the whole reasoning, and Shell.tsx for
+        // #main-content's tabIndex={-1}, which the skip link already relies on.
+        restoreFocus: (opener) =>
+          restoreFocusVia(
+            (run) => window.requestAnimationFrame(run),
+            opener,
+            () => document.getElementById("main-content"),
+          ),
       }),
     [],
   );
@@ -761,6 +874,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setCurrent(next);
   }, []);
   const saveTimer = useRef<number | null>(null);
+  // Ids deleteProject has removed during this session. The autosave debounce
+  // closes over a project *value*, so a timer armed before a delete would
+  // write a full copy of a project that no longer exists back to storage when
+  // it fires -- see runScheduledSave, which reads this at fire time, for the
+  // full sequence and for why "deleted" is the right question here rather
+  // than "still current". Never cleared: project ids are random (uid("prj"))
+  // and never reused, and one entry per delete per session is nothing.
+  const deletedIds = useRef<Set<string>>(new Set());
   const toastId = useRef(1);
   const historyRef = useRef<History>(createHistory());
   const redoBufferRef = useRef<Project[]>([]);
@@ -887,7 +1008,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (next: Project) => {
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
       saveTimer.current = window.setTimeout(() => {
-        void runScheduledSave(persistProject, setSaveState, next);
+        saveTimer.current = null;
+        void runScheduledSave(persistProject, setSaveState, next, (id) => deletedIds.current.has(id));
       }, 700);
     },
     [persistProject],
@@ -942,6 +1064,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const deleteProject = useCallback(
     async (id: string) => {
+      // First, before anything can yield: stop the deleted project's own
+      // pending autosave from putting it straight back on disk.
+      //
+      // closeProject (above) has always cancelled the debounce before
+      // dropping its project; deleteProject never touched it, and
+      // scheduleSave closes over the project *value*, not currentRef -- so a
+      // timer armed within the last 700ms writes a full copy of the project
+      // the user just confirmed deleting ("This cannot be undone"), and flips
+      // saveState to "saved" with nothing open. window.confirm blocks the
+      // event loop, so an already-expired timer's task is still sitting in
+      // the queue when this runs: clearTimeout still cancels it (the task
+      // checks the active-timer map before invoking the callback), which is
+      // what makes this the fix rather than a narrowing of the window.
+      //
+      // Reachable from the dashboard since Phase 4: undo/redo now schedule a
+      // save from a document-level listener with no view guard, so Cmd-Z on
+      // the dashboard arms the timer for the open project, and its card's
+      // Delete button is right there.
+      //
+      // Conditional on this being the *current* project on purpose. Every
+      // scheduleSave call site applies the same value through applyCurrent
+      // first, so a pending save targets whatever currentRef.current is;
+      // cancelling it when some *other* project is being deleted would throw
+      // away an unrelated project's unsaved edit for no reason. The residual
+      // case -- a pending save for a project that openProject has since
+      // replaced as current -- is what deletedIds/runScheduledSave cover.
+      if (saveTimer.current && currentRef.current?.id === id) {
+        window.clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+      }
+      // Belt and braces for that residual case, and for the Tauri path where
+      // the invoke below yields before anything else here runs.
+      deletedIds.current.add(id);
       if (isTauri()) {
         try { await invoke("delete_project", { id }); } catch { /* ignore */ }
       }

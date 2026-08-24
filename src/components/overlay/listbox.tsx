@@ -121,6 +121,15 @@ export function resolveActiveId<T>(navigable: T[], rawActiveId: string | null, i
   return navigable[0] ? idOf(navigable[0]) : null;
 }
 
+/** The shared "never disabled" default for `isDisabled`, hoisted to a module
+ *  constant rather than written inline as `= () => false` at each default.
+ *  An inline default is a FRESH FUNCTION IDENTITY on every render, and
+ *  `OverlayListbox` uses `isDisabled` as a `useMemo` dependency -- so for
+ *  GlobalSearch (which never passes one) the memo was invalidated on every
+ *  keystroke render and `navigable` recomputed every time. One stable
+ *  identity fixes that for both defaults at once. */
+export const NEVER_DISABLED = (): boolean => false;
+
 /** Selects `item` and closes the overlay, unless `item` is disabled -- the
  *  one guard standing between "the user pressed Enter or clicked" and
  *  actually acting on it. A direct generalization of CommandPalette.tsx's
@@ -136,7 +145,7 @@ export function selectItem<T>(
   item: T,
   onSelect: (item: T) => void,
   onClose: () => void,
-  isDisabled: (item: T) => boolean = () => false,
+  isDisabled: (item: T) => boolean = NEVER_DISABLED,
 ): void {
   if (isDisabled(item)) return;
   onSelect(item);
@@ -205,6 +214,19 @@ export function hoverActivate(id: string, disabled: boolean, setRawActiveId: (id
   setRawActiveId(id);
 }
 
+/** The text of the always-mounted live region below.
+ *
+ *  Counts `items.length` -- every result on screen -- rather than only the
+ *  navigable ones, because this number has to agree with whether the visible
+ *  empty box is showing. `groupItems` returns no groups exactly when `items`
+ *  is empty, so "0 results" and "the empty message is on screen" are the same
+ *  condition; counting navigable items instead would announce "no results"
+ *  over a list of visibly-rendered (but all-disabled) options. */
+export function listboxStatus(resultCount: number, emptyMessage: string): string {
+  if (resultCount === 0) return emptyMessage;
+  return `${resultCount} result${resultCount === 1 ? "" : "s"}`;
+}
+
 export interface OverlayListboxProps<T> {
   /** Already ranked (and, for GlobalSearch, tiered) by the caller -- this
    *  component only groups and navigates, it never ranks. */
@@ -239,7 +261,7 @@ export interface OverlayListboxProps<T> {
  * one needs both `aria-selected` and to be scrolled into view by hand --
  * nothing does that for free when focus itself never moves there.
  *
- * The empty-results message is a SIBLING of `role="listbox"`, never a
+ * The result-count live region is a SIBLING of `role="listbox"`, never a
  * child -- WAI-ARIA 1.2 permits only `option` (directly, or nested in
  * `group`) as a listbox's owned elements, so a `role="status"` row (or any
  * other element) nested inside it would violate that regardless of which
@@ -249,7 +271,7 @@ export interface OverlayListboxProps<T> {
  */
 export function OverlayListbox<T>({
   items, query, onQueryChange, placeholder, listboxId, listboxLabel, emptyMessage,
-  idOf, groupOf, isDisabled = () => false, onSelect, onClose, renderOption, optionClassName,
+  idOf, groupOf, isDisabled = NEVER_DISABLED, onSelect, onClose, renderOption, optionClassName,
 }: OverlayListboxProps<T>) {
   const [rawActiveId, setRawActiveId] = useState<string | null>(null);
 
@@ -340,12 +362,26 @@ export function OverlayListbox<T>({
           </div>
         ))}
       </div>
-      {/* role="status": a live region, so assistive tech announces the
-          result count changing without the message needing focus -- and,
-          being a sibling of the listbox rather than a child, it doesn't
-          need to smuggle a third role into listbox's owned-element set
-          (see this component's own docstring). */}
-      {groups.length === 0 && <div className="cmdpal-empty" role="status">{emptyMessage}</div>}
+      {/* role="status" (== aria-live="polite"): announces the result count
+          changing without the message needing focus -- and, being a sibling
+          of the listbox rather than a child, it doesn't smuggle a third role
+          into listbox's owned-element set (see this component's docstring).
+
+          MOUNTED UNCONDITIONALLY, with only its TEXT driven by the results.
+          A live region announces changes to content that was already in the
+          DOM; a region that enters the DOM in the same commit as its text is
+          the case that commonly announces NOTHING at all. This used to render
+          only when there were no results -- so the one message it existed to
+          announce was exactly the one it could not -- while its own comment
+          claimed it announced "the result count changing", which was
+          impossible when it only existed at a count of zero. toast-host.tsx
+          and Shell.tsx's SaveIndicator both already hold this invariant, with
+          tests; this is the same rule, not a new one.
+
+          The visible box below stays conditional so layout is unchanged, and
+          carries aria-hidden so its text isn't announced a second time. */}
+      <div className="sr-only" role="status" aria-atomic="true">{listboxStatus(items.length, emptyMessage)}</div>
+      {groups.length === 0 && <div className="cmdpal-empty" aria-hidden="true">{emptyMessage}</div>}
     </div>
   );
 }

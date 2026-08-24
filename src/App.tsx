@@ -3,7 +3,7 @@ import { AppProvider, useApp, type View } from "./lib/store";
 import { Shell } from "./components/Shell";
 import { ToastHost } from "./components/ui";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { OverlayHost } from "./components/overlay/OverlayHost";
+import { OverlayHost, OVERLAY_TITLES } from "./components/overlay/OverlayHost";
 import { Dashboard } from "./views/Dashboard";
 import { Architecture } from "./views/Architecture";
 import { TARAView } from "./views/TARAView";
@@ -91,7 +91,27 @@ function OverlayShell() {
     // boundary above, which sits inside an in-flow, scrollable <main> --
     // would render into flow with nothing to anchor to and end up entirely
     // off-screen. See ErrorBoundary.tsx's `presentation` doc comment.
-    <ErrorBoundary key={app.overlay ?? "none"} fallbackLabel="Command palette" presentation="overlay">
+    //
+    // fallbackLabel names whichever overlay is actually open, from
+    // OverlayHost's own OVERLAY_TITLES, rather than the hardcoded "Command
+    // palette" it used to carry -- which mislabelled a crash in GlobalSearch
+    // or ShortcutSheet both on screen AND in ErrorBoundary's console.error,
+    // currently the only record of the failure that exists anywhere. The
+    // "none" fallback is unreachable in practice (nothing renders inside
+    // OverlayHost to throw while no overlay is open) and exists only because
+    // `app.overlay` is nullable.
+    //
+    // onDismiss (this review, I5): "Try again" cannot clear this particular
+    // boundary -- resetting `failed` re-renders the same children from the
+    // same unchanged `app.overlay` straight back into the same throw.
+    // closeOverlay changes `app.overlay`, which changes the key above, which
+    // remounts the boundary clean. See ErrorBoundary.tsx's `onDismiss` doc.
+    <ErrorBoundary
+      key={app.overlay ?? "none"}
+      fallbackLabel={app.overlay ? OVERLAY_TITLES[app.overlay] : "Command palette"}
+      presentation="overlay"
+      onDismiss={app.closeOverlay}
+    >
       <OverlayHost />
     </ErrorBoundary>
   );

@@ -265,7 +265,18 @@ export function projectReadiness(p: Project): ProjectReadiness {
   const items = p.items;
   const assets = items.flatMap((item) => item.assets);
   const threats = assets.flatMap((asset) => asset.threatScenarios.map((threat) => ({ asset, threat })));
-  const treatmentRequired = threats.filter(({ asset, threat }) => threatRisk(asset, threat) > 2);
+  // `!isRiskAcceptable(...)`, never a re-derived `> 2`: this is the population
+  // behind the "Risk treatment" readiness step and `openTreatmentCount` below,
+  // and every other surface in the same gate family already asks the function
+  // -- `treatmentSummary` (treatment.ts, whose own doc says so), the report's
+  // `treatmentDecisionRows` and `reportReadiness.highWithoutTreatment`
+  // (reporting.ts) and TreatmentPanel. With a literal here the agreement was
+  // coincidence: moving the acceptability threshold in one place would have
+  // left this step quietly selecting the old population with the whole suite
+  // still green (proven by mutation -- flipping isRiskAcceptable to `r <= 3`
+  // failed 11 tests, not one of them a readiness treatment-gate test). Same
+  // divergence class already closed at treatment.ts:65.
+  const treatmentRequired = threats.filter(({ asset, threat }) => !isRiskAcceptable(threatRisk(asset, threat)));
   const treated = treatmentRequired.filter(({ threat }) => threat.mitigations.length > 0);
 
   const ratio = (done: number, total: number, empty = 0) => total > 0 ? done / total : empty;

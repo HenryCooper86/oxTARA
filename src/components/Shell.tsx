@@ -5,7 +5,7 @@ import { NAV, type NavDescriptor } from "../lib/nav";
 import { projectReadiness, summarizeProject } from "../lib/engine";
 import { safetySummary } from "../lib/safety";
 import { activeProvider, providerLabel as protocolLabel } from "../lib/providers";
-import { detectPlatform, runShortcut, shouldSkipForTextEntry, type AppContext } from "../lib/commands";
+import { detectPlatform, navTargetForShortcut, runShortcut, shouldSkipForTextEntry, type AppContext } from "../lib/commands";
 import { matchShortcut } from "../lib/shortcuts";
 import { AppearanceControls } from "./AppearanceControls";
 import {
@@ -70,16 +70,28 @@ export function SidebarNav({
 
   // The roving tab stop: exactly one item is `tabIndex={0}` at a time, every
   // other is `tabIndex={-1}`, so Tab enters/exits the whole nav as a single
-  // stop instead of eight. Deliberately keyed to whichever item last
-  // *received DOM focus* (via onFocus below, or arrow-key movement) rather
-  // than to `activeView` -- syncing it to the selected view instead would
-  // mean a user who arrows to a different item and then tabs away and back
-  // lands on the *selected* view's button, not the one focus was actually
-  // left on, which is exactly the "surprising" failure mode this avoids.
+  // stop instead of eight. It follows two things, in this order: whichever
+  // item last *received DOM focus* (onFocus below, or arrow-key movement),
+  // and -- whenever the workspace itself changes -- the newly active item.
+  //
+  // M9 (Phase 4 review): it used to seed from `activeView` and then never
+  // resync, which contradicted its own comment. Seeding from the active item
+  // asserts "the tab stop is the current workspace"; ⌘1-8, the palette's "Go
+  // to ..." commands and every other `app.setView` caller then moved the
+  // active item without moving the stop, so tabbing into the sidebar after
+  // ⌘3 landed on Command center while Architecture was the workspace on
+  // screen. Either half is defensible alone; the mix was not. This picks
+  // "follow activeView", because that is what the seed already claimed, and
+  // because a keyboard user's own arrow-key movement within the nav still
+  // wins for as long as the workspace doesn't change under them.
   const [rovingIndex, setRovingIndex] = useState<number>(() => {
     const activeIndex = items.findIndex((item) => item.id === activeView);
     return activeIndex === -1 ? 0 : activeIndex;
   });
+  useEffect(() => {
+    const activeIndex = items.findIndex((item) => item.id === activeView);
+    if (activeIndex !== -1) setRovingIndex(activeIndex);
+  }, [items, activeView]);
   // If the item currently holding the roving stop has since become disabled
   // (its project closed while focus was elsewhere), fall back to the first
   // enabled item for render purposes -- a disabled button can never
@@ -101,6 +113,15 @@ export function SidebarNav({
             key={item.id}
             ref={(el) => { itemRefs.current[index] = el; }}
             className={`nav-item ${activeView === item.id ? "active" : ""}`}
+            // I2 (Phase 4 review): before this, `grep -rn "aria-current" src`
+            // returned zero hits app-wide -- which workspace is current was
+            // conveyed by the `.active` class and nothing else, so a screen
+            // reader tabbing the sidebar could not tell one of the eight from
+            // the other seven. "page" (not "true") is the value for a
+            // navigation link/button pointing at the view currently on
+            // screen. Kept `undefined` rather than "false" on the others so
+            // only one button in the nav carries the attribute at all.
+            aria-current={activeView === item.id ? "page" : undefined}
             onClick={() => onSelect(item.id)}
             onFocus={() => setRovingIndex(index)}
             onKeyDown={(event) => {
@@ -163,6 +184,9 @@ export function SaveIndicator({ saveState }: { saveState: SaveState }) {
 export function Shell({ children }: { children: React.ReactNode }) {
   const app = useApp();
   const mainRef = useRef<HTMLElement | null>(null);
+  // Armed by the shortcut listener below when a ⌘-digit resolves a workspace
+  // other than the one on screen; consumed by the effect that follows it.
+  const focusMainOnViewChangeRef = useRef(false);
 
   // The global keyboard shortcut listener (Task 7: ⌘S/⌘Z/⌘⇧Z/⌘1-8/⌘\\/?/⌘K/⌘F)
   // lives here, not inside OverlayHost (or App.tsx's OverlayShell that wraps
@@ -208,11 +232,47 @@ export function Shell({ children }: { children: React.ReactNode }) {
       // fallback, not a best-effort guess).
       if (shouldSkipForTextEntry(id, event.target)) return;
       event.preventDefault();
+      // I2 (Phase 4 review): a ⌘-digit that actually lands on a *different*
+      // workspace unmounts whatever held focus, dropping it to <body> -- the
+      // next Tab then restarts at the skip link, from the top of the shell.
+      // Arming this here (rather than moving focus unconditionally on every
+      // view change) is what keeps a *click* on a sidebar item leaving focus
+      // on the button the user just clicked, where the roving nav needs it.
+      // `navTargetForShortcut` is the same pure function `runShortcut` itself
+      // calls to resolve the target, not a second copy of that mapping, so
+      // this cannot arm for a shortcut that turns out to do nothing (a
+      // project-required workspace with no project open resolves to
+      // undefined and gets a toast instead) or for one landing on the
+      // workspace already on screen -- where `setView` bails out, no effect
+      // re-runs, and a flag left armed would later steal focus from an
+      // unrelated click.
+      const { current: project, view } = appRef.current;
+      const navTarget = navTargetForShortcut(id, !!project);
+      if (navTarget && navTarget !== view) focusMainOnViewChangeRef.current = true;
       runShortcut(id, appRef.current);
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  // The other half of I2: consume the flag armed above once the new view has
+  // actually rendered, so focus lands inside the workspace the user just
+  // switched to instead of on <body>. `mainRef` is the very same
+  // programmatically-focusable `<main tabIndex={-1}>` target the skip link
+  // already moves focus to, reused rather than re-invented.
+  //
+  // Deliberately NOT the overlay's own focus-restore path: a separate change
+  // in this phase adds a `restoreFocus` port to store.tsx for returning focus
+  // to whatever the palette/search/shortcut sheet was opened from. That is a
+  // different question (where focus goes when an overlay *closes*) from this
+  // one (where focus goes when a keyboard shortcut replaces the entire view),
+  // and the two never fire for the same keystroke -- ⌘K/⌘F/? open overlays
+  // and resolve no nav target, ⌘1-8 resolve a nav target and open nothing.
+  useEffect(() => {
+    if (!focusMainOnViewChangeRef.current) return;
+    focusMainOnViewChangeRef.current = false;
+    mainRef.current?.focus();
+  }, [app.view]);
 
   const hasProject = !!app.current;
   const readiness = app.current ? projectReadiness(app.current) : null;
@@ -307,7 +367,20 @@ export function Shell({ children }: { children: React.ReactNode }) {
               </button>
             )}
             <div className="topbar-heading">
-              <span className="topbar-title">{viewTitle[app.view]}</span>
+              {/* The third part of I2 (Phase 4 review): a workspace switch
+                  announced nothing at all. The perverse result was that a
+                  ⌘-digit that FAILED was announced (runShortcut toasts, and
+                  ToastHost is a correct polite region) while one that
+                  succeeded was silent. This is the visible title itself made
+                  a polite live region, rather than a second sr-only copy of
+                  the same string next to it: the region is then present in
+                  the DOM from first paint (a region and its first content
+                  arriving in the same commit announces nothing -- the
+                  subtlety SaveIndicator below documents), its content changes
+                  on every view change from any source (⌘1-8, the palette's
+                  "Go to ..." commands, a sidebar click), and the workspace
+                  name is not duplicated in the accessibility tree. */}
+              <span className="topbar-title" aria-live="polite" aria-atomic="true">{viewTitle[app.view]}</span>
               {app.current && app.view !== "dashboard" && <span className="topbar-project">{app.current.name}</span>}
             </div>
             <div className="topbar-spacer" />

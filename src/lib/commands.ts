@@ -15,7 +15,7 @@ import { newAsset, newAttackPath, newDamage, newThreat, generateReport } from ".
 import { reportExport, reportStudioState } from "./reporting";
 import { downloadInBrowser, slugify } from "./download";
 import { NAV, type NavDescriptor } from "./nav";
-import { isTextEntryTarget, type Platform, type ShortcutId } from "./shortcuts";
+import { isNativeUndoTarget, type Platform, type ShortcutId } from "./shortcuts";
 import type { Project } from "./types";
 import type { ThemePreference } from "./theme";
 
@@ -128,22 +128,29 @@ export function navTargetForShortcut(id: ShortcutId, hasProject: boolean): View 
 }
 
 /**
- * True only for `undo`/`redo` while focus sits on a text-entry target --
- * the ⌘Z/⌘⇧Z rule from spec §4.2: the browser's native undo owns the
- * field's own history first, and app-level undo takes over only once that's
- * exhausted. There is no reliable, cross-engine (WebKit/WebView2/
- * WebKitGTK) way to ask "is the field's native undo history exhausted yet"
- * -- see the Task 7 report for what was actually checked versus assumed.
- * The honest fallback implemented here is the one the brief calls for: while
- * a text-entry target has focus, this input owns ⌘Z/⌘⇧Z entirely, so
+ * True only for `undo`/`redo` while focus sits on a target that has its own
+ * native undo stack -- the ⌘Z/⌘⇧Z rule from spec §4.2: the browser's native
+ * undo owns that field's own history first, and app-level undo takes over
+ * only once that's exhausted. There is no reliable, cross-engine
+ * (WebKit/WebView2/WebKitGTK) way to ask "is the field's native undo history
+ * exhausted yet" -- see the Task 7 report for what was actually checked
+ * versus assumed. The honest fallback implemented here is the one the brief
+ * calls for: while such a field has focus, it owns ⌘Z/⌘⇧Z entirely, so
  * Shell.tsx's listener must skip `preventDefault` and app-level undo/redo
- * for it completely rather than guess wrong and eat a keystroke. Every
- * other shortcut is unaffected -- including bare `?`, which matchShortcut
- * itself already suppresses over a text field for an unrelated reason (not
- * stealing a literal "?" keystroke).
+ * for it completely rather than guess wrong and eat a keystroke.
+ *
+ * `isNativeUndoTarget`, NOT `isTextEntryTarget` (Phase 4 review, I1). The
+ * two differ on exactly one tag: <select>. It belongs to the bare-`?` rule
+ * (type-ahead consumes printable keys) and not to this one, because no
+ * engine gives a <select> an undo stack -- so deferring to it meant ⌘Z
+ * reverted nothing, prevented nothing, and reached nobody, precisely while
+ * focus sat on the impact/feasibility dropdown whose value the user was
+ * trying to take back. Every other shortcut is unaffected -- including bare
+ * `?`, which matchShortcut itself still suppresses over a <select> for that
+ * unrelated type-ahead reason.
  */
 export function shouldSkipForTextEntry(id: ShortcutId, target: EventTarget | null): boolean {
-  return (id === "undo" || id === "redo") && isTextEntryTarget(target);
+  return (id === "undo" || id === "redo") && isNativeUndoTarget(target);
 }
 
 /**

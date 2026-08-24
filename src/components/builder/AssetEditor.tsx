@@ -298,6 +298,89 @@ export function threatToggleSelection(
   return current?.threatId === threatId ? null : current;
 }
 
+/**
+ * The array position a mitigation selection names inside `threatId`, or null
+ * if `selection` isn't a mitigation of that threat.
+ *
+ * Parsed back out of the id rather than read off a field, because there is no
+ * field: a mitigation is a plain string on `ThreatScenario.mitigations` with no
+ * id of its own, so search.ts synthesises `${threat.id}::mitigation-N` from the
+ * parent's id plus the position, and that synthetic string is the *only* thing
+ * naming which row is selected. The suffix is checked digit-by-digit rather
+ * than fed straight to `Number`, which answers 0 for an empty string and would
+ * make a bare `${threatId}::mitigation-` read as "the first one".
+ */
+export function mitigationSelectionIndex(selection: AssetRecordSelection | null, threatId: string): number | null {
+  if (selection?.kind !== "mitigation") return null;
+  const prefix = `${threatId}::mitigation-`;
+  if (!selection.id.startsWith(prefix)) return null;
+  const suffix = selection.id.slice(prefix.length);
+  if (!/^\d+$/.test(suffix)) return null;
+  return Number(suffix);
+}
+
+/**
+ * What the record selection becomes when the mitigation at `removedIndex` of
+ * `threatId` is deleted.
+ *
+ * A mitigation's id is *positional*, so deleting one silently re-points every
+ * later id at a different string: delete "Rotate session keys" at index 0 and
+ * `thr-1::mitigation-1` stops meaning "Hardware-backed secure boot" and starts
+ * meaning whatever moved up into slot 1. The highlight would stay lit on the
+ * same row while the row underneath it changed -- worse than losing it, because
+ * it now asserts that search found something it did not. Selections *before*
+ * the removed index still name exactly the string they always did, so they are
+ * kept; the removed one and everything after it are dropped.
+ *
+ * Only mitigations need this. Every other kind (damage, threat, attack path)
+ * carries its record's own uid, which no sibling deletion can transfer.
+ */
+export function mitigationRemovalSelection(
+  current: AssetRecordSelection | null,
+  threatId: string,
+  removedIndex: number,
+): AssetRecordSelection | null {
+  const index = mitigationSelectionIndex(current, threatId);
+  return index !== null && index >= removedIndex ? null : current;
+}
+
+/**
+ * `selection` if the row it names still exists in `asset`, otherwise null.
+ *
+ * The reconcile every other panel in the app already does (FunctionalSafety's
+ * `events.some(...)` guard, Assurance's own equivalents): a selection is a
+ * pointer into a list the engineer can edit underneath it, and a pointer at a
+ * deleted record must not survive. It is not only a stale highlight -- for a
+ * `threat` selection, TARAView.tsx derives the Assistant's `ctx.threatId` from
+ * this exact value and three Copilot quick actions *write into* that threat, so
+ * a selection outliving its record aims generated content at a record that is
+ * no longer there.
+ *
+ * Deliberately an existence check and nothing cleverer: it does not try to
+ * follow a record to a new position, because for the three uid-carrying kinds
+ * there is no new position to follow to, and for mitigations the shift is
+ * handled at the point of deletion (`mitigationRemovalSelection`), where the
+ * removed index is actually known. Here a mitigation is only checked against
+ * the array's current length, which is what catches a selection left pointing
+ * past the end.
+ */
+export function reconcileRecordSelection(asset: Asset, selection: AssetRecordSelection | null): AssetRecordSelection | null {
+  if (!selection) return null;
+  if (selection.kind === "damage") {
+    return asset.damageScenarios.some((d) => d.id === selection.id) ? selection : null;
+  }
+  if (selection.kind === "threat") {
+    return asset.threatScenarios.some((t) => t.id === selection.id) ? selection : null;
+  }
+  if (selection.kind === "attackPath") {
+    return asset.threatScenarios.some((t) => t.attackPaths.some((p) => p.id === selection.id)) ? selection : null;
+  }
+  const parent = asset.threatScenarios.find((t) => mitigationSelectionIndex(selection, t.id) !== null);
+  if (!parent) return null;
+  const index = mitigationSelectionIndex(selection, parent.id)!;
+  return index < parent.mitigations.length ? selection : null;
+}
+
 // ---------------- main ----------------
 
 export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSelectRecord }: {
@@ -370,6 +453,18 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
     return () => cancelAnimationFrame(raf);
   }, [assetRecordSelection]);
 
+  // Drops a selection whose row no longer exists -- the engineer deleted the
+  // record while it was selected. In an effect, never in the render body: a
+  // render-path write into TARAView's state is the autosave-loop hazard this
+  // phase has already paid for once. Re-runs whenever `asset` changes identity,
+  // which `mutateProject` guarantees for every edit to it. Terminates in one
+  // step: `reconcileRecordSelection(asset, null)` is null, so the follow-up
+  // render finds nothing left to reconcile.
+  useEffect(() => {
+    const next = reconcileRecordSelection(asset, assetRecordSelection);
+    if (next !== assetRecordSelection) onSelectRecord?.(next);
+  }, [asset, assetRecordSelection, onSelectRecord]);
+
   const mutate = (fn: (a: Asset) => void, label: string) => {
     app.mutateProject((p) => {
       const item = p.items.find((i) => i.id === itemId);
@@ -419,6 +514,21 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
     // tell it apart from a search hit by identity.
     selfSelectedRef.current = next;
     onSelectRecord?.(next);
+  };
+
+  // Paired with the selection fix-up rather than inlined in the row's onClick,
+  // because deleting a mitigation is the one edit that can *move* a selection
+  // onto a different record instead of merely removing one -- see
+  // `mitigationRemovalSelection`. The reconcile effect above cannot cover this:
+  // after the delete, `${threatId}::mitigation-1` still resolves to a row that
+  // exists, just not the one that was searched for.
+  const removeMitigation = (threatId: string, index: number) => {
+    mutate((a) => {
+      const th = a.threatScenarios.find((x) => x.id === threatId);
+      if (th) th.mitigations = th.mitigations.filter((_, j) => j !== index);
+    }, "Remove mitigation");
+    const next = mitigationRemovalSelection(assetRecordSelection, threatId, index);
+    if (next !== assetRecordSelection) onSelectRecord?.(next);
   };
 
   const addMitigation = (threatId: string) => {
@@ -590,7 +700,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                     return (
                       <li key={i} id={recordDomId("mitigation", mitigationId)} className={recordRowClass("mitigation-item fs-sm", isRecordSelected(assetRecordSelection, "mitigation", mitigationId))}>
                         {m}
-                        <button className="icon-btn mitigation-remove-btn" title="Remove" aria-label={`Remove mitigation: ${m}`} onClick={() => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.mitigations = th.mitigations.filter((_, j) => j !== i); }, "Remove mitigation")}>
+                        <button className="icon-btn mitigation-remove-btn" title="Remove" aria-label={`Remove mitigation: ${m}`} onClick={() => removeMitigation(t.id, i)}>
                           <IconTrash size={12} />
                         </button>
                       </li>
