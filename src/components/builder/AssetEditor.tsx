@@ -1,5 +1,5 @@
 // Asset detail editor: damage scenarios, threat scenarios, attack paths, mitigations, risk
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useApp, type AssetRecordKind, type AssetRecordSelection } from "../../lib/store";
 import {
   FEAS_METRIC_LABELS, HARA_LEVEL_LABELS, IMPACT_CATEGORY_LABELS, RISK_LABELS, THREAT_STATUS_LABELS, attackFeasibility,
@@ -267,17 +267,77 @@ export function threatIdToExpandFor(selection: AssetRecordSelection | null): str
   return null;
 }
 
+/**
+ * What the record selection becomes when the user clicks a threat card's
+ * head (`toggleThreat` below).
+ *
+ * This exists because the selection is not only a highlight: `TARAView.tsx`
+ * derives the Assistant's `ctx.threatId` from it, and three of the Copilot's
+ * quick actions ("Attack paths", "Mitigations", "Feasibility") *write into
+ * that threat* -- `applyGeneratedItems` pushes generated records into it and
+ * stamps an `aiEvidence` entry naming it. A target pinned to whatever a
+ * search last selected, while the engineer has since scrolled to and opened a
+ * different threat, would silently write AI-generated content into the wrong
+ * threat of a document that gets OEM sign-off. So opening a threat retargets:
+ * the write target follows the engineer's actual focus.
+ *
+ * Collapsing clears the selection, but only when the selection actually
+ * belongs to the threat being collapsed (its own card, or an attack path or
+ * mitigation nested inside it) -- collapsing some *other* card must not drop
+ * a target the engineer is still working with. Clearing rather than keeping
+ * is deliberate: a collapsed card's contents aren't on screen, so a target
+ * left pointing inside one would be invisible again, which is the exact
+ * failure this whole change exists to remove.
+ */
+export function threatToggleSelection(
+  current: AssetRecordSelection | null,
+  threatId: string,
+  willExpand: boolean,
+): AssetRecordSelection | null {
+  if (willExpand) return { kind: "threat", id: threatId, threatId };
+  return current?.threatId === threatId ? null : current;
+}
+
 // ---------------- main ----------------
 
-export function AssetEditor({ itemId, asset, assetRecordSelection = null }: { itemId: string; asset: Asset; assetRecordSelection?: AssetRecordSelection | null }) {
+export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSelectRecord }: {
+  itemId: string; asset: Asset;
+  assetRecordSelection?: AssetRecordSelection | null;
+  /** Retargets the selection TARAView.tsx holds -- see `threatToggleSelection`. */
+  onSelectRecord?: (selection: AssetRecordSelection | null) => void;
+}) {
   const app = useApp();
   const [open, setOpen] = useState<string | null>(null); // null | "damage" | "threat" | "path"
   const [editingDamage, setEditingDamage] = useState<DamageScenario | null>(null);
   const [editingThreat, setEditingThreat] = useState<ThreatScenario | null>(null);
   const [editingPath, setEditingPath] = useState<{ path: AttackPath; threatId: string } | null>(null);
-  const [expandedThreats, setExpandedThreats] = useState<Set<string>>(new Set());
+  // Seeded from the incoming selection rather than always empty, so a search
+  // hit that mounts this editor cold renders its target's parent threat
+  // already open in the *first* commit -- the row is then in the markup for
+  // the effect below to find, and there's no expanded-a-frame-later flash.
+  // A lazy initializer runs on mount only, and this component stays mounted
+  // when the selection changes while the user is already on this view (React
+  // reconciles it in place -- TARAView.tsx renders it at a fixed position
+  // with no `key`), which is precisely the case Task 11 existed to fix. So
+  // this covers the mount path and the effect below still owns the update
+  // path; neither one is redundant.
+  const [expandedThreats, setExpandedThreats] = useState<Set<string>>(() => {
+    const id = threatIdToExpandFor(assetRecordSelection);
+    return id ? new Set([id]) : new Set();
+  });
   const [mitigationDraft, setMitigationDraft] = useState<string>("");
   const [mitigationThreatId, setMitigationThreatId] = useState<string | null>(null);
+
+  // The one selection value this editor produced itself (`toggleThreat`
+  // below), held by identity so the reveal effect can skip it. A record the
+  // engineer just clicked is by definition already on screen and under the
+  // pointer; re-running the reveal for it would fight the click twice over --
+  // `threatIdToExpandFor` returns a threat selection's own id, so collapsing
+  // a card would immediately re-expand it, and every open would yank the row
+  // it just hit to the centre of the pane. Only a selection that arrived
+  // from elsewhere (a global-search hit, relayed down by TARAView.tsx) names
+  // a row the engineer cannot currently see.
+  const selfSelectedRef = useRef<AssetRecordSelection | null>(null);
 
   // `assetRecordSelection` only changes reference when TARAView.tsx's own
   // effect actually applies a fresh, genuine record hit (never on that
@@ -291,6 +351,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null }: { it
   // while already here" pair Task 11's own consuming effects cover.
   useEffect(() => {
     if (!assetRecordSelection) return;
+    if (selfSelectedRef.current === assetRecordSelection) return;
     const expandId = threatIdToExpandFor(assetRecordSelection);
     if (expandId) {
       setExpandedThreats((prev) => (prev.has(expandId) ? prev : new Set(prev).add(expandId)));
@@ -349,7 +410,15 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null }: { it
   }, "Delete attack path");
 
   const toggleThreat = (id: string) => {
+    const willExpand = !expandedThreats.has(id);
     setExpandedThreats((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+    const next = threatToggleSelection(assetRecordSelection, id, willExpand);
+    if (next === assetRecordSelection) return;
+    // Recorded before handing it up so the reveal effect above -- which fires
+    // on the very next commit, once this value lands back as a prop -- can
+    // tell it apart from a search hit by identity.
+    selfSelectedRef.current = next;
+    onSelectRecord?.(next);
   };
 
   const addMitigation = (threatId: string) => {

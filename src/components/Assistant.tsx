@@ -165,7 +165,17 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
 
   const itemOnly = ctx.itemId && !ctx.assetId;
   const assetSel = !!ctx.assetId;
-  const threatSel = !!ctx.threatId;
+  // Gates the three quick actions that write *into a specific threat scenario*
+  // (generation.ts: applyGeneratedItems pushes attack paths / mitigations /
+  // an AI-estimated feasibility path into findThreat(project, threatId), and
+  // stamps an aiEvidence record naming it). Requiring the resolved *title*,
+  // not just the id, is deliberate on both counts: a threat the panel cannot
+  // name is one `findThreat` would not locate either, so every one of those
+  // three actions would fail with generationTargetError's "The source threat
+  // scenario no longer exists" -- and a target that cannot be named cannot be
+  // shown, which would put the buttons back in the state this fix removes,
+  // writing into a threat the engineer can't see.
+  const threatSel = !!ctx.threatId && !!ctx.threatTitle;
 
   return (
     <div className="assistant">
@@ -174,11 +184,19 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
             which icons.tsx documents as a dead prop (Icon never forwards inline styles) —
             this className is the first time the accent tint actually renders */}
         <IconSparkle size={17} className="text-accent" />
-        <div>
+        <div className="assistant-head-text">
           <div className="assistant-title">TARA Copilot</div>
           <div className="assistant-subtitle">
             {ctx.assetName ?? ctx.itemName ?? "No selection"} · {selectedProvider.protocol === "offline" ? "built-in knowledge base" : selectedProvider.model || selectedProvider.name}
           </div>
+          {/* The head showed the asset alone, so the three threat-scoped quick
+              actions below had no visible target at all -- an insert could land
+              in a threat the engineer had scrolled away from and never see it. */}
+          {threatSel && (
+            <div className="assistant-target" title={ctx.threatTitle}>
+              Writes into: <b>{ctx.threatTitle}</b>
+            </div>
+          )}
         </div>
       </div>
 
@@ -265,13 +283,18 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
           <>
             <button className="quick-btn" onClick={() => runStructured("damage", "Suggest damage scenarios")}><IconPlus size={14} /> Damage scenarios</button>
             <button className="quick-btn" onClick={() => runStructured("threats", "Suggest threat scenarios")}><IconPlus size={14} /> Threats</button>
-            <button className="quick-btn" onClick={() => runStructured("feasibility", "Assess attack feasibility")}><IconSparkle size={14} /> Feasibility</button>
           </>
         )}
         {threatSel && (
           <>
             <button className="quick-btn" onClick={() => runStructured("attackPaths", "Suggest attack paths")}><IconPlus size={14} /> Attack paths</button>
             <button className="quick-btn" onClick={() => runStructured("mitigations", "Suggest mitigations")}><IconCheck size={14} /> Mitigations</button>
+            {/* Moved out of the asset-only group above, where it had always been
+                unreachable in practice: both generationTargetError and
+                applyGeneratedItems key "feasibility" off context.threatId, so
+                every insert from here failed with "The source threat scenario
+                no longer exists" for as long as ctx.threatId was never set. */}
+            <button className="quick-btn" onClick={() => runStructured("feasibility", "Assess attack feasibility")}><IconSparkle size={14} /> Feasibility</button>
           </>
         )}
       </div>

@@ -134,7 +134,15 @@ export function TARAView() {
   // this task exists to remove. Present for a "threat" selection (its own
   // id) and for "attackPath"/"mitigation" (their parent threatId); absent
   // for "damage" (never nested under a threat) and whenever nothing has
-  // been search-selected in this asset yet.
+  // been selected in this asset yet.
+  //
+  // This is a *write* target, not just a label: the Copilot's "Attack paths",
+  // "Mitigations" and "Feasibility" actions push generated records into this
+  // exact threat and stamp an aiEvidence entry naming it (generation.ts's
+  // applyGeneratedItems). That is why AssetEditor retargets it whenever the
+  // engineer opens a threat card (`onSelectRecord`, above) instead of leaving
+  // it pinned to whatever a search last selected, and why Assistant.tsx names
+  // the target on screen rather than showing the asset alone.
   const selectedThreatId = assetRecordSelection?.threatId ?? null;
   const ctx: AssistantContext = {
     itemId: selectedItemId ?? undefined,
@@ -210,7 +218,7 @@ export function TARAView() {
             action={<div className="row row-wrap justify-center"><Button variant="primary" icon={<IconPlus size={15} />} onClick={() => setShowNewItem(true)}>Add first item</Button><Button variant="subtle" icon={<IconLibrary size={15} />} onClick={() => app.setView("library")}>Browse templates</Button></div>}
           />
         ) : selectedAsset ? (
-          <AssetEditor itemId={selectedItem.id} asset={selectedAsset} assetRecordSelection={assetRecordSelection} />
+          <AssetEditor itemId={selectedItem.id} asset={selectedAsset} assetRecordSelection={assetRecordSelection} onSelectRecord={setAssetRecordSelection} />
         ) : (
           <ItemEditor item={selectedItem} onSelectAsset={selectAsset} />
         )}

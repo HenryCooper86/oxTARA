@@ -89,7 +89,20 @@
 .section-title-tight { margin: 6px 0 4px; }
 .section-title-sub { margin: 14px 0 8px; }
 .mitigation-list { margin: 4px 0; padding-left: 18px; }
-.mitigation-item { padding: 2px 6px; border: 1px solid transparent; border-radius: var(--radius-sm); }
+/* The transparent border keeps selected and unselected mitigations the same
+   size, but the box also has to leave the *pre-selection* layout alone: this
+   <li> had no box of its own before the selection affordance existed, so a
+   symmetric `padding: 2px 6px` pushed every mitigation ~7px right of the
+   `<ul>`'s outside bullet marker whether or not anything was selected. Left
+   padding is therefore zero -- the ring hugs the text's own left edge and the
+   marker stays outside it, which is how a list-item selection should read
+   anyway. Measured at 1440x900: a selected <li> and its siblings both start at
+   the same x, 18px right of the <ul> (the marker gutter), exactly where they
+   sat before this class existed. The vertical inset stays: 2px top/bottom plus
+   the 1px border grows each row ~6px, which is the accepted cost of having a
+   box the ring can be drawn on at all -- zeroing it would clip the ring
+   against the neighbouring row's text. */
+.mitigation-item { padding: 2px 6px 2px 0; border: 1px solid transparent; border-radius: var(--radius-sm); }
 
 /* Search-selected record highlight (Phase 4 Task 12) -- damage scenario,
    threat scenario, attack path and mitigation rows had no selection concept
@@ -128,6 +141,16 @@
 .assistant-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border-subtle); }
 .assistant-title { font-weight: 600; font-size: var(--text-sm-size); }
 .assistant-subtitle { font-size: var(--text-2xs-size); color: var(--text-tertiary); }
+.assistant-head-text { min-width: 0; }
+/* Names the threat the three threat-scoped quick actions below actually write
+   into. Accent-toned rather than muted like the subtitle above it: this is not
+   decoration, it is the destination of an insert that lands in a document an
+   OEM signs off. Truncates rather than wraps -- the panel is a fixed 380px and
+   a long threat title must not push the quick actions off-screen. */
+.assistant-target {
+  margin-top: 2px; font-size: var(--text-2xs-size); color: var(--accent-text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .assistant-empty { color: var(--text-secondary); font-size: var(--text-xs-size); text-align: center; padding: 20px 8px; }
 .assistant-msgs { flex: 1; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
 .msg { max-width: 92%; }
