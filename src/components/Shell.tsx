@@ -10,7 +10,7 @@ import { matchShortcut } from "../lib/shortcuts";
 import { AppearanceControls } from "./AppearanceControls";
 import {
   IconArrowLeft, IconBadgeCheck, IconBrain, IconCar, IconDashboard, IconFile, IconFlow,
-  IconLibrary, IconSettings, IconShield, IconSparkle, IconTaraMark, IconWarning,
+  IconLibrary, IconSettings, IconShield, IconSparkle, IconOxTaraMark, IconWarning,
 } from "./icons";
 
 // Icons are a rendering concern, not nav data -- src/lib/nav.ts (which
@@ -318,9 +318,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <div className="shell">
         <aside className="sidebar">
           <div className="brand">
-            <div className="brand-logo"><IconTaraMark size={20} /></div>
+            <div className="brand-logo"><IconOxTaraMark size={20} /></div>
             <div>
-              <div className="brand-name">TARA</div>
+              <div className="brand-name">oxTARA</div>
               <div className="brand-sub">Security workbench</div>
             </div>
           </div>

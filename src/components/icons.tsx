@@ -92,8 +92,8 @@ export const IconBadgeCheck = (p: IconProps) => (
   <Icon {...p}><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8z" /><path d="M9 12l2 2 4-4" /></Icon>
 );
 
-/** The Tara brand mark. Not part of the stroke icon set — it is a filled glyph. */
-export function IconTaraMark({ size = 24, className = "" }: { size?: number; className?: string }) {
+/** The oxTARA brand mark. Not part of the stroke icon set — it is a filled glyph. */
+export function IconOxTaraMark({ size = 24, className = "" }: { size?: number; className?: string }) {
   return (
     <svg
       className={className}
@@ -102,12 +102,12 @@ export function IconTaraMark({ size = 24, className = "" }: { size?: number; cla
       viewBox="0 0 24 24"
       fill="none"
       role="img"
-      aria-label="Tara"
+      aria-label="oxTARA"
     >
       <path
         fill="currentColor"
         fillRule="evenodd"
-        d="M4 3h16v9.5L12 21.5 4 12.5V3Zm3.5 4v2.5h3.25v7L12 17.9l1.25-1.4v-7H16.5V7H7.5Z"
+        d="M4 3h16v9.5L12 21.5 4 12.5V3ZM6.2 4.4C7.2 5 8.4 6.2 9.2 7.8L10.8 6.8C9.4 5.6 8 4.8 6.2 4.4ZM17.8 4.4C16.8 5 15.6 6.2 14.8 7.8L13.2 6.8C14.6 5.6 16 4.8 17.8 4.4ZM7.8 9.2H16.2V11.4H13.3V16.3L12 17.6L10.7 16.3V11.4H7.8Z"
       />
     </svg>
   );

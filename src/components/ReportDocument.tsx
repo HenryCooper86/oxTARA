@@ -1,5 +1,5 @@
 import React from "react";
-import { IconTaraMark } from "./icons";
+import { IconOxTaraMark } from "./icons";
 import { ATTACK_VECTOR_LABELS, CLAIM_STATUS_LABELS, RISK_NAMES, summarizeProject, threatRisk } from "../lib/engine";
 import {
   REPORT_EDITIONS,
@@ -95,8 +95,8 @@ export function ReportDocument({
     <article className="report-document report-print-root" aria-label={`${edition.label} report preview`}>
       <header className="report-cover">
         <div className="report-cover-brand">
-          <span className="report-cover-mark"><IconTaraMark size={18} /></span>
-          <div><b>TARA</b><span>Cybersecurity engineering</span></div>
+          <span className="report-cover-mark"><IconOxTaraMark size={18} /></span>
+          <div><b>oxTARA</b><span>Cybersecurity engineering</span></div>
         </div>
         <div className={`report-document-status status-${studio.status}`}>
           {studio.status === "inReview" ? "In review" : studio.status}
@@ -413,7 +413,7 @@ export function ReportDocument({
       )}
 
       <footer className="report-document-footer">
-        <span>TARA · {edition.short} · R{studio.revision}</span>
+        <span>oxTARA · {edition.short} · R{studio.revision}</span>
         <span>{studio.status === "approved" ? "Approved assessment record" : "Engineering draft — not an approval or certification"}</span>
       </footer>
     </article>
