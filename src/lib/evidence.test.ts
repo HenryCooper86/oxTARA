@@ -40,7 +40,7 @@ function projectWithAcceptedEvidence(): { project: Project; record: AiEvidenceRe
     source: "built-in",
     provider: {
       providerId: "builtin",
-      providerName: "Tara built-in intelligence",
+      providerName: "oxTARA built-in intelligence",
       model: "offline",
       protocol: "offline",
       routingMode: "manual",

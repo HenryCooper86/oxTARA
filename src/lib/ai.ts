@@ -96,7 +96,7 @@ async function streamProvider(
 }
 
 /**
- * Stream using the active provider. In priority mode, Tara tries the remaining
+ * Stream using the active provider. In priority mode, oxTARA tries the remaining
  * enabled providers when a connection fails before any content is emitted.
  */
 export async function streamChat(
@@ -384,7 +384,7 @@ function builtInAssurance(ctx: GenContext): AiEvidenceAssurance {
       "Current vulnerability and exploit intelligence",
       "Independent cybersecurity engineer validation",
     ],
-    evidence: ["Tara curated automotive threat catalogue", supplied ? `User-supplied analysis context: ${supplied}` : "User-supplied project context"],
+    evidence: ["oxTARA curated automotive threat catalogue", supplied ? `User-supplied analysis context: ${supplied}` : "User-supplied project context"],
   };
 }
 

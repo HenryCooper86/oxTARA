@@ -393,7 +393,7 @@ export function FunctionalSafety() {
               <EmptyState
                 icon={<IconWarning size={24} />}
                 title="Build the first hazardous event"
-                hint="Start manually or let Tara derive reviewable candidates from existing damage scenarios. Derived content remains pending until a safety engineer accepts it."
+                hint="Start manually or let oxTARA derive reviewable candidates from existing damage scenarios. Derived content remains pending until a safety engineer accepts it."
                 action={!locked && <div className="row row-wrap justify-center">
                   {candidates.length > 0 && <Button variant="accent" icon={<IconSparkle size={14} />} onClick={importCandidates}>Draft from TARA</Button>}
                   <Button variant="subtle" icon={<IconPlus size={14} />} onClick={() => { setNewEventItemId(project.items[0]?.id ?? ""); setShowNewEvent(true); }}>Add manually</Button>
@@ -423,7 +423,7 @@ export function FunctionalSafety() {
                 </section>
 
                 <section className="safety-editor-section">
-                  <div className="safety-section-title"><span>02</span><div><b>S/E/C classification</b><small>Tara calculates the ASIL deterministically; the engineering rationale and final acceptance remain human decisions.</small></div></div>
+                  <div className="safety-section-title"><span>02</span><div><b>S/E/C classification</b><small>oxTARA calculates the ASIL deterministically; the engineering rationale and final acceptance remain human decisions.</small></div></div>
                   <div className="safety-rating-grid">
                     {(["severity", "exposure", "controllability"] as const).map((key) => {
                       const title = key === "severity" ? "Severity" : key === "exposure" ? "Exposure" : "Controllability";
@@ -508,7 +508,7 @@ export function FunctionalSafety() {
                 {state.status === "inReview" && <Button variant="accent" size="sm" disabled={readiness.blockers > 0} onClick={approve}>Approve baseline</Button>}
                 {state.status === "approved" && <Button variant="accent" size="sm" onClick={nextRevision}>Create next revision</Button>}
               </div>
-              <div className="safety-standard-note"><IconShield size={14} /><p><b>Human authority retained.</b> Tara assists with structure, consistency and traceability. It does not certify the item or replace the responsible safety engineer.</p></div>
+              <div className="safety-standard-note"><IconShield size={14} /><p><b>Human authority retained.</b> oxTARA assists with structure, consistency and traceability. It does not certify the item or replace the responsible safety engineer.</p></div>
             </div>
           </aside>
         </div>

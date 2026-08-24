@@ -337,7 +337,7 @@ export function Reports() {
             <div className="report-inspector-section report-narrative-review">
               <div className="report-inspector-section-head"><span>AI narrative review</span><IconBrain size={15} /></div>
               {!studio.narrative ? (
-                <p>No AI-authored narrative is attached. The report is using Tara's deterministic briefing.</p>
+                <p>No AI-authored narrative is attached. The report is using oxTARA's deterministic briefing.</p>
               ) : !narrativeMatchesEdition ? (
                 <p>The saved draft targets the {REPORT_EDITIONS[studio.narrative.audience].label} edition. Draft a new narrative for this audience.</p>
               ) : (

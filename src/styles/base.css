@@ -15,15 +15,23 @@ body {
 ::selection { background: var(--accent-subtle); }
 
 /* scrollbars */
-* { scrollbar-width: thin; scrollbar-color: var(--border-default) transparent; }
-*::-webkit-scrollbar { width: 9px; height: 9px; }
-*::-webkit-scrollbar-thumb { background: var(--border-default); border-radius: var(--radius-md); }
+* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+*::-webkit-scrollbar { width: 4px; height: 4px; }
+*::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: var(--radius-sm); }
 *::-webkit-scrollbar-track { background: transparent; }
 
 button { font: inherit; color: inherit; cursor: pointer; }
 a { color: var(--accent-text); }
-button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible {
-  outline: 2px solid var(--border-focus); outline-offset: 2px;
+/* Focus ring: two stacked rings rather than an outline -- the inner one is
+   painted in the surface color so the accent ring reads cleanly against any
+   background it lands on. `:where()` keeps the whole rule at zero specificity,
+   so a component's own border-radius (and its own focus treatment, where it has
+   one) still wins; only the ring is supplied here. */
+:where(button, a, input, textarea, select, summary,
+       [role="button"], [role="tab"], [role="switch"], [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--surface-canvas), 0 0 0 4px var(--accent);
+  border-radius: var(--radius-sm);
 }
 
 /* Visually hidden but still reachable by assistive tech and, for focusable

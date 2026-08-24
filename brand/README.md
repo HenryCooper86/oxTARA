@@ -46,8 +46,13 @@ and change it there too.
 
 ## Colors
 
-Gradient: `#5FD3C6` to `#2A8C88`, along the mark's diagonal.
-App-icon field: `#0E1A22` to `#152A32`, vertical.
+Gradient: `#DBC87A` to `#A18A3C`, along the mark's diagonal.
+App-icon field: `#0f0f0f` to `#1c1c1c`, vertical.
+
+Both are steps of the accent gold the app itself uses (`--accent: #c8b560`
+in `src/styles/tokens.css`), on the same warm near-black the app's surfaces
+sit on. The palette is shared with oxfuzz so the two products read as one
+line — change it here and change it there.
 
 ## Regenerating the app icons
 

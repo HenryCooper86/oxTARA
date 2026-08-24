@@ -37,5 +37,5 @@ export function applyAppearance(theme: ThemePreference, density: DensityPreferen
 
   const resolved = resolveTheme(theme, osPrefersLight());
   document.querySelector('meta[name="theme-color"]')
-    ?.setAttribute("content", resolved === "light" ? "#f7f9fb" : "#0a0d12");
+    ?.setAttribute("content", resolved === "light" ? "#faf9f7" : "#0f0f0f");
 }

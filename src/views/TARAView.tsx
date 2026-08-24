@@ -279,7 +279,7 @@ export function TARAView() {
           <EmptyState
             icon={<IconCar size={24} />}
             title="Define the first system boundary"
-            hint="An item is the vehicle, platform or component you are analysing. From there, Tara guides you through assets, damage, threats, attack paths and treatment."
+            hint="An item is the vehicle, platform or component you are analysing. From there, oxTARA guides you through assets, damage, threats, attack paths and treatment."
             action={<div className="row row-wrap justify-center"><Button variant="primary" icon={<IconPlus size={15} />} onClick={() => setShowNewItem(true)}>Add first item</Button><Button variant="subtle" icon={<IconLibrary size={15} />} onClick={() => app.setView("library")}>Browse templates</Button></div>}
           />
         ) : selectedAsset ? (

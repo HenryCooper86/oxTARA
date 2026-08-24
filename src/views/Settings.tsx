@@ -114,7 +114,7 @@ export function Settings() {
 
       <Card
         title="Keyboard shortcuts"
-        subtitle="Every binding in Tara, grouped by what it does — also reachable any time by pressing ? or from the command palette."
+        subtitle="Every binding in oxTARA, grouped by what it does — also reachable any time by pressing ? or from the command palette."
         actions={<Button variant="subtle" onClick={() => app.openOverlay("shortcuts")}>View shortcuts</Button>}
       />
 
@@ -122,7 +122,7 @@ export function Settings() {
         <div>
           <div className="eyebrow">Intelligence runtime</div>
           <h1>Model providers</h1>
-          <p>Keep Tara useful offline, or connect multiple cloud and local models with controlled fallback.</p>
+          <p>Keep oxTARA useful offline, or connect multiple cloud and local models with controlled fallback.</p>
         </div>
         <div className="settings-active-model">
           <span className={`status-dot ${selected.protocol === "offline" ? "status-dot-offline" : ""}`} />
@@ -221,7 +221,7 @@ export function Settings() {
               onChange={(event) => app.updateSettings({ temperature: Number(event.target.value) })}
             />
           </Field>
-          <Field label="System prompt" hint="Optional. Extends Tara's built-in automotive cybersecurity analyst behavior.">
+          <Field label="System prompt" hint="Optional. Extends oxTARA's built-in automotive cybersecurity analyst behavior.">
             <TextArea
               value={settings.systemPrompt}
               placeholder="Add organization-specific TARA guidance…"
@@ -245,7 +245,7 @@ export function Settings() {
       </Card>
 
       <div className="settings-savebar">
-        <div><b>Local-first configuration</b><span>Provider profiles and keys are stored in Tara's local app settings.</span></div>
+        <div><b>Local-first configuration</b><span>Provider profiles and keys are stored in oxTARA's local app settings.</span></div>
         <Button variant="primary" onClick={() => void app.saveSettingsNow()}>
           Save settings
         </Button>
@@ -395,7 +395,7 @@ function ProviderEditor({ provider, isNew, onClose, onSave }: {
           />
         </Field>
       </div>
-      <Field label="Base URL" hint="Enter the API root. Tara adds the provider-specific chat and model paths.">
+      <Field label="Base URL" hint="Enter the API root. oxTARA adds the provider-specific chat and model paths.">
         <TextInput value={draft.baseUrl} placeholder="https://api.example.com/v1" onChange={(event) => patchDraft({ baseUrl: event.target.value })} />
       </Field>
       <div className="grid-2">
@@ -406,7 +406,7 @@ function ProviderEditor({ provider, isNew, onClose, onSave }: {
           <TextInput type="number" min={1} max={999} value={draft.priority} onChange={(event) => patchDraft({ priority: Math.max(1, Number(event.target.value) || 1) })} />
         </Field>
       </div>
-      <Field label="API key" hint={keyOptional ? "Optional for this local provider. Stored only in Tara's local settings." : "Stored only in Tara's local app settings."}>
+      <Field label="API key" hint={keyOptional ? "Optional for this local provider. Stored only in oxTARA's local settings." : "Stored only in oxTARA's local app settings."}>
         <TextInput type="password" autoComplete="off" value={draft.apiKey} placeholder={keyOptional ? "Not required" : "Paste a provider API key later"} onChange={(event) => patchDraft({ apiKey: event.target.value })} />
       </Field>
       <Field label="Routing tags" hint="Tags make profiles easy to recognize; advanced tag routing can come later.">

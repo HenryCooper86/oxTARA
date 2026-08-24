@@ -44,7 +44,7 @@ export function safeLinkHref(href: string): string | undefined {
  * `safeLinkHref` guarantees the *scheme* is http/https/mailto, but not the
  * destination: this markdown comes from a model, so the host on the other end
  * is effectively attacker-chosen. Without "noopener" in the feature string the
- * opened page keeps a live `window.opener` handle on the Tara window and can
+ * opened page keeps a live `window.opener` handle on the oxTARA window and can
  * navigate it somewhere else while the engineer is looking at the new tab
  * (reverse tabnabbing) -- a workbench whose output gets OEM sign-off is exactly
  * the window you do not want silently replaced. The anchor also carries

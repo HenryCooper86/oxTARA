@@ -27,7 +27,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
 
 export const OFFLINE_PROVIDER: AiProviderConfig = {
   id: OFFLINE_PROVIDER_ID,
-  name: "Tara built-in intelligence",
+  name: "oxTARA built-in intelligence",
   protocol: "offline",
   baseUrl: "",
   apiKey: "",

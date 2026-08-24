@@ -44,7 +44,7 @@ import type {
 
 export const REPORT_TEMPLATE = {
   id: "tara-professional-assessment",
-  name: "Tara Professional Assessment",
+  name: "oxTARA Professional Assessment",
   version: "1.0.0",
 } as const;
 
@@ -151,7 +151,20 @@ export function reportFingerprint(project: Project, method: FeasibilityMethod): 
       })),
     },
     method,
-    reportTemplate: REPORT_TEMPLATE,
+    // `name` is pinned to its pre-rebrand string rather than read from
+    // REPORT_TEMPLATE. This object feeds the fingerprint, and the fingerprint is
+    // what an approved report stores as its baseline -- so letting a
+    // display-only rename through here would silently mark every
+    // already-approved report as drifted from the analysis it was approved
+    // against. `id` and `version` stay live: those are the template's actual
+    // identity, and a real template revision *should* move the fingerprint.
+    // Same hazard the `assurance` key above documents, from the other
+    // direction.
+    reportTemplate: {
+      id: REPORT_TEMPLATE.id,
+      name: "Tara Professional Assessment",
+      version: REPORT_TEMPLATE.version,
+    },
   });
 }
 

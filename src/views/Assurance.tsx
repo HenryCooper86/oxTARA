@@ -140,7 +140,7 @@ export function Assurance() {
             </div>
             <div className="assurance-standard-note">
               <IconShield size={14} />
-              <p><b>Human authority retained.</b> Tara assists with structure, consistency and traceability. Goal, claim and treatment decisions remain the responsible engineer&rsquo;s.</p>
+              <p><b>Human authority retained.</b> oxTARA assists with structure, consistency and traceability. Goal, claim and treatment decisions remain the responsible engineer&rsquo;s.</p>
             </div>
           </div>
         </aside>

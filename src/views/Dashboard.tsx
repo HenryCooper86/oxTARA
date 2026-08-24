@@ -218,7 +218,7 @@ export function Dashboard() {
           </>
         }
       >
-        <div className="modal-intro">Begin with the vehicle or system boundary. Tara will guide the analysis from assets through risk treatment.</div>
+        <div className="modal-intro">Begin with the vehicle or system boundary. oxTARA will guide the analysis from assets through risk treatment.</div>
         <Field label="Analysis name">
           <TextInput autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Central Gateway TARA" onKeyDown={(event) => event.key === "Enter" && name.trim() && create()} />
         </Field>

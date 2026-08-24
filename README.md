@@ -44,7 +44,7 @@ knowledge base — so it works fully offline too.
     Streams generated responses token-by-token.
 - **AI Evidence Ledger** — every structured generation is retained with its provider/model and
   routing path, prompt and context fingerprints, normalized output, confidence, assumptions,
-  declared evidence and verification gaps. Engineers can accept, reject or inspect a result; Tara
+  declared evidence and verification gaps. Engineers can accept, reject or inspect a result; oxTARA
   also detects when accepted content is later edited or removed. The ledger is included in the
   assessment report and can be exported independently as JSON.
 - **Professional Report Studio** — four evidence-backed editions (executive, engineering,
@@ -108,12 +108,12 @@ falls back to `localStorage`.
 
 ## Configuring model providers
 
-Open **Settings → Model providers**. Tara starts with its built-in intelligence selected, so no API
+Open **Settings → Model providers**. oxTARA starts with its built-in intelligence selected, so no API
 key is required. Add one or more named profiles and explicitly activate a ready provider.
 
 | Protocol | Example providers | Key required |
 |----------|-------------------|--------------|
-| Built-in | Tara automotive knowledge base | No |
+| Built-in | oxTARA automotive knowledge base | No |
 | Ollama native | Ollama at `http://localhost:11434` | No |
 | OpenAI-compatible | OpenAI, DeepSeek, OpenRouter, Groq, LM Studio, custom endpoints | Provider-dependent |
 | Anthropic Messages | Anthropic | Yes |
@@ -121,7 +121,7 @@ key is required. Add one or more named profiles and explicitly activate a ready 
 
 Use **Discover models** to verify connectivity and load the provider's model list without spending
 generation tokens. In **Manual selection**, only the active profile is used. In **Priority fallback**,
-Tara tries other enabled profiles by ascending priority only when the current provider fails before
+oxTARA tries other enabled profiles by ascending priority only when the current provider fails before
 any response content is emitted, preventing mixed-model output. Provider profiles and API keys are
 stored locally in the app data directory.
 

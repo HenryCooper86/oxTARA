@@ -41,7 +41,7 @@ describe("safeLinkHref", () => {
 // two independent halves of that: the feature string on the programmatic open,
 // and the `rel` on the anchor for every path that never runs the handler.
 describe("openExternalLink", () => {
-  it("passes noopener, so the opened page gets no handle on the Tara window", () => {
+  it("passes noopener, so the opened page gets no handle on the oxTARA window", () => {
     const open = vi.fn();
     // Node has no `window`; this defines one for the duration of the test. Also
     // the only way to see the third argument at all -- it leaves no trace in the
