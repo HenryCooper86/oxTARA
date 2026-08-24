@@ -1,4 +1,4 @@
-// TARA Agent — Rust backend
+// oxTARA — Rust backend
 // ISO/SAE 21434 threat analysis & risk assessment desktop app.
 // Responsibilities: project persistence (JSON in app data dir), AI provider
 // streaming (OpenAI-compatible, Anthropic, Gemini, and Ollama), settings, file export.
@@ -11,7 +11,7 @@ use std::sync::{Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter, Manager};
 use tempfile::NamedTempFile;
 
-const DEFAULT_SYSTEM_PROMPT: &str = "You are TARA Agent, an expert automotive cybersecurity analyst specialising in ISO/SAE 21434 Threat Analysis and Risk Assessment. Answer precisely, using automotive domain terminology (ECU, CAN, Ethernet, OTA, HSM, secure boot, etc.). When asked for structured data, reply with valid JSON only.";
+const DEFAULT_SYSTEM_PROMPT: &str = "You are oxTARA, an expert automotive cybersecurity analyst specialising in ISO/SAE 21434 Threat Analysis and Risk Assessment. Answer precisely, using automotive domain terminology (ECU, CAN, Ethernet, OTA, HSM, secure boot, etc.). When asked for structured data, reply with valid JSON only.";
 const STORAGE_SCHEMA_VERSION: u64 = 1;
 static STORAGE_WRITE_LOCK: Mutex<()> = Mutex::new(());
 

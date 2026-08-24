@@ -1,4 +1,4 @@
-// TARA Agent — app state store with Tauri persistence (web fallback for plain vite dev)
+// oxTARA — app state store with Tauri persistence (web fallback for plain vite dev)
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { AiSettings, FeasibilityMethod, Project, ProjectMeta } from "./types";

@@ -1,4 +1,4 @@
-// TARA Agent — AI client: streaming chat + structured generation with built-in fallback
+// oxTARA — AI client: streaming chat + structured generation with built-in fallback
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
@@ -28,7 +28,7 @@ export interface StreamResult {
 }
 
 const DEFAULT_SYSTEM_PROMPT =
-  "You are TARA Agent, an expert automotive cybersecurity analyst specialising in ISO/SAE 21434 " +
+  "You are oxTARA, an expert automotive cybersecurity analyst specialising in ISO/SAE 21434 " +
   "Threat Analysis and Risk Assessment. Answer precisely, using automotive domain terminology " +
   "(ECU, CAN, Ethernet, OTA, HSM, secure boot, etc.). When asked for structured data, reply with valid JSON only.";
 

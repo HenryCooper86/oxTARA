@@ -1,4 +1,4 @@
-// TARA Agent — domain model (ISO/SAE 21434 flavoured)
+// oxTARA — domain model (ISO/SAE 21434 flavoured)
 
 export type SecProp =
   | "confidentiality"

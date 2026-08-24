@@ -1,4 +1,4 @@
-// TARA Agent — keyboard shortcut matching: platform-aware, pure, and text-input safe.
+// oxTARA — keyboard shortcut matching: platform-aware, pure, and text-input safe.
 //
 // `matchShortcut` is the single place that turns a raw `keydown` into a
 // `ShortcutId`. It is deliberately a pure function (no DOM writes, no

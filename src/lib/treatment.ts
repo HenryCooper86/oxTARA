@@ -1,4 +1,4 @@
-// TARA Agent — ISO/SAE 21434 risk treatment decisions and residual risk
+// oxTARA — ISO/SAE 21434 risk treatment decisions and residual risk
 import { assetMaxImpact, attackFeasibility, attackPathRisk, clamp, impactValue, isRiskAcceptable, riskValue } from "./engine";
 import type { AttackPath, AttackVector, Asset, Cal, FeasibilityMethod, Project, RiskTreatmentOption, RiskValue } from "./types";
 

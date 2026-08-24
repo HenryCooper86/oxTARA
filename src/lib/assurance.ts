@@ -1,4 +1,4 @@
-// TARA Agent — ISO/SAE 21434 cybersecurity goals (clause 9.4) and claims (clause 9.5)
+// oxTARA — ISO/SAE 21434 cybersecurity goals (clause 9.4) and claims (clause 9.5)
 //
 // Distinct from mitigations: a mitigation is a control the model already has. A
 // cybersecurity goal is a required property of the item ("the gateway shall reject

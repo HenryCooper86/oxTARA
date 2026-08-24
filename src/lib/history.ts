@@ -1,4 +1,4 @@
-// TARA Agent — undo/redo history: a bounded, timestamp-coalescing stack of
+// oxTARA — undo/redo history: a bounded, timestamp-coalescing stack of
 // project snapshots. Pure and deterministic: timestamps are always passed in
 // by the caller (see `push`'s `at` parameter), never read from the clock in
 // here, so the 500ms coalescing window is exactly reproducible in tests.

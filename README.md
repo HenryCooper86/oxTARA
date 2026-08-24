@@ -1,6 +1,6 @@
-# TARA Agent
+# oxTARA
 
-**AI Cybersecurity TARA Agent** — a cross-platform desktop application for building and analysing
+**oxTARA** — an AI cybersecurity workbench: a cross-platform desktop application for building and analysing
 threats in automotive applications, following the **ISO/SAE 21434** Threat Analysis and Risk
 Assessment methodology.
 
