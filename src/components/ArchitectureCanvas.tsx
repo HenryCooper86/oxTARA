@@ -12,6 +12,14 @@ import {
   positionsFor,
 } from "../lib/canvas-geometry";
 import {
+  coverageGaps,
+  factsFor,
+  overlaySummary,
+  riskBand,
+  type OverlayMode,
+  type ThreatIndex,
+} from "../lib/canvas-overlays";
+import {
   curveMidpoint,
   curvePath,
   placeFlowLabels,
@@ -80,6 +88,10 @@ interface ArchitectureCanvasProps {
    *  diagram never mixes regions that stay put with regions that still snap
    *  back around their members. */
   onBoundaries?: (regions: TrustBoundaryRegion[]) => void;
+  /** Which TARA overlay to paint. The canvas stays ignorant of projects and
+   *  risk arithmetic: the caller builds the index, the canvas renders bands. */
+  overlay?: OverlayMode;
+  threatIndex?: ThreatIndex | null;
   /** Id of an element elsewhere in the page describing the canvas's keyboard
    *  path (Task 9 review, C2) -- wired onto the root as `aria-describedby`
    *  when given. Optional and omitted by the read-only Analyze-mode canvas
@@ -317,6 +329,8 @@ export function ArchitectureCanvas({
   onMove,
   onLayout,
   onBoundaries,
+  overlay = "none",
+  threatIndex = null,
   describedById,
 }: ArchitectureCanvasProps) {
   const [drag, setDrag] = useState<{ id: string; startX: number; startY: number; origin: CanvasPosition } | null>(null);
@@ -448,6 +462,22 @@ export function ArchitectureCanvas({
     return resolved.map((region) => (region.id === boundaryDrag.id ? { ...region, ...boundaryDraft } : region));
   }, [architecture, positions, boundaryDrag, boundaryDraft]);
   const boundaryDepth = useMemo(() => nestingDepth(boundaries), [boundaries]);
+
+  const gaps = useMemo(
+    () => (overlay === "coverage" ? coverageGaps(architecture, threatIndex) : new Set<string>()),
+    [overlay, architecture, threatIndex],
+  );
+
+  // The overlay class an object carries. Risk reuses the product's existing
+  // risk ramp -- `risk-critical` means the same red here as on a risk pill in
+  // a table -- so the diagram teaches no second colour vocabulary.
+  const overlayClass = (kind: "element" | "flow", id: string) => {
+    if (overlay === "none") return "";
+    if (overlay === "coverage") {
+      return kind === "element" && gaps.has(id) ? " overlay-gap" : " overlay-covered";
+    }
+    return ` overlay-risk overlay-${riskBand(factsFor(threatIndex, kind, id))}`;
+  };
   const threatElementIds = highlightedThreat
     ? new Set([highlightedThreat.interaction.sourceId, highlightedThreat.interaction.targetId].filter((value): value is string => Boolean(value)))
     : null;
@@ -766,7 +796,7 @@ export function ArchitectureCanvas({
           return (
             <path
               key={flow.id}
-              className={`architecture-flow-path${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}`}
+              className={`architecture-flow-path${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${overlayClass("flow", flow.id)}`}
               d={curvePath(flowCurve(source, target))}
               markerEnd="url(#tara-flow-arrow)"
             />
@@ -834,7 +864,7 @@ export function ArchitectureCanvas({
             ref={(el) => { if (orderPos >= 0) itemRefs.current[orderPos] = el; }}
             type="button"
             data-testid={`architecture-node-${element.id}`}
-            className={`architecture-node architecture-node-${element.kind}${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${element.security?.outOfScope ? " is-out-of-scope" : ""}`}
+            className={`architecture-node architecture-node-${element.kind}${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${element.security?.outOfScope ? " is-out-of-scope" : ""}${overlayClass("element", element.id)}`}
             style={{ left: position.x, top: position.y, width: NODE_WIDTH, height: NODE_HEIGHT }}
             onClick={(event) => { event.stopPropagation(); onSelect({ kind: "element", id: element.id }); }}
             onPointerDown={(event) => {
@@ -866,6 +896,28 @@ export function ArchitectureCanvas({
           <IconFlow size={26} />
           <b>Start with an automotive stencil</b>
           <span>Add ECUs, stores and external systems, then connect their data flows.</span>
+        </div>
+      ) : null}
+
+      {/* A legend, because a coloured diagram with no key is a decoration. Sits
+          outside the transformed layer with the controls, so it stays legible
+          at any zoom. */}
+      {overlay !== "none" ? (
+        <div className="architecture-overlay-legend" aria-live="polite">
+          <b>{overlay === "risk" ? "Risk" : "Coverage"}</b>
+          <span className="architecture-legend-keys">
+            {overlay === "risk"
+              ? (["unassessed", "none", "low", "medium", "high", "critical"] as const).map((band) => (
+                <span key={band} className={`architecture-legend-key overlay-${band}`}>{band === "unassessed" ? "not analysed" : band}</span>
+              ))
+              : (
+                <>
+                  <span className="architecture-legend-key overlay-gap">no threats</span>
+                  <span className="architecture-legend-key overlay-covered">analysed</span>
+                </>
+              )}
+          </span>
+          <small>{overlaySummary(overlay, threatIndex, gaps.size)}</small>
         </div>
       ) : null}
 

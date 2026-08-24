@@ -898,3 +898,42 @@
 /* ---------- Claims tab: acceptance guard ---------- */
 .claim-hint-danger { display: block; margin-top: 6px; color: var(--status-danger-fg); font-size: var(--text-2xs-size); }
 
+
+/* ---------- TARA overlays ----------
+   Risk reuses the product's own risk ramp tokens, so `overlay-critical` is the
+   same red as a critical risk pill in a table. The diagram teaches no second
+   colour vocabulary. */
+.architecture-node.overlay-risk { transition: border-color var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard); }
+.architecture-node.overlay-none { border-color: var(--risk-none-border); background: var(--risk-none-bg); }
+.architecture-node.overlay-low { border-color: var(--risk-low-border); background: var(--risk-low-bg); }
+.architecture-node.overlay-medium { border-color: var(--risk-medium-border); background: var(--risk-medium-bg); }
+.architecture-node.overlay-high { border-color: var(--risk-high-border); background: var(--risk-high-bg); }
+.architecture-node.overlay-critical { border-color: var(--risk-critical-border); background: var(--risk-critical-bg); }
+/* "Never analysed" is drawn as absence -- faded and dashed -- rather than as
+   another colour on the ramp, because it is not a risk level. */
+.architecture-node.overlay-unassessed { border-style: dashed; opacity: .62; }
+.architecture-node.overlay-gap { border-color: var(--status-warning-border); background: var(--status-warning-bg); border-style: dashed; }
+.architecture-node.overlay-covered { opacity: .72; }
+
+.architecture-flow-path.overlay-none { color: var(--risk-none-fg); }
+.architecture-flow-path.overlay-low { color: var(--risk-low-fg); }
+.architecture-flow-path.overlay-medium { color: var(--risk-medium-fg); stroke-width: 2.8; }
+.architecture-flow-path.overlay-high { color: var(--risk-high-fg); stroke-width: 3.2; }
+.architecture-flow-path.overlay-critical { color: var(--risk-critical-fg); stroke-width: 3.6; }
+.architecture-flow-path.overlay-unassessed { stroke-dasharray: 6 5; opacity: .5; }
+
+.architecture-overlay-legend { position: absolute; left: 10px; bottom: 10px; z-index: 6; display: flex; align-items: center; gap: var(--space-2); padding: 5px 9px; background: var(--surface-chrome); border: 1px solid var(--border-default); border-radius: var(--radius-md); box-shadow: var(--elev-1); font-size: var(--text-2xs-size); }
+.architecture-overlay-legend > b { color: var(--text-secondary); text-transform: uppercase; letter-spacing: .5px; }
+.architecture-overlay-legend small { color: var(--text-tertiary); }
+.architecture-legend-keys { display: flex; align-items: center; gap: 4px; }
+.architecture-legend-key { padding: 1px 6px; border: 1px solid var(--border-default); border-radius: var(--radius-full); color: var(--text-tertiary); }
+.architecture-legend-key.overlay-none { color: var(--risk-none-fg); border-color: var(--risk-none-border); background: var(--risk-none-bg); }
+.architecture-legend-key.overlay-low { color: var(--risk-low-fg); border-color: var(--risk-low-border); background: var(--risk-low-bg); }
+.architecture-legend-key.overlay-medium { color: var(--risk-medium-fg); border-color: var(--risk-medium-border); background: var(--risk-medium-bg); }
+.architecture-legend-key.overlay-high { color: var(--risk-high-fg); border-color: var(--risk-high-border); background: var(--risk-high-bg); }
+.architecture-legend-key.overlay-critical { color: var(--risk-critical-fg); border-color: var(--risk-critical-border); background: var(--risk-critical-bg); }
+.architecture-legend-key.overlay-unassessed { border-style: dashed; opacity: .7; }
+.architecture-legend-key.overlay-gap { color: var(--status-warning-fg); border-color: var(--status-warning-border); background: var(--status-warning-bg); border-style: dashed; }
+.architecture-legend-key.overlay-covered { opacity: .72; }
+.architecture-overlay-controls { display: flex; align-items: center; gap: var(--space-2); }
+.architecture-overlay-controls .input { height: var(--control-sm); padding: 0 var(--space-2); font-size: var(--text-2xs-size); }

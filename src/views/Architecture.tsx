@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ArchitectureCanvas, type ArchitectureSelection } from "../components/ArchitectureCanvas";
 import { NODE_HEIGHT, NODE_WIDTH } from "../lib/canvas-geometry";
+import { buildThreatIndex, DEFAULT_LENS, type OverlayLens, type OverlayMode } from "../lib/canvas-overlays";
 import { materializeRegions, membershipFor, resolveRegions } from "../lib/canvas-boundaries";
 import { useApp } from "../lib/store";
 import { getArchitecture, newAttackPath, newThreat, uid } from "../lib/engine";
@@ -162,6 +163,55 @@ function StencilPalette({ architecture, onAdd }: {
   );
 }
 
+// Overlay picker plus the two lens dimensions. The lens selects appear only
+// for the risk overlay: they narrow which threats count toward a colour, and
+// coverage counts elements rather than threats, so they would silently do
+// nothing there.
+function OverlayControls({ overlay, lens, onOverlay, onLens }: {
+  overlay: OverlayMode;
+  lens: OverlayLens;
+  onOverlay: (mode: OverlayMode) => void;
+  onLens: (lens: OverlayLens) => void;
+}) {
+  return (
+    <div className="architecture-overlay-controls">
+      <div className="seg" role="group" aria-label="Diagram overlay">
+        {(["none", "risk", "coverage"] as const).map((mode) => (
+          <button
+            key={mode}
+            type="button"
+            className={overlay === mode ? "active" : ""}
+            aria-pressed={overlay === mode}
+            onClick={() => onOverlay(mode)}
+          >
+            {mode === "none" ? "Plain" : mode === "risk" ? "Risk" : "Coverage"}
+          </button>
+        ))}
+      </div>
+      {overlay === "risk" ? (
+        <>
+          <Select
+            aria-label="Filter the overlay by STRIDE category"
+            value={lens.stride}
+            onChange={(event) => onLens({ ...lens, stride: event.target.value as OverlayLens["stride"] })}
+            options={STRIDE_OPTIONS}
+          />
+          <Select
+            aria-label="Filter the overlay by threat state"
+            value={lens.focus}
+            onChange={(event) => onLens({ ...lens, focus: event.target.value as OverlayLens["focus"] })}
+            options={[
+              { value: "all", label: "All threats" },
+              { value: "unacceptable", label: "Unacceptable risk" },
+              { value: "unmitigated", label: "Still open" },
+            ]}
+          />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function SecurityFact({ label, checked }: { label: string; checked: boolean }) {
   return <span className={checked ? "security-fact is-covered" : "security-fact"}>{checked ? <IconCheck size={12} /> : <IconWarning size={12} />}{label}</span>;
 }
@@ -315,6 +365,8 @@ export function Architecture() {
   const app = useApp();
   const project = app.current;
   const [mode, setMode] = useState<ArchitectureMode>("design");
+  const [overlay, setOverlay] = useState<OverlayMode>("none");
+  const [lens, setLens] = useState<OverlayLens>(DEFAULT_LENS);
   const [editing, setEditing] = useState<{ mode: "element" | "flow"; initial?: ArchElement | DataFlow } | null>(null);
   const [selection, setSelection] = useState<ArchitectureSelection>(null);
   const [selectedThreatId, setSelectedThreatId] = useState<string | null>(null);
@@ -436,6 +488,14 @@ export function Architecture() {
     syncMembership(current);
   }, "Move architecture element");
 
+  // Built here rather than in the canvas: the canvas takes an architecture and
+  // knows nothing about projects, assets or risk arithmetic, and giving it a
+  // whole Project just to colour boxes would undo that.
+  const threatIndex = useMemo(
+    () => (project && overlay !== "none" ? buildThreatIndex(project, app.feasibilityMethod, lens) : null),
+    [project, overlay, lens, app.feasibilityMethod],
+  );
+
   const positionsOf = (current: ArchitectureModel) => {
     const map = new Map<string, CanvasPosition>();
     current.elements.forEach((element, index) => map.set(element.id, element.position ?? initialPosition(index)));
@@ -554,7 +614,7 @@ export function Architecture() {
         </div>
         <div className="architecture-toolbar-spacer" />
         {mode === "design" ? (
-          <><Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => setEditing({ mode: "flow" })}>Add flow</Button><Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => setEditing({ mode: "element" })}>Custom element</Button><Button variant="subtle" size="sm" icon={<IconShield size={14} />} onClick={addBoundary}>Trust zone</Button><Button variant="accent" size="sm" icon={<IconSearch size={14} />} onClick={() => setMode("analyze")}>Analyze architecture</Button></>
+          <><Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => setEditing({ mode: "flow" })}>Add flow</Button><Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => setEditing({ mode: "element" })}>Custom element</Button><Button variant="subtle" size="sm" icon={<IconShield size={14} />} onClick={addBoundary}>Trust zone</Button><OverlayControls overlay={overlay} lens={lens} onOverlay={setOverlay} onLens={setLens} /><Button variant="accent" size="sm" icon={<IconSearch size={14} />} onClick={() => setMode("analyze")}>Analyze architecture</Button></>
         ) : (
           <><Pill tone={messages.some((message) => message.severity === "error") ? "danger" : messages.length ? "warn" : "success"}>{messages.length ? `${messages.length} model message${messages.length === 1 ? "" : "s"}` : "Model valid"}</Pill><Button variant="subtle" size="sm" icon={<IconRefresh size={14} />} onClick={() => setSelectedThreatId(null)}>Reset focus</Button></>
         )}
@@ -592,7 +652,7 @@ export function Architecture() {
             <div className="architecture-panel-head architecture-canvas-panel-head">
               <div><b>Data-flow diagram</b><span id="architecture-canvas-hint">Tab in, then Arrow keys move between elements and flows, Enter selects, and Alt+Arrow repositions the focused element (hold Shift for a larger step).</span></div>
             </div>
-            <ArchitectureCanvas architecture={architecture} selected={selection} interactive onSelect={setSelection} onMove={moveElement} onLayout={applyLayout} onBoundaries={applyBoundaries} describedById="architecture-canvas-hint" />
+            <ArchitectureCanvas architecture={architecture} selected={selection} interactive onSelect={setSelection} onMove={moveElement} onLayout={applyLayout} onBoundaries={applyBoundaries} overlay={overlay} threatIndex={threatIndex} describedById="architecture-canvas-hint" />
             <ModelMessages messages={messages} onSelect={setSelection} />
           </section>
           <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} onRenameBoundary={renameBoundary} onDeleteBoundary={removeBoundary} />
@@ -601,7 +661,7 @@ export function Architecture() {
         <div className="architecture-analysis-workbench">
           <section className="architecture-analysis-canvas">
             <div className="architecture-analysis-canvas-head"><div><b>Interaction focus</b><span>{selectedThreat?.interaction.label ?? "Select a threat below"}</span></div><div className="architecture-legend"><span><i className="legend-source" /> Involved</span><span><i className="legend-flow" /> Threatened flow</span></div></div>
-            <ArchitectureCanvas architecture={architecture} selected={selection} highlightedThreat={selectedThreat} compact onSelect={setSelection} />
+            <ArchitectureCanvas architecture={architecture} selected={selection} highlightedThreat={selectedThreat} compact onSelect={setSelection} overlay={overlay} threatIndex={threatIndex} />
           </section>
 
           <div className="architecture-analysis-grid">
