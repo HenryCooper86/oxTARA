@@ -705,6 +705,34 @@ export function assuranceTabForPendingSelection(hit: SearchHit | null): "goals" 
   return null;
 }
 
+/**
+ * Project-list metadata derived from stored project data, newest first.
+ *
+ * Extracted from `refreshProjects` so it is reachable without a DOM: it carries the
+ * failure-isolation decision below, which is the whole reason the desktop path stopped
+ * trusting a stored blob.
+ *
+ * Per project, not one `map`: `projectMeta` runs the entire risk engine
+ * (`summarizeProject` + `projectReadiness`). Inlined in `refreshProjects` this sat inside
+ * the same `try` as the IPC call, so ONE unreadable blob -- a hand-copied file, a schema
+ * from another build -- threw past it into the web fallback, which under Tauri is always
+ * empty (`persistProject` returns early and never writes localStorage). The dashboard
+ * then showed zero projects, with no toast and no error, while every file on disk was
+ * intact. The Rust command this replaced degraded one row at a time; so does this.
+ */
+export function deriveProjectMetas(all: Project[], method: FeasibilityMethod): ProjectMeta[] {
+  return all
+    .flatMap((p) => {
+      try {
+        return [projectMeta(p, method)];
+      } catch (e) {
+        console.error("skipping a project whose meta could not be derived", e);
+        return [];
+      }
+    })
+    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+}
+
 // ---- web fallback (plain browser dev): store projects in localStorage ----
 function webStore() {
   return {
@@ -918,7 +946,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const method = feasibilityMethodRef.current;
     if (isTauri()) {
       try {
-        // Derive meta here rather than trusting `list_projects`'s stored blob.
+        // Derive meta here rather than trusting a stored blob (the `list_projects`
+        // command that returned one has been removed).
         // highRiskCount, criticalRiskCount, openTreatmentCount, readinessScore and
         // nextAction are all functions of the feasibility method, which the user can
         // change at any time -- so a meta written under one method and read under
@@ -926,8 +955,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // (recomputing only the open one, which Dashboard.tsx does, hides it for
         // exactly one row). Recomputing in Rust would mean a second implementation of
         // the risk math; this keeps one, and matches the browser fallback below.
-        const all = await invoke<Project[]>("list_project_data");
-        setProjects(all.map((p) => projectMeta(p, method)).sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)));
+        setProjects(deriveProjectMetas(await invoke<Project[]>("list_project_data"), method));
         return;
       } catch { /* fall through to web */ }
     }
@@ -950,6 +978,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     void refreshProjects();
   }, [refreshProjects]);
+
+  // Re-derive the project list whenever the aggregation method changes.
+  //
+  // `app.projects` holds meta computed under whatever method was current when the list
+  // was last built, and nothing else rebuilds it -- refreshProjects runs on mount,
+  // create, delete, close and explicit save. Without this, toggling the method in
+  // Settings left every row stale while Dashboard's memo (which does depend on the
+  // method) recomputed the OPEN project fresh and merged it in, so the portfolio strip
+  // totalled one new-method row against N old-method ones. That is the same
+  // mixed-method sum the persisted-meta fix removed, re-entered through the toggle
+  // instead of through an upgrade.
+  //
+  // refreshProjects is useCallback(_, []), so this dependency cannot change its identity
+  // and cannot ripple into scheduleSave -- the autosave path that has already cost this
+  // file a Critical.
+  useEffect(() => {
+    void refreshProjects();
+  }, [feasibilityMethod, refreshProjects]);
 
   const persistSettings = useCallback(async (next: AiSettings) => {
     persistedRef.current = next;

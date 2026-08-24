@@ -800,8 +800,8 @@ describe("pre-phase-3 project fixture — migration safety", () => {
  * rather than discover from a signed report.
  */
 describe("goal-coverage responds to the feasibility method", () => {
-  // Lopsided: max = 5, mean = 9/5 = 1.8 -> 2. Against impact 5 that is risk 5 vs risk 2,
-  // straddling the >= 4 priority threshold.
+  // Lopsided: max = 5, mean = 9/5 = 1.8 -> 2. Against impact 5 that is risk 5 vs risk 3
+  // (RISK_MATRIX[1][4]), straddling the >= 4 priority threshold.
   const LOPSIDED = { elapsedTime: 5, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1 };
 
   function uncoveredHighRiskProject(): Project {

@@ -803,3 +803,75 @@ describe("reportFingerprint separates the feasibility methods", () => {
     expect(reportFingerprint(project, "average")).toBe(reportFingerprint(project, "average"));
   });
 });
+
+/**
+ * The reporting layer under `average` — the layer OEM cybersecurity teams sign.
+ *
+ * Before this block, the string "average" appeared in this file only in the fingerprint
+ * tests above: `priorityRisks`, `reportClaims`, `reportReadiness`, `treatmentDecisionRows`
+ * and `reportExport` were exercised solely under `max`, which is no longer the default. A
+ * review proved the gap was live by reverting `priorityRisks` to a hardcoded "max" — all
+ * 968 tests stayed green. A dead method parameter here would be invisible until a report
+ * shipped.
+ *
+ * `reportExport` is the entry point chosen deliberately: it fans out to `reportReadiness`,
+ * `reportClaims`, `priorityRisks` and `reportFingerprint` in one call, so pinning it
+ * covers the fan-out rather than each leaf separately.
+ */
+describe("the reporting layer respects the feasibility method", () => {
+  // The shared completeProject() fixture uses FEAS(5) — uniform metrics, so max and
+  // average agree on it and it cannot tell the two apart. This grid is lopsided:
+  // max = 5, mean = 9/5 = 1.8 -> 2.
+  const LOPSIDED = { elapsedTime: 5, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1 };
+
+  function lopsidedProject(): Project {
+    return makeProject({
+      items: [makeItem({
+        assets: [makeAsset({
+          name: "Central Gateway",
+          // impactValue 3, deliberately: against feasibility 5 that is risk 3 (blocking,
+          // since isRiskAcceptable is <= 2) and against feasibility 2 it is risk 2
+          // (acceptable). The pair straddles the treatment gate's threshold, which is
+          // what makes the gate assertion below meaningful rather than incidental.
+          damageScenarios: [makeDamage({ impact: IMPACT(2) })],
+          threatScenarios: [makeThreat({
+            title: "Firmware tampering",
+            attackPaths: [makeAttackPath({ feasibility: LOPSIDED })],
+          })],
+        })],
+      })],
+    });
+  }
+
+  it("stamps the method it was given into the export meta", () => {
+    const project = lopsidedProject();
+    expect(reportExport(project, "max").meta.feasibilityMethod).toBe("max");
+    expect(reportExport(project, "average").meta.feasibilityMethod).toBe("average");
+  });
+
+  it("carries the method into the priority-risk values, not just the label", () => {
+    // The label and the numbers coming apart is the specific failure this guards: a
+    // report stating "average of the five recorded metrics" over max-computed tables.
+    const project = lopsidedProject();
+    const underMax = reportExport(project, "max").priorityRisks;
+    const underAvg = reportExport(project, "average").priorityRisks;
+    expect(underMax).toHaveLength(1);
+    expect(underAvg).toHaveLength(1);
+    expect(underMax[0].risk).toBeGreaterThan(underAvg[0].risk);
+  });
+
+  it("carries the method into readiness, which gates publication", () => {
+    const project = lopsidedProject();
+    const gate = (method: "max" | "average") => {
+      const check = reportExport(project, method).readiness.checks.find((c) => c.id === "treatment");
+      if (!check) throw new Error("treatment check missing");
+      return check;
+    };
+    // An untreated path that is high-risk under max but acceptable under average must
+    // stop counting against the treatment gate — otherwise the gate and the risk table
+    // in the same document disagree.
+    expect(gate("max").state).toBe("blocking");
+    expect(gate("average").state).toBe("passed");
+    expect(gate("max").sourceRefs.length).toBeGreaterThan(gate("average").sourceRefs.length);
+  });
+});

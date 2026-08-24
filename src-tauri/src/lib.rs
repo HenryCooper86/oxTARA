@@ -58,25 +58,6 @@ struct StatusEvent {
     message: Option<String>,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectMeta {
-    pub id: String,
-    pub name: String,
-    pub updated_at: String,
-    pub item_count: u64,
-    pub description: String,
-    pub vehicle_type: String,
-    pub asset_count: u64,
-    pub threat_count: u64,
-    pub attack_path_count: u64,
-    pub mitigation_count: u64,
-    pub high_risk_count: u64,
-    pub critical_risk_count: u64,
-    pub open_treatment_count: u64,
-    pub readiness_score: u64,
-    pub next_action: String,
-}
 
 // ---------------- helpers ----------------
 
@@ -151,109 +132,16 @@ fn save_settings(app: AppHandle, settings: serde_json::Value) -> Result<(), Stri
 // ---------------- Commands: projects ----------------
 
 #[tauri::command]
-fn list_projects(app: AppHandle) -> Result<Vec<ProjectMeta>, String> {
-    let dir = projects_dir(&app)?;
-    let mut out = Vec::new();
-    let entries = std::fs::read_dir(&dir).map_err(|e| e.to_string())?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("json") {
-            continue;
-        }
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-                let meta = v.get("meta").cloned().unwrap_or_default();
-                let data = v.get("data").cloned().unwrap_or_default();
-                let id = meta
-                    .get("id")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or("unknown")
-                    .to_string();
-                let name = meta
-                    .get("name")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or("Untitled project")
-                    .to_string();
-                let updated_at = meta
-                    .get("updatedAt")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                let description = meta
-                    .get("description")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                let vehicle_type = meta
-                    .get("vehicleType")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                let item_count = data
-                    .get("items")
-                    .and_then(|x| x.as_array())
-                    .map(|a| a.len() as u64)
-                    .unwrap_or(0);
-                out.push(ProjectMeta {
-                    id,
-                    name,
-                    updated_at,
-                    item_count,
-                    description,
-                    vehicle_type,
-                    asset_count: meta.get("assetCount").and_then(|x| x.as_u64()).unwrap_or(0),
-                    threat_count: meta
-                        .get("threatCount")
-                        .and_then(|x| x.as_u64())
-                        .unwrap_or(0),
-                    attack_path_count: meta
-                        .get("attackPathCount")
-                        .and_then(|x| x.as_u64())
-                        .unwrap_or(0),
-                    mitigation_count: meta
-                        .get("mitigationCount")
-                        .and_then(|x| x.as_u64())
-                        .unwrap_or(0),
-                    high_risk_count: meta
-                        .get("highRiskCount")
-                        .and_then(|x| x.as_u64())
-                        .unwrap_or(0),
-                    critical_risk_count: meta
-                        .get("criticalRiskCount")
-                        .and_then(|x| x.as_u64())
-                        .unwrap_or(0),
-                    open_treatment_count: meta
-                        .get("openTreatmentCount")
-                        .and_then(|x| x.as_u64())
-                        .unwrap_or(0),
-                    readiness_score: meta
-                        .get("readinessScore")
-                        .and_then(|x| x.as_u64())
-                        .unwrap_or(0),
-                    next_action: meta
-                        .get("nextAction")
-                        .and_then(|x| x.as_str())
-                        .unwrap_or("")
-                        .to_string(),
-                });
-            }
-        }
-    }
-    out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-    Ok(out)
-}
-
-#[tauri::command]
 fn list_project_data(app: AppHandle) -> Result<Vec<serde_json::Value>, String> {
     // Returns the stored `data` blob for every project, so the frontend can derive
-    // ProjectMeta itself.
+    // the project metadata itself.
     //
-    // `list_projects` above returns the `meta` blob that was written at save time, and
-    // several of its fields -- highRiskCount, criticalRiskCount, openTreatmentCount,
-    // readinessScore, nextAction -- are now a function of the user's attack-feasibility
-    // aggregation method, which they can change at any time. A meta written under one
-    // method and read under another is simply wrong, and the dashboard would total a
-    // mixture of both across projects.
+    // This replaced a `list_projects` command that returned the `meta` blob written at
+    // save time. Several of that blob's fields -- highRiskCount, criticalRiskCount,
+    // openTreatmentCount, readinessScore, nextAction -- are a function of the user's
+    // attack-feasibility aggregation method, which they can change at any time. A meta
+    // written under one method and read under another is simply wrong, and the dashboard
+    // would total a mixture of both across projects.
     //
     // Recomputing here would mean a second implementation of the ISO/SAE 21434 risk
     // math in Rust, which would drift from engine.ts. Handing back the data instead
@@ -286,6 +174,14 @@ fn load_project(app: AppHandle, id: String) -> Result<serde_json::Value, String>
     Ok(v.get("data").cloned().unwrap_or(v))
 }
 
+/// `meta` is stored but never read back. It used to be returned by a `list_projects`
+/// command, which was removed: several of its fields (highRiskCount, criticalRiskCount,
+/// openTreatmentCount, readinessScore, nextAction) are functions of the user's
+/// attack-feasibility aggregation method, so a blob written under one method and read
+/// under another is wrong by construction. The frontend now derives all of it from
+/// `data` via `list_project_data`, which keeps one implementation of the ISO/SAE 21434
+/// risk math instead of a second one here that would drift. The envelope key is kept so
+/// the on-disk format is unchanged; do not reintroduce a reader for it.
 #[tauri::command]
 fn save_project(
     app: AppHandle,
@@ -874,7 +770,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             load_settings,
             save_settings,
-            list_projects,
             list_project_data,
             load_project,
             save_project,
