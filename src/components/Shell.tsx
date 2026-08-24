@@ -275,8 +275,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }, [app.view]);
 
   const hasProject = !!app.current;
-  const readiness = app.current ? projectReadiness(app.current) : null;
-  const summary = app.current ? summarizeProject(app.current) : null;
+  const readiness = app.current ? projectReadiness(app.current, app.feasibilityMethod) : null;
+  const summary = app.current ? summarizeProject(app.current, app.feasibilityMethod) : null;
   const priorityRisks = (summary?.riskCounts[5] ?? 0) + (summary?.riskCounts[4] ?? 0);
   const pendingEvidence = app.current?.aiEvidence?.filter((record) => record.decision.status === "pending").length ?? 0;
   const pendingSafety = app.current ? safetySummary(app.current).pendingCount : 0;

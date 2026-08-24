@@ -603,7 +603,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
         <Card><div className="muted small">No threat scenarios yet. Add one manually, or use the AI assistant to draft them.</div></Card>
       )}
       {asset.threatScenarios.map((t) => {
-        const risk = threatRisk(asset, t);
+        const risk = threatRisk(asset, t, app.feasibilityMethod);
         const tAsil = threatAsil(asset, t);
         const expanded = expandedThreats.has(t.id);
         return (
@@ -660,7 +660,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
 
                 {t.attackPaths.map((ap) => {
                   const af = attackFeasibility(ap.feasibility, app.feasibilityMethod);
-                  const rv = attackPathRisk(asset, ap);
+                  const rv = attackPathRisk(asset, ap, app.feasibilityMethod);
                   return (
                     <div key={ap.id} id={recordDomId("attackPath", ap.id)} className={recordRowClass("path-row", isRecordSelected(assetRecordSelection, "attackPath", ap.id))}>
                       <div className="col flex-1 gap-4">

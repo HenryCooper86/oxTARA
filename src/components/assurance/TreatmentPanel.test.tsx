@@ -122,15 +122,26 @@ describe("treatmentDraftDiffers", () => {
 // its specific reversion is made — verified by hand, not just asserted here.
 
 describe("treatmentAttackFeasibility", () => {
-  it("always uses the max method, regardless of any average-vs-max setting", () => {
-    // Metrics deliberately non-uniform (FEAS(n) makes max and average agree, so it can't
-    // tell the two methods apart) — max is 5, average rounds to 2.
+  // This replaces a test that asserted the opposite -- "always uses the max method,
+  // regardless of any average-vs-max setting" -- which pinned a deliberate hardcode from
+  // when `attackPathRisk` hardcoded "max" too. The setting now drives risk, so that
+  // premise is gone and pinning it would freeze the bug this change removes.
+  //
+  // The replacement is strictly stronger. The old test could be satisfied by hardcoding
+  // "max"; this one fails on a hardcode of EITHER literal, because it asserts the real
+  // property: the number the panel prints is computed the same way as the risk printed
+  // beside it. That agreement is the reason this function exists.
+  it("uses whichever method it is given, so it cannot contradict the risk beside it", () => {
+    // Deliberately non-uniform: FEAS(n) makes max and average agree, so a uniform grid
+    // cannot tell the two methods apart. Here max is 5 and average rounds to 2.
     const path = makeAttackPath({
       feasibility: { elapsedTime: 5, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1 },
     });
-    expect(treatmentAttackFeasibility(path)).toBe(5);
-    expect(treatmentAttackFeasibility(path)).toBe(attackFeasibility(path.feasibility, "max"));
-    expect(treatmentAttackFeasibility(path)).not.toBe(attackFeasibility(path.feasibility, "average"));
+    expect(treatmentAttackFeasibility(path, "max")).toBe(5);
+    expect(treatmentAttackFeasibility(path, "average")).toBe(2);
+    for (const method of ["max", "average"] as const) {
+      expect(treatmentAttackFeasibility(path, method)).toBe(attackFeasibility(path.feasibility, method));
+    }
   });
 });
 

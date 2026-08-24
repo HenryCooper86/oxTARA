@@ -171,10 +171,10 @@ function assetRefs(project: Project): ReportSourceRef[] {
   })));
 }
 
-export function priorityRisks(project: Project): PriorityRiskRow[] {
+export function priorityRisks(project: Project, method: FeasibilityMethod): PriorityRiskRow[] {
   const rows: PriorityRiskRow[] = [];
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
-    const risk = threatRisk(asset, threat);
+    const risk = threatRisk(asset, threat, method);
     rows.push({
       itemId: item.id,
       itemName: item.name,
@@ -222,13 +222,13 @@ export interface TreatmentDecisionRow {
  * risk (`attackPathRisk` / `residualRisk`, both asset-first). Reused by `reportClaims`,
  * `ReportDocument` and `reportExport` so the same population is never assembled twice.
  */
-export function treatmentDecisionRows(project: Project): TreatmentDecisionRow[] {
+export function treatmentDecisionRows(project: Project, method: FeasibilityMethod): TreatmentDecisionRow[] {
   const rows: TreatmentDecisionRow[] = [];
   for (const item of project.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
         for (const path of threat.attackPaths) {
-          const initialRisk = attackPathRisk(asset, path);
+          const initialRisk = attackPathRisk(asset, path, method);
           if (isRiskAcceptable(initialRisk)) continue;
           rows.push({
             itemId: item.id,
@@ -244,7 +244,7 @@ export function treatmentDecisionRows(project: Project): TreatmentDecisionRow[] 
             decisionComplete: treatmentComplete(path),
             option: path.treatment?.option,
             rationale: path.treatment?.rationale,
-            residualRisk: residualRisk(asset, path),
+            residualRisk: residualRisk(asset, path, method),
           });
         }
       }
@@ -308,10 +308,10 @@ function assuranceCheckRefs(project: Project, check: AssuranceReadinessCheck): R
   }));
 }
 
-export function reportReadiness(project: Project): ReportReadiness {
+export function reportReadiness(project: Project, method: FeasibilityMethod): ReportReadiness {
   const assets = project.items.flatMap((item) => item.assets);
   const threats = assets.flatMap((asset) => asset.threatScenarios.map((threat) => ({ asset, threat })));
-  const highWithoutTreatment = threats.filter(({ asset, threat }) => !isRiskAcceptable(threatRisk(asset, threat)) && threat.mitigations.length === 0);
+  const highWithoutTreatment = threats.filter(({ asset, threat }) => !isRiskAcceptable(threatRisk(asset, threat, method)) && threat.mitigations.length === 0);
   const withoutPaths = threats.filter(({ threat }) => threat.attackPaths.length === 0);
   const evidence = evidenceCounts(project);
   const architecture = project.architecture;
@@ -326,12 +326,12 @@ export function reportReadiness(project: Project): ReportReadiness {
   // publishable — before this, section 06 could report every gate passed while section 07
   // printed "Undecided" rows directly below it, and a report could be approved with zero
   // treatment decisions recorded and blocking assurance failures open.
-  const treatmentDecisions = treatmentSummary(project);
-  const treatmentRows = treatmentDecisionRows(project);
+  const treatmentDecisions = treatmentSummary(project, method);
+  const treatmentRows = treatmentDecisionRows(project, method);
   const undecidedRows = treatmentRows.filter((row) => !row.decisionComplete);
   const undecidedCount = treatmentDecisions.required - treatmentDecisions.decided;
   const assurance = assuranceState(project);
-  const assuranceGate = assuranceReadiness(project);
+  const assuranceGate = assuranceReadiness(project, method);
   const assuranceStarted = assurance.goals.length > 0 || assurance.claims.length > 0;
   const assuranceFailing = assuranceGate.checks.filter((check) => check.state !== "passed");
 
@@ -476,21 +476,21 @@ export function reportReadiness(project: Project): ReportReadiness {
   return { score, passed, warnings, blockers, checks };
 }
 
-export function reportClaims(project: Project): ReportClaim[] {
-  const summary = summarizeProject(project);
-  const readiness = projectReadiness(project);
-  const risks = priorityRisks(project);
+export function reportClaims(project: Project, method: FeasibilityMethod): ReportClaim[] {
+  const summary = summarizeProject(project, method);
+  const readiness = projectReadiness(project, method);
+  const risks = priorityRisks(project, method);
   const priority = risks.filter((risk) => risk.risk >= 4);
   const functionalSafety = safetySummary(project);
   const safetyEvents = functionalSafetyState(project).hazardousEvents;
   const safetyRefs: ReportSourceRef[] = safetyEvents.map((event) => ({ kind: "hazardousEvent", id: event.id, label: `${event.title} (${effectiveAsil(event)})` }));
   const architecture = project.architecture;
   const evidence = evidenceCounts(project);
-  const treatmentRows = treatmentDecisionRows(project);
+  const treatmentRows = treatmentDecisionRows(project, method);
   const decidedCount = treatmentRows.filter((row) => row.decisionComplete).length;
   const undecidedCount = treatmentRows.length - decidedCount;
   const assurance = assuranceState(project);
-  const assuranceGate = assuranceReadiness(project);
+  const assuranceGate = assuranceReadiness(project, method);
   const assuranceCounts = assuranceSummary(project);
   const uncoveredThreatCount = assuranceGate.checks.find((check) => check.id === "goal-coverage")?.refIds.length ?? 0;
   return [
@@ -582,9 +582,9 @@ export function reportClaims(project: Project): ReportClaim[] {
   ];
 }
 
-export function deterministicNarrative(project: Project, audience: ReportAudience): string {
-  const summary = summarizeProject(project);
-  const risks = priorityRisks(project);
+export function deterministicNarrative(project: Project, audience: ReportAudience, method: FeasibilityMethod): string {
+  const summary = summarizeProject(project, method);
+  const risks = priorityRisks(project, method);
   const priority = risks.filter((risk) => risk.risk >= 4);
   const gaps = priority.filter((risk) => risk.treatmentState === "gap");
   const assetLabel = `${summary.assetCount} asset${summary.assetCount === 1 ? "" : "s"}`;
@@ -602,7 +602,7 @@ export function deterministicNarrative(project: Project, audience: ReportAudienc
       ? " Proposed mitigations exist for every high and critical scenario; effectiveness evidence and residual-risk decisions still require engineering review."
       : " Continue validating assumptions and monitoring architecture changes before release.";
   if (audience === "audit") {
-    const readiness = reportReadiness(project);
+    const readiness = reportReadiness(project, method);
     return `The assessment contains ${assetLabel}, ${threatLabel} and ${pathLabel}. Report readiness is ${readiness.score}%, with ${readiness.blockers} blocking and ${readiness.warnings} advisory check${readiness.warnings === 1 ? "" : "s"}.${safetyContext}${focus}${action}`;
   }
   if (audience === "supplier") {
@@ -614,8 +614,8 @@ export function deterministicNarrative(project: Project, audience: ReportAudienc
   return `The engineering assessment for ${project.name} contains ${assetLabel}, ${threatLabel} and ${pathLabel}.${safetyContext}${focus}${action} Risk values are derived from the recorded impact and attack-feasibility inputs; unresolved assumptions and evidence gaps remain subject to engineer review.`;
 }
 
-function narrativeRefs(project: Project): ReportSourceRef[] {
-  const claims = reportClaims(project);
+function narrativeRefs(project: Project, method: FeasibilityMethod): ReportSourceRef[] {
+  const claims = reportClaims(project, method);
   const refs = claims.flatMap((claim) => claim.sourceRefs);
   const unique = new Map(refs.map((ref) => [`${ref.kind}:${ref.id}`, ref]));
   return [...unique.values()].slice(0, 24);
@@ -646,7 +646,7 @@ function modelTrace(settings: AiSettings, providerId: string | undefined, provid
   };
 }
 
-function narrativeAssurance(project: Project, source: "model" | "built-in"): AiEvidenceAssurance {
+function narrativeAssurance(project: Project, source: "model" | "built-in", method: FeasibilityMethod): AiEvidenceAssurance {
   return {
     confidence: source === "model" ? "medium" : "high",
     assumptions: ["The saved TARA model is the authoritative scope for this report draft."],
@@ -655,7 +655,7 @@ function narrativeAssurance(project: Project, source: "model" | "built-in"): AiE
       "Legal or certification interpretation of the report",
       "Risk changes after the current project revision",
     ],
-    evidence: reportClaims(project).map((claim) => `${claim.id}: ${claim.title}`),
+    evidence: reportClaims(project, method).map((claim) => `${claim.id}: ${claim.title}`),
   };
 }
 
@@ -667,31 +667,31 @@ export async function generateReportNarrative(
   signalId: string,
   handlers: StreamHandlers = {},
 ): Promise<ReportNarrativeDraft> {
-  const refs = narrativeRefs(project);
+  const refs = narrativeRefs(project, method);
   if (providerCandidates(settings).length === 0) {
     await new Promise((resolve) => setTimeout(resolve, 300));
     return {
       id: uid("rpt-ai"),
       audience,
-      content: deterministicNarrative(project, audience),
+      content: deterministicNarrative(project, audience, method),
       createdAt: new Date().toISOString(),
       source: "built-in",
       provider: builtInTrace(settings),
-      assurance: narrativeAssurance(project, "built-in"),
+      assurance: narrativeAssurance(project, "built-in", method),
       evidenceRefs: refs,
       decision: { status: "pending" },
     };
   }
 
-  const claims = reportClaims(project);
-  const readiness = reportReadiness(project);
+  const claims = reportClaims(project, method);
+  const readiness = reportReadiness(project, method);
   const evidencePack = {
     project: { name: project.name, vehicleType: project.vehicleType, version: project.version, standard: project.standard },
     audience: REPORT_EDITIONS[audience],
     feasibilityMethod: method,
     readiness: { score: readiness.score, blockers: readiness.blockers, warnings: readiness.warnings },
     claims: claims.map((claim) => ({ id: claim.id, statement: claim.statement })),
-    priorityRisks: priorityRisks(project).slice(0, 8),
+    priorityRisks: priorityRisks(project, method).slice(0, 8),
   };
   const result = await streamChat(settings, [
     {
@@ -707,7 +707,7 @@ export async function generateReportNarrative(
   const attempted = result.attemptedProviders ?? [];
   const content = result.ok && result.text.trim()
     ? result.text.trim().slice(0, 4_000)
-    : deterministicNarrative(project, audience);
+    : deterministicNarrative(project, audience, method);
   const source = result.ok && result.text.trim() ? "model" as const : "built-in" as const;
   return {
     id: uid("rpt-ai"),
@@ -718,7 +718,7 @@ export async function generateReportNarrative(
     provider: source === "model"
       ? modelTrace(settings, result.providerId, result.providerName, attempted)
       : builtInTrace(settings, attempted, true),
-    assurance: narrativeAssurance(project, source),
+    assurance: narrativeAssurance(project, source, method),
     evidenceRefs: refs,
     decision: { status: "pending", note: result.ok ? undefined : `Built-in narrative used because the configured model was unavailable: ${result.error ?? "unknown error"}` },
   };
@@ -778,16 +778,16 @@ export function reportExport(project: Project, method: FeasibilityMethod): Repor
       fingerprint: reportFingerprint(project, method),
     },
     project,
-    readiness: reportReadiness(project),
-    claims: reportClaims(project),
-    priorityRisks: priorityRisks(project),
+    readiness: reportReadiness(project, method),
+    claims: reportClaims(project, method),
+    priorityRisks: priorityRisks(project, method),
     assurance: {
       goals: state.goals,
       claims: state.claims,
       summary: assuranceSummary(project),
-      readiness: assuranceReadiness(project),
+      readiness: assuranceReadiness(project, method),
     },
-    treatmentDecisions: treatmentDecisionRows(project).map(({ residualRisk, ...row }) =>
+    treatmentDecisions: treatmentDecisionRows(project, method).map(({ residualRisk, ...row }) =>
       row.hasDecision ? { ...row, residualRisk } : row,
     ),
     calTable: {

@@ -705,15 +705,43 @@ export function assuranceTabForPendingSelection(hit: SearchHit | null): "goals" 
   return null;
 }
 
+/**
+ * Project-list metadata derived from stored project data, newest first.
+ *
+ * Extracted from `refreshProjects` so it is reachable without a DOM: it carries the
+ * failure-isolation decision below, which is the whole reason the desktop path stopped
+ * trusting a stored blob.
+ *
+ * Per project, not one `map`: `projectMeta` runs the entire risk engine
+ * (`summarizeProject` + `projectReadiness`). Inlined in `refreshProjects` this sat inside
+ * the same `try` as the IPC call, so ONE unreadable blob -- a hand-copied file, a schema
+ * from another build -- threw past it into the web fallback, which under Tauri is always
+ * empty (`persistProject` returns early and never writes localStorage). The dashboard
+ * then showed zero projects, with no toast and no error, while every file on disk was
+ * intact. The Rust command this replaced degraded one row at a time; so does this.
+ */
+export function deriveProjectMetas(all: Project[], method: FeasibilityMethod): ProjectMeta[] {
+  return all
+    .flatMap((p) => {
+      try {
+        return [projectMeta(p, method)];
+      } catch (e) {
+        console.error("skipping a project whose meta could not be derived", e);
+        return [];
+      }
+    })
+    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+}
+
 // ---- web fallback (plain browser dev): store projects in localStorage ----
 function webStore() {
   return {
-    list: (): ProjectMeta[] => {
-      const all = lsLoad<Project[]>(LS_PROJECTS, []);
-      return all
-        .map((p) => projectMeta(p))
-        .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
-    },
+    // Shares deriveProjectMetas with the Tauri path rather than repeating the map+sort:
+    // this call sits OUTSIDE refreshProjects' try, so without the same per-project
+    // isolation one unreadable localStorage project threw out of refreshProjects as an
+    // unhandled rejection with setProjects never called.
+    list: (method: FeasibilityMethod): ProjectMeta[] =>
+      deriveProjectMetas(lsLoad<Project[]>(LS_PROJECTS, []), method),
     load: (id: string): Project | null => {
       const all = lsLoad<Project[]>(LS_PROJECTS, []);
       return all.find((p) => p.id === id) ?? null;
@@ -754,9 +782,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => { applyAppearance(theme, density); }, [theme, density]);
 
+  // Default: average. `max` discards four of the five ISO/SAE 21434 metrics and
+  // saturates -- roughly a third of template attack paths rate 5 under it, which
+  // destroys the discrimination the risk matrix exists to provide. Averaging is
+  // monotonic in the Annex G sum, so it preserves that ordering. `max` stays
+  // available as a deliberately conservative posture (5 = easy to mount, so the
+  // maximum is the most pessimistic reading), and an explicitly stored choice is
+  // never overwritten -- LS_METHOD is only ever written by setFeasibilityMethod
+  // below, so this default reaches exactly the installs that never chose.
   const [feasibilityMethod, setFeasibilityMethodState] = useState<FeasibilityMethod>(() =>
-    lsLoad<FeasibilityMethod>(LS_METHOD, "max"),
+    lsLoad<FeasibilityMethod>(LS_METHOD, "average"),
   );
+  // Mirrors the state for the callbacks that must NOT be re-created when the
+  // method changes: persistProject and refreshProjects are `useCallback(_, [])`
+  // on the autosave path, and giving them a dependency would change their
+  // identity and ripple into scheduleSave -- the path that has already cost this
+  // file a Critical. Written only in setFeasibilityMethod (an event handler),
+  // never in render, so it carries none of the render-mirroring hazard the
+  // comment above `currentRef` warns about.
+  const feasibilityMethodRef = useRef<FeasibilityMethod>(feasibilityMethod);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [overlay, setOverlayState] = useState<OverlayId | null>(null);
@@ -898,15 +942,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4200);
   }, []);
 
+  const refreshSeq = useRef(0);
   const refreshProjects = useCallback(async () => {
+    // Only the newest refresh may publish. Every call captures the method at call time
+    // and awaits an IPC round-trip, and this round introduced the first trigger that can
+    // carry a DIFFERENT method (the Settings toggle). Close a project and toggle within
+    // that round-trip, and if the older call resolves last the list reverts to
+    // old-method rows and stays there -- the mixed-method portfolio sum again, reached
+    // by a race instead of by staleness.
+    const seq = ++refreshSeq.current;
+    const publish = (next: ProjectMeta[]) => { if (seq === refreshSeq.current) setProjects(next); };
+    const method = feasibilityMethodRef.current;
     if (isTauri()) {
       try {
-        const list = await invoke<ProjectMeta[]>("list_projects");
-        setProjects(list);
+        // Derive meta here rather than trusting a stored blob (the `list_projects`
+        // command that returned one has been removed).
+        // highRiskCount, criticalRiskCount, openTreatmentCount, readinessScore and
+        // nextAction are all functions of the feasibility method, which the user can
+        // change at any time -- so a meta written under one method and read under
+        // another is wrong, and the dashboard would sum a mixture across projects
+        // (recomputing only the open one, which Dashboard.tsx does, hides it for
+        // exactly one row). Recomputing in Rust would mean a second implementation of
+        // the risk math; this keeps one, and matches the browser fallback below.
+        publish(deriveProjectMetas(await invoke<Project[]>("list_project_data"), method));
         return;
       } catch { /* fall through to web */ }
     }
-    setProjects(webStore().list());
+    publish(webStore().list(method));
   }, []);
 
   useEffect(() => {
@@ -923,8 +985,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         })
         .catch(() => { /* keep defaults */ });
     }
+  }, []);
+
+  // Re-derive the project list on mount and whenever the aggregation method changes.
+  //
+  // This effect covers mount too -- useEffect always runs after the initial commit,
+  // whatever its deps -- so there is deliberately no second mount-time call. There used
+  // to be one, which meant a cold start read every project file off disk, shipped the
+  // whole corpus over IPC and ran the risk engine across it TWICE (four times under
+  // StrictMode in dev) for identical results.
+  //
+  // `app.projects` holds meta computed under whatever method was current when the list
+  // was last built, and nothing else rebuilds it -- refreshProjects runs on mount,
+  // create, delete, close and explicit save. Without this, toggling the method in
+  // Settings left every row stale while Dashboard's memo (which does depend on the
+  // method) recomputed the OPEN project fresh and merged it in, so the portfolio strip
+  // totalled one new-method row against N old-method ones. That is the same
+  // mixed-method sum the persisted-meta fix removed, re-entered through the toggle
+  // instead of through an upgrade.
+  //
+  // refreshProjects is useCallback(_, []), so this dependency cannot change its identity
+  // and cannot ripple into scheduleSave -- the autosave path that has already cost this
+  // file a Critical.
+  useEffect(() => {
     void refreshProjects();
-  }, [refreshProjects]);
+  }, [feasibilityMethod, refreshProjects]);
 
   const persistSettings = useCallback(async (next: AiSettings) => {
     persistedRef.current = next;
@@ -975,6 +1060,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [theme, density]);
 
   const setFeasibilityMethod = useCallback((m: FeasibilityMethod) => {
+    feasibilityMethodRef.current = m;   // eagerly, before setState -- see applyCurrent
     setFeasibilityMethodState(m);
     lsSave(LS_METHOD, m);
   }, []);
@@ -982,7 +1068,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const persistProject = useCallback(async (p: Project) => {
     if (isTauri()) {
       try {
-        await invoke("save_project", { id: p.id, meta: projectMeta(p), data: p });
+        await invoke("save_project", { id: p.id, meta: projectMeta(p, feasibilityMethodRef.current), data: p });
         setSaveState("saved");
         return;
       } catch (e) {

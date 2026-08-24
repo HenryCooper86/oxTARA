@@ -65,11 +65,11 @@ export function Reports() {
   const [generatingNarrative, setGeneratingNarrative] = useState(false);
   const narrativeSequence = useRef(0);
 
-  const summary = useMemo(() => project ? summarizeProject(project) : null, [project]);
+  const summary = useMemo(() => project ? summarizeProject(project, app.feasibilityMethod) : null, [project, app.feasibilityMethod]);
   const studio = useMemo(() => project ? reportStudioState(project) : null, [project]);
-  const readiness = useMemo(() => project ? reportReadiness(project) : null, [project]);
-  const claims = useMemo(() => project ? reportClaims(project) : [], [project]);
-  const risks = useMemo(() => project ? priorityRisks(project) : [], [project]);
+  const readiness = useMemo(() => project ? reportReadiness(project, app.feasibilityMethod) : null, [project, app.feasibilityMethod]);
+  const claims = useMemo(() => project ? reportClaims(project, app.feasibilityMethod) : [], [project, app.feasibilityMethod]);
+  const risks = useMemo(() => project ? priorityRisks(project, app.feasibilityMethod) : [], [project, app.feasibilityMethod]);
   const fingerprint = useMemo(
     () => project ? reportFingerprint(project, app.feasibilityMethod) : "",
     [project, app.feasibilityMethod],
@@ -137,7 +137,7 @@ export function Reports() {
   const narrativeMatchesEdition = studio.narrative?.audience === studio.audience;
   const acceptedNarrative = narrativeMatchesEdition && studio.narrative?.decision.status === "accepted"
     ? studio.narrative.content
-    : deterministicNarrative(project, studio.audience);
+    : deterministicNarrative(project, studio.audience, app.feasibilityMethod);
   const baselineCurrent = !!studio.baselineFingerprint && studio.baselineFingerprint === fingerprint;
   const reportDisplayStudio: ReportStudioState = studio.status === "approved" && !baselineCurrent
     ? { ...studio, status: "draft" }

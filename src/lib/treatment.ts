@@ -1,6 +1,6 @@
 // TARA Agent — ISO/SAE 21434 risk treatment decisions and residual risk
 import { assetMaxImpact, attackFeasibility, attackPathRisk, clamp, impactValue, isRiskAcceptable, riskValue } from "./engine";
-import type { AttackPath, AttackVector, Asset, Cal, Project, RiskTreatmentOption, RiskValue } from "./types";
+import type { AttackPath, AttackVector, Asset, Cal, FeasibilityMethod, Project, RiskTreatmentOption, RiskValue } from "./types";
 
 export const TREATMENT_LABELS: Record<RiskTreatmentOption, string> = {
   avoid: "Avoid",
@@ -19,7 +19,7 @@ export const TREATMENT_LABELS: Record<RiskTreatmentOption, string> = {
  * Deliberately NOT clamped to the initial risk — see the "reports what the recorded
  * ratings say" test in treatment.test.ts for why.
  */
-export function residualRisk(asset: Asset, path: AttackPath): RiskValue {
+export function residualRisk(asset: Asset, path: AttackPath, method: FeasibilityMethod): RiskValue {
   const dmg = path.damageScenarioId
     ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId)
     : undefined;
@@ -27,7 +27,7 @@ export function residualRisk(asset: Asset, path: AttackPath): RiskValue {
 
   const treatment = path.treatment;
   const impact = treatment?.residualImpact ? impactValue(treatment.residualImpact) : baseImpact;
-  const feasibility = attackFeasibility(treatment?.residualFeasibility ?? path.feasibility, "max");
+  const feasibility = attackFeasibility(treatment?.residualFeasibility ?? path.feasibility, method);
 
   return riskValue(feasibility, impact);
 }
@@ -61,14 +61,14 @@ export interface TreatmentSummary {
  * (`attackPathRisk`), so that is where the decision belongs — matching where Task 1 put
  * `RiskTreatmentDecision` on `AttackPath`.
  */
-export function treatmentSummary(project: Project): TreatmentSummary {
+export function treatmentSummary(project: Project, method: FeasibilityMethod): TreatmentSummary {
   let required = 0;
   let decided = 0;
   for (const item of project.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
         for (const path of threat.attackPaths) {
-          if (isRiskAcceptable(attackPathRisk(asset, path))) continue;
+          if (isRiskAcceptable(attackPathRisk(asset, path, method))) continue;
           required++;
           if (treatmentComplete(path)) decided++;
         }

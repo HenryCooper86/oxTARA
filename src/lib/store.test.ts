@@ -16,6 +16,7 @@ import {
   type PendingSelectionPorts,
   type ProjectMutationPorts,
   type SaveState,
+  deriveProjectMetas,
 } from "./store";
 import { DEFAULT_AI_SETTINGS } from "./providers";
 import { createHistory } from "./history";
@@ -1262,5 +1263,118 @@ describe("assuranceTabForPendingSelection", () => {
     // the function's own contract shouldn't silently pick a tab for a kind
     // it wasn't told means anything to it.
     expect(assuranceTabForPendingSelection(hit({ kind: "element", id: "elm-1", view: "architecture" }))).toBeNull();
+  });
+});
+
+/**
+ * The default feasibility method.
+ *
+ * Pinned at source because the value lives in a `useState` lazy initializer inside
+ * AppProvider, which this suite has no DOM to mount. It is worth pinning at all because
+ * flipping it back to "max" changes every risk rating in the product and, before this
+ * test, left all 957 other tests green -- every one of them passes an explicit method,
+ * so none of them can see the default.
+ *
+ * The assertion is the whole call including `LS_METHOD`, not a bare search for
+ * "average": the string "average" appears elsewhere in this file's prose, and a test
+ * that matched it anywhere would pass on a file that had lost the default entirely.
+ */
+describe("store.tsx source — the default feasibility method", () => {
+  it("imports real source text, not an empty stub", () => {
+    // Vitest stubs *.css imports to empty modules by default; nothing guards `.tsx?raw`
+    // the same way, so this is the independent defence against a vacuous pass below.
+    expect(storeSource.length).toBeGreaterThan(1000);
+  });
+
+  it("re-derives the project list when the method changes", () => {
+    // The fix for the bug the previous round introduced: without this effect, toggling
+    // the method left every row derived under the old one while Dashboard recomputed
+    // the open project under the new one and totalled the mixture. It is the only
+    // load-bearing line in that fix a refactor can delete with the whole suite green --
+    // gutting the effect body leaves 975/975 passing -- because this repo has no DOM
+    // environment and effects are unreachable by test.
+    expect(storeSource).toMatch(/\}, \[feasibilityMethod, refreshProjects\]\);/);
+  });
+
+  it("asks Tauri for project data, not for the stored meta blob", () => {
+    // The command name is the one part of the desktop fix that deriveProjectMetas cannot
+    // cover: swapping it back to the removed `list_projects` compiles and leaves every
+    // behavioural test green, while restoring exactly the stale-meta bug -- meta written
+    // under one feasibility method, read under another.
+    expect(storeSource).toMatch(/invoke<Project\[\]>\("list_project_data"\)/);
+    expect(storeSource).not.toMatch(/"list_projects"/);
+  });
+
+  it("defaults to average, and only ever writes LS_METHOD on an explicit choice", () => {
+    expect(storeSource).toMatch(/lsLoad<FeasibilityMethod>\(LS_METHOD,\s*"average"\)/);
+    // The default only reaches installs that never chose, which is what makes flipping it
+    // safe for anyone who deliberately selected "max". That property is exactly "nothing
+    // writes LS_METHOD except setFeasibilityMethod" -- so pin the write count at one.
+    expect(storeSource.match(/lsSave\(LS_METHOD/g) ?? []).toHaveLength(1);
+  });
+});
+
+/**
+ * The desktop project list.
+ *
+ * `refreshProjects` stopped trusting the meta blob written at save time, because several
+ * of its fields are functions of the feasibility method and a blob written under one
+ * method and read under another is wrong by construction -- the dashboard would total a
+ * mixture across projects. It now derives meta from stored project data instead. That
+ * change was entirely unpinned: swapping the command name back left all 971 tests green.
+ */
+describe("deriveProjectMetas", () => {
+  const project = (id: string, updatedAt: string): Project => ({
+    id, name: `Project ${id}`, description: "", vehicleType: "passenger",
+    version: "1.0.0", standard: "ISO/SAE 21434",
+    createdAt: "2026-01-01T00:00:00.000Z", updatedAt, items: [],
+  });
+
+  it("derives one row per project, newest first", () => {
+    const metas = deriveProjectMetas(
+      [project("a", "2026-01-01T00:00:00.000Z"), project("c", "2026-03-01T00:00:00.000Z"), project("b", "2026-02-01T00:00:00.000Z")],
+      "average",
+    );
+    expect(metas.map((m) => m.id)).toEqual(["c", "b", "a"]);
+  });
+
+  it("applies the method it is given to the risk-derived fields", () => {
+    // Lopsided grid: max = 5, mean = 9/5 = 1.8 -> 2. Against impactValue 5 that is risk 5
+    // vs risk 3, so criticalRiskCount separates the two methods.
+    const withRisk: Project = {
+      ...project("r", "2026-01-01T00:00:00.000Z"),
+      items: [{
+        id: "itm", name: "Item", description: "", components: [],
+        assets: [{
+          id: "ast", name: "Asset", description: "", securityProperties: ["integrity"],
+          damageScenarios: [{ id: "d", title: "d", description: "", impact: { safety: 4, financial: 0, operational: 0, privacy: 0 } }],
+          threatScenarios: [{
+            id: "t", title: "t", description: "", stride: "tampering", mitigations: [],
+            attackPaths: [{
+              id: "p", title: "p", description: "", vector: "remote",
+              feasibility: { elapsedTime: 5, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1 },
+            }],
+          }],
+        }],
+      }],
+    };
+    expect(deriveProjectMetas([withRisk], "max")[0].criticalRiskCount).toBe(1);
+    expect(deriveProjectMetas([withRisk], "average")[0].criticalRiskCount).toBe(0);
+  });
+
+  it("drops only the project it cannot read, never the whole list", () => {
+    // The defect this isolation exists for: with the derivation inside refreshProjects'
+    // own try/catch, one bad blob threw past it into the web fallback -- always empty
+    // under Tauri -- so the dashboard showed NO projects while every file on disk was
+    // intact. `items: null` is the cheapest way to make projectMeta throw.
+    const broken = { ...project("bad", "2026-06-01T00:00:00.000Z"), items: null } as unknown as Project;
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const metas = deriveProjectMetas([broken, project("ok", "2026-01-01T00:00:00.000Z")], "average");
+      expect(metas.map((m) => m.id)).toEqual(["ok"]);
+      expect(spy).toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

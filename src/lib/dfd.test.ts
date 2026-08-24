@@ -215,7 +215,7 @@ describe("a safety-critical target escalates findings to critical", () => {
       damageScenarios: [makeDamage({ impact: IMPACT(4) })], // impactValue 5
       threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: critical!.feasibility })] })],
     });
-    const risk = threatRisk(asset, asset.threatScenarios[0]);
+    const risk = threatRisk(asset, asset.threatScenarios[0], "max");
     expect(risk).toBe(5);
     expect(isRiskAcceptable(risk)).toBe(false);
   });
@@ -229,7 +229,7 @@ describe("a safety-critical target escalates findings to critical", () => {
         damageScenarios: [makeDamage({ impact: IMPACT(4) })],
         threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: threat!.feasibility })] })],
       });
-      return threatRisk(asset, asset.threatScenarios[0]);
+      return threatRisk(asset, asset.threatScenarios[0], "max");
     };
     expect(riskOf("critical")).toBe(5);
     expect(riskOf("high")).toBe(4);

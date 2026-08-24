@@ -319,18 +319,22 @@ function clauseMatches(clause: FlowRuleClause, flow: DataFlow, source: ArchEleme
  *   - `attackFeasibility` aggregates by `max` or `average` depending on a Settings toggle.
  *     Uniform metrics give the same answer either way, so a generated rating cannot change
  *     meaning when a user flips that switch.
- *   - The report reads the two aggregations from different places. `engine.ts` renders attack
- *     feasibility with the Settings method in report sections 2 and 3 (`engine.ts:468`, `:522`),
- *     while `attackPathRisk` (`:193`) -- and so `threatRisk` and every treatment gate --
- *     hardcodes `"max"`. Under `average`, varied metrics would let one generated finding print
- *     risk 4 in section 2 and risk 2 in section 3 of the same signed document.
+ *   - The report USED TO read the two aggregations from different places: `engine.ts` rendered
+ *     attack feasibility with the Settings method in report sections 2 and 3, while
+ *     `attackPathRisk` -- and so `threatRisk` and every treatment gate -- hardcoded `"max"`.
+ *     Under `average`, varied metrics would then let one generated finding print risk 4 in
+ *     section 2 and risk 2 in section 3 of the same signed document. That split is CLOSED:
+ *     `attackPathRisk` now takes the configured method, so both sides of the report agree by
+ *     construction. Uniform metrics remain the right choice here regardless -- they keep a
+ *     generated rating meaning the same thing whichever method a reader has selected.
  *
- *     Naming only the section-2-vs-section-3 case understates it: the contradiction also lands
- *     WITHIN section 3, and there the two numbers are adjacent. The threat header at
- *     `engine.ts:512` prints `threatRisk` -- max-based, always -- and the attack-path table
- *     directly beneath it prints a per-path `rv` computed from the Settings method at `:529`.
- *     Under `average` a reader sees "risk value 4" on the threat line and "2" on the only row
- *     under it, four lines apart on the same page. Uniform metrics collapse both contradictions.
+ *     The same split also landed WITHIN section 3, where the two numbers are adjacent: the
+ *     threat header printed `threatRisk` (max-based, always) and the attack-path table directly
+ *     beneath it printed a per-path value computed from the Settings method, so under `average`
+ *     a reader saw "risk value 4" on the threat line and "2" on the only row under it, four
+ *     lines apart on the same page. Both are closed by the same change -- every one of those
+ *     call sites now takes the one configured method. Uniform metrics are belt-and-braces here,
+ *     not the only thing standing between a signed report and a self-contradiction.
  *
  * What uniformity is NOT is epistemic modesty. Writing `5` into all five for `critical` asserts
  * `equipment: 5` ("no specialised equipment") and `knowledge: 5` ("no insider knowledge") -- a

@@ -72,8 +72,8 @@ export function TARAView() {
   const selectedItem = project?.items.find((i) => i.id === selectedItemId) ?? null;
   const selectedAsset = selectedItem?.assets.find((a) => a.id === selectedAssetId) ?? null;
 
-  const summary = useMemo(() => (project ? summarizeProject(project) : null), [project]);
-  const readiness = useMemo(() => (project ? projectReadiness(project) : null), [project]);
+  const summary = useMemo(() => (project ? summarizeProject(project, app.feasibilityMethod) : null), [project, app.feasibilityMethod]);
+  const readiness = useMemo(() => (project ? projectReadiness(project, app.feasibilityMethod) : null), [project, app.feasibilityMethod]);
 
   // Resets selection to the first item on mount/project-switch, the same as
   // before Task 11 -- also the one place a search result's pending selection

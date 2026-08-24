@@ -18,9 +18,9 @@ function renderReport(project: Project): string {
       project={project}
       method="max"
       studio={studio}
-      readiness={reportReadiness(project)}
-      claims={reportClaims(project)}
-      risks={priorityRisks(project)}
+      readiness={reportReadiness(project, "max")}
+      claims={reportClaims(project, "max")}
+      risks={priorityRisks(project, "max")}
       narrative="Deterministic narrative for the test."
       selectedClaimId=""
       onSelectClaim={() => {}}

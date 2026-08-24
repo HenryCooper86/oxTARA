@@ -38,7 +38,7 @@ function statusTone(status: CybersecurityClaimStatus): "success" | "warn" | "dan
 export function ClaimsPanel({ project }: { project: Project }) {
   const app = useApp();
   const state = assuranceState(project);
-  const readiness = assuranceReadiness(project);
+  const readiness = assuranceReadiness(project, app.feasibilityMethod);
   const [selectedClaimId, setSelectedClaimId] = useState<string | null>(null);
 
   const goalsWithoutClaimIds = new Set(readiness.checks.find((c) => c.id === "goal-claim-coverage")?.refIds ?? []);
