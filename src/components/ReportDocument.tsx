@@ -1,5 +1,6 @@
 import React from "react";
 import { IconOxTaraMark } from "./icons";
+import { ArchitectureFigure } from "./ArchitectureFigure";
 import { ATTACK_VECTOR_LABELS, CLAIM_STATUS_LABELS, RISK_NAMES, summarizeProject, threatRisk } from "../lib/engine";
 import {
   REPORT_EDITIONS,
@@ -198,6 +199,14 @@ export function ReportDocument({
             <ClaimMarker id="C-005" active={selectedClaimId === "C-005"} onSelect={onSelectClaim} />
           </div>
         </div>
+        {/* The figure sits under the architecture-basis claim it evidences:
+            "contains N elements across N trust zones" is a claim a reader
+            should be able to check by looking, not take on trust. Renders
+            nothing at all when no model is attached. */}
+        <ArchitectureFigure
+          architecture={project.architecture}
+          caption={`${project.architecture?.diagramName ?? "Architecture"} — data-flow diagram as assessed`}
+        />
       </section>
 
       <section className="report-paper-section report-page-break">

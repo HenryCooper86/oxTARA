@@ -5,6 +5,13 @@ import {
   IconCar, IconFile, IconFit, IconFlow, IconLayout, IconShield, IconZoomIn, IconZoomOut,
 } from "./icons";
 import {
+  defaultPosition,
+  flowCurve,
+  NODE_HEIGHT,
+  NODE_WIDTH,
+  positionsFor,
+} from "../lib/canvas-geometry";
+import {
   curveMidpoint,
   curvePath,
   placeFlowLabels,
@@ -85,12 +92,6 @@ interface ArchitectureCanvasProps {
 // `worldSize`) -- only the region a brand-new diagram starts in.
 const CANVAS_WIDTH = 1000;
 const CANVAS_HEIGHT = 500;
-// Exported so membership-by-containment in Architecture.tsx measures nodes
-// with the same box the canvas draws them in -- two copies of these numbers
-// would put an element in a trust zone on screen and out of it in the model.
-export const NODE_WIDTH = 172;
-export const NODE_HEIGHT = 76;
-
 // How far a node may be dragged or nudged from the origin. Positions stay in
 // the positive quadrant: `fitViewport` and the SVG export both take the world
 // as a box starting at 0,0, and letting nodes go negative would put content
@@ -107,17 +108,6 @@ const KIND_LABELS: Record<ElementKind, string> = {
   externalInteractor: "External interactor",
   trustBoundary: "Trust boundary",
 };
-
-function defaultPosition(index: number, total: number): CanvasPosition {
-  const columns = Math.min(Math.max(total, 1), 5);
-  const column = index % columns;
-  const row = Math.floor(index / columns);
-  const horizontalSpace = columns === 1 ? 0 : 760 / (columns - 1);
-  return {
-    x: Math.round(columns === 1 ? 414 : 34 + column * horizontalSpace),
-    y: Math.round(total <= 5 ? 205 : 105 + row * 190),
-  };
-}
 
 // Clamps a position into the world. Previously this clamped into the fixed
 // 1000x500 viewport, which meant the diagram could hold about a dozen nodes
@@ -136,47 +126,6 @@ function kindIcon(kind: ElementKind) {
   if (kind === "externalInteractor") return <IconFlow size={17} />;
   if (kind === "trustBoundary") return <IconShield size={17} />;
   return <IconCar size={17} />;
-}
-
-// The curve a flow draws, as control points. Returned rather than rendered
-// straight to a path string so the label can hang off the *same* curve -- see
-// canvas-labels.ts on the two-copies-of-the-geometry bug that caused.
-function flowCurve(source: CanvasPosition, target: CanvasPosition): FlowCurve {
-  const startX = source.x + NODE_WIDTH;
-  const startY = source.y + NODE_HEIGHT / 2;
-  const endX = target.x;
-  const endY = target.y + NODE_HEIGHT / 2;
-  const distance = endX - startX;
-  if (distance >= 40) {
-    const bend = Math.max(48, distance * 0.42);
-    return {
-      p0: { x: startX, y: startY },
-      p1: { x: startX + bend, y: startY },
-      p2: { x: endX - bend, y: endY },
-      p3: { x: endX, y: endY },
-    };
-  }
-  // Target is level with or behind the source: route under both instead of
-  // drawing a line that doubles back through them.
-  const startCenterX = source.x + NODE_WIDTH / 2;
-  const endCenterX = target.x + NODE_WIDTH / 2;
-  const offset = Math.max(88, Math.abs(startCenterX - endCenterX) * 0.3);
-  return {
-    p0: { x: startCenterX, y: source.y + NODE_HEIGHT },
-    p1: { x: startCenterX, y: source.y + NODE_HEIGHT + offset },
-    p2: { x: endCenterX, y: target.y - offset },
-    p3: { x: endCenterX, y: target.y },
-  };
-}
-
-// Element positions, resolved the same way in every consumer: stored position
-// first, `defaultPosition` for an element that has never been placed.
-function positionsFor(architecture: Architecture): Map<string, CanvasPosition> {
-  const positions = new Map<string, CanvasPosition>();
-  architecture.elements.forEach((element, index) => {
-    positions.set(element.id, element.position ?? defaultPosition(index, architecture.elements.length));
-  });
-  return positions;
 }
 
 // The boundary regions to draw: the project's own geometry once it has any,

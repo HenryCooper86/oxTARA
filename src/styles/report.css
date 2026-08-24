@@ -280,3 +280,20 @@
   .report-claim-marker { display: none !important; }
   .report-document-footer { break-before: avoid; }
 }
+
+/* ---------- architecture figure ----------
+   Every colour here comes from the --report-* print palette, never from the
+   app's theme tokens: this sheet stays a light paper document whatever theme
+   the app is in, and a figure drawn in --surface-raised would render a black
+   box inside a white page under the dark theme. */
+.report-figure { margin: var(--space-4) 0 0; padding: 0; break-inside: avoid; }
+.report-figure-svg { display: block; width: 100%; height: auto; max-height: 340px; background: var(--report-card); border: 1px solid var(--report-hairline); border-radius: var(--radius-md); }
+.report-figure-caption { margin-top: 6px; color: var(--report-caption); font-size: var(--text-print-xs-size); text-align: center; }
+.report-figure-zone { fill: var(--report-brand-wash); stroke: var(--report-brand-track); stroke-width: 1; stroke-dasharray: 5 4; }
+.report-figure-zone-label { fill: var(--report-brand-strong); font-size: var(--text-2xs-size); font-weight: 700; letter-spacing: .6px; }
+.report-figure-node { fill: var(--report-card); stroke: var(--report-control-grid-line); stroke-width: 1.2; }
+.report-figure-node-name { fill: var(--report-heading); font-size: var(--text-sm-size); font-weight: 650; }
+.report-figure-node-kind { fill: var(--report-caption); font-size: var(--text-2xs-size); }
+.report-figure-flow { fill: none; stroke: var(--report-slate); stroke-width: 1.6; }
+.report-figure-arrow { fill: var(--report-slate); }
+.report-figure-flow-label { fill: var(--report-body); font-size: var(--text-2xs-size); paint-order: stroke; stroke: var(--report-card); stroke-width: 3px; stroke-linejoin: round; }

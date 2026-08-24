@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ArchitectureCanvas, NODE_HEIGHT, NODE_WIDTH, type ArchitectureSelection } from "../components/ArchitectureCanvas";
+import { ArchitectureCanvas, type ArchitectureSelection } from "../components/ArchitectureCanvas";
+import { NODE_HEIGHT, NODE_WIDTH } from "../lib/canvas-geometry";
 import { materializeRegions, membershipFor, resolveRegions } from "../lib/canvas-boundaries";
 import { useApp } from "../lib/store";
 import { getArchitecture, newAttackPath, newThreat, uid } from "../lib/engine";
