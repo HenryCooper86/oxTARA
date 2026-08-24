@@ -398,6 +398,7 @@ export function Architecture() {
   const [overlay, setOverlay] = useState<OverlayMode>("none");
   const [lens, setLens] = useState<OverlayLens>(DEFAULT_LENS);
   const [traceTargetId, setTraceTargetId] = useState<string | null>(null);
+  const [multi, setMulti] = useState<string[]>([]);
   const [editing, setEditing] = useState<{ mode: "element" | "flow"; initial?: ArchElement | DataFlow } | null>(null);
   const [selection, setSelection] = useState<ArchitectureSelection>(null);
   const [selectedThreatId, setSelectedThreatId] = useState<string | null>(null);
@@ -496,6 +497,8 @@ export function Architecture() {
     setSelection({ kind: "element", id });
   };
 
+  const forgetFromMulti = (id: string) => setMulti((current) => current.filter((entry) => entry !== id));
+
   const removeSelection = (currentSelection: Exclude<ArchitectureSelection, null>) => {
     mutateArchitecture((current) => {
       if (currentSelection.kind === "element") {
@@ -506,6 +509,12 @@ export function Architecture() {
       }
     }, currentSelection.kind === "element" ? "Delete architecture element" : "Delete data flow");
     setSelection(null);
+    // A deleted element left in the group would resurrect on the next align,
+    // writing a position for an id the model no longer has.
+    if (currentSelection.kind === "element") {
+      forgetFromMulti(currentSelection.id);
+      if (traceTargetId === currentSelection.id) setTraceTargetId(null);
+    }
   };
 
   const editSelection = (currentSelection: Exclude<ArchitectureSelection, null>) => {
@@ -562,6 +571,14 @@ export function Architecture() {
       });
     });
   };
+
+  const moveMany = (moves: Map<string, CanvasPosition>) => mutateArchitecture((current) => {
+    for (const element of current.elements) {
+      const next = moves.get(element.id);
+      if (next) element.position = next;
+    }
+    syncMembership(current);
+  }, "Move architecture elements");
 
   const applyBoundaries = (regions: TrustBoundaryRegion[]) => mutateArchitecture((current) => {
     current.boundaries = regions;
@@ -691,7 +708,7 @@ export function Architecture() {
             <div className="architecture-panel-head architecture-canvas-panel-head">
               <div><b>Data-flow diagram</b><span id="architecture-canvas-hint">Tab in, then Arrow keys move between elements and flows, Enter selects, and Alt+Arrow repositions the focused element (hold Shift for a larger step).</span></div>
             </div>
-            <ArchitectureCanvas architecture={architecture} selected={selection} interactive onSelect={setSelection} onMove={moveElement} onLayout={applyLayout} onBoundaries={applyBoundaries} overlay={overlay} threatIndex={threatIndex} trace={trace} describedById="architecture-canvas-hint" />
+            <ArchitectureCanvas architecture={architecture} selected={selection} interactive onSelect={setSelection} onMove={moveElement} onLayout={applyLayout} onBoundaries={applyBoundaries} overlay={overlay} threatIndex={threatIndex} trace={trace} multi={multi} onMulti={setMulti} onMoveMany={moveMany} describedById="architecture-canvas-hint" />
             <ModelMessages messages={messages} onSelect={setSelection} />
           </section>
           <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} onRenameBoundary={renameBoundary} onDeleteBoundary={removeBoundary} trace={trace} onTrace={setTraceTargetId} />

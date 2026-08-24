@@ -21,6 +21,7 @@ import {
   type ThreatIndex,
 } from "../lib/canvas-overlays";
 import { obstaclesForFlow, routeAround } from "../lib/canvas-routing";
+import { alignRects, distributeRects, marqueeHits, toggleSelected, type AlignMode, type DistributeAxis } from "../lib/canvas-align";
 import {
   curveMidpoint,
   curvePath,
@@ -47,6 +48,7 @@ import {
   MAX_SCALE,
   MIN_SCALE,
   panBy,
+  rectFromCorners,
   screenToWorld,
   snapTo,
   zoomAround,
@@ -97,6 +99,13 @@ interface ArchitectureCanvasProps {
   /** A derived attack route to highlight. Everything off the route dims, so
    *  the chain reads as a chain rather than as more coloured boxes. */
   trace?: AttackTrace | null;
+  /** Element ids in the multi-selection. Separate from `selected`, which stays
+   *  a single object and drives the inspector: "which one am I editing" and
+   *  "which ones am I moving together" are different questions. */
+  multi?: string[];
+  onMulti?: (ids: string[]) => void;
+  /** Apply many moves as ONE mutation -- see onLayout for why. */
+  onMoveMany?: (moves: Map<string, CanvasPosition>) => void;
   /** Id of an element elsewhere in the page describing the canvas's keyboard
    *  path (Task 9 review, C2) -- wired onto the root as `aria-describedby`
    *  when given. Optional and omitted by the read-only Analyze-mode canvas
@@ -118,6 +127,14 @@ const CANVAS_HEIGHT = 500;
 const WORLD_MAX = 12000;
 // Slack kept beyond the content's own bounds so there is somewhere to drag to.
 const WORLD_MARGIN = 320;
+
+const ALIGN_TITLES: Record<AlignMode, string> = {
+  left: "Align left edges", hcenter: "Align horizontal centres", right: "Align right edges",
+  top: "Align top edges", vmiddle: "Align vertical centres", bottom: "Align bottom edges",
+};
+const ALIGN_SHORT: Record<AlignMode, string> = {
+  left: "⇤", hcenter: "⇔", right: "⇥", top: "⇡", vmiddle: "⇕", bottom: "⇣",
+};
 
 const KIND_LABELS: Record<ElementKind, string> = {
   process: "Process / ECU",
@@ -337,6 +354,9 @@ export function ArchitectureCanvas({
   overlay = "none",
   threatIndex = null,
   trace = null,
+  multi = [],
+  onMulti,
+  onMoveMany,
   describedById,
 }: ArchitectureCanvasProps) {
   const [drag, setDrag] = useState<{ id: string; startX: number; startY: number; origin: CanvasPosition } | null>(null);
@@ -350,6 +370,12 @@ export function ArchitectureCanvas({
     origin: TrustBoundaryRegion;
   } | null>(null);
   const [boundaryDraft, setBoundaryDraft] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
+  // Marquee in world coordinates, so it stays anchored to the diagram while
+  // the viewport pans under it mid-drag.
+  const [marquee, setMarquee] = useState<{ start: CanvasPosition; current: CanvasPosition } | null>(null);
+  // Where every co-moving node started, captured once at pointerdown: deriving
+  // it per frame from live positions would compound rounding every move.
+  const [groupOrigins, setGroupOrigins] = useState<Map<string, CanvasPosition> | null>(null);
   // The Alt+Arrow nudge announcement (M8). Its own live region, separate
   // from SelectionAnnouncer's: a nudge and a selection are different events,
   // and pushing both through one region would mean a nudge that lands on the
@@ -455,9 +481,22 @@ export function ArchitectureCanvas({
     architecture.elements.forEach((element, index) => {
       next.set(element.id, element.position ?? defaultPosition(index, architecture.elements.length));
     });
-    if (drag && draftPosition) next.set(drag.id, draftPosition);
+    if (drag && draftPosition) {
+      next.set(drag.id, draftPosition);
+      // Everything else in the group follows the dragged node by the same
+      // delta, so a multi-drag stays rigid instead of each node snapping to
+      // its own grid line independently.
+      if (groupOrigins) {
+        const dx = draftPosition.x - (groupOrigins.get(drag.id)?.x ?? draftPosition.x);
+        const dy = draftPosition.y - (groupOrigins.get(drag.id)?.y ?? draftPosition.y);
+        for (const [id, origin] of groupOrigins) {
+          if (id === drag.id) continue;
+          next.set(id, constrain({ x: origin.x + dx, y: origin.y + dy }));
+        }
+      }
+    }
     return next;
-  }, [architecture.elements, drag, draftPosition]);
+  }, [architecture.elements, drag, draftPosition, groupOrigins]);
 
   const byId = useMemo(() => new Map(architecture.elements.map((element) => [element.id, element])), [architecture.elements]);
   // Draft geometry while a boundary is being dragged or resized, so the box
@@ -638,10 +677,28 @@ export function ArchitectureCanvas({
     onLayout(constrained);
   };
 
+  const selectedRects = () => nodeRects.filter((rect) => multi.includes(rect.id));
+
+  const applyMoves = (moves: Map<string, CanvasPosition>) => {
+    if (moves.size === 0 || !onMoveMany) return;
+    const constrained = new Map<string, CanvasPosition>();
+    for (const [id, point] of moves) constrained.set(id, constrain(point));
+    onMoveMany(constrained);
+  };
+
   const isBackground = (target: EventTarget | null) =>
     target instanceof HTMLElement && target.dataset.canvasBg === "true";
 
   const pointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (marquee) {
+      const rect = frameRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      setMarquee({
+        ...marquee,
+        current: screenToWorld(viewport, { x: event.clientX - rect.left, y: event.clientY - rect.top }),
+      });
+      return;
+    }
     if (boundaryDrag) {
       const dx = (event.clientX - boundaryDrag.startX) / viewport.k;
       const dy = (event.clientY - boundaryDrag.startY) / viewport.k;
@@ -695,6 +752,14 @@ export function ArchitectureCanvas({
   };
 
   const finishDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (marquee) {
+      const box = rectFromCorners(marquee.start, marquee.current);
+      // A stray click with Shift held makes a zero-area marquee; treat it as
+      // "clear the selection" rather than selecting whatever it grazed.
+      onMulti?.(box.width < 4 && box.height < 4 ? [] : marqueeHits(box, nodeRects));
+      setMarquee(null);
+      return;
+    }
     if (boundaryDrag && boundaryDraft) {
       const region = boundaries.find((entry) => entry.id === boundaryDrag.id);
       if (region) commitBoundary({ ...region, ...boundaryDraft });
@@ -702,12 +767,25 @@ export function ArchitectureCanvas({
       setBoundaryDraft(null);
       return;
     }
-    if (drag && draftPosition && onMove) onMove(drag.id, draftPosition);
+    if (drag && draftPosition) {
+      if (groupOrigins && groupOrigins.size > 1 && onMoveMany) {
+        const moves = new Map<string, CanvasPosition>();
+        const dx = draftPosition.x - (groupOrigins.get(drag.id)?.x ?? draftPosition.x);
+        const dy = draftPosition.y - (groupOrigins.get(drag.id)?.y ?? draftPosition.y);
+        for (const [id, origin] of groupOrigins) {
+          moves.set(id, id === drag.id ? draftPosition : constrain({ x: origin.x + dx, y: origin.y + dy }));
+        }
+        onMoveMany(moves);
+      } else if (onMove) {
+        onMove(drag.id, draftPosition);
+      }
+    }
     // A background press that never moved is a click on empty space, which
     // clears the selection. One that moved was a pan, and must not.
     if (pan && !pan.moved && isBackground(event.target)) onSelect(null);
     setDrag(null);
     setDraftPosition(null);
+    setGroupOrigins(null);
     setPan(null);
     setGuides({ vertical: [], horizontal: [] });
   };
@@ -735,6 +813,17 @@ export function ArchitectureCanvas({
       ref={frameRef}
       onPointerDown={(event) => {
         if (!isBackground(event.target)) return;
+        // Shift keeps the marquee off the default gesture: background drag has
+        // panned since the viewport landed, and silently repurposing it would
+        // break the habit the rest of this canvas taught.
+        if (event.shiftKey && interactive && onMulti) {
+          const rect = frameRef.current?.getBoundingClientRect();
+          if (rect) {
+            const point = screenToWorld(viewport, { x: event.clientX - rect.left, y: event.clientY - rect.top });
+            setMarquee({ start: point, current: point });
+            return;
+          }
+        }
         setPan({ startX: event.clientX, startY: event.clientY, origin: viewport, moved: false });
       }}
       onPointerMove={pointerMove}
@@ -807,6 +896,11 @@ export function ArchitectureCanvas({
           </div>
         );
       })}
+
+      {marquee ? (() => {
+        const box = rectFromCorners(marquee.start, marquee.current);
+        return <div className="architecture-marquee" style={{ left: box.x, top: box.y, width: box.width, height: box.height }} aria-hidden />;
+      })() : null}
 
       {guides.vertical.map((x) => <div key={`gv${x}`} className="architecture-guide architecture-guide-v" style={{ left: x }} aria-hidden />)}
       {guides.horizontal.map((y) => <div key={`gh${y}`} className="architecture-guide architecture-guide-h" style={{ top: y }} aria-hidden />)}
@@ -895,14 +989,36 @@ export function ArchitectureCanvas({
             ref={(el) => { if (orderPos >= 0) itemRefs.current[orderPos] = el; }}
             type="button"
             data-testid={`architecture-node-${element.id}`}
-            className={`architecture-node architecture-node-${element.kind}${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${element.security?.outOfScope ? " is-out-of-scope" : ""}${overlayClass("element", element.id)}${traceClass("element", element.id)}`}
+            className={`architecture-node architecture-node-${element.kind}${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${element.security?.outOfScope ? " is-out-of-scope" : ""}${overlayClass("element", element.id)}${traceClass("element", element.id)}${multi.includes(element.id) ? " is-multi" : ""}`}
             style={{ left: position.x, top: position.y, width: NODE_WIDTH, height: NODE_HEIGHT }}
-            onClick={(event) => { event.stopPropagation(); onSelect({ kind: "element", id: element.id }); }}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (event.shiftKey && onMulti) {
+                onMulti(toggleSelected(multi, element.id));
+                return;
+              }
+              // A plain click on a node outside the group replaces the group:
+              // leaving a stale multi-selection lit while editing something
+              // else invites moving boxes you had forgotten were selected.
+              if (multi.length > 0 && !multi.includes(element.id)) onMulti?.([]);
+              onSelect({ kind: "element", id: element.id });
+            }}
             onPointerDown={(event) => {
               if (!interactive || !onMove) return;
+              if (event.shiftKey) return;
               event.currentTarget.setPointerCapture(event.pointerId);
               setDrag({ id: element.id, startX: event.clientX, startY: event.clientY, origin: position });
               setDraftPosition(position);
+              // Dragging any member moves the whole group; dragging a
+              // non-member is an ordinary single move.
+              if (multi.includes(element.id) && multi.length > 1) {
+                const origins = new Map<string, CanvasPosition>();
+                for (const id of multi) {
+                  const start = positions.get(id);
+                  if (start) origins.set(id, start);
+                }
+                setGroupOrigins(origins);
+              }
             }}
             onFocus={() => setRovingKey(`element:${element.id}`)}
             onKeyDown={(event) => onCanvasKeyDown(event, orderPos, { element, position })}
@@ -928,6 +1044,22 @@ export function ArchitectureCanvas({
           <IconFlow size={26} />
           <b>Start with an automotive stencil</b>
           <span>Add ECUs, stores and external systems, then connect their data flows.</span>
+        </div>
+      ) : null}
+
+      {interactive && onMoveMany && multi.length >= 2 ? (
+        <div className="architecture-align-bar" role="group" aria-label="Align selected elements">
+          <span>{multi.length} selected</span>
+          {(["left", "hcenter", "right", "top", "vmiddle", "bottom"] as const).map((mode) => (
+            <button key={mode} type="button" title={ALIGN_TITLES[mode]} aria-label={ALIGN_TITLES[mode]} onClick={() => applyMoves(alignRects(selectedRects(), mode))}>
+              {ALIGN_SHORT[mode]}
+            </button>
+          ))}
+          {multi.length >= 3 ? (["horizontal", "vertical"] as const).map((axis) => (
+            <button key={axis} type="button" title={`Distribute ${axis}ly`} aria-label={`Distribute ${axis}ly`} onClick={() => applyMoves(distributeRects(selectedRects(), axis))}>
+              {axis === "horizontal" ? "↔" : "↕"}
+            </button>
+          )) : null}
         </div>
       ) : null}
 

@@ -954,3 +954,13 @@
 .architecture-route-step b { display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-full); background: var(--accent-subtle); color: var(--accent-text); font-size: var(--text-2xs-size); }
 .architecture-route-step small { color: var(--text-tertiary); }
 .architecture-route-note { color: var(--text-tertiary); font-size: var(--text-2xs-size); }
+
+/* ---------- multi-select ---------- */
+.architecture-node.is-multi { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-border); }
+/* Drawn inside the transformed layer, so it stays pinned to the diagram while
+   the viewport pans under it mid-drag. */
+.architecture-marquee { position: absolute; z-index: 7; border: 1px solid var(--accent); background: var(--accent-subtle); pointer-events: none; }
+.architecture-align-bar { position: absolute; left: 10px; top: 10px; z-index: 6; display: flex; align-items: center; gap: 2px; padding: 3px 6px; background: var(--surface-chrome); border: 1px solid var(--border-default); border-radius: var(--radius-md); box-shadow: var(--elev-1); font-size: var(--text-2xs-size); }
+.architecture-align-bar > span { margin-right: var(--space-1); color: var(--text-tertiary); }
+.architecture-align-bar button { display: grid; place-items: center; width: 24px; height: 24px; color: var(--text-secondary); border: 1px solid transparent; border-radius: var(--radius-sm); font-size: var(--text-xs-size); }
+.architecture-align-bar button:hover { background: var(--surface-raised); color: var(--text-primary); border-color: var(--border-default); }
