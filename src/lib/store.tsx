@@ -736,12 +736,12 @@ export function deriveProjectMetas(all: Project[], method: FeasibilityMethod): P
 // ---- web fallback (plain browser dev): store projects in localStorage ----
 function webStore() {
   return {
-    list: (method: FeasibilityMethod): ProjectMeta[] => {
-      const all = lsLoad<Project[]>(LS_PROJECTS, []);
-      return all
-        .map((p) => projectMeta(p, method))
-        .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
-    },
+    // Shares deriveProjectMetas with the Tauri path rather than repeating the map+sort:
+    // this call sits OUTSIDE refreshProjects' try, so without the same per-project
+    // isolation one unreadable localStorage project threw out of refreshProjects as an
+    // unhandled rejection with setProjects never called.
+    list: (method: FeasibilityMethod): ProjectMeta[] =>
+      deriveProjectMetas(lsLoad<Project[]>(LS_PROJECTS, []), method),
     load: (id: string): Project | null => {
       const all = lsLoad<Project[]>(LS_PROJECTS, []);
       return all.find((p) => p.id === id) ?? null;
@@ -942,7 +942,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4200);
   }, []);
 
+  const refreshSeq = useRef(0);
   const refreshProjects = useCallback(async () => {
+    // Only the newest refresh may publish. Every call captures the method at call time
+    // and awaits an IPC round-trip, and this round introduced the first trigger that can
+    // carry a DIFFERENT method (the Settings toggle). Close a project and toggle within
+    // that round-trip, and if the older call resolves last the list reverts to
+    // old-method rows and stays there -- the mixed-method portfolio sum again, reached
+    // by a race instead of by staleness.
+    const seq = ++refreshSeq.current;
+    const publish = (next: ProjectMeta[]) => { if (seq === refreshSeq.current) setProjects(next); };
     const method = feasibilityMethodRef.current;
     if (isTauri()) {
       try {
@@ -955,11 +964,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // (recomputing only the open one, which Dashboard.tsx does, hides it for
         // exactly one row). Recomputing in Rust would mean a second implementation of
         // the risk math; this keeps one, and matches the browser fallback below.
-        setProjects(deriveProjectMetas(await invoke<Project[]>("list_project_data"), method));
+        publish(deriveProjectMetas(await invoke<Project[]>("list_project_data"), method));
         return;
       } catch { /* fall through to web */ }
     }
-    setProjects(webStore().list(method));
+    publish(webStore().list(method));
   }, []);
 
   useEffect(() => {
@@ -976,10 +985,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         })
         .catch(() => { /* keep defaults */ });
     }
-    void refreshProjects();
-  }, [refreshProjects]);
+  }, []);
 
-  // Re-derive the project list whenever the aggregation method changes.
+  // Re-derive the project list on mount and whenever the aggregation method changes.
+  //
+  // This effect covers mount too -- useEffect always runs after the initial commit,
+  // whatever its deps -- so there is deliberately no second mount-time call. There used
+  // to be one, which meant a cold start read every project file off disk, shipped the
+  // whole corpus over IPC and ran the risk engine across it TWICE (four times under
+  // StrictMode in dev) for identical results.
   //
   // `app.projects` holds meta computed under whatever method was current when the list
   // was last built, and nothing else rebuilds it -- refreshProjects runs on mount,

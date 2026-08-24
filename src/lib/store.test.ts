@@ -1286,6 +1286,16 @@ describe("store.tsx source — the default feasibility method", () => {
     expect(storeSource.length).toBeGreaterThan(1000);
   });
 
+  it("re-derives the project list when the method changes", () => {
+    // The fix for the bug the previous round introduced: without this effect, toggling
+    // the method left every row derived under the old one while Dashboard recomputed
+    // the open project under the new one and totalled the mixture. It is the only
+    // load-bearing line in that fix a refactor can delete with the whole suite green --
+    // gutting the effect body leaves 975/975 passing -- because this repo has no DOM
+    // environment and effects are unreachable by test.
+    expect(storeSource).toMatch(/\}, \[feasibilityMethod, refreshProjects\]\);/);
+  });
+
   it("asks Tauri for project data, not for the stored meta blob", () => {
     // The command name is the one part of the desktop fix that deriveProjectMetas cannot
     // cover: swapping it back to the removed `list_projects` compiles and leaves every
