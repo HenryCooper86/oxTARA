@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ArchitectureCanvas, type ArchitectureSelection } from "../components/ArchitectureCanvas";
 import { useApp } from "../lib/store";
 import { getArchitecture, newAttackPath, newThreat, uid } from "../lib/engine";
@@ -285,6 +285,35 @@ export function Architecture() {
   const [threatSearch, setThreatSearch] = useState("");
   const [strideFilter, setStrideFilter] = useState<"all" | StrideCat>("all");
 
+  // A search hit of kind "element" or "flow" maps 1:1 onto
+  // ArchitectureSelection's own discriminant, so its `kind`/`id` carry
+  // straight across; switching to design mode is what makes the inspector
+  // (which only renders there, see the mode==="design" branch below)
+  // visible for it. Keyed on `app.pendingSelection` (the field), not `[]`:
+  // this view fully unmounts/remounts on `app.view` switch (App.tsx's
+  // `app.view === "x" && <View />` chain), so this still fires once on a
+  // fresh navigation the same as a mount-only `[]` effect would -- but
+  // keying on the field also fires it again when a hit is selected while
+  // already sitting on Architecture (searching from inside the workspace
+  // you're already on), which `[]` could never catch since nothing
+  // remounts in that case. Not `[app]`, which would refire on every store
+  // change (`app` is a fresh object every AppProvider render, see
+  // store.tsx) -- `consumePendingSelection` reads a ref internally, so a
+  // closure over an older `app` still reads the live value regardless. The
+  // no-op branch below (`pending` null or a kind this view doesn't handle)
+  // needs no extra guard: it simply sets nothing, so the second firing this
+  // produces once `consumePendingSelection` clears the value back to null
+  // is a stable no-op, not a loop (see store.tsx's own doc on
+  // consumePendingSelection's read-and-clear semantics for why).
+  useEffect(() => {
+    const pending = app.consumePendingSelection();
+    if (pending?.kind === "element" || pending?.kind === "flow") {
+      setSelection({ kind: pending.kind, id: pending.id });
+      setMode("design");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app.pendingSelection]);
+
   const architecture: ArchitectureModel = useMemo(() => project ? getArchitecture(project) : { elements: [], flows: [] }, [project]);
   const generated = useMemo(() => generateThreatsFromArchitecture(architecture), [architecture]);
   const messages = useMemo(() => validateArchitecture(architecture), [architecture]);
@@ -304,27 +333,33 @@ export function Architecture() {
   const effectiveTargetAsset = targetAssetId || targetAssets[0]?.id || "";
   const insertedThreatIds = new Set(project.items.flatMap((item) => item.assets.flatMap((asset) => asset.threatScenarios.map((threat) => threat.architectureSource?.generatedThreatId).filter((id): id is string => Boolean(id)))));
 
-  const mutateArchitecture = (mutate: (current: ArchitectureModel) => void) => {
+  const mutateArchitecture = (mutate: (current: ArchitectureModel) => void, label: string) => {
     app.mutateProject((currentProject) => {
       const current = currentProject.architecture ?? { elements: [], flows: [] };
       if (!current.template) current.template = { ...AUTOMOTIVE_RULE_PACK.manifest };
       if (!current.diagramName) current.diagramName = "Vehicle architecture";
       mutate(current);
       currentProject.architecture = current;
-    });
+    }, label);
   };
 
-  const saveElement = (element: ArchElement) => mutateArchitecture((current) => {
-    const index = current.elements.findIndex((entry) => entry.id === element.id);
-    if (index >= 0) current.elements[index] = element;
-    else current.elements.push(element);
-  });
+  const saveElement = (element: ArchElement) => {
+    const isNew = !architecture.elements.some((entry) => entry.id === element.id);
+    mutateArchitecture((current) => {
+      const index = current.elements.findIndex((entry) => entry.id === element.id);
+      if (index >= 0) current.elements[index] = element;
+      else current.elements.push(element);
+    }, isNew ? "Add architecture element" : "Edit architecture element");
+  };
 
-  const saveFlow = (flow: DataFlow) => mutateArchitecture((current) => {
-    const index = current.flows.findIndex((entry) => entry.id === flow.id);
-    if (index >= 0) current.flows[index] = flow;
-    else current.flows.push(flow);
-  });
+  const saveFlow = (flow: DataFlow) => {
+    const isNew = !architecture.flows.some((entry) => entry.id === flow.id);
+    mutateArchitecture((current) => {
+      const index = current.flows.findIndex((entry) => entry.id === flow.id);
+      if (index >= 0) current.flows[index] = flow;
+      else current.flows.push(flow);
+    }, isNew ? "Add data flow" : "Edit data flow");
+  };
 
   const addStencil = (name: string, kind: ElementKind) => {
     const id = uid("elm");
@@ -348,7 +383,7 @@ export function Architecture() {
       } else {
         current.flows = current.flows.filter((flow) => flow.id !== currentSelection.id);
       }
-    });
+    }, currentSelection.kind === "element" ? "Delete architecture element" : "Delete data flow");
     setSelection(null);
   };
 
@@ -360,7 +395,7 @@ export function Architecture() {
   const moveElement = (elementId: string, position: CanvasPosition) => mutateArchitecture((current) => {
     const element = current.elements.find((entry) => entry.id === elementId);
     if (element) element.position = position;
-  });
+  }, "Move architecture element");
 
   const chooseThreat = (threat: GeneratedThreat) => {
     setSelectedThreatId(threat.id);
@@ -373,7 +408,7 @@ export function Architecture() {
       const item = currentProject.items.find((entry) => entry.id === effectiveItemId);
       const asset = item?.assets.find((entry) => entry.id === effectiveTargetAsset);
       if (asset && !asset.threatScenarios.some((entry) => entry.architectureSource?.generatedThreatId === threat.id)) asset.threatScenarios.push(toThreat(threat));
-    });
+    }, "Insert architecture threat");
     app.toast("Architecture threat added to the TARA analysis", "success");
   };
 
@@ -385,7 +420,7 @@ export function Architecture() {
       const item = currentProject.items.find((entry) => entry.id === effectiveItemId);
       const asset = item?.assets.find((entry) => entry.id === effectiveTargetAsset);
       if (asset) asset.threatScenarios.push(...pending.map(toThreat));
-    });
+    }, "Insert all architecture threats");
     app.toast(`${pending.length} architecture threats added to the TARA analysis`, "success");
   };
 
@@ -417,7 +452,35 @@ export function Architecture() {
         <div className="architecture-design-workbench">
           <StencilPalette architecture={architecture} onAdd={addStencil} />
           <section className="architecture-design-center">
-            <ArchitectureCanvas architecture={architecture} selected={selection} interactive onSelect={setSelection} onMove={moveElement} />
+            {/* The design canvas's keyboard path (Spec §4.5, Task 9 review C2)
+                was previously undocumented anywhere in the product -- Alt+Arrow
+                existed only in a source comment and a commit message, so a
+                keyboard-only user hitting a plain arrow's changed meaning had
+                no way to learn what actually moves a node now. This is the
+                visible half of the fix (see shortcuts.ts's own "Architecture
+                canvas" group for the shortcut-sheet half); `id` here is what
+                the canvas's `aria-describedby` points at below.
+
+                I4 (Phase 4 review) corrected what this comment used to claim.
+                It said "a screen reader hears it even if the sighted hint is
+                skipped over", which was false: the description landed on a
+                role-less <div> that never takes focus, where no AT surfaces
+                it. The canvas now carries `role="group"` with a name, which
+                is a container role AT does expose and which may carry a
+                description -- so the hint is reachable on entering the group
+                rather than announced nowhere. That is a weaker, true claim
+                than the one it replaces: a group's *name* is announced on
+                entry reliably, its *description* less uniformly across
+                engines, which is exactly why the same text also stays
+                visible on screen and in the shortcut sheet.
+
+                Alt+Arrow moves the FOCUSED element, not the selected one
+                (M7) -- `onCanvasKeyDown` nudges whichever button the keydown
+                fired on, and moving focus never selects. */}
+            <div className="architecture-panel-head architecture-canvas-panel-head">
+              <div><b>Data-flow diagram</b><span id="architecture-canvas-hint">Tab in, then Arrow keys move between elements and flows, Enter selects, and Alt+Arrow repositions the focused element (hold Shift for a larger step).</span></div>
+            </div>
+            <ArchitectureCanvas architecture={architecture} selected={selection} interactive onSelect={setSelection} onMove={moveElement} describedById="architecture-canvas-hint" />
             <ModelMessages messages={messages} onSelect={setSelection} />
           </section>
           <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} />

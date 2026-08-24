@@ -1,19 +1,70 @@
 // TARA Builder: item tree + detail editor + AI assistant
-import React, { useEffect, useMemo, useState } from "react";
-import { useApp } from "../lib/store";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { resolveAssetRecordSelection, resolveTaraSelectionOnEffect, useApp, type AssetRecordSelection } from "../lib/store";
 import { newItem, projectReadiness, summarizeProject } from "../lib/engine";
 import { ItemEditor } from "../components/builder/ItemEditor";
 import { AssetEditor } from "../components/builder/AssetEditor";
 import { Assistant, type AssistantContext } from "../components/Assistant";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { Button, EmptyState, Modal, Field, TextInput, TextArea, Pill } from "../components/ui";
 import { IconCar, IconLibrary, IconPlus, IconShield, IconWarning } from "../components/icons";
+
+/** The DOM id an item-tree row renders with -- shared between the row's own
+ *  JSX below and the reveal effect that scrolls it into view, so the two are
+ *  one string rather than two template literals that could drift apart. Same
+ *  reason, and the same shape, as AssetEditor.tsx's `recordDomId`. The `kind`
+ *  segment keeps an item and an asset that happened to share a raw id apart. */
+export function treeRowDomId(kind: "item" | "asset", id: string): string {
+  return `tara-tree-${kind}-${id}`;
+}
 
 export function TARAView() {
   const app = useApp();
   const project = app.current;
-  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
-  const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
-  const [selectedThreatId, setSelectedThreatId] = useState<string | null>(null);
+  // Seeded at mount from the *unconsumed* pending hit. `app.pendingSelection`
+  // is a plain field read -- the same one the effect's dependency array below
+  // already performs every render -- never `consumePendingSelection`, which
+  // clears the store and belongs in an effect, never on the render path.
+  //
+  // Without this, a search hit that navigates into this view renders the first
+  // item (or, on the very first commit, the "no item selected" empty state) for
+  // one frame and swaps to the real target a frame later. That flash is the
+  // small version of the problem; the load-bearing version is that it left the
+  // whole record-level highlight unreachable from any render-only test, since
+  // the only path that ever set it ran inside an effect. Seeding the three
+  // states from the same two pure functions the effect uses makes the first
+  // commit already correct -- exactly the argument AssetEditor.tsx's own
+  // `expandedThreats` initializer makes one layer down.
+  //
+  // `true` for `projectChanged` because mount *is* a project change as far as
+  // this component is concerned: with nothing pending, that branch yields the
+  // first-item fallback the effect's own first run would apply anyway, so this
+  // changes when the value appears, not what it is. The effect below still owns
+  // every update after mount and still performs the read-and-clear; re-applying
+  // the same hit there sets the two id states to the values they already hold
+  // (React bails out) and the record selection to a fresh, equal object.
+  const [mountSelection] = useState(() => ({
+    ids: resolveTaraSelectionOnEffect(app.pendingSelection, true, app.current?.items[0]?.id ?? null),
+    record: resolveAssetRecordSelection(app.pendingSelection),
+  }));
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(mountSelection.ids?.itemId ?? null);
+  const [selectedAssetId, setSelectedAssetId] = useState<string | null>(mountSelection.ids?.assetId ?? null);
+  // Phase 4 Task 12: the record-level counterpart to selectedItemId/
+  // selectedAssetId above -- which single damage scenario, threat scenario,
+  // attack path or mitigation (the four kinds AssetEditor.tsx renders, none
+  // of which had a selection concept before this) a search result named.
+  // Replaces the old `selectedThreatId`, which was dead code with a live
+  // reader: it was declared, reset to null in every handler below, and
+  // never once set to anything else -- only ever read to build the
+  // Assistant's ctx.threatId/threatTitle/stride a few lines down, which were
+  // therefore always undefined. This is real: set from an actual search
+  // selection (resolveAssetRecordSelection, store.tsx) inside the effect
+  // below, passed straight down to AssetEditor.tsx as `assetRecordSelection`
+  // for it to highlight, and also the source `selectedThreatId` (below,
+  // derived, not re-declared) reads for the Assistant -- so the Assistant's
+  // threat context is now honest (sometimes populated, from a real search
+  // selection) rather than permanently absent.
+  const [assetRecordSelection, setAssetRecordSelection] = useState<AssetRecordSelection | null>(mountSelection.record);
   const [showNewItem, setShowNewItem] = useState(false);
   const [itemName, setItemName] = useState("");
   const [itemDesc, setItemDesc] = useState("");
@@ -24,12 +75,98 @@ export function TARAView() {
   const summary = useMemo(() => (project ? summarizeProject(project) : null), [project]);
   const readiness = useMemo(() => (project ? projectReadiness(project) : null), [project]);
 
+  // Resets selection to the first item on mount/project-switch, the same as
+  // before Task 11 -- also the one place a search result's pending selection
+  // is read: a search hit that lands here (kind "item" or "asset";
+  // damage/threat/attack-path/mitigation are Task 12's tier) always carries
+  // `itemId`, and `assetId` too for an asset hit, so folding the read in
+  // here means one pending value drives both selectedItemId and
+  // selectedAssetId with no risk of a second, separately-declared effect
+  // racing this one for which write lands last in the same commit -- see
+  // this task's brief on why TARAView is the one view where that would be
+  // awkward. `app` is deliberately not a dependency: it's a fresh object
+  // every AppProvider render (see store.tsx), and consumePendingSelection
+  // reads a ref internally, so a closure over an older `app` still reads
+  // the live value -- adding it here would just make this effect refire on
+  // every keystroke elsewhere in the app. `app.pendingSelection` (the field)
+  // *is* a dependency, though: it's what lets a hit selected while already
+  // sitting on TARAView reselect, not just one that arrives via a fresh
+  // navigation.
+  //
+  // That extra dependency is exactly what the fold above makes non-trivial:
+  // this effect also fires on every ordinary project switch, and its
+  // fallback branch there always resets to the first item. If the
+  // fallback ran unconditionally on *every* firing, the second firing this
+  // task's fix produces -- once consumePendingSelection's own read-and-clear
+  // flips `pendingSelection` from the hit back to null a moment after the
+  // first firing already applied it -- would immediately clobber that
+  // selection back to the first item, undoing the very thing this task
+  // exists to fix. `projectKeyRef` is what tells the two apart: it's
+  // compared each run against this run's own project identity (not read
+  // reactively -- a ref survives across renders without itself being a
+  // dependency), so `resolveTaraSelectionOnEffect` (store.tsx) can tell "the
+  // project actually changed, fall back to the first item" apart from "nothing
+  // about the project changed, this firing is just pendingSelection's own
+  // clearing echo -- do nothing". See store.test.ts for that decision
+  // covered directly with no DOM.
+  //
+  // Phase 4 Task 12 adds one more write to the same `if (resolved)` branch:
+  // `setAssetRecordSelection(resolveAssetRecordSelection(pending))`. It has
+  // to live inside that same guard, not run unconditionally every firing,
+  // for exactly the reason `setSelectedThreatId(null)` used to run
+  // unconditionally there and that was fine -- except it isn't fine here.
+  // The echo firing (pending back to null, projectChanged false) leaves
+  // `resolved` null, so this branch -- and the write inside it -- is
+  // skipped entirely, which is what lets the record selection this task's
+  // effect just applied survive the echo instead of being clobbered back to
+  // null a moment later. `resolveAssetRecordSelection` on a null/irrelevant
+  // `pending` already returns null on its own, so the *other* case this
+  // branch covers -- a genuine project switch with nothing pending -- still
+  // correctly drops any lingering record highlight from the project that
+  // was just left, via the exact same call.
+  const projectKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    const firstItem = project?.items[0];
-    setSelectedItemId(firstItem?.id ?? null);
-    setSelectedAssetId(null);
-    setSelectedThreatId(null);
-  }, [project?.id, project?.items[0]?.id]);
+    const projectKey = project ? `${project.id}|${project.items[0]?.id ?? ""}` : null;
+    const projectChanged = projectKeyRef.current !== projectKey;
+    projectKeyRef.current = projectKey;
+
+    const pending = app.consumePendingSelection();
+    const resolved = resolveTaraSelectionOnEffect(pending, projectChanged, project?.items[0]?.id ?? null);
+    if (resolved) {
+      setSelectedItemId(resolved.itemId);
+      setSelectedAssetId(resolved.assetId);
+      setAssetRecordSelection(resolveAssetRecordSelection(pending));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project?.id, project?.items[0]?.id, app.pendingSelection]);
+
+  // Scrolls the selected tree row into view. A search hit can name a row far
+  // below the fold of a long item tree, and the tree is its own scroll
+  // container: measured with 14 items, the row selected by search sat ~293px
+  // below the visible area with the list still at scrollTop 0, permanently.
+  // AssetEditor's four record kinds already reveal themselves this way; the
+  // nav tree inherited nothing.
+  //
+  // `block: "nearest"` rather than "center" so an ordinary click -- on a row
+  // that is by definition already visible -- scrolls nothing at all; only a
+  // row genuinely off-screen moves, and only far enough to be on-screen.
+  // Deferred one frame for the same reason AssetEditor's reveal is: the row may
+  // have been committed in this very render. Guarded on `document` and
+  // `requestAnimationFrame` because the test run has neither (vitest's "node"
+  // environment) -- which is also why this effect's *imperative* half stays
+  // unverified by the suite, and why the id it targets comes from the same
+  // `treeRowDomId` the rows render with rather than a second literal.
+  useEffect(() => {
+    const targetId = selectedAssetId
+      ? treeRowDomId("asset", selectedAssetId)
+      : selectedItemId ? treeRowDomId("item", selectedItemId) : null;
+    if (!targetId) return;
+    if (typeof document === "undefined" || typeof requestAnimationFrame === "undefined") return;
+    const raf = requestAnimationFrame(() => {
+      document.getElementById(targetId)?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [selectedItemId, selectedAssetId]);
 
   if (!project) {
     return (
@@ -40,20 +177,36 @@ export function TARAView() {
   const addItem = () => {
     if (!itemName.trim()) return;
     const it = newItem({ name: itemName.trim(), description: itemDesc.trim() });
-    app.mutateProject((p) => { p.items.push(it); });
+    app.mutateProject((p) => { p.items.push(it); }, "Add item");
     setItemName(""); setItemDesc("");
     setShowNewItem(false);
     setSelectedItemId(it.id);
     setSelectedAssetId(null);
-    setSelectedThreatId(null);
+    setAssetRecordSelection(null);
     app.toast("Item added", "success");
   };
 
   const selectAsset = (assetId: string) => {
     setSelectedAssetId(assetId);
-    setSelectedThreatId(null);
+    setAssetRecordSelection(null);
   };
 
+  // The threat context the Assistant gets: derived from assetRecordSelection,
+  // not a separately-tracked id -- see that state's own doc above for why a
+  // second, independent "which threat" variable is exactly the ambiguity
+  // this task exists to remove. Present for a "threat" selection (its own
+  // id) and for "attackPath"/"mitigation" (their parent threatId); absent
+  // for "damage" (never nested under a threat) and whenever nothing has
+  // been selected in this asset yet.
+  //
+  // This is a *write* target, not just a label: the Copilot's "Attack paths",
+  // "Mitigations" and "Feasibility" actions push generated records into this
+  // exact threat and stamp an aiEvidence entry naming it (generation.ts's
+  // applyGeneratedItems). That is why AssetEditor retargets it whenever the
+  // engineer opens a threat card (`onSelectRecord`, above) instead of leaving
+  // it pinned to whatever a search last selected, and why Assistant.tsx names
+  // the target on screen rather than showing the asset alone.
+  const selectedThreatId = assetRecordSelection?.threatId ?? null;
   const ctx: AssistantContext = {
     itemId: selectedItemId ?? undefined,
     itemName: selectedItem?.name,
@@ -81,8 +234,9 @@ export function TARAView() {
           {project.items.map((it) => (
             <div key={it.id}>
               <button
+                id={treeRowDomId("item", it.id)}
                 className={`tree-item ${selectedItemId === it.id && !selectedAssetId ? "active" : ""}`}
-                onClick={() => { setSelectedItemId(it.id); setSelectedAssetId(null); setSelectedThreatId(null); }}
+                onClick={() => { setSelectedItemId(it.id); setSelectedAssetId(null); setAssetRecordSelection(null); }}
               >
                 <IconCar size={15} />
                 <span className="tree-item-label truncate">{it.name}</span>
@@ -90,6 +244,7 @@ export function TARAView() {
               {it.assets.map((a) => (
                 <button
                   key={a.id}
+                  id={treeRowDomId("asset", a.id)}
                   className={`tree-item tree-asset ${selectedAssetId === a.id ? "active" : ""}`}
                   onClick={() => { setSelectedItemId(it.id); selectAsset(a.id); }}
                 >
@@ -128,7 +283,7 @@ export function TARAView() {
             action={<div className="row row-wrap justify-center"><Button variant="primary" icon={<IconPlus size={15} />} onClick={() => setShowNewItem(true)}>Add first item</Button><Button variant="subtle" icon={<IconLibrary size={15} />} onClick={() => app.setView("library")}>Browse templates</Button></div>}
           />
         ) : selectedAsset ? (
-          <AssetEditor itemId={selectedItem.id} asset={selectedAsset} />
+          <AssetEditor itemId={selectedItem.id} asset={selectedAsset} assetRecordSelection={assetRecordSelection} onSelectRecord={setAssetRecordSelection} />
         ) : (
           <ItemEditor item={selectedItem} onSelectAsset={selectAsset} />
         )}
@@ -137,7 +292,14 @@ export function TARAView() {
       {/* right: assistant */}
       {app.assistantOpen && (
         <div className="tara-right">
-          <Assistant ctx={ctx} />
+          {/* A model response is untrusted, arbitrarily-shaped output rendered into the UI
+              (see the `it === null` case in Assistant.tsx, which reproduces a real crash a
+              bad response caused). This boundary keeps a failure here -- including one
+              thrown before Assistant's own JSX exists, e.g. during a hook update from a
+              streaming response -- from taking the rest of the workspace down with it. */}
+          <ErrorBoundary fallbackLabel="Assistant">
+            <Assistant ctx={ctx} />
+          </ErrorBoundary>
         </div>
       )}
 

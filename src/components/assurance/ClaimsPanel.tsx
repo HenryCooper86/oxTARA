@@ -16,28 +16,23 @@
 // confirmation instead, so the transition reads as deliberate in the UI, not incidental.
 import React, { useEffect, useState } from "react";
 import { useApp } from "../../lib/store";
-import { acceptClaim, assuranceReadiness, assuranceState, claimComplete, newClaim } from "../../lib/assurance";
-import { nowIso } from "../../lib/engine";
+import { acceptClaim, assuranceReadiness, assuranceState, claimComplete, consumeAssuranceSelection, newClaim } from "../../lib/assurance";
+import { CLAIM_STATUS_LABELS, formatDate, nowIso } from "../../lib/engine";
 import type { AssuranceState, CybersecurityClaim, CybersecurityClaimStatus, Project } from "../../lib/types";
 import { Banner, Button, EmptyState, Field, IconBtn, Pill, Select, TextArea, TextInput } from "../ui";
 import { IconCheck, IconPlus, IconTrash, IconWarning } from "../icons";
 
-const STATUS_LABELS: Record<CybersecurityClaimStatus, string> = {
-  draft: "Draft",
-  accepted: "Accepted",
-  rejected: "Rejected",
-};
+/** DOM id of a claim's row in the nav list — the scroll-into-view effect's target.
+ *  Exported for the same reason as `goalRowDomId` (GoalsPanel.tsx): so the test can
+ *  read the rendered row back off its own id instead of trusting the two sites match. */
+export function claimRowDomId(claimId: string): string {
+  return `assurance-claim-row-${claimId}`;
+}
 
 function statusTone(status: CybersecurityClaimStatus): "success" | "warn" | "danger" {
   if (status === "accepted") return "success";
   if (status === "rejected") return "danger";
   return "warn";
-}
-
-function formatDate(iso?: string): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function ClaimsPanel({ project }: { project: Project }) {
@@ -54,22 +49,47 @@ export function ClaimsPanel({ project }: { project: Project }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.claims.map((c) => c.id).join(","), selectedClaimId]);
 
-  const mutateAssurance = (mutate: (s: AssuranceState) => void) => {
+  // Mirrors GoalsPanel.tsx's pending-selection effect exactly, for "claim"
+  // instead of "goal" -- see its comment for the full reasoning (why this runs
+  // after the reconcile effect above, why it's keyed on `app.pendingSelection`
+  // rather than `[]`, and above all why `consumeAssuranceSelection`'s guard
+  // must not be dropped back to an unconditional consume: this panel sitting
+  // mounted while a *goal* hit arrives is the exact case that opened the wrong
+  // record in the editor).
+  useEffect(() => {
+    const id = consumeAssuranceSelection(app.pendingSelection, "claim", app.consumePendingSelection);
+    if (id) setSelectedClaimId(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app.pendingSelection]);
+
+  // Scrolls the selected row into view -- see GoalsPanel.tsx's counterpart for
+  // why this exists, why it's deferred a frame, and why `block: "nearest"`
+  // makes keying on the selected id (not only on search hits) harmless.
+  useEffect(() => {
+    if (!selectedClaimId) return;
+    if (typeof document === "undefined" || typeof requestAnimationFrame === "undefined") return;
+    const raf = requestAnimationFrame(() => {
+      document.getElementById(claimRowDomId(selectedClaimId))?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [selectedClaimId]);
+
+  const mutateAssurance = (mutate: (s: AssuranceState) => void, label: string) => {
     app.mutateProject((p) => {
       p.assurance = assuranceState(p);
       mutate(p.assurance);
       p.assurance.updatedAt = nowIso();
-    });
+    }, label);
   };
 
   const addClaim = (goalId?: string) => {
     const claim = newClaim({ goalId });
-    mutateAssurance((s) => { s.claims.push(claim); });
+    mutateAssurance((s) => { s.claims.push(claim); }, "Add cybersecurity claim");
     setSelectedClaimId(claim.id);
   };
 
   const removeClaim = (id: string) => {
-    mutateAssurance((s) => { s.claims = s.claims.filter((c) => c.id !== id); });
+    mutateAssurance((s) => { s.claims = s.claims.filter((c) => c.id !== id); }, "Delete cybersecurity claim");
   };
 
   const selected = state.claims.find((c) => c.id === selectedClaimId) ?? null;
@@ -104,6 +124,7 @@ export function ClaimsPanel({ project }: { project: Project }) {
                 return (
                   <button
                     key={claim.id}
+                    id={claimRowDomId(claim.id)}
                     type="button"
                     className={`assurance-record-row ${selectedClaimId === claim.id ? "active" : ""}`}
                     onClick={() => setSelectedClaimId(claim.id)}
@@ -113,7 +134,7 @@ export function ClaimsPanel({ project }: { project: Project }) {
                       <small>{goal ? goal.statement.trim() || "Untitled goal" : claim.goalId ? "Missing goal (deleted)" : "No goal linked"}</small>
                     </span>
                     <span className="assurance-record-row-meta">
-                      <Pill tone={statusTone(claim.status)}>{STATUS_LABELS[claim.status]}</Pill>
+                      <Pill tone={statusTone(claim.status)}>{CLAIM_STATUS_LABELS[claim.status]}</Pill>
                     </span>
                   </button>
                 );
@@ -151,16 +172,16 @@ function ClaimEditor({ claim, goals, onDelete, mutateAssurance }: {
   claim: CybersecurityClaim;
   goals: { id: string; statement: string }[];
   onDelete: () => void;
-  mutateAssurance: (mutate: (s: AssuranceState) => void) => void;
+  mutateAssurance: (mutate: (s: AssuranceState) => void, label: string) => void;
 }) {
   const app = useApp();
   const [confirmingReaccept, setConfirmingReaccept] = useState(false);
 
-  const mutateClaim = (mutate: (c: CybersecurityClaim) => void) => {
+  const mutateClaim = (mutate: (c: CybersecurityClaim) => void, label: string) => {
     mutateAssurance((s) => {
       const target = s.claims.find((c) => c.id === claim.id);
       if (target) mutate(target);
-    });
+    }, label);
   };
 
   const complete = claimComplete(claim);
@@ -179,7 +200,7 @@ function ClaimEditor({ claim, goals, onDelete, mutateAssurance }: {
       c.status = "accepted";
       c.decidedBy = result.claim.decidedBy;
       c.decidedAt = result.claim.decidedAt;
-    });
+    }, "Accept cybersecurity claim");
     setConfirmingReaccept(false);
     app.toast("Cybersecurity claim accepted", "success");
   };
@@ -189,7 +210,7 @@ function ClaimEditor({ claim, goals, onDelete, mutateAssurance }: {
       c.status = "rejected";
       c.decidedBy = c.decidedBy?.trim() || undefined;
       c.decidedAt = nowIso();
-    });
+    }, "Reject cybersecurity claim");
     app.toast("Cybersecurity claim rejected", "info");
   };
 
@@ -208,7 +229,7 @@ function ClaimEditor({ claim, goals, onDelete, mutateAssurance }: {
         <h3>{claim.statement.trim() || "Untitled cybersecurity claim"}</h3>
         <div className="row justify-between">
           <div className="row-wrap">
-            <Pill tone={statusTone(claim.status)}>{STATUS_LABELS[claim.status]}</Pill>
+            <Pill tone={statusTone(claim.status)}>{CLAIM_STATUS_LABELS[claim.status]}</Pill>
             <Pill tone={complete ? "success" : "warn"}>{complete ? "Complete" : "Needs statement and rationale"}</Pill>
           </div>
           <IconBtn danger icon={<IconTrash size={15} />} title="Delete claim" onClick={onDelete} />
@@ -218,22 +239,22 @@ function ClaimEditor({ claim, goals, onDelete, mutateAssurance }: {
       <section className="assurance-record-section">
         <div className="assurance-record-section-title"><span>01</span><div><b>Claim</b><small>An argued assertion about the item. Not a goal, not a mitigation.</small></div></div>
         <Field label="Statement">
-          <TextArea rows={3} value={claim.statement} onChange={(e) => mutateClaim((c) => { c.statement = e.target.value; })}
+          <TextArea rows={3} value={claim.statement} onChange={(e) => mutateClaim((c) => { c.statement = e.target.value; }, "Edit claim statement")}
             placeholder="e.g. Independent penetration testing found no exploitable path to bypass firmware signature verification." />
         </Field>
         <Field label="Linked cybersecurity goal (optional)" className="mt-10">
-          <Select value={claim.goalId ?? ""} onChange={(e) => mutateClaim((c) => { c.goalId = e.target.value || undefined; })} options={goalOptions} />
+          <Select value={claim.goalId ?? ""} onChange={(e) => mutateClaim((c) => { c.goalId = e.target.value || undefined; }, "Link claim to goal")} options={goalOptions} />
         </Field>
       </section>
 
       <section className="assurance-record-section">
         <div className="assurance-record-section-title"><span>02</span><div><b>Rationale</b><small>Mandatory. An empty or whitespace-only rationale cannot be accepted.</small></div></div>
         <Field label="Rationale">
-          <TextArea rows={5} value={claim.rationale} onChange={(e) => mutateClaim((c) => { c.rationale = e.target.value; })}
+          <TextArea rows={5} value={claim.rationale} onChange={(e) => mutateClaim((c) => { c.rationale = e.target.value; }, "Edit claim rationale")}
             placeholder="Explain the evidence and reasoning that supports this claim." />
         </Field>
         <Field label="Decided by (optional)" className="mt-10">
-          <TextInput value={claim.decidedBy ?? ""} onChange={(e) => mutateClaim((c) => { c.decidedBy = e.target.value || undefined; })}
+          <TextInput value={claim.decidedBy ?? ""} onChange={(e) => mutateClaim((c) => { c.decidedBy = e.target.value || undefined; }, "Edit claim decision owner")}
             placeholder="Engineer or reviewer recording the decision" />
         </Field>
       </section>
@@ -254,7 +275,7 @@ function ClaimEditor({ claim, goals, onDelete, mutateAssurance }: {
         <div className="row justify-between mt-10">
           <div className="row-wrap">
             {claim.status !== "draft" && (
-              <Button variant="ghost" size="sm" onClick={() => mutateClaim((c) => { c.status = "draft"; })}>Return to draft</Button>
+              <Button variant="ghost" size="sm" onClick={() => mutateClaim((c) => { c.status = "draft"; }, "Return claim to draft")}>Return to draft</Button>
             )}
             {claim.status !== "rejected" && (
               <Button variant="ghost" size="sm" onClick={handleReject}>Reject</Button>

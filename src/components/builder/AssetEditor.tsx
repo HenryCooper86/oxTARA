@@ -1,6 +1,6 @@
 // Asset detail editor: damage scenarios, threat scenarios, attack paths, mitigations, risk
-import React, { useState } from "react";
-import { useApp } from "../../lib/store";
+import React, { useEffect, useRef, useState } from "react";
+import { useApp, type AssetRecordKind, type AssetRecordSelection } from "../../lib/store";
 import {
   FEAS_METRIC_LABELS, HARA_LEVEL_LABELS, IMPACT_CATEGORY_LABELS, RISK_LABELS, THREAT_STATUS_LABELS, attackFeasibility,
   attackPathRisk, assetMaxImpact, asilOf, damageAsil, impactValue, isSafetyRelevant, newAttackPath, newDamage, newThreat,
@@ -200,55 +200,335 @@ function PathModal({ open, onClose, initial, damageOptions, onSave }: {
   );
 }
 
+// ---------------- record selection (Phase 4 Task 12) ----------------
+//
+// Damage scenarios, threat scenarios, attack paths and mitigations had no
+// selection concept anywhere in the app before this -- a search result for
+// one of these four kinds landed on the right asset (TARAView.tsx) but left
+// the user to re-scan a list that, in a real TARA, is the largest by an
+// order of magnitude. `assetRecordSelection` (a prop, threaded down from
+// TARAView.tsx's own `recordSelection` state -- see store.tsx's
+// `resolveAssetRecordSelection` for why TARAView has to be the one holding
+// it) is that selection: which single record among the four kinds a search
+// result named, so this component can highlight its row and make sure it's
+// actually visible.
+//
+// The four functions below are every *decision* the resulting effect makes,
+// extracted so they're directly unit-testable with no DOM (AssetEditor.test.tsx)
+// the same way store.tsx's resolve*/assuranceTabFor* pair are -- the effect
+// itself (expanding a Set, calling scrollIntoView) stays untestable under
+// this repo's node-environment vitest config, same as every other Tier-1
+// consuming effect this phase added (see store.tsx's own doc and the task
+// reports on Task 11/its follow-up).
+
+/** The DOM id a record's row renders with -- shared between the JSX below
+ *  (so the row actually has this id) and the scroll-into-view effect (so it
+ *  targets the same string), rather than two independently-typed template
+ *  literals that could silently drift apart. */
+export function recordDomId(kind: AssetRecordKind, id: string): string {
+  return `asset-record-${kind}-${id}`;
+}
+
+/** Whether the row for `kind`+`id` is the one `selection` names -- the
+ *  single source of truth every row's `className` and `id` below reads,
+ *  so "is this row selected" is asserted once as a pure boolean, not
+ *  re-derived inline at each of the four render sites where a typo (wrong
+ *  field, wrong kind literal) could silently make one of them permanently
+ *  false or permanently true. */
+export function isRecordSelected(selection: AssetRecordSelection | null, kind: AssetRecordKind, id: string): boolean {
+  return selection?.kind === kind && selection.id === id;
+}
+
+/** Appends the selected-state modifier class -- and only that, so a
+ *  selected row differs from its own unselected state by exactly one
+ *  class, never a whole separate class string that could drift from the
+ *  base rules in views.css. */
+export function recordRowClass(base: string, selected: boolean): string {
+  return selected ? `${base} is-selected` : base;
+}
+
+/**
+ * Which threat scenario (if any) must be in `expandedThreats` for
+ * `selection`'s own content to actually be visible. A highlight inside a
+ * collapsed section is invisible -- the same "mechanism works, user sees
+ * nothing" failure this phase has hit three times before (per this task's
+ * brief) -- so an attack path or mitigation's *parent* threat must expand
+ * (its rows only render at all when `expanded`, per the JSX below), and a
+ * threat scenario itself must expand (its own head row is visible either
+ * way, but arriving on a threat search result should show what was
+ * searched for -- the threat's own description/status/mitigations -- not
+ * just its collapsed head). A damage scenario is never nested under a
+ * threat, so it never needs one expanded.
+ */
+export function threatIdToExpandFor(selection: AssetRecordSelection | null): string | null {
+  if (!selection) return null;
+  if (selection.kind === "threat") return selection.id;
+  if (selection.kind === "attackPath" || selection.kind === "mitigation") return selection.threatId ?? null;
+  return null;
+}
+
+/**
+ * What the record selection becomes when the user clicks a threat card's
+ * head (`toggleThreat` below).
+ *
+ * This exists because the selection is not only a highlight: `TARAView.tsx`
+ * derives the Assistant's `ctx.threatId` from it, and three of the Copilot's
+ * quick actions ("Attack paths", "Mitigations", "Feasibility") *write into
+ * that threat* -- `applyGeneratedItems` pushes generated records into it and
+ * stamps an `aiEvidence` entry naming it. A target pinned to whatever a
+ * search last selected, while the engineer has since scrolled to and opened a
+ * different threat, would silently write AI-generated content into the wrong
+ * threat of a document that gets OEM sign-off. So opening a threat retargets:
+ * the write target follows the engineer's actual focus.
+ *
+ * Collapsing clears the selection, but only when the selection actually
+ * belongs to the threat being collapsed (its own card, or an attack path or
+ * mitigation nested inside it) -- collapsing some *other* card must not drop
+ * a target the engineer is still working with. Clearing rather than keeping
+ * is deliberate: a collapsed card's contents aren't on screen, so a target
+ * left pointing inside one would be invisible again, which is the exact
+ * failure this whole change exists to remove.
+ */
+export function threatToggleSelection(
+  current: AssetRecordSelection | null,
+  threatId: string,
+  willExpand: boolean,
+): AssetRecordSelection | null {
+  if (willExpand) return { kind: "threat", id: threatId, threatId };
+  return current?.threatId === threatId ? null : current;
+}
+
+/**
+ * The array position a mitigation selection names inside `threatId`, or null
+ * if `selection` isn't a mitigation of that threat.
+ *
+ * Parsed back out of the id rather than read off a field, because there is no
+ * field: a mitigation is a plain string on `ThreatScenario.mitigations` with no
+ * id of its own, so search.ts synthesises `${threat.id}::mitigation-N` from the
+ * parent's id plus the position, and that synthetic string is the *only* thing
+ * naming which row is selected. The suffix is checked digit-by-digit rather
+ * than fed straight to `Number`, which answers 0 for an empty string and would
+ * make a bare `${threatId}::mitigation-` read as "the first one".
+ */
+export function mitigationSelectionIndex(selection: AssetRecordSelection | null, threatId: string): number | null {
+  if (selection?.kind !== "mitigation") return null;
+  const prefix = `${threatId}::mitigation-`;
+  if (!selection.id.startsWith(prefix)) return null;
+  const suffix = selection.id.slice(prefix.length);
+  if (!/^\d+$/.test(suffix)) return null;
+  return Number(suffix);
+}
+
+/**
+ * What the record selection becomes when the mitigation at `removedIndex` of
+ * `threatId` is deleted.
+ *
+ * A mitigation's id is *positional*, so deleting one silently re-points every
+ * later id at a different string: delete "Rotate session keys" at index 0 and
+ * `thr-1::mitigation-1` stops meaning "Hardware-backed secure boot" and starts
+ * meaning whatever moved up into slot 1. The highlight would stay lit on the
+ * same row while the row underneath it changed -- worse than losing it, because
+ * it now asserts that search found something it did not. Selections *before*
+ * the removed index still name exactly the string they always did, so they are
+ * kept; the removed one and everything after it are dropped.
+ *
+ * Only mitigations need this. Every other kind (damage, threat, attack path)
+ * carries its record's own uid, which no sibling deletion can transfer.
+ */
+export function mitigationRemovalSelection(
+  current: AssetRecordSelection | null,
+  threatId: string,
+  removedIndex: number,
+): AssetRecordSelection | null {
+  const index = mitigationSelectionIndex(current, threatId);
+  return index !== null && index >= removedIndex ? null : current;
+}
+
+/**
+ * `selection` if the row it names still exists in `asset`, otherwise null.
+ *
+ * The reconcile every other panel in the app already does (FunctionalSafety's
+ * `events.some(...)` guard, Assurance's own equivalents): a selection is a
+ * pointer into a list the engineer can edit underneath it, and a pointer at a
+ * deleted record must not survive. It is not only a stale highlight -- for a
+ * `threat` selection, TARAView.tsx derives the Assistant's `ctx.threatId` from
+ * this exact value and three Copilot quick actions *write into* that threat, so
+ * a selection outliving its record aims generated content at a record that is
+ * no longer there.
+ *
+ * Deliberately an existence check and nothing cleverer: it does not try to
+ * follow a record to a new position, because for the three uid-carrying kinds
+ * there is no new position to follow to, and for mitigations the shift is
+ * handled at the point of deletion (`mitigationRemovalSelection`), where the
+ * removed index is actually known. Here a mitigation is only checked against
+ * the array's current length, which is what catches a selection left pointing
+ * past the end.
+ */
+export function reconcileRecordSelection(asset: Asset, selection: AssetRecordSelection | null): AssetRecordSelection | null {
+  if (!selection) return null;
+  if (selection.kind === "damage") {
+    return asset.damageScenarios.some((d) => d.id === selection.id) ? selection : null;
+  }
+  if (selection.kind === "threat") {
+    return asset.threatScenarios.some((t) => t.id === selection.id) ? selection : null;
+  }
+  if (selection.kind === "attackPath") {
+    return asset.threatScenarios.some((t) => t.attackPaths.some((p) => p.id === selection.id)) ? selection : null;
+  }
+  const parent = asset.threatScenarios.find((t) => mitigationSelectionIndex(selection, t.id) !== null);
+  if (!parent) return null;
+  const index = mitigationSelectionIndex(selection, parent.id)!;
+  return index < parent.mitigations.length ? selection : null;
+}
+
 // ---------------- main ----------------
 
-export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset }) {
+export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSelectRecord }: {
+  itemId: string; asset: Asset;
+  assetRecordSelection?: AssetRecordSelection | null;
+  /** Retargets the selection TARAView.tsx holds -- see `threatToggleSelection`. */
+  onSelectRecord?: (selection: AssetRecordSelection | null) => void;
+}) {
   const app = useApp();
   const [open, setOpen] = useState<string | null>(null); // null | "damage" | "threat" | "path"
   const [editingDamage, setEditingDamage] = useState<DamageScenario | null>(null);
   const [editingThreat, setEditingThreat] = useState<ThreatScenario | null>(null);
   const [editingPath, setEditingPath] = useState<{ path: AttackPath; threatId: string } | null>(null);
-  const [expandedThreats, setExpandedThreats] = useState<Set<string>>(new Set());
+  // Seeded from the incoming selection rather than always empty, so a search
+  // hit that mounts this editor cold renders its target's parent threat
+  // already open in the *first* commit -- the row is then in the markup for
+  // the effect below to find, and there's no expanded-a-frame-later flash.
+  // A lazy initializer runs on mount only, and this component stays mounted
+  // when the selection changes while the user is already on this view (React
+  // reconciles it in place -- TARAView.tsx renders it at a fixed position
+  // with no `key`), which is precisely the case Task 11 existed to fix. So
+  // this covers the mount path and the effect below still owns the update
+  // path; neither one is redundant.
+  const [expandedThreats, setExpandedThreats] = useState<Set<string>>(() => {
+    const id = threatIdToExpandFor(assetRecordSelection);
+    return id ? new Set([id]) : new Set();
+  });
   const [mitigationDraft, setMitigationDraft] = useState<string>("");
   const [mitigationThreatId, setMitigationThreatId] = useState<string | null>(null);
 
-  const mutate = (fn: (a: Asset) => void) => {
+  // The one selection value this editor produced itself (`toggleThreat`
+  // below), held by identity so the reveal effect can skip it. A record the
+  // engineer just clicked is by definition already on screen and under the
+  // pointer; re-running the reveal for it would fight the click twice over --
+  // `threatIdToExpandFor` returns a threat selection's own id, so collapsing
+  // a card would immediately re-expand it, and every open would yank the row
+  // it just hit to the centre of the pane. Only a selection that arrived
+  // from elsewhere (a global-search hit, relayed down by TARAView.tsx) names
+  // a row the engineer cannot currently see.
+  const selfSelectedRef = useRef<AssetRecordSelection | null>(null);
+
+  // `assetRecordSelection` only changes reference when TARAView.tsx's own
+  // effect actually applies a fresh, genuine record hit (never on that
+  // effect's own pendingSelection-clearing echo -- see store.tsx's
+  // resolveAssetRecordSelection doc) -- so unlike every Tier-1 view's own
+  // pendingSelection-keyed effect, this one needs no echo guard of its own:
+  // the value handed down here is already echo-free by the time it gets
+  // here. Runs on every mount (a fresh navigation into this exact asset)
+  // and every time the prop changes while mounted (reselecting within the
+  // asset that's already open), which is the same "arrives cold or arrives
+  // while already here" pair Task 11's own consuming effects cover.
+  useEffect(() => {
+    if (!assetRecordSelection) return;
+    if (selfSelectedRef.current === assetRecordSelection) return;
+    const expandId = threatIdToExpandFor(assetRecordSelection);
+    if (expandId) {
+      setExpandedThreats((prev) => (prev.has(expandId) ? prev : new Set(prev).add(expandId)));
+    }
+    if (typeof document === "undefined" || typeof requestAnimationFrame === "undefined") return;
+    // Deferred one frame: if `expandId` just flipped `expandedThreats`, the
+    // attack-path/mitigation row this targets doesn't exist in the DOM yet
+    // in this same synchronous tick (React hasn't committed that state
+    // update) -- querying for it now would silently find nothing, same
+    // class of failure `threatIdToExpandFor` exists to prevent in the first
+    // place, just one layer lower (DOM instead of Set membership).
+    const targetId = recordDomId(assetRecordSelection.kind, assetRecordSelection.id);
+    const raf = requestAnimationFrame(() => {
+      document.getElementById(targetId)?.scrollIntoView({ block: "center" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [assetRecordSelection]);
+
+  // Drops a selection whose row no longer exists -- the engineer deleted the
+  // record while it was selected. In an effect, never in the render body: a
+  // render-path write into TARAView's state is the autosave-loop hazard this
+  // phase has already paid for once. Re-runs whenever `asset` changes identity,
+  // which `mutateProject` guarantees for every edit to it. Terminates in one
+  // step: `reconcileRecordSelection(asset, null)` is null, so the follow-up
+  // render finds nothing left to reconcile.
+  useEffect(() => {
+    const next = reconcileRecordSelection(asset, assetRecordSelection);
+    if (next !== assetRecordSelection) onSelectRecord?.(next);
+  }, [asset, assetRecordSelection, onSelectRecord]);
+
+  const mutate = (fn: (a: Asset) => void, label: string) => {
     app.mutateProject((p) => {
       const item = p.items.find((i) => i.id === itemId);
       const a = item?.assets.find((x) => x.id === asset.id);
       if (a) fn(a);
-    });
+    }, label);
   };
 
   const saveDamage = (d: DamageScenario) => {
     mutate((a) => {
       const idx = a.damageScenarios.findIndex((x) => x.id === d.id);
       if (idx >= 0) a.damageScenarios[idx] = d; else a.damageScenarios.push(d);
-    });
+    }, editingDamage ? "Edit damage scenario" : "Add damage scenario");
   };
   const saveThreat = (t: ThreatScenario) => {
     mutate((a) => {
       const idx = a.threatScenarios.findIndex((x) => x.id === t.id);
       if (idx >= 0) a.threatScenarios[idx] = t; else a.threatScenarios.push(t);
-    });
+    }, editingThreat ? "Edit threat scenario" : "Add threat scenario");
   };
   const savePath = (threatId: string, p: AttackPath) => {
+    // `editingPath.path.id` is the sentinel "" set by the "Add attack path" button
+    // (below) until PathModal's own Save assigns a real uid — so this is "" only when
+    // the modal opened on a fresh path, never once a real path is being edited.
+    const isNew = editingPath?.path.id === "";
     mutate((a) => {
       const t = a.threatScenarios.find((x) => x.id === threatId);
       if (!t) return;
       const idx = t.attackPaths.findIndex((x) => x.id === p.id);
       if (idx >= 0) t.attackPaths[idx] = p; else t.attackPaths.push(p);
-    });
+    }, isNew ? "Add attack path" : "Edit attack path");
   };
-  const removeDamage = (id: string) => mutate((a) => { a.damageScenarios = a.damageScenarios.filter((x) => x.id !== id); });
-  const removeThreat = (id: string) => mutate((a) => { a.threatScenarios = a.threatScenarios.filter((x) => x.id !== id); });
+  const removeDamage = (id: string) => mutate((a) => { a.damageScenarios = a.damageScenarios.filter((x) => x.id !== id); }, "Delete damage scenario");
+  const removeThreat = (id: string) => mutate((a) => { a.threatScenarios = a.threatScenarios.filter((x) => x.id !== id); }, "Delete threat scenario");
   const removePath = (threatId: string, id: string) => mutate((a) => {
     const t = a.threatScenarios.find((x) => x.id === threatId);
     if (t) t.attackPaths = t.attackPaths.filter((x) => x.id !== id);
-  });
+  }, "Delete attack path");
 
   const toggleThreat = (id: string) => {
+    const willExpand = !expandedThreats.has(id);
     setExpandedThreats((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+    const next = threatToggleSelection(assetRecordSelection, id, willExpand);
+    if (next === assetRecordSelection) return;
+    // Recorded before handing it up so the reveal effect above -- which fires
+    // on the very next commit, once this value lands back as a prop -- can
+    // tell it apart from a search hit by identity.
+    selfSelectedRef.current = next;
+    onSelectRecord?.(next);
+  };
+
+  // Paired with the selection fix-up rather than inlined in the row's onClick,
+  // because deleting a mitigation is the one edit that can *move* a selection
+  // onto a different record instead of merely removing one -- see
+  // `mitigationRemovalSelection`. The reconcile effect above cannot cover this:
+  // after the delete, `${threatId}::mitigation-1` still resolves to a row that
+  // exists, just not the one that was searched for.
+  const removeMitigation = (threatId: string, index: number) => {
+    mutate((a) => {
+      const th = a.threatScenarios.find((x) => x.id === threatId);
+      if (th) th.mitigations = th.mitigations.filter((_, j) => j !== index);
+    }, "Remove mitigation");
+    const next = mitigationRemovalSelection(assetRecordSelection, threatId, index);
+    if (next !== assetRecordSelection) onSelectRecord?.(next);
   };
 
   const addMitigation = (threatId: string) => {
@@ -257,7 +537,7 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
     mutate((a) => {
       const t = a.threatScenarios.find((x) => x.id === threatId);
       if (t && !t.mitigations.includes(m)) t.mitigations.push(m);
-    });
+    }, "Add mitigation");
     setMitigationDraft("");
     setMitigationThreatId(null);
   };
@@ -292,7 +572,7 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
           <div className="muted small mb-10">No damage scenarios yet — describe the harm if this asset is compromised.</div>
         )}
         {asset.damageScenarios.map((d) => (
-          <div key={d.id} className="path-row">
+          <div key={d.id} id={recordDomId("damage", d.id)} className={recordRowClass("path-row", isRecordSelected(assetRecordSelection, "damage", d.id))}>
             <div className="col flex-1 gap-4">
               <div className="row row-wrap gap-8">
                 <b className="fs-sm">{d.title}</b>
@@ -327,7 +607,7 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
         const tAsil = threatAsil(asset, t);
         const expanded = expandedThreats.has(t.id);
         return (
-          <div className="threat-card" key={t.id}>
+          <div className={recordRowClass("threat-card", isRecordSelected(assetRecordSelection, "threat", t.id))} id={recordDomId("threat", t.id)} key={t.id}>
             <div className="threat-card-head" onClick={() => toggleThreat(t.id)}>
               {expanded ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
               <div className="threat-body-flex">
@@ -356,7 +636,7 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
                   <Field label="Status">
                     <Select
                       value={t.status ?? "notStarted"}
-                      onChange={(e) => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.status = e.target.value as ThreatStatus; })}
+                      onChange={(e) => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.status = e.target.value as ThreatStatus; }, "Set threat status")}
                       options={Object.entries(THREAT_STATUS_LABELS).map(([v, l]) => ({ value: v, label: l }))}
                     />
                   </Field>
@@ -364,7 +644,7 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
                     <TextInput
                       value={t.attackMethod ?? ""}
                       placeholder="How an attacker could exploit this"
-                      onChange={(e) => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.attackMethod = e.target.value; })}
+                      onChange={(e) => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.attackMethod = e.target.value; }, "Edit attack method")}
                     />
                   </Field>
                 </div>
@@ -373,7 +653,7 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
                     <TextInput
                       value={t.justification ?? ""}
                       placeholder="Reason for this status"
-                      onChange={(e) => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.justification = e.target.value; })}
+                      onChange={(e) => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.justification = e.target.value; }, "Edit status justification")}
                     />
                   </Field>
                 )}
@@ -382,7 +662,7 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
                   const af = attackFeasibility(ap.feasibility, app.feasibilityMethod);
                   const rv = attackPathRisk(asset, ap);
                   return (
-                    <div key={ap.id} className="path-row">
+                    <div key={ap.id} id={recordDomId("attackPath", ap.id)} className={recordRowClass("path-row", isRecordSelected(assetRecordSelection, "attackPath", ap.id))}>
                       <div className="col flex-1 gap-4">
                         <div className="row row-wrap gap-8">
                           <b className="fs-sm">{ap.title}</b>
@@ -410,14 +690,22 @@ export function AssetEditor({ itemId, asset }: { itemId: string; asset: Asset })
                 <div className="section-title section-title-sub">Mitigations</div>
                 {t.mitigations.length === 0 && <div className="muted small mb-6">None yet.</div>}
                 <ul className="mitigation-list">
-                  {t.mitigations.map((m, i) => (
-                    <li key={i} className="fs-sm">
-                      {m}
-                      <button className="icon-btn mitigation-remove-btn" title="Remove" onClick={() => mutate((a) => { const th = a.threatScenarios.find((x) => x.id === t.id); if (th) th.mitigations = th.mitigations.filter((_, j) => j !== i); })}>
-                        <IconTrash size={12} />
-                      </button>
-                    </li>
-                  ))}
+                  {t.mitigations.map((m, i) => {
+                    // Mirrors search.ts's collectSearchHits exactly -- a mitigation
+                    // has no id of its own (a plain string on ThreatScenario.mitigations),
+                    // so this synthetic key (parent threat id + fixed array position) is
+                    // what a mitigation SearchHit's own `id` carries, and the only way
+                    // to match one back to the exact row it named.
+                    const mitigationId = `${t.id}::mitigation-${i}`;
+                    return (
+                      <li key={i} id={recordDomId("mitigation", mitigationId)} className={recordRowClass("mitigation-item fs-sm", isRecordSelected(assetRecordSelection, "mitigation", mitigationId))}>
+                        {m}
+                        <button className="icon-btn mitigation-remove-btn" title="Remove" aria-label={`Remove mitigation: ${m}`} onClick={() => removeMitigation(t.id, i)}>
+                          <IconTrash size={12} />
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
                 {mitigationThreatId === t.id ? (
                   <div className="row">

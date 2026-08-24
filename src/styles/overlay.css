@@ -1,0 +1,127 @@
+/* ---------- overlay stack ----------
+   Shared chrome for the command palette, global search and shortcut sheet
+   (src/components/overlay/OverlayHost.tsx). The command palette's (Task 5),
+   global search's (Task 6) and shortcut sheet's (Task 7) own styles are
+   below. No @media block belongs in this file -- see src/styles.css's
+   import order, responsive.css stays last. */
+.overlay-backdrop {
+  /* z-index deliberately above .modal-backdrop's 100 (primitives.css), not
+     equal to it -- a tie would leave stacking to DOM order if the two ever
+     coexist. The overlay stack (palette/search/shortcuts) wins: it's the
+     keyboard-driven layer a shortcut can summon on top of anything. */
+  position: fixed; inset: 0; z-index: 110;
+  background: var(--overlay-backdrop); backdrop-filter: blur(3px);
+  display: flex; justify-content: center; padding-top: 14vh;
+}
+.overlay-panel {
+  width: min(600px, 92vw); max-height: 70vh; height: fit-content;
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--surface-raised); border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg); box-shadow: var(--elev-3);
+}
+.overlay-panel:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+
+.overlay-panel-placeholder { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-6) var(--space-5); }
+.overlay-panel-title { font-weight: 600; font-size: var(--text-md-size); color: var(--text-primary); }
+.overlay-panel-hint { color: var(--text-secondary); font-size: var(--text-sm-size); }
+
+/* ---------- command palette (Task 5) ----------
+   Fills .overlay-panel's flex column: a fixed-height input row, then a
+   scrolling result list. min-height: 0 on both the palette itself and the
+   list is load-bearing -- .overlay-panel is a flex column with a max-height
+   and overflow: hidden, and without it the list's own overflow-y: auto
+   never kicks in, it just grows the panel past its cap instead. */
+.cmdpal { display: flex; flex-direction: column; min-height: 0; }
+
+.cmdpal-input-row {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.cmdpal-input-icon { flex-shrink: 0; color: var(--text-tertiary); }
+.cmdpal-input {
+  flex: 1; min-width: 0; border: none; background: transparent; outline: none;
+  font: inherit; font-size: var(--text-md-size); color: var(--text-primary);
+}
+.cmdpal-input::placeholder { color: var(--text-tertiary); }
+
+.cmdpal-list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2); }
+.cmdpal-empty { padding: var(--space-6) var(--space-4); color: var(--text-secondary); font-size: var(--text-sm-size); text-align: center; }
+
+.cmdpal-group + .cmdpal-group { margin-top: var(--space-2); }
+.cmdpal-group-label {
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  font-size: var(--text-xs-size); font-weight: 700; letter-spacing: .5px;
+  text-transform: uppercase; color: var(--text-tertiary);
+}
+
+/* role="option" -- selection is `aria-activedescendant`-driven (see
+   CommandPalette.tsx), not real DOM focus, so `.active` here is the only
+   visible cue the keyboard user has for which option Enter would run. */
+.cmdpal-option {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-2) var(--space-3); border-radius: var(--radius-md);
+  color: var(--text-primary); font-size: var(--text-sm-size); cursor: pointer;
+}
+.cmdpal-option:hover:not(.disabled) { background: var(--surface-overlay); }
+.cmdpal-option.active { background: var(--accent-subtle); color: var(--accent-text); }
+.cmdpal-option.disabled { color: var(--text-tertiary); cursor: default; }
+.cmdpal-option-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- global search (Task 6) ----------
+   Shares .cmdpal/.cmdpal-input-row/.cmdpal-input/.cmdpal-list/.cmdpal-empty/
+   .cmdpal-group* with the palette wholesale (GlobalSearch.tsx renders the
+   same wrapper markup) -- only the option row differs, since a search
+   result carries a second line (`context`, the breadcrumb locating it) a
+   command never has. role="option" selection is still
+   `aria-activedescendant`-driven, not real DOM focus (see CommandPalette.tsx),
+   so `.active` here is still the only visible cue for which result Enter
+   would open. */
+.gsearch-option {
+  display: flex; flex-direction: column; gap: var(--space-05);
+  padding: var(--space-2) var(--space-3); border-radius: var(--radius-md);
+  color: var(--text-primary); font-size: var(--text-sm-size); cursor: pointer;
+}
+.gsearch-option:hover { background: var(--surface-overlay); }
+.gsearch-option.active { background: var(--accent-subtle); color: var(--accent-text); }
+.gsearch-option-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gsearch-option-context {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--text-xs-size); color: var(--text-tertiary);
+}
+.gsearch-option.active .gsearch-option-context { color: inherit; opacity: .75; }
+
+/* ---------- shortcut sheet (Task 7) ----------
+   The `?` / palette "Keyboard shortcuts" / Settings body -- a static
+   reference list, not an interactive combobox, so it has none of
+   .cmdpal's input-row/listbox/aria-activedescendant machinery to share.
+   Reuses .overlay-panel-title/.overlay-panel-hint (above) for its own
+   header instead of a near-duplicate title/hint pair; those need an
+   explicit margin reset here since they're applied to a real <h2>/<p> in
+   ShortcutSheet.tsx (both carry browser default margins) rather than the
+   plain <div>s OverlayPlaceholder above uses. */
+.shortcut-sheet { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+/* tabIndex={0} in ShortcutSheet.tsx (I1) makes this the trap's real entry
+   focus target instead of .overlay-panel -- outline-offset is negative
+   (rather than :overlay-panel's positive 2px) so the ring draws inward and
+   stays visible instead of being clipped by .overlay-panel's own
+   overflow: hidden. */
+.shortcut-sheet:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
+.shortcut-sheet-head { padding: var(--space-5) var(--space-5) var(--space-3); border-bottom: 1px solid var(--border-subtle); }
+.shortcut-sheet-head .overlay-panel-title { margin: 0 0 var(--space-1); }
+.shortcut-sheet-head .overlay-panel-hint { margin: 0; }
+.shortcut-sheet-body { padding: var(--space-4) var(--space-5) var(--space-5); display: flex; flex-direction: column; gap: var(--space-5); }
+.shortcut-sheet-group-label {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xs-size); font-weight: 700; letter-spacing: .5px;
+  text-transform: uppercase; color: var(--text-tertiary);
+}
+.shortcut-sheet-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-1); }
+.shortcut-sheet-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.shortcut-sheet-label { color: var(--text-primary); font-size: var(--text-sm-size); }
+.shortcut-sheet-keys {
+  flex-shrink: 0; padding: var(--space-05) var(--space-2);
+  background: var(--surface-overlay); border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm); color: var(--text-secondary);
+  font-family: var(--font-mono); font-size: var(--text-xs-size);
+}

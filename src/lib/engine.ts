@@ -1,6 +1,6 @@
 // TARA Agent — ISO/SAE 21434 flavoured assessment engine
 import type {
-  AttackPath, Asset, Asil, DamageScenario, FeasibilityMethod, FeasibilityMetrics,
+  AttackPath, AttackVector, Asset, Asil, CybersecurityClaimStatus, DamageScenario, FeasibilityMethod, FeasibilityMetrics,
   HaraRating, ImpactRating, Item, Project, ProjectMeta, ProjectReadiness, ProjectSummary, RiskLabel, RiskValue,
   SecProp, StrideCat, ThreatScenario,
 } from "./types";
@@ -94,6 +94,24 @@ export const THREAT_STATUS_LABELS: Record<string, string> = {
   mitigated: "Mitigated",
 };
 
+/** The single source for this enum's display text — was drifting between "Adjacent
+ * network" (GoalsPanel) and "Adjacent" (ReportDocument, this file's own CAL table
+ * header) for the same `AttackVector` value. "Adjacent network" is the fuller,
+ * CVSS/Annex-D-style term, so it wins; every surface showing an attack vector imports
+ * this rather than spelling its own copy. */
+export const ATTACK_VECTOR_LABELS: Record<AttackVector, string> = {
+  network: "Network",
+  adjacent: "Adjacent network",
+  local: "Local",
+  physical: "Physical",
+};
+
+export const CLAIM_STATUS_LABELS: Record<CybersecurityClaimStatus, string> = {
+  draft: "Draft",
+  accepted: "Accepted",
+  rejected: "Rejected",
+};
+
 // ---------- ISO 26262 (HARA / ASIL) ----------
 export const ASIL_ORDER: Asil[] = ["QM", "A", "B", "C", "D"];
 
@@ -154,6 +172,15 @@ export function clamp(v: number, lo: number, hi: number): number {
 
 export function nowIso(): string {
   return new Date().toISOString();
+}
+
+/** Shared date+time display, previously copy-pasted byte-identical into EvidenceLedger,
+ * TreatmentPanel and ClaimsPanel. Blank or unparsable input renders as "", never as a
+ * raw ISO string or a thrown error — every call site is a UI label, not a diagnostic. */
+export function formatDate(iso?: string): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 }
 
 /** Attack feasibility value 1..5 from the five ISO 21434 metrics. */
@@ -238,7 +265,18 @@ export function projectReadiness(p: Project): ProjectReadiness {
   const items = p.items;
   const assets = items.flatMap((item) => item.assets);
   const threats = assets.flatMap((asset) => asset.threatScenarios.map((threat) => ({ asset, threat })));
-  const treatmentRequired = threats.filter(({ asset, threat }) => threatRisk(asset, threat) > 2);
+  // `!isRiskAcceptable(...)`, never a re-derived `> 2`: this is the population
+  // behind the "Risk treatment" readiness step and `openTreatmentCount` below,
+  // and every other surface in the same gate family already asks the function
+  // -- `treatmentSummary` (treatment.ts, whose own doc says so), the report's
+  // `treatmentDecisionRows` and `reportReadiness.highWithoutTreatment`
+  // (reporting.ts) and TreatmentPanel. With a literal here the agreement was
+  // coincidence: moving the acceptability threshold in one place would have
+  // left this step quietly selecting the old population with the whole suite
+  // still green (proven by mutation -- flipping isRiskAcceptable to `r <= 3`
+  // failed 11 tests, not one of them a readiness treatment-gate test). Same
+  // divergence class already closed at treatment.ts:65.
+  const treatmentRequired = threats.filter(({ asset, threat }) => !isRiskAcceptable(threatRisk(asset, threat)));
   const treated = treatmentRequired.filter(({ threat }) => threat.mitigations.length > 0);
 
   const ratio = (done: number, total: number, empty = 0) => total > 0 ? done / total : empty;
@@ -597,7 +635,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
       const supports = goal
         ? esc(goal.statement || "Untitled goal")
         : claim.goalId ? "⚠ Missing goal (deleted)" : "—";
-      push(`| ${esc(claim.statement || "Untitled claim")} | ${claim.status} | ${supports} | ${esc(claim.rationale || "—")} |`);
+      push(`| ${esc(claim.statement || "Untitled claim")} | ${CLAIM_STATUS_LABELS[claim.status]} | ${supports} | ${esc(claim.rationale || "—")} |`);
     }
   }
   push();
@@ -669,7 +707,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   push();
   push("Risk value = f(impact value, attack feasibility value) using the 5×5 matrix below (ISO/SAE 21434 style).");
   push();
-  push("| AF \ Impact | 1 | 2 | 3 | 4 | 5 |");
+  push("| AF \\ Impact | 1 | 2 | 3 | 4 | 5 |");
   push("|---|---|---|---|---|---|");
   RISK_MATRIX.forEach((row, i) => {
     push(`| ${i + 1} | ${row.join(" | ")} |`);
@@ -681,7 +719,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   push();
   push("_ISO/SAE 21434 Annex D style — transcribed, not verified against the standard text. An engineer holding the standard must confirm every cell before this report ships to a customer. Rendered directly from the single exported `CAL_TABLE` constant so a correction is a one-place edit._");
   push();
-  push("| Impact band \ Attack vector | Network | Adjacent | Local | Physical |");
+  push(`| Impact band \\ Attack vector | ${ATTACK_VECTOR_LABELS.network} | ${ATTACK_VECTOR_LABELS.adjacent} | ${ATTACK_VECTOR_LABELS.local} | ${ATTACK_VECTOR_LABELS.physical} |`);
   push("|---|---|---|---|---|");
   for (const [band, row] of Object.entries(CAL_TABLE)) {
     push(`| ${band[0].toUpperCase()}${band.slice(1)} | ${row.network} | ${row.adjacent} | ${row.local} | ${row.physical} |`);

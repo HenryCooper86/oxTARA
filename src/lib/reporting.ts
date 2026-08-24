@@ -24,7 +24,7 @@ import {
   assuranceState,
   assuranceSummary,
 } from "./assurance";
-import { CAL_TABLE, residualRisk, treatmentComplete, treatmentSummary } from "./treatment";
+import { CAL_QUALIFIER, CAL_TABLE, residualRisk, treatmentComplete, treatmentSummary } from "./treatment";
 import type {
   AiEvidenceAssurance,
   AiEvidenceProviderTrace,
@@ -41,15 +41,6 @@ import type {
   RiskTreatmentOption,
   RiskValue,
 } from "./types";
-
-/**
- * `CAL_TABLE`'s cells are transcribed in the style of ISO/SAE 21434 Annex D and have NOT
- * been verified against the standard text (see the doc comment on `CAL_TABLE` in
- * treatment.ts). Every claim, table and export field in this module that surfaces a CAL
- * repeats this exact qualifier — never present a CAL as certified.
- */
-export const CAL_QUALIFIER =
-  "ISO/SAE 21434 Annex D style — transcribed, not verified against the standard text. An engineer holding the standard must confirm this before it ships to a customer.";
 
 export const REPORT_TEMPLATE = {
   id: "tara-professional-assessment",
@@ -263,6 +254,27 @@ export function treatmentDecisionRows(project: Project): TreatmentDecisionRow[] 
 }
 
 /**
+ * De-duplicates by `kind:id`, keeping each entity's first occurrence. Two goal-scoped
+ * assurance checks can both fire for the same goal at once (e.g. "goal-claim-coverage"
+ * and "goal-cal" — a goal can lack both a claim and a CAL simultaneously), and
+ * `assuranceCheckRefs` resolves each failing check independently, so the same goal
+ * would otherwise appear twice in one traceability list. Pre-existing before "goal-cal"
+ * existed too ("goal-definition" + "goal-claim-coverage" can already double up a goal),
+ * just rarer until almost every goal started tripping goal-cal.
+ */
+function dedupeRefs(refs: ReportSourceRef[]): ReportSourceRef[] {
+  const seen = new Set<string>();
+  const out: ReportSourceRef[] = [];
+  for (const ref of refs) {
+    const key = `${ref.kind}:${ref.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(ref);
+  }
+  return out;
+}
+
+/**
  * Resolves one assurance check's `refIds` into report source refs.
  *
  * `AssuranceReadinessCheck.refIds` is deliberately a mixed reference space (see its
@@ -280,7 +292,7 @@ function assuranceCheckRefs(project: Project, check: AssuranceReadinessCheck): R
       label: threats.find((threat) => threat.id === id)?.title.trim() || "Untitled threat scenario",
     }));
   }
-  if (check.id === "goal-definition" || check.id === "goal-claim-coverage") {
+  if (check.id === "goal-definition" || check.id === "goal-claim-coverage" || check.id === "goal-cal") {
     return check.refIds.map((id) => ({
       kind: "cybersecurityGoal" as const,
       id,
@@ -430,7 +442,7 @@ export function reportReadiness(project: Project): ReportReadiness {
       // failing, the goals and claims that make up the case, so the passing gate is still
       // traceable to the records it passed on.
       sourceRefs: assuranceFailing.length
-        ? assuranceFailing.flatMap((check) => assuranceCheckRefs(project, check))
+        ? dedupeRefs(assuranceFailing.flatMap((check) => assuranceCheckRefs(project, check)))
         : [
           ...assurance.goals.map((goal) => ({ kind: "cybersecurityGoal" as const, id: goal.id, label: goal.statement.trim() || "Untitled cybersecurity goal" })),
           ...assurance.claims.map((claim) => ({ kind: "cybersecurityClaim" as const, id: claim.id, label: claim.statement.trim() || "Untitled cybersecurity claim" })),
@@ -731,7 +743,15 @@ export interface ReportExport {
     summary: AssuranceSummary;
     readiness: AssuranceReadiness;
   };
-  treatmentDecisions: TreatmentDecisionRow[];
+  /**
+   * Same shape as `TreatmentDecisionRow`, except `residualRisk` is omitted entirely (not
+   * merely undefined-valued — the key itself is absent from the serialized JSON) when
+   * `hasDecision` is false. `TreatmentDecisionRow.residualRisk`'s own doc comment tells a
+   * *renderer* to gate display on `hasDecision`; a JSON consumer has no JSDoc to read, so
+   * the shape itself carries the rule instead of relying on every future consumer finding
+   * that comment.
+   */
+  treatmentDecisions: (Omit<TreatmentDecisionRow, "residualRisk"> & { residualRisk?: RiskValue })[];
   calTable: {
     /** Rendered from the single exported `CAL_TABLE` constant (treatment.ts) — never a
      * hand-copied duplicate. See `CAL_QUALIFIER`: NOT verified against the standard text. */
@@ -767,7 +787,9 @@ export function reportExport(project: Project, method: FeasibilityMethod): Repor
       summary: assuranceSummary(project),
       readiness: assuranceReadiness(project),
     },
-    treatmentDecisions: treatmentDecisionRows(project),
+    treatmentDecisions: treatmentDecisionRows(project).map(({ residualRisk, ...row }) =>
+      row.hasDecision ? { ...row, residualRisk } : row,
+    ),
     calTable: {
       table: CAL_TABLE,
       qualifier: CAL_QUALIFIER,

@@ -7,8 +7,8 @@
 // columns below; the inspector column is common to all three. Structure deliberately
 // mirrors views/FunctionalSafety.tsx so an engineer moving between the two workspaces
 // finds the same furniture in the same places.
-import React, { useState } from "react";
-import { useApp } from "../lib/store";
+import React, { useEffect, useState } from "react";
+import { assuranceTabForPendingSelection, useApp } from "../lib/store";
 import { assuranceReadiness, assuranceState, assuranceSummary } from "../lib/assurance";
 import { treatmentSummary } from "../lib/treatment";
 import { EmptyState, Pill, Tabs } from "../components/ui";
@@ -22,7 +22,42 @@ type AssuranceTab = "goals" | "claims" | "treatment";
 export function Assurance() {
   const app = useApp();
   const project = app.current;
-  const [tab, setTab] = useState<AssuranceTab>("goals");
+  // A pending search hit routes here for kind "goal" or "claim"; land on the
+  // tab that shows it so the right panel (GoalsPanel/ClaimsPanel below)
+  // mounts on this component's very first render, not a second one. This is
+  // a plain read of `app.pendingSelection` (the field), not a consuming
+  // `app.consumePendingSelection()` call -- the lazy initializer runs during
+  // render, and Task 11's read-and-clear must happen in an effect, never the
+  // render body (a render-path write loops against the 700ms autosave
+  // debounce). The panel that actually mounts as a result -- GoalsPanel or
+  // ClaimsPanel, whichever `tab` now selects -- is the one that calls
+  // consumePendingSelection itself, in its own mount effect, to read its
+  // record-level id and clear the pending value; see those files.
+  // `assuranceTabForPendingSelection` (store.tsx) is the actual goal/claim ->
+  // tab decision, shared with the effect just below -- `?? "goals"` folds
+  // its "nothing pending" `null` onto useState's required initial value.
+  const [tab, setTab] = useState<AssuranceTab>(() => assuranceTabForPendingSelection(app.pendingSelection) ?? "goals");
+
+  // The initializer above only ever runs once, at this component's first
+  // render -- it can't catch a hit selected while Assurance is already
+  // mounted (searching from inside the workspace you're already on), since
+  // nothing here remounts in that case. This effect is what actually closes
+  // that gap: keyed on `app.pendingSelection` (the field), it re-fires
+  // whenever a new goal/claim hit arrives, even with `tab` already settled.
+  // Still a plain read, not a consuming call -- the same division of labor
+  // as the initializer: this only ever decides *which tab*, and the panel
+  // that mounts as a result is still the one that consumes the pending value
+  // for its own record-level id. `assuranceTabForPendingSelection` returns
+  // `null` for "nothing pending" (including the no-op second firing once
+  // GoalsPanel/ClaimsPanel's own consuming effect clears the value back to
+  // null a moment later), which this leaves untouched rather than forcing a
+  // default -- unlike the initializer, `tab` already has a real value here,
+  // and forcing it back to "goals" on every unrelated re-render would fight
+  // the user's own tab clicks.
+  useEffect(() => {
+    const next = assuranceTabForPendingSelection(app.pendingSelection);
+    if (next) setTab(next);
+  }, [app.pendingSelection]);
 
   const state = project ? assuranceState(project) : null;
   const readiness = project ? assuranceReadiness(project) : null;
@@ -84,7 +119,14 @@ export function Assurance() {
         <aside className="assurance-inspector">
           <div className="assurance-panel-head">
             <div><span>Case readiness</span><b>Publication gates</b></div>
-            <Pill tone={statusTone}>{readiness.blockers ? `${readiness.blockers} blocked` : "Ready"}</Pill>
+            {/* `statusLabel`, not a literal "Ready": until this phase every assurance
+                check was blocking, so `blockers === 0` implied everything passed and
+                the literal was correct by construction. "goal-cal" is advisory, which
+                makes `blockers === 0 && warnings > 0` reachable -- and the literal then
+                rendered an amber "Ready" directly above a check list showing a warning
+                icon, contradicting the "Needs attention" the metric strip shows from
+                this same computed label a few pixels away. */}
+            <Pill tone={statusTone}>{readiness.blockers ? `${readiness.blockers} blocked` : statusLabel}</Pill>
           </div>
           <div className="assurance-inspector-scroll">
             <div className="assurance-readiness-ring"><b>{readiness.score}%</b><span>assurance readiness</span><div><i style={{ width: `${readiness.score}%` }} /></div></div>

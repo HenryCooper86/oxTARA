@@ -1,8 +1,7 @@
 import React from "react";
 import { IconTaraMark } from "./icons";
-import { RISK_NAMES, summarizeProject, threatRisk } from "../lib/engine";
+import { ATTACK_VECTOR_LABELS, CLAIM_STATUS_LABELS, RISK_NAMES, summarizeProject, threatRisk } from "../lib/engine";
 import {
-  CAL_QUALIFIER,
   REPORT_EDITIONS,
   REPORT_TEMPLATE,
   treatmentDecisionRows,
@@ -11,7 +10,7 @@ import {
   type ReportReadiness,
 } from "../lib/reporting";
 import { assuranceState, goalComplete } from "../lib/assurance";
-import { CAL_TABLE, TREATMENT_LABELS } from "../lib/treatment";
+import { CAL_QUALIFIER, CAL_TABLE, TREATMENT_LABELS } from "../lib/treatment";
 import type { FeasibilityMethod, Project, ReportStudioState, RiskValue } from "../lib/types";
 import {
   ASIL_META,
@@ -21,8 +20,6 @@ import {
   safetyReadiness,
   safetySummary,
 } from "../lib/safety";
-
-const CAL_VECTOR_LABELS = { network: "Network", adjacent: "Adjacent", local: "Local", physical: "Physical" } as const;
 
 function dateLabel(value: string | undefined): string {
   if (!value) return "Not recorded";
@@ -49,8 +46,7 @@ function RiskBand({ risk }: { risk: RiskValue }) {
 }
 
 /** Every CAL surface in the report repeats this qualifier — never present a CAL as
- * certified. See `CAL_QUALIFIER` (reporting.ts) and the doc comment on `CAL_TABLE`
- * (treatment.ts). */
+ * certified. See `CAL_QUALIFIER` and the doc comment on `CAL_TABLE` (both treatment.ts). */
 function CalBadge({ cal }: { cal: string }) {
   return (
     <span className="report-cal-badge" title={CAL_QUALIFIER}>
@@ -362,7 +358,7 @@ export function ReportDocument({
                           : "No linked goal"}
                     </small>
                   </div>
-                  <span className={`report-claim-status ${claim.status}`}>{claim.status}</span>
+                  <span className={`report-claim-status ${claim.status}`}>{CLAIM_STATUS_LABELS[claim.status]}</span>
                 </div>
               );
             }) : <p className="report-empty-note">No cybersecurity claims are recorded.</p>}
@@ -399,14 +395,14 @@ export function ReportDocument({
             <thead>
               <tr>
                 <th>Impact band \ Attack vector</th>
-                {Object.values(CAL_VECTOR_LABELS).map((label) => <th key={label}>{label}</th>)}
+                {Object.values(ATTACK_VECTOR_LABELS).map((label) => <th key={label}>{label}</th>)}
               </tr>
             </thead>
             <tbody>
               {Object.entries(CAL_TABLE).map(([band, row]) => (
                 <tr key={band}>
                   <td>{band.charAt(0).toUpperCase()}{band.slice(1)}</td>
-                  {(Object.keys(CAL_VECTOR_LABELS) as (keyof typeof CAL_VECTOR_LABELS)[]).map((vector) => (
+                  {(Object.keys(ATTACK_VECTOR_LABELS) as (keyof typeof ATTACK_VECTOR_LABELS)[]).map((vector) => (
                     <td key={vector}>{row[vector]}</td>
                   ))}
                 </tr>

@@ -34,7 +34,7 @@ export function Library() {
     app.mutateProject((p) => {
       const it = p.items.find((i) => i.id === effectiveTarget);
       if (it) it.assets.push(a);
-    });
+    }, "Add asset from library");
     app.toast(`"${tpl.name}" added as an asset`, "success");
   };
 

@@ -120,6 +120,17 @@ export const CAL_TABLE: Record<ImpactBand, Record<AttackVector, Cal>> = {
 };
 
 /**
+ * Repeated verbatim everywhere a CAL value appears — badges, hints, the report's CAL
+ * table, the JSON export. Lives here, next to `CAL_TABLE` and `calOf` (the thing it
+ * qualifies), rather than in reporting.ts, so a UI component that only needs `calOf`
+ * (e.g. GoalsPanel) doesn't have to import a reporting-layer module just to get this
+ * string. reporting.ts and ReportDocument.tsx import it from here rather than each
+ * declaring — or re-exporting — their own copy.
+ */
+export const CAL_QUALIFIER =
+  "ISO/SAE 21434 Annex D style — transcribed, not verified against the standard text. An engineer holding the standard must confirm this before it ships to a customer.";
+
+/**
  * Cybersecurity Assurance Level for an impact value (1..5, as returned by `impactValue`) and
  * an engineer-set attack vector. Out-of-range impact clamps into the table — impact below 1
  * clamps up to 1 (negligible), above 5 clamps down to 5 (severe) — matching the clamping

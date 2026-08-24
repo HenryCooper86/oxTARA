@@ -250,6 +250,24 @@
 .empty-hint { color: var(--text-secondary); max-width: 380px; font-size: var(--text-sm-size); }
 .empty-action { margin-top: 8px; }
 
+/* ErrorBoundary's "overlay" presentation (Task 7 review, C1) -- ONLY used
+   by App.tsx's OverlayShell boundary, which wraps a subtree (OverlayHost)
+   that renders nothing in normal document flow itself. See
+   ErrorBoundary.tsx's `presentation` doc comment for the full mechanism;
+   in short, an inline .empty there would land at `top: 100vh`, entirely
+   clipped by body's `overflow: hidden` (base.css), so this positions the
+   same .empty card fixed and centered instead. Deliberately carries no
+   backdrop layer of its own (contrast .overlay-backdrop, overlay.css) --
+   this wrapper is pointer-events: none so the app underneath stays
+   clickable, and only the card itself (which owns the "Try again" button)
+   re-enables pointer-events. */
+.empty-overlay { position: fixed; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center; padding: var(--space-5); pointer-events: none; }
+.empty-overlay .empty {
+  pointer-events: auto; width: min(440px, 92vw);
+  background: var(--surface-raised); border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg); box-shadow: var(--elev-3);
+}
+
 /* ---------- stats ---------- */
 .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--space-3); }
 .stat { background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: 14px; }

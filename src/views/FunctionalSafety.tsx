@@ -49,6 +49,14 @@ function decisionLabel(event: HazardousEvent): string {
   return classificationComplete(event.classification) && eventDefinitionComplete(event) ? "Ready for review" : "Draft";
 }
 
+/** The DOM id a hazardous-event row renders with -- shared between the row's
+ *  own JSX and the reveal effect that scrolls it into view, so the two are one
+ *  string rather than two template literals that could drift apart. Same
+ *  reason, and the same shape, as TARAView.tsx's `treeRowDomId`. */
+export function safetyEventRowDomId(id: string): string {
+  return `safety-event-${id}`;
+}
+
 export function FunctionalSafety() {
   const app = useApp();
   const project = app.current;
@@ -89,31 +97,82 @@ export function FunctionalSafety() {
 
   useEffect(() => { setDamageLinkDraft(""); }, [selectedEventId]);
 
+  // A search hit of kind "hazardousEvent" lands here with `id` the event's
+  // own id; jump to the tab that shows it and select it the same way
+  // clicking its title in the interface tab already does (line ~489's
+  // `setSelectedEventId(event.id); setTab("hara");` pair). Declared after
+  // the reconcile effect above on purpose: both run in the same commit's
+  // effect flush and both may call setSelectedEventId with a stale
+  // `selectedEventId === null` closure, so whichever call happens last wins
+  // for that render -- this one runs last, so a valid pending id survives.
+  // The reconcile effect's own re-run once selectedEventId updates then
+  // finds a real match (`events.some(...)` true) and does nothing further,
+  // which is what "only fires when the id is missing" above means in
+  // practice. Keyed on `app.pendingSelection` (the field), not `[]`: this
+  // view fully unmounts/remounts on `app.view` switch (see App.tsx), so
+  // this still fires once on a fresh navigation the same as mount-only `[]`
+  // would -- but keying on the field also fires it again when a hit is
+  // selected while already sitting on Functional Safety, which `[]` could
+  // never catch since nothing remounts in that case. Not `[app]`, which
+  // would refire on every store change since `app` is a fresh object every
+  // AppProvider render (store.tsx). No extra guard needed for the no-op
+  // branch (pending null or a different kind): it sets nothing, so the
+  // second firing this produces once consumePendingSelection clears the
+  // value back to null is a stable no-op, not a loop (see store.tsx's own
+  // doc on consumePendingSelection's read-and-clear semantics).
+  useEffect(() => {
+    const pending = app.consumePendingSelection();
+    if (pending?.kind === "hazardousEvent") {
+      setSelectedEventId(pending.id);
+      setTab("hara");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app.pendingSelection]);
+
+  // Bring the selected event's row into view. Without this a search hit for a
+  // hazardous event highlights a row that can sit entirely below the fold of
+  // its own scroll container -- measured at ~293px down in a 14-record list --
+  // so the mechanism worked and the user saw an unchanged list. Deferred one
+  // frame so the row exists at its final position; guarded on `document` and
+  // `requestAnimationFrame` because the test run has neither (vitest's "node"
+  // environment), which is also why this effect's imperative half stays
+  // unverified by the suite. The id comes from the same `safetyEventRowDomId`
+  // the rows render with rather than a second literal.
+  useEffect(() => {
+    if (!selectedEventId) return;
+    if (typeof document === "undefined" || typeof requestAnimationFrame === "undefined") return;
+    const targetId = safetyEventRowDomId(selectedEventId);
+    const raf = requestAnimationFrame(() => {
+      document.getElementById(targetId)?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [selectedEventId]);
+
   if (!project || !state || !readiness || !summary) {
     return <EmptyState icon={<IconShield size={24} />} title="No project open" hint="Open a project before starting a functional-safety analysis." />;
   }
 
-  const mutateSafety = (mutate: (p: Project) => void) => {
+  const mutateSafety = (mutate: (p: Project) => void, label: string) => {
     app.mutateProject((p) => {
       p.functionalSafety = functionalSafetyState(p);
       p.functionalSafety.updatedAt = nowIso();
       mutate(p);
-    });
+    }, label);
   };
 
-  const updateEvent = (eventId: string, mutate: (event: HazardousEvent) => void, resetDecision = true) => {
+  const updateEvent = (eventId: string, mutate: (event: HazardousEvent) => void, label: string, resetDecision = true) => {
     mutateSafety((p) => {
       const event = p.functionalSafety!.hazardousEvents.find((candidate) => candidate.id === eventId);
       if (!event) return;
       mutate(event);
       event.updatedAt = nowIso();
       if (resetDecision) event.classification.decision = { status: "pending" };
-    });
+    }, label);
   };
 
   const importCandidates = () => {
     if (!candidates.length || locked) return;
-    mutateSafety((p) => { p.functionalSafety!.hazardousEvents.push(...candidates); });
+    mutateSafety((p) => { p.functionalSafety!.hazardousEvents.push(...candidates); }, "Import HARA candidates");
     setSelectedEventId(candidates[0].id);
     setTab("hara");
     app.toast(`${candidates.length} HARA candidate${candidates.length === 1 ? "" : "s"} drafted from TARA evidence`, "success");
@@ -123,7 +182,7 @@ export function FunctionalSafety() {
     const itemId = newEventItemId || project.items[0]?.id;
     if (!itemId || !newEventTitle.trim() || locked) return;
     const event = newHazardousEvent({ itemId, title: newEventTitle.trim() });
-    mutateSafety((p) => { p.functionalSafety!.hazardousEvents.push(event); });
+    mutateSafety((p) => { p.functionalSafety!.hazardousEvents.push(event); }, "Add hazardous event");
     setSelectedEventId(event.id);
     setNewEventTitle("");
     setShowNewEvent(false);
@@ -138,7 +197,7 @@ export function FunctionalSafety() {
       for (const item of p.items) for (const goal of item.safetyGoals ?? []) {
         goal.sourceHazardousEventIds = (goal.sourceHazardousEventIds ?? []).filter((id) => id !== eventId);
       }
-    });
+    }, "Delete hazardous event");
     app.toast("Hazardous event removed", "info");
   };
 
@@ -153,7 +212,7 @@ export function FunctionalSafety() {
       event.classification.assignedAsil = undefined;
       event.classification.overrideReason = undefined;
       if (event.classification.source !== "model") event.classification.source = "engineer";
-    });
+    }, `Rate event ${key}`);
   };
 
   const decideClassification = (event: HazardousEvent, status: "accepted" | "rejected") => {
@@ -164,7 +223,7 @@ export function FunctionalSafety() {
     }
     updateEvent(event.id, (draft) => {
       draft.classification.decision = { status, decidedAt: nowIso() };
-    }, false);
+    }, status === "accepted" ? "Accept ASIL classification" : "Return classification for revision", false);
     app.toast(status === "accepted" ? "ASIL classification accepted" : "Classification returned for revision", status === "accepted" ? "success" : "info");
   };
 
@@ -207,7 +266,7 @@ export function FunctionalSafety() {
         const event = p.functionalSafety!.hazardousEvents.find((candidate) => candidate.id === goalDialog.eventId);
         if (event) event.safetyGoalId = goalId;
       }
-    });
+    }, goalDialog.goal ? "Edit safety goal" : "Add safety goal");
     setGoalDialog(null);
     app.toast(goalDialog.goal ? "Safety goal updated" : "Safety goal created", "success");
   };
@@ -218,7 +277,7 @@ export function FunctionalSafety() {
       const item = p.items.find((candidate) => candidate.id === itemId);
       if (item) item.safetyGoals = (item.safetyGoals ?? []).filter((goal) => goal.id !== goalId);
       for (const event of p.functionalSafety!.hazardousEvents) if (event.safetyGoalId === goalId) event.safetyGoalId = undefined;
-    });
+    }, "Delete safety goal");
     app.toast("Safety goal removed", "info");
   };
 
@@ -226,7 +285,7 @@ export function FunctionalSafety() {
     if (!damageLinkDraft || locked) return;
     updateEvent(eventId, (event) => {
       if (!event.linkedDamageScenarioIds.includes(damageLinkDraft)) event.linkedDamageScenarioIds.push(damageLinkDraft);
-    });
+    }, "Link cybersecurity damage evidence");
     setDamageLinkDraft("");
     app.toast("Cybersecurity damage evidence linked", "success");
   };
@@ -235,13 +294,13 @@ export function FunctionalSafety() {
     if (locked) return;
     updateEvent(eventId, (event) => {
       event.linkedDamageScenarioIds = event.linkedDamageScenarioIds.filter((id) => id !== damageId);
-    });
+    }, "Unlink cybersecurity damage evidence");
     app.toast("Cybersecurity evidence link removed", "info");
   };
 
   const sendForReview = () => {
     if (!events.length) { app.toast("Add at least one hazardous event before review", "error"); return; }
-    mutateSafety((p) => { p.functionalSafety!.status = "inReview"; });
+    mutateSafety((p) => { p.functionalSafety!.status = "inReview"; }, "Send functional-safety baseline for review");
     app.toast("Functional-safety baseline sent for review", "success");
   };
 
@@ -250,7 +309,7 @@ export function FunctionalSafety() {
     mutateSafety((p) => {
       p.functionalSafety!.status = "approved";
       p.functionalSafety!.baselineFingerprint = safetyFingerprint(p);
-    });
+    }, "Approve functional-safety baseline");
     app.toast("Functional-safety baseline approved", "success");
   };
 
@@ -260,7 +319,7 @@ export function FunctionalSafety() {
       p.functionalSafety!.revision += 1;
       p.functionalSafety!.baselineFingerprint = undefined;
       p.functionalSafety!.approvalNote = undefined;
-    });
+    }, "Open new functional-safety revision");
     app.toast("New functional-safety revision opened", "success");
   };
 
@@ -316,7 +375,7 @@ export function FunctionalSafety() {
               {events.map((event, index) => {
                 const item = project.items.find((candidate) => candidate.id === event.itemId);
                 return (
-                  <button key={event.id} className={selectedEventId === event.id ? "active" : ""} onClick={() => setSelectedEventId(event.id)}>
+                  <button key={event.id} id={safetyEventRowDomId(event.id)} className={selectedEventId === event.id ? "active" : ""} onClick={() => setSelectedEventId(event.id)}>
                     <span className="safety-event-index">HE-{String(index + 1).padStart(2, "0")}</span>
                     <span className="safety-event-copy"><b>{event.title}</b><small>{item?.name ?? "Unknown item"}</small></span>
                     <AsilPill asil={effectiveAsil(event)} />
@@ -345,7 +404,7 @@ export function FunctionalSafety() {
                 <div className="safety-editor-heading">
                   <div>
                     <span>{project.items.find((item) => item.id === selectedEvent.itemId)?.name ?? "Unknown item"}</span>
-                    <TextInput disabled={locked} value={selectedEvent.title} aria-label="Hazardous event title" onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.title = e.target.value; })} />
+                    <TextInput disabled={locked} value={selectedEvent.title} aria-label="Hazardous event title" onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.title = e.target.value; }, "Edit event title")} />
                   </div>
                   <div className="safety-editor-badges"><AsilPill asil={effectiveAsil(selectedEvent)} /><Pill tone={selectedEvent.classification.decision.status === "accepted" ? "success" : selectedEvent.classification.decision.status === "rejected" ? "danger" : "warn"}>{decisionLabel(selectedEvent)}</Pill></div>
                 </div>
@@ -355,11 +414,11 @@ export function FunctionalSafety() {
                 <section className="safety-editor-section">
                   <div className="safety-section-title"><span>01</span><div><b>Hazardous-event definition</b><small>Describe the malfunction, situation and potential harm independently of cybersecurity causes.</small></div></div>
                   <div className="safety-form-grid">
-                    <Field label="Malfunctioning behaviour"><TextArea disabled={locked} rows={3} value={selectedEvent.malfunctioningBehavior} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.malfunctioningBehavior = e.target.value; })} /></Field>
-                    <Field label="Operational situation"><TextArea disabled={locked} rows={3} value={selectedEvent.operationalSituation} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.operationalSituation = e.target.value; })} /></Field>
-                    <Field label="Hazard"><TextArea disabled={locked} rows={3} value={selectedEvent.hazard} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.hazard = e.target.value; })} /></Field>
-                    <Field label="Potential harm"><TextArea disabled={locked} rows={3} value={selectedEvent.harm} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.harm = e.target.value; })} /></Field>
-                    <Field label="Affected persons" className="safety-form-wide"><TextInput disabled={locked} value={selectedEvent.affectedPersons} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.affectedPersons = e.target.value; })} /></Field>
+                    <Field label="Malfunctioning behaviour"><TextArea disabled={locked} rows={3} value={selectedEvent.malfunctioningBehavior} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.malfunctioningBehavior = e.target.value; }, "Edit malfunctioning behaviour")} /></Field>
+                    <Field label="Operational situation"><TextArea disabled={locked} rows={3} value={selectedEvent.operationalSituation} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.operationalSituation = e.target.value; }, "Edit operational situation")} /></Field>
+                    <Field label="Hazard"><TextArea disabled={locked} rows={3} value={selectedEvent.hazard} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.hazard = e.target.value; }, "Edit event hazard")} /></Field>
+                    <Field label="Potential harm"><TextArea disabled={locked} rows={3} value={selectedEvent.harm} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.harm = e.target.value; }, "Edit potential harm")} /></Field>
+                    <Field label="Affected persons" className="safety-form-wide"><TextInput disabled={locked} value={selectedEvent.affectedPersons} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.affectedPersons = e.target.value; }, "Edit affected persons")} /></Field>
                   </div>
                 </section>
 
@@ -373,7 +432,7 @@ export function FunctionalSafety() {
                         <div className="safety-rating-card" key={key}>
                           <div><span>{title}</span><b>{HARA_SCALE[key].find((option) => option.value === selectedEvent.classification[key])?.code}</b></div>
                           <Select disabled={locked} value={String(selectedEvent.classification[key])} onChange={(e) => setRating(selectedEvent.id, key, Number(e.target.value))} options={HARA_SCALE[key].map((option) => ({ value: String(option.value), label: `${option.code} — ${option.label}` }))} />
-                          <TextArea disabled={locked} rows={3} placeholder={`${title} rationale (required for acceptance)`} value={selectedEvent.classification[rationaleKey]} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.classification[rationaleKey] = e.target.value; if (event.classification.source !== "model") event.classification.source = "engineer"; })} />
+                          <TextArea disabled={locked} rows={3} placeholder={`${title} rationale (required for acceptance)`} value={selectedEvent.classification[rationaleKey]} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.classification[rationaleKey] = e.target.value; if (event.classification.source !== "model") event.classification.source = "engineer"; }, `Edit ${title.toLowerCase()} rationale`)} />
                         </div>
                       );
                     })}
@@ -381,10 +440,10 @@ export function FunctionalSafety() {
                   <div className="safety-asil-decision">
                     <div className="safety-calculated-asil"><span>Calculated classification</span><AsilPill asil={selectedEvent.classification.calculatedAsil} /><small>{ASIL_META[selectedEvent.classification.calculatedAsil].meaning}</small></div>
                     <Field label="Assigned classification" hint="Selecting a different result requires an explicit override rationale.">
-                      <Select disabled={locked} value={selectedEvent.classification.assignedAsil ?? ""} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.classification.assignedAsil = (e.target.value || undefined) as Asil | undefined; })} options={[{ value: "", label: `Use calculated (${ASIL_META[selectedEvent.classification.calculatedAsil].label})` }, ...ASIL_ORDER.map((asil) => ({ value: asil, label: ASIL_META[asil].label }))]} />
+                      <Select disabled={locked} value={selectedEvent.classification.assignedAsil ?? ""} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.classification.assignedAsil = (e.target.value || undefined) as Asil | undefined; }, e.target.value ? "Override ASIL classification" : "Clear ASIL override")} options={[{ value: "", label: `Use calculated (${ASIL_META[selectedEvent.classification.calculatedAsil].label})` }, ...ASIL_ORDER.map((asil) => ({ value: asil, label: ASIL_META[asil].label }))]} />
                     </Field>
                     {selectedEvent.classification.assignedAsil && selectedEvent.classification.assignedAsil !== selectedEvent.classification.calculatedAsil && (
-                      <Field label="Override rationale" className="safety-override-rationale"><TextArea disabled={locked} rows={2} value={selectedEvent.classification.overrideReason ?? ""} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.classification.overrideReason = e.target.value; })} /></Field>
+                      <Field label="Override rationale" className="safety-override-rationale"><TextArea disabled={locked} rows={2} value={selectedEvent.classification.overrideReason ?? ""} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.classification.overrideReason = e.target.value; }, "Edit ASIL override rationale")} /></Field>
                     )}
                   </div>
                 </section>
@@ -393,7 +452,7 @@ export function FunctionalSafety() {
                   <div className="safety-section-title"><span>03</span><div><b>Safety goal and TARA trace</b><small>ASIL events require a safety goal; cybersecurity damage scenarios remain linked evidence, not ASIL inputs.</small></div></div>
                   <div className="safety-trace-grid">
                     <Field label="Safety goal">
-                      <Select disabled={locked} value={selectedEvent.safetyGoalId ?? ""} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.safetyGoalId = e.target.value || undefined; })} options={[{ value: "", label: effectiveAsil(selectedEvent) === "QM" ? "No safety goal required for QM" : "Select or create a safety goal" }, ...goals.filter((goal) => goal.itemId === selectedEvent.itemId).map((goal) => ({ value: goal.id, label: `${goal.title} (${ASIL_META[goal.asil].label})` }))]} />
+                      <Select disabled={locked} value={selectedEvent.safetyGoalId ?? ""} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.safetyGoalId = e.target.value || undefined; }, "Link safety goal to event")} options={[{ value: "", label: effectiveAsil(selectedEvent) === "QM" ? "No safety goal required for QM" : "Select or create a safety goal" }, ...goals.filter((goal) => goal.itemId === selectedEvent.itemId).map((goal) => ({ value: goal.id, label: `${goal.title} (${ASIL_META[goal.asil].label})` }))]} />
                     </Field>
                     <div className="safety-trace-action">
                       {!selectedEvent.safetyGoalId && !locked && <Button variant="subtle" size="sm" icon={<IconPlus size={13} />} onClick={() => openGoalDialog(selectedEvent.itemId, undefined, selectedEvent.id)}>Create goal from event</Button>}
@@ -403,7 +462,7 @@ export function FunctionalSafety() {
                       <span>TARA damage scenarios</span>
                       <div className="safety-linked-chip-list">{selectedEvent.linkedDamageScenarioIds.length ? selectedEvent.linkedDamageScenarioIds.map((id) => {
                         const damage = damageRecords.find((candidate) => candidate.id === id);
-                        return <span className="safety-linked-chip" key={id}><Pill tone="accent">{damage?.title ?? id}</Pill>{!locked && <button type="button" title="Remove evidence link" onClick={() => unlinkDamageScenario(selectedEvent.id, id)}><IconX size={11} /></button>}</span>;
+                        return <span className="safety-linked-chip" key={id}><Pill tone="accent">{damage?.title ?? id}</Pill>{!locked && <button type="button" title="Remove evidence link" aria-label={`Remove evidence link to ${damage?.title ?? id}`} onClick={() => unlinkDamageScenario(selectedEvent.id, id)}><IconX size={11} /></button>}</span>;
                       }) : <small>No cybersecurity damage scenario linked.</small>}</div>
                       {!locked && (
                         <div className="safety-link-picker">
@@ -442,9 +501,9 @@ export function FunctionalSafety() {
               </div>
               <div className="safety-document-control">
                 <span>Document control</span>
-                <Field label="Analysis owner"><TextInput disabled={locked} value={state.owner ?? ""} placeholder="Functional safety owner" onChange={(e) => mutateSafety((p) => { p.functionalSafety!.owner = e.target.value; })} /></Field>
-                <Field label="Independent reviewer"><TextInput disabled={locked} value={state.reviewer ?? ""} placeholder="Required for approval" onChange={(e) => mutateSafety((p) => { p.functionalSafety!.reviewer = e.target.value; })} /></Field>
-                <Field label="Review note"><TextArea disabled={locked} rows={3} value={state.approvalNote ?? ""} placeholder="Decision, assumptions or release constraints" onChange={(e) => mutateSafety((p) => { p.functionalSafety!.approvalNote = e.target.value; })} /></Field>
+                <Field label="Analysis owner"><TextInput disabled={locked} value={state.owner ?? ""} placeholder="Functional safety owner" onChange={(e) => mutateSafety((p) => { p.functionalSafety!.owner = e.target.value; }, "Edit functional-safety owner")} /></Field>
+                <Field label="Independent reviewer"><TextInput disabled={locked} value={state.reviewer ?? ""} placeholder="Required for approval" onChange={(e) => mutateSafety((p) => { p.functionalSafety!.reviewer = e.target.value; }, "Edit functional-safety reviewer")} /></Field>
+                <Field label="Review note"><TextArea disabled={locked} rows={3} value={state.approvalNote ?? ""} placeholder="Decision, assumptions or release constraints" onChange={(e) => mutateSafety((p) => { p.functionalSafety!.approvalNote = e.target.value; }, "Edit functional-safety review note")} /></Field>
                 {state.status === "draft" && <Button variant="subtle" size="sm" onClick={sendForReview}>Send for review</Button>}
                 {state.status === "inReview" && <Button variant="accent" size="sm" disabled={readiness.blockers > 0} onClick={approve}>Approve baseline</Button>}
                 {state.status === "approved" && <Button variant="accent" size="sm" onClick={nextRevision}>Create next revision</Button>}

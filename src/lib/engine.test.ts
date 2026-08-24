@@ -386,6 +386,46 @@ describe("projectReadiness", () => {
     expect(step?.progress).toBe(1);
     expect(step?.complete).toBe(true);
   });
+
+  // MINOR 4: the treatment gate's population is `!isRiskAcceptable(...)`, not a
+  // re-derived `> 2`. Every test above uses risk 1 or risk 5 -- never 2 or 3 --
+  // so the threshold itself was never pinned here: moving isRiskAcceptable to
+  // `r <= 3` left this step selecting the old population with the entire suite
+  // green (11 tests failed, none of them a readiness treatment-gate test).
+  // These two straddle the boundary, so the gate now moves with the function
+  // the rest of the same gate family (treatmentSummary, treatmentDecisionRows,
+  // reportReadiness.highWithoutTreatment, TreatmentPanel) already calls.
+  it("counts a threat exactly one above the acceptable threshold as an open gap", () => {
+    const asset = makeAsset({
+      damageScenarios: [makeDamage({ impact: IMPACT(4) })], // impactValue = 5
+      threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(2) })], mitigations: [] })],
+    });
+    const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+    // AF 2, impact 5 -> RISK_MATRIX[1][4] = 3, the first value isRiskAcceptable rejects.
+    expect(threatRisk(asset, asset.threatScenarios[0])).toBe(3);
+    expect(isRiskAcceptable(3)).toBe(false);
+
+    const readiness = projectReadiness(project);
+    expect(readiness.openTreatmentCount).toBe(1);
+    expect(readiness.steps.find((s) => s.id === "treatment")?.complete).toBe(false);
+  });
+
+  it("does not count a threat landing exactly on the acceptable threshold", () => {
+    const asset = makeAsset({
+      damageScenarios: [makeDamage({ impact: IMPACT(3) })], // impactValue = 4
+      threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(1) })], mitigations: [] })],
+    });
+    const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+    // AF 1, impact 4 -> RISK_MATRIX[0][3] = 2, the highest value isRiskAcceptable accepts.
+    expect(threatRisk(asset, asset.threatScenarios[0])).toBe(2);
+    expect(isRiskAcceptable(2)).toBe(true);
+
+    const readiness = projectReadiness(project);
+    expect(readiness.openTreatmentCount).toBe(0);
+    // Nothing requires treatment, and there is a threat scenario, so the step
+    // reads complete -- an off-by-one in either direction changes this pair.
+    expect(readiness.steps.find((s) => s.id === "treatment")?.complete).toBe(true);
+  });
 });
 
 describe("projectReadiness — treatmentDecision step", () => {

@@ -24,7 +24,7 @@
 // every path holding one is flagged in the list and in the editor heading.
 import React, { useEffect, useState } from "react";
 import { useApp } from "../../lib/store";
-import { FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, attackFeasibility, attackPathRisk, isRiskAcceptable, nowIso } from "../../lib/engine";
+import { FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, attackFeasibility, attackPathRisk, formatDate, isRiskAcceptable, nowIso } from "../../lib/engine";
 import { TREATMENT_LABELS, residualRisk, treatmentComplete } from "../../lib/treatment";
 import type {
   Asset, AttackPath, FeasibilityMetrics, ImpactRating, Item, Project, RiskTreatmentOption, RiskValue, ThreatScenario,
@@ -64,12 +64,6 @@ function collectTreatmentEntries(project: Project): TreatmentEntry[] {
   return out;
 }
 
-function formatDate(iso?: string): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-}
-
 /** True once the path's *persisted* decision carries a residual rating — distinct from a
  * draft being edited but not yet saved (see `TreatmentEditor`'s own live preview). */
 function hasPersistedResidual(path: AttackPath): boolean {
@@ -80,6 +74,20 @@ function residualStatus(risk: RiskValue): { label: string; tone: "success" | "da
   return isRiskAcceptable(risk)
     ? { label: "Residual risk acceptable", tone: "success" }
     : { label: "Residual risk still requires treatment", tone: "danger" };
+}
+
+/**
+ * The attack-feasibility number this panel displays — always "max", never
+ * `app.feasibilityMethod`. This number sits on the same line as `risk`, and `risk` comes
+ * from `attackPathRisk`, which hardcodes "max" (engine.ts). With the Settings method on
+ * "average" this panel would otherwise contradict itself, printing e.g. "Attack
+ * feasibility: 3 · risk 5" with the raw metrics grid right below showing a 5. Whether the
+ * max | average setting should drive risk at all is a separate open question; this only
+ * keeps the panel consistent with the risk it already shows. Exported so
+ * TreatmentPanel.test.tsx can pin the "max", not "average", choice directly.
+ */
+export function treatmentAttackFeasibility(path: AttackPath): number {
+  return attackFeasibility(path.feasibility, "max");
 }
 
 // ---------- unsaved drafts ----------
@@ -105,7 +113,47 @@ export interface TreatmentDraft {
  */
 let draftStore: Record<string, TreatmentDraft> = {};
 
-const draftKey = (projectId: string, pathId: string) => `${projectId}::${pathId}`;
+/** Exported so TreatmentPanel.test.tsx can pin the per-project scoping directly: the
+ * same `pathId` in two different projects must produce two different keys, or a draft
+ * typed in one project's Treatment tab leaks into another project that happens to reuse
+ * an attack-path id (e.g. a duplicated or re-imported project). */
+export const draftKey = (projectId: string, pathId: string) => `${projectId}::${pathId}`;
+
+/** Every attack path id that still exists anywhere in the project — the population a
+ * draft's `pathId` must belong to for the draft to still mean anything. */
+function projectPathIds(project: Project): Set<string> {
+  const ids = new Set<string>();
+  for (const item of project.items) {
+    for (const asset of item.assets) {
+      for (const threat of asset.threatScenarios) {
+        for (const path of threat.attackPaths) ids.add(path.id);
+      }
+    }
+  }
+  return ids;
+}
+
+/**
+ * Drops every draft scoped to `project` whose `pathId` no longer resolves to an attack
+ * path in it — a draft abandoned by navigating away before Save/Clear/Discard, or one
+ * orphaned when its path (or the path's threat, asset or item) was deleted elsewhere.
+ * Drafts scoped to *other* projects are left untouched: `draftStore` is shared across
+ * every open project for the life of the process (see the doc comment above `draftKey`),
+ * and a sweep triggered by viewing one project must never reach across that boundary.
+ * Returns `drafts` unchanged (same reference) when nothing needed dropping, so callers
+ * can skip a state update.
+ */
+export function pruneDrafts(drafts: Record<string, TreatmentDraft>, project: Project): Record<string, TreatmentDraft> {
+  const prefix = `${project.id}::`;
+  const validKeys = new Set(Array.from(projectPathIds(project), (pathId) => draftKey(project.id, pathId)));
+  let changed = false;
+  const next: Record<string, TreatmentDraft> = {};
+  for (const [key, draft] of Object.entries(drafts)) {
+    if (key.startsWith(prefix) && !validKeys.has(key)) { changed = true; continue; }
+    next[key] = draft;
+  }
+  return changed ? next : drafts;
+}
 
 const FEAS_KEYS = FEAS_METRIC_LABELS.map((metric) => metric.key);
 const IMPACT_KEYS = IMPACT_CATEGORY_LABELS.map((category) => category.key);
@@ -154,6 +202,16 @@ export function TreatmentPanel({ project }: { project: Project }) {
   const [drafts, setDrafts] = useState<Record<string, TreatmentDraft>>(draftStore);
 
   useEffect(() => { draftStore = drafts; }, [drafts]);
+
+  // Runs on mount and on every project change (not just when this panel's own edits
+  // change it — any mutation anywhere re-renders Assurance with a new `project`), so a
+  // path deleted while this tab wasn't even open still gets its orphaned draft dropped
+  // the next time an engineer looks at Treatment. A no-op prune returns `drafts`
+  // unchanged, so this only ever triggers a re-render when something actually needed
+  // dropping.
+  useEffect(() => {
+    setDrafts((prev) => pruneDrafts(prev, project));
+  }, [project]);
 
   useEffect(() => {
     if (!entries.some((entry) => entry.path.id === selectedPathId)) {
@@ -283,13 +341,7 @@ function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
   const setResidualImpact = (value: ImpactRating | undefined) => update({ residualImpact: value });
 
   const linkedDamage = path.damageScenarioId ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId) : undefined;
-  // "max", not app.feasibilityMethod: this number is printed on the same line as `risk`,
-  // which comes from `attackPathRisk` — and `attackPathRisk` hardcodes "max" (engine.ts).
-  // With the Settings method on `average` the panel contradicted itself, rendering e.g.
-  // "Attack feasibility: 3 · risk 5" with the raw metrics grid showing a 5 directly below.
-  // Whether the max | average setting should drive risk at all is a separate open
-  // question; this only keeps the panel consistent with the risk it displays.
-  const af = attackFeasibility(path.feasibility, "max");
+  const af = treatmentAttackFeasibility(path);
   const complete = treatmentComplete(path);
   const canSave = rationale.trim().length > 0;
 
@@ -297,14 +349,14 @@ function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
   const draftHasResidual = !!(residualFeasibility || residualImpact);
   const draftStatus = residualStatus(draftRisk);
 
-  const mutatePath = (mutate: (target: AttackPath) => void) => {
+  const mutatePath = (mutate: (target: AttackPath) => void, label: string) => {
     app.mutateProject((p) => {
       const target = p.items.find((i) => i.id === item.id)
         ?.assets.find((a) => a.id === asset.id)
         ?.threatScenarios.find((t) => t.id === threat.id)
         ?.attackPaths.find((ap) => ap.id === path.id);
       if (target) mutate(target);
-    });
+    }, label);
   };
 
   const save = () => {
@@ -318,7 +370,7 @@ function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
         residualImpact,
         residualFeasibility,
       };
-    });
+    }, "Record risk treatment decision");
     // The decision is now recorded on the project, so there is no unsaved state left to
     // keep — dropping the draft is what makes the editor read back from the saved model.
     onDiscardDraft();
@@ -326,7 +378,7 @@ function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
   };
 
   const clearDecision = () => {
-    mutatePath((target) => { target.treatment = undefined; });
+    mutatePath((target) => { target.treatment = undefined; }, "Clear risk treatment decision");
     onDiscardDraft();
     app.toast("Risk treatment decision cleared", "info");
   };
@@ -341,7 +393,7 @@ function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
           <RiskPill value={risk} />
           <Pill tone={complete ? "success" : "warn"}>{complete ? "Decision recorded" : "Needs decision"}</Pill>
           {dirty && <Pill tone="warn">Unsaved changes</Pill>}
-          {existing?.decidedAt &&<span className="muted-2 small">Last recorded {formatDate(existing.decidedAt)}{existing.decidedBy ? ` by ${existing.decidedBy}` : ""}</span>}
+          {existing?.decidedAt && <span className="muted-2 small">Last recorded {formatDate(existing.decidedAt)}{existing.decidedBy ? ` by ${existing.decidedBy}` : ""}</span>}
         </div>
       </div>
 

@@ -17,7 +17,7 @@ export function TagInput({ values, onChange, placeholder = "Add and press Enter"
         {values.map((v) => (
           <span key={v} className="tag">
             {v}
-            <button type="button" onClick={() => onChange(values.filter((x) => x !== v))}><IconX size={12} /></button>
+            <button type="button" aria-label={`Remove ${v}`} onClick={() => onChange(values.filter((x) => x !== v))}><IconX size={12} /></button>
           </span>
         ))}
       </div>

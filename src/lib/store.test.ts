@@ -1,6 +1,31 @@
-import { describe, expect, it } from "vitest";
-import { mergeAppearance } from "./store";
+import { describe, expect, it, vi } from "vitest";
+import {
+  assuranceTabForPendingSelection,
+  createOverlayMutators,
+  createPendingSelectionMutators,
+  createProjectMutators,
+  mergeAppearance,
+  mutateProjectVia,
+  resolveAssetRecordSelection,
+  resolveTaraSelectionOnEffect,
+  restoreFocusVia,
+  runScheduledSave,
+  type Focusable,
+  type OverlayId,
+  type OverlayMutationPorts,
+  type PendingSelectionPorts,
+  type ProjectMutationPorts,
+  type SaveState,
+} from "./store";
 import { DEFAULT_AI_SETTINGS } from "./providers";
+import { createHistory } from "./history";
+import type { Project } from "./types";
+import type { SearchHit } from "./search";
+// The literal text of store.tsx, for the source-level applyCurrent guard
+// below -- Vite's `?raw` suffix imports a module's file content as a
+// plain string (typed via vite/client, referenced from src/vite-env.d.ts;
+// no node:fs needed, which this project has no @types/node to typecheck).
+import storeSource from "./store.tsx?raw";
 
 // setTheme/setDensity must not flush staged (unsaved) settings edits to disk.
 // The topbar's compact AppearanceControls is visible on every view, including
@@ -46,5 +71,1196 @@ describe("mergeAppearance", () => {
     const { memory, disk } = mergeAppearance(persisted, persisted, "theme", "dark");
     expect(disk).toEqual(memory);
     expect(disk.theme).toBe("dark");
+  });
+});
+
+function project(name: string): Project {
+  return { id: "p1", name } as Project;
+}
+
+// createProjectMutators is the wiring behind updateProject/mutateProject's
+// undo/redo, extracted out of AppProvider so it's callable directly in a
+// test -- there is no jsdom/happy-dom dependency in this project and
+// vitest.config.ts runs tests under the "node" environment, so mounting
+// AppProvider through a real DOM isn't possible here. `harness()` stands in
+// for AppProvider's refs and state setters with plain objects a test fully
+// controls, while still exercising the real, unmodified createProjectMutators
+// (and, through it, the real history.ts ring buffer) that AppProvider wires
+// up to actual React state.
+function harness() {
+  const historyRef = { current: createHistory() };
+  const redoBufferRef: { current: Project[] } = { current: [] };
+  const currentRef: { current: Project | null } = { current: project("original") };
+  // applyCurrent is now the only way any of these functions assign
+  // `current` -- there is no functional-updater form left to simulate, so
+  // this can just write the ref directly (see reactHarness() below for the
+  // harness that models the queuing gap a real AppProvider still has
+  // between applyCurrent's ref write and the next render).
+  const applyCurrent: ProjectMutationPorts["applyCurrent"] = (next) => { currentRef.current = next; };
+  const scheduleSave = vi.fn<(next: Project) => void>();
+  const syncHistoryFlags = vi.fn<() => void>();
+  const mutators = createProjectMutators({
+    currentRef, historyRef, redoBufferRef, applyCurrent, scheduleSave, syncHistoryFlags,
+  });
+  return { mutators, historyRef, redoBufferRef, currentRef, scheduleSave, syncHistoryFlags };
+}
+
+describe("createProjectMutators", () => {
+  it("undo restores the value from before the mutation", () => {
+    const { mutators, currentRef } = harness();
+    mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Rename");
+    expect(currentRef.current?.name).toBe("renamed");
+
+    mutators.undo();
+    expect(currentRef.current?.name).toBe("original");
+  });
+
+  it("redo returns to the mutated value after an undo", () => {
+    const { mutators, currentRef } = harness();
+    mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Rename");
+    mutators.undo();
+    expect(currentRef.current?.name).toBe("original");
+
+    mutators.redo();
+    expect(currentRef.current?.name).toBe("renamed");
+  });
+
+  it("schedules the autosave on undo, without recording the restore as a new history entry", () => {
+    const { mutators, historyRef, scheduleSave } = harness();
+    mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Rename");
+    expect(historyRef.current.size()).toBe(1);
+    scheduleSave.mockClear();
+
+    mutators.undo();
+
+    expect(scheduleSave).toHaveBeenCalledTimes(1);
+    expect(scheduleSave).toHaveBeenCalledWith(expect.objectContaining({ name: "original" }));
+    // If undo pushed the restored value back onto the stack, size would be
+    // back to 1 (or more); it must instead have moved to the redo stack.
+    expect(historyRef.current.size()).toBe(0);
+    expect(historyRef.current.canRedo()).toBe(true);
+  });
+
+  it("undo twice then redo twice walks back through the chain in order", () => {
+    // Exercises redoBufferRef across more than one step -- a redo
+    // implementation that used historyRef.current.redo()'s own snapshot
+    // (rather than the live value undo() displaced) would pass a single-step
+    // test by coincidence but desync here: after two undos this asserts the
+    // *second* redo returns "b", not "a" again.
+    const { mutators, currentRef } = harness();
+    mutators.updateProject((p) => ({ ...p, name: "a" }), "Step 1");
+    mutators.updateProject((p) => ({ ...p, name: "b" }), "Step 2");
+    expect(currentRef.current?.name).toBe("b");
+
+    mutators.undo();
+    expect(currentRef.current?.name).toBe("a");
+    mutators.undo();
+    expect(currentRef.current?.name).toBe("original");
+
+    mutators.redo();
+    expect(currentRef.current?.name).toBe("a");
+    mutators.redo();
+    expect(currentRef.current?.name).toBe("b");
+  });
+
+  it("clearHistory empties the undo and redo stacks", () => {
+    const { mutators, historyRef, redoBufferRef } = harness();
+    // Distinct labels: two edits with the same label inside the 500ms
+    // coalescing window would collapse into a single history entry, which
+    // would make canUndo() false (not true) after just one undo below --
+    // see history.ts's coalescing rules.
+    mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Rename");
+    mutators.updateProject((p) => ({ ...p, name: "renamed again" }), "Add note");
+    mutators.undo();
+    expect(historyRef.current.canUndo()).toBe(true);
+    expect(historyRef.current.canRedo()).toBe(true);
+    expect(redoBufferRef.current.length).toBe(1);
+
+    mutators.clearHistory();
+
+    expect(historyRef.current.canUndo()).toBe(false);
+    expect(historyRef.current.canRedo()).toBe(false);
+    expect(redoBufferRef.current.length).toBe(0);
+  });
+
+  it("defaults the label when updateProject is called without one", () => {
+    const { mutators, historyRef } = harness();
+    mutators.updateProject((p) => ({ ...p, name: "renamed" }));
+    expect(historyRef.current.undo()?.label).toBe("Edit");
+  });
+
+  // The StrictMode guard: src/main.tsx renders the app in React.StrictMode,
+  // which deliberately invokes functions passed to a state setter twice in
+  // development. If history.push lived inside the updater passed to
+  // setCurrent (instead of in updateProject itself, before setCurrent is
+  // ever called), this would record two entries instead of one -- see the
+  // comment on ProjectMutationPorts in store.tsx.
+  it("calls syncHistoryFlags on every path so canUndo/canRedo state never goes stale", () => {
+    // syncHistoryFlags is how AppProvider's canUndo/canRedo state gets
+    // refreshed. To be clear about what that state is and isn't: *nothing*
+    // outside store.tsx and this file reads canUndo/canRedo. No Undo/Redo
+    // buttons exist anywhere in the app -- undo/redo are keyboard-only
+    // (shortcuts.ts) and the palette's own commands don't gate on these
+    // flags. (This comment used to claim they were "what Task 7's Undo/Redo
+    // buttons bind their enabled state to", which was never true and would
+    // have had the next reader looking for an affordance that was never
+    // built.) The flags stay because they are the only prepared surface for
+    // such a control, and because commands.test.ts's AppContext stub
+    // supplies them; whether to build the buttons is a design decision, not
+    // a review fix.
+    //
+    // Dropping the syncHistoryFlags call on any path here would still be a
+    // real defect the day anything binds to those flags, and the call is
+    // cheap, so pin all four paths regardless.
+    const { mutators, syncHistoryFlags, historyRef } = harness();
+
+    mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Rename");
+    expect(syncHistoryFlags).toHaveBeenCalledTimes(1);
+    expect(historyRef.current.canUndo()).toBe(true);
+
+    mutators.undo();
+    expect(syncHistoryFlags).toHaveBeenCalledTimes(2);
+    expect(historyRef.current.canUndo()).toBe(false);
+    expect(historyRef.current.canRedo()).toBe(true);
+
+    mutators.redo();
+    expect(syncHistoryFlags).toHaveBeenCalledTimes(3);
+    expect(historyRef.current.canUndo()).toBe(true);
+    expect(historyRef.current.canRedo()).toBe(false);
+
+    mutators.clearHistory();
+    expect(syncHistoryFlags).toHaveBeenCalledTimes(4);
+    expect(historyRef.current.canUndo()).toBe(false);
+    expect(historyRef.current.canRedo()).toBe(false);
+  });
+
+  it("schedules the autosave on redo", () => {
+    // Symmetric to the undo autosave assertion above -- without it, a
+    // redone value would live only in memory and be silently overwritten
+    // by the next save of whatever was there before.
+    const { mutators, scheduleSave } = harness();
+    mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Rename");
+    mutators.undo();
+    scheduleSave.mockClear();
+
+    mutators.redo();
+
+    expect(scheduleSave).toHaveBeenCalledTimes(1);
+    expect(scheduleSave).toHaveBeenCalledWith(expect.objectContaining({ name: "renamed" }));
+  });
+
+  it("redo drains history's own redo stack, not merely observes it", () => {
+    // A redo() that checked historyRef.current.canRedo() but never actually
+    // called historyRef.current.redo() would restore the right live value
+    // (via redoBufferRef) yet leave history's own undo/redo bookkeeping
+    // untouched -- canRedo() would stay true forever and a later undo()
+    // would find nothing on history's undo stack to pop. Pin the
+    // bookkeeping itself, not just the value undo/redo hands back.
+    const { mutators, historyRef } = harness();
+    mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Rename");
+    mutators.undo();
+    expect(historyRef.current.canRedo()).toBe(true);
+    expect(historyRef.current.canUndo()).toBe(false);
+
+    mutators.redo();
+
+    expect(historyRef.current.canRedo()).toBe(false);
+    expect(historyRef.current.canUndo()).toBe(true);
+    expect(historyRef.current.size()).toBe(1);
+    expect(historyRef.current.undo()?.snapshot.name).toBe("original");
+  });
+
+  // Task 7's undo/redo toast (spec §4.2: "a toast confirms what was undone,
+  // naming the action") reads these return values directly -- before this
+  // round both functions returned void, so the label a change was pushed
+  // with reached nowhere past history.ts itself.
+  it("undo returns the label of the change it just reverted", () => {
+    const { mutators } = harness();
+    mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Add asset");
+    expect(mutators.undo()).toBe("Add asset");
+  });
+
+  it("undo returns undefined when there is nothing to undo", () => {
+    const { mutators } = harness();
+    expect(mutators.undo()).toBeUndefined();
+  });
+
+  it("redo returns the label of the change it just reapplied", () => {
+    const { mutators } = harness();
+    mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Add asset");
+    mutators.undo();
+    expect(mutators.redo()).toBe("Add asset");
+  });
+
+  it("redo returns undefined when there is nothing to redo", () => {
+    const { mutators } = harness();
+    expect(mutators.redo()).toBeUndefined();
+  });
+
+  // This test used to construct a fake `setCurrent` port, capture the
+  // function updateProject passed it, and invoke that function twice to
+  // simulate React StrictMode double-invoking a state updater -- proving
+  // that history was only pushed once regardless. That's no longer
+  // something this code can do: updateProject was rewritten (see the
+  // comment on applyCurrent in store.tsx) to compute `next` itself and pass
+  // the plain *value* to applyCurrent, never a function to any state
+  // setter. There is nothing left for React (or a test) to invoke twice --
+  // ProjectMutationPorts doesn't even expose a raw setCurrent anymore, so
+  // this is now a type-level guarantee, not just a runtime-proven one. What
+  // replaces it: a direct check that updateProject calls applyCurrent
+  // exactly once, with a plain value, per call.
+  it("passes applyCurrent a plain value, once, never a function to invoke", () => {
+    const historyRef = { current: createHistory() };
+    const redoBufferRef: { current: Project[] } = { current: [] };
+    const currentRef: { current: Project | null } = { current: project("original") };
+    const applyCurrentCalls: Array<Project | null> = [];
+    const applyCurrent: ProjectMutationPorts["applyCurrent"] = (next) => {
+      applyCurrentCalls.push(next);
+      currentRef.current = next;
+    };
+    const mutators = createProjectMutators({
+      currentRef, historyRef, redoBufferRef, applyCurrent,
+      scheduleSave: vi.fn(), syncHistoryFlags: vi.fn(),
+    });
+
+    mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Rename");
+
+    expect(applyCurrentCalls).toHaveLength(1);
+    expect(applyCurrentCalls[0]).toEqual(expect.objectContaining({ name: "renamed" }));
+    expect(historyRef.current.size()).toBe(1);
+  });
+
+  // IMPORTANT 2: the history snapshot must be lazy. history.push returns
+  // early on a coalescing push -- the normal case while typing, one push per
+  // character -- so an eagerly-evaluated `structuredClone(prev)` argument
+  // deep-clones the entire project for every keystroke only for push to throw
+  // it away. history.test.ts pins that push itself doesn't evaluate the thunk;
+  // this pins that updateProject actually passes one, i.e. that the call site
+  // benefits. Counted through structuredClone directly, which is the thing
+  // whose cost this is about (+4.7ms per keystroke on a 1.9MiB project,
+  // +20.8ms on a 7.5MiB one).
+  it("deep-clones once, not twice, for two same-label edits inside the coalescing window", () => {
+    const clone = vi.spyOn(globalThis, "structuredClone");
+    try {
+      const { mutators, historyRef } = harness();
+      // Same label, same tick -> history coalesces the second push. The
+      // updater is `(p) => ({ ...p, ... })`, a shallow copy, so every
+      // structuredClone counted here is a history snapshot and nothing else.
+      mutators.updateProject((p) => ({ ...p, name: "a" }), "Edit");
+      expect(clone).toHaveBeenCalledTimes(1);
+
+      mutators.updateProject((p) => ({ ...p, name: "ab" }), "Edit");
+      expect(clone).toHaveBeenCalledTimes(1);
+      expect(historyRef.current.size()).toBe(1);
+
+      // Not vacuous: a non-coalescing push still costs its one clone.
+      mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Rename");
+      expect(clone).toHaveBeenCalledTimes(2);
+      expect(historyRef.current.size()).toBe(2);
+    } finally {
+      clone.mockRestore();
+    }
+  });
+
+  it("still snapshots the pre-change project, and undo still returns to it", () => {
+    // The laziness must not change *what* is recorded: history.push invokes
+    // the thunk synchronously, before updateProject applies `fn`, so the
+    // entry still holds the state from before the change -- and it is a deep
+    // copy, not a live reference into the project that is about to be
+    // mutated in place by mutateProjectVia.
+    const { mutators, currentRef, historyRef } = harness();
+    const before = currentRef.current as Project;
+
+    mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Rename");
+
+    const entry = historyRef.current.undo();
+    expect(entry?.snapshot.name).toBe("original");
+    expect(entry?.snapshot).not.toBe(before);
+  });
+});
+
+// mutateProjectVia is what AppProvider's real mutateProject is a thin
+// useCallback wrapper around -- there is no DOM under vitest to mount
+// AppProvider and observe mutateProject itself, so this is the only place
+// its label-forwarding and clone-not-mutate-in-place behavior are pinned
+// directly. commands.test.ts separately proves commands.ts *passes* the
+// right label to app.mutateProject; this proves the store's own plumbing
+// actually forwards what it's given instead of dropping it on the floor.
+describe("mutateProjectVia", () => {
+  it("forwards the label to updateProject unchanged", () => {
+    const calls: Array<{ label: string | undefined }> = [];
+    const updateProject = (_fn: (p: Project) => Project, label?: string) => { calls.push({ label }); };
+
+    mutateProjectVia(updateProject, (p) => { p.name = "mutated"; }, "Add asset");
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].label).toBe("Add asset");
+  });
+
+  // Not "defaults to Edit" -- updateProject itself already owns that
+  // default (see store.test.ts's "defaults the label when updateProject is
+  // called without one" above). Pinning that mutateProjectVia passes
+  // `undefined` through, rather than substituting its own default, is what
+  // keeps the two functions from disagreeing about what "no label" means.
+  it("passes label through as undefined when the caller supplies none", () => {
+    const calls: Array<{ label: string | undefined }> = [];
+    const updateProject = (_fn: (p: Project) => Project, label?: string) => { calls.push({ label }); };
+
+    mutateProjectVia(updateProject, (p) => { p.name = "mutated"; });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].label).toBeUndefined();
+  });
+
+  it("hands updateProject a function that mutates a clone, leaving the original project object untouched", () => {
+    const original = project("original");
+    const capturedFns: Array<(p: Project) => Project> = [];
+    const updateProject = (fn: (p: Project) => Project) => { capturedFns.push(fn); };
+
+    mutateProjectVia(updateProject, (p) => { p.name = "changed"; });
+
+    expect(capturedFns).toHaveLength(1);
+    const produced = capturedFns[0](original);
+    expect(original.name).toBe("original");
+    expect(produced.name).toBe("changed");
+    expect(produced).not.toBe(original);
+  });
+});
+
+// runScheduledSave is what scheduleSave's 700ms debounce timer actually runs
+// once it fires -- extracted the same way mutateProjectVia is above, since
+// there's no DOM under vitest to mount AppProvider and let its real
+// window.setTimeout fire. The bug this pins: persistProject (AppProvider)
+// never rethrows -- it sets saveState to "saved" on every success path and
+// "error" in its own catch, then returns normally either way -- so a naive
+// `.then(() => setSaveState("saved"))` chained onto it fires unconditionally,
+// clobbering an "error" outcome back to "saved". A user editing a project
+// whose Tauri save_project invoke is failing would see "All changes saved"
+// for work that was never persisted. runScheduledSave must not do that: it
+// awaits persistProject and reports nothing further of its own.
+describe("runScheduledSave", () => {
+  // `nothingDeleted` stands in for AppProvider's real
+  // `(id) => deletedIds.current.has(id)` on the paths where no project has
+  // been deleted -- the guard's own behaviour is pinned in its own describe
+  // block below.
+  const nothingDeleted = () => false;
+
+  it("leaves saveState as \"error\" after a failing persistProject, not \"saved\"", async () => {
+    const states: SaveState[] = [];
+    const setSaveState = (s: SaveState) => { states.push(s); };
+    // Stands in for the real persistProject's catch branch: it sets "error"
+    // itself and resolves normally (never rejects), exactly like the real
+    // Tauri failure path.
+    const persistProject = async (_p: Project) => { setSaveState("error"); };
+
+    await runScheduledSave(persistProject, setSaveState, project("p1"), nothingDeleted);
+
+    expect(states).toEqual(["saving", "error"]);
+  });
+
+  it("leaves saveState as \"saved\" after a successful persistProject", async () => {
+    const states: SaveState[] = [];
+    const setSaveState = (s: SaveState) => { states.push(s); };
+    const persistProject = async (_p: Project) => { setSaveState("saved"); };
+
+    await runScheduledSave(persistProject, setSaveState, project("p1"), nothingDeleted);
+
+    expect(states).toEqual(["saving", "saved"]);
+  });
+
+  it("passes the project through to persistProject unchanged", async () => {
+    const calls: Project[] = [];
+    const persistProject = async (p: Project) => { calls.push(p); };
+    const target = project("p2");
+
+    await runScheduledSave(persistProject, () => {}, target, nothingDeleted);
+
+    expect(calls).toEqual([target]);
+  });
+});
+
+// IMPORTANT 1: a deleted project must not be resurrected by its own pending
+// autosave. scheduleSave's 700ms debounce closes over the project *value*, so
+// the queued callback still holds a full copy of a project that deleteProject
+// has since removed -- and window.confirm ("This cannot be undone") blocks the
+// event loop, so an already-expired timer's task is still queued when the
+// delete runs. Phase 4 made this reachable from the dashboard: Cmd-Z/Cmd-Shift-Z
+// now schedule a save from a document-level listener with no view guard, so the
+// timer can be armed for the open project while the user is looking at its
+// delete button.
+//
+// deleteProject cancels that timer (pinned separately, against store.tsx's
+// source, below -- it lives inside AppProvider where there is no DOM to mount
+// it against); this is the belt-and-braces half that also covers a save
+// scheduled for a project openProject has since replaced as current.
+describe("runScheduledSave — deleted projects", () => {
+  it("does not write a project that has been deleted since the save was scheduled", async () => {
+    const written: Project[] = [];
+    const states: SaveState[] = [];
+    const doomed = project("about to be deleted");
+    const deleted = new Set([doomed.id]);
+
+    await runScheduledSave(
+      async (p) => { written.push(p); },
+      (s) => { states.push(s); },
+      doomed,
+      (id) => deleted.has(id),
+    );
+
+    expect(written).toEqual([]);
+    // And it must report nothing either: "All changes saved" for a project
+    // that was just deleted, with none open, is its own bug.
+    expect(states).toEqual([]);
+  });
+
+  it("still writes a project whose id was never deleted, even after some other project was", async () => {
+    // Non-vacuous companion to the case above: a guard that bailed
+    // unconditionally would pass that test and silently stop autosaving
+    // everything. Different id, same deleted set.
+    const written: Project[] = [];
+    const survivor = { ...project("still here"), id: "p-survivor" } as Project;
+    const deleted = new Set(["p-deleted"]);
+
+    await runScheduledSave(
+      async (p) => { written.push(p); },
+      () => {},
+      survivor,
+      (id) => deleted.has(id),
+    );
+
+    expect(written).toEqual([survivor]);
+  });
+
+  it("asks about the project it is about to write, not about whatever is current", async () => {
+    // The guard is "has this project been deleted", not "is this project
+    // still the current one" -- those differ, and the second would be wrong:
+    // openProject replaces `current` without cancelling or flushing the
+    // debounce, so editing a project and opening another within 700ms leaves
+    // a pending save for a project that is no longer current but very much
+    // still exists. That save has to land, not be dropped.
+    const asked: string[] = [];
+    const target = { ...project("not current any more"), id: "p-was-current" } as Project;
+    const written: Project[] = [];
+
+    await runScheduledSave(
+      async (p) => { written.push(p); },
+      () => {},
+      target,
+      (id) => { asked.push(id); return false; },
+    );
+
+    expect(asked).toEqual(["p-was-current"]);
+    expect(written).toEqual([target]);
+  });
+});
+
+// harness() above applies applyCurrent(...) synchronously and refreshes
+// currentRef in the same call -- accurate enough for the single-mutator
+// tests above, but not what React actually does: AppProvider's real
+// setCurrent(...) only *queues* an update, and currentRef.current only
+// refreshes at the next render's render-body assignment
+// (`currentRef.current = current;`) -- applyCurrent's own eager write closes
+// most of that gap, but a *render* still has to happen before `current`
+// itself (as opposed to the ref) reflects a queued update. reactHarness()
+// below models the queuing explicitly: setCurrent pushes onto a queue, and
+// only an explicit render() call applies it -- so a test can express "no
+// render happened between these two calls" instead of that being silently
+// impossible to represent. (Nothing in createProjectMutators passes a
+// function to setCurrent any more -- applyCurrent is plain-value-only, see
+// its type -- but this harness keeps the general queue model anyway, since
+// it stands in for AppProvider's real setCurrent, which is an ordinary
+// React dispatch function capable of either form.)
+//
+// This is what actually proves the Critical fix: without every direct
+// assignment to `current` in store.tsx (openProject/closeProject/
+// createProject/deleteProject, undo/redo, and updateProject) going through
+// applyCurrent, which writes currentRef.current immediately, a same-tick
+// sequence with no render in between reads a stale ref -- exactly
+// Dashboard.tsx's "load sample project", where createProject's
+// applyCurrent(p) is immediately followed by a synchronous
+// mutateProject(seed) call, and in the packaged Tauri build the `await`s
+// inside createProject resume from a microtask that runs before the next
+// render.
+function reactHarness(initial: Project | null) {
+  const historyRef = { current: createHistory() };
+  const redoBufferRef: { current: Project[] } = { current: [] };
+  const currentRef: { current: Project | null } = { current: initial };
+  let state: Project | null = initial;
+  const queue: Array<Project | null | ((prev: Project | null) => Project | null)> = [];
+  const setCurrent = (next: Project | null | ((prev: Project | null) => Project | null)) => { queue.push(next); };
+  // Applies whatever's queued, in order, then refreshes currentRef -- the
+  // same two things a real React commit followed by store.tsx's render-body
+  // `currentRef.current = current;` do together.
+  const render = () => {
+    for (const next of queue) {
+      state = typeof next === "function" ? (next as (p: Project | null) => Project | null)(state) : next;
+    }
+    queue.length = 0;
+    currentRef.current = state;
+  };
+  // Mirrors AppProvider's real applyCurrent: update the ref immediately, in
+  // addition to the (queued) setCurrent -- never rely on the next render to
+  // do it. Passed to createProjectMutators below (so undo()/redo()/
+  // updateProject all use it, same as production) and also returned
+  // directly, standing in for openProject/createProject/closeProject/
+  // deleteProject's own applyCurrent calls, which live in AppProvider and
+  // can't be invoked directly here.
+  const applyCurrent: ProjectMutationPorts["applyCurrent"] = (next) => { currentRef.current = next; setCurrent(next); };
+  const scheduleSave = vi.fn<(next: Project) => void>();
+  const syncHistoryFlags = vi.fn<() => void>();
+  const mutators = createProjectMutators({
+    currentRef, historyRef, redoBufferRef, applyCurrent, scheduleSave, syncHistoryFlags,
+  });
+  return {
+    mutators, historyRef, redoBufferRef, currentRef, scheduleSave, syncHistoryFlags,
+    render, applyCurrent, getState: () => state,
+  };
+}
+
+describe("createProjectMutators against React's actual setCurrent timing", () => {
+  it("Case A -- seeding a freshly created project with no render in between is not dropped", () => {
+    // Nothing was open before (the common path: a fresh app, "load sample
+    // project"). createProject's fixed sequence: eagerly sync the ref,
+    // *then* the (queued) setCurrent -- no render runs before the seed.
+    const h = reactHarness(null);
+    h.applyCurrent(project("fresh"));
+
+    // Dashboard.tsx's seeding call, synchronous and immediate -- mutateProject
+    // is just updateProject's clone-and-mutate wrapper.
+    h.mutators.updateProject((p) => ({ ...p, name: "fresh+seeded" }), "Seed");
+    h.render();
+
+    expect(h.getState()?.name).toBe("fresh+seeded");
+  });
+
+  it("Case B -- seeding a freshly created project never pushes the previous project's snapshot into its history", () => {
+    // A project was already open (the user navigated to the dashboard
+    // without closing it, then created a new/sample project).
+    const h = reactHarness(project("old"));
+    // createProject clears history before assigning current -- replicate
+    // that so the scenario matches production exactly.
+    h.historyRef.current.clear();
+    h.redoBufferRef.current = [];
+    h.applyCurrent(project("fresh"));
+
+    h.mutators.updateProject((p) => ({ ...p, name: "fresh+seeded" }), "Seed");
+    h.render();
+
+    expect(h.getState()?.name).toBe("fresh+seeded");
+    // The one history entry that exists must be a snapshot of the *fresh*
+    // project, never the old one -- otherwise undoing the seed would jump
+    // back to the previous, unrelated project instead of pre-seed "fresh".
+    expect(h.historyRef.current.size()).toBe(1);
+    expect(h.historyRef.current.undo()?.snapshot.name).toBe("fresh");
+  });
+
+  it("same-tick undo(); undo() with no render in between still produces the correct redo sequence", () => {
+    // IMPORTANT 1: harness() above refreshes currentRef synchronously inside
+    // its own setCurrent, so it cannot see this -- every mutator call there
+    // is implicitly "as if a render happened immediately after". This
+    // harness makes the no-render-in-between case representable, which is
+    // exactly what undo()/redo()'s own eager ref writes (see store.tsx) are
+    // for.
+    const h = reactHarness(project("original"));
+    h.mutators.updateProject((p) => ({ ...p, name: "a" }), "Step 1");
+    h.render();
+    h.mutators.updateProject((p) => ({ ...p, name: "b" }), "Step 2");
+    h.render();
+    expect(h.getState()?.name).toBe("b");
+
+    // No render() between these two undos.
+    h.mutators.undo();
+    h.mutators.undo();
+    h.render();
+    expect(h.getState()?.name).toBe("original");
+
+    // The redo sequence is what actually catches a stale-ref regression: a
+    // second undo() that read a stale (pre-first-undo) currentRef would
+    // stash the wrong "displaced" value, and the *first* redo below would
+    // come back as "b" again instead of "a".
+    h.mutators.redo();
+    h.render();
+    expect(h.getState()?.name).toBe("a");
+    h.mutators.redo();
+    h.render();
+    expect(h.getState()?.name).toBe("b");
+  });
+
+  it("two mutateProject calls in one tick, with distinct labels, push different snapshots (Task 7 arms this)", () => {
+    // updateProject reads currentRef.current for the history snapshot. Two
+    // synchronous updateProject calls with NO render in between -- exactly
+    // what a handler calling mutateProject twice in a row does -- must each
+    // see the *other's* result, not the same stale "before" state twice.
+    // Today (before this round's fix) both calls read S0 -- React's queued
+    // functional updaters still thread the *project value* through
+    // correctly (state ends up S2, asserted below), but history ends up
+    // with two entries that both hold S0, so undo lands on S0 twice and S1
+    // is unreachable. It's currently masked because every real call site
+    // uses the same default label, and same-label same-millisecond pushes
+    // coalesce into one entry, which happens to hold the right thing (S0)
+    // by accident. Distinct labels -- which Task 7 introduces so its undo
+    // toast can name the action -- remove that mask.
+    const h = reactHarness(project("S0"));
+    h.mutators.updateProject((p) => ({ ...p, name: "S1" }), "Step 1");
+    h.mutators.updateProject((p) => ({ ...p, name: "S2" }), "Step 2");
+    h.render();
+
+    // The live project value is correct either way -- this alone would not
+    // catch the bug.
+    expect(h.getState()?.name).toBe("S2");
+    expect(h.historyRef.current.size()).toBe(2);
+
+    // This is what catches it: undo must walk S2 -> S1 -> S0, not S0 twice.
+    h.mutators.undo();
+    h.render();
+    expect(h.getState()?.name).toBe("S1");
+    h.mutators.undo();
+    h.render();
+    expect(h.getState()?.name).toBe("S0");
+  });
+});
+
+// The applyCurrent rule (see its definition and the comment on
+// ProjectMutationPorts in store.tsx) is now a type-level guarantee inside
+// createProjectMutators -- there is no `setCurrent` port left for
+// updateProject/undo/redo to call even if someone wanted to. It is *not* a
+// type-level guarantee inside AppProvider itself: AppProvider still holds
+// the real `setCurrent` closure from useState (applyCurrent needs it), so
+// nothing in the type system stops a future direct-assignment call site
+// there (a project-import path, a revert-to-revision, anything) from
+// calling it directly instead of going through applyCurrent, the way
+// openProject/closeProject/createProject/deleteProject used to before this
+// was introduced -- silently reopening the Critical bug this fixed. That's
+// a shape-of-the-source property, not a type property, so it's pinned by
+// reading the actual source, the same technique scripts/lint-styles.mjs
+// uses to enforce "no raw color literals outside tokens.css".
+describe("store.tsx applyCurrent invariant", () => {
+  it("has no direct setCurrent(...) call for the current project outside applyCurrent", () => {
+    const source = storeSource;
+    // Strip comments first -- both styles, `//` lines and `/** ... */`
+    // blocks -- since this file's own comments (including this test's, and
+    // the docblocks on ProjectMutationPorts/applyCurrent) mention
+    // "setCurrent(...)" several times in prose explaining the rule this
+    // test pins, which would otherwise count as false matches. (The first
+    // version of this test only stripped `//` lines and missed a
+    // `/** */` docblock occurrence -- caught immediately by this test
+    // itself going red with 2 matches instead of 1 the first time a
+    // docblock mentioned "setCurrent(" -- which is exactly the kind of
+    // self-correcting feedback this test is supposed to provide.) There is
+    // no "//" or "/*" inside a string literal anywhere in store.tsx (no
+    // URLs, no comment-like content in a template string) to worry about
+    // cutting off mid-statement; if that ever changes this heuristic needs
+    // revisiting.
+    const codeOnly = source
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .split("\n")
+      .map((line) => line.split("//")[0])
+      .join("\n");
+
+    // A bare call to the `setCurrent` closure itself -- not the
+    // `const [current, setCurrent] = useState(...)` declaration, which has
+    // no "(" immediately after the identifier and so never matches, and not
+    // a call through some other object (nothing currently has one, but the
+    // (?<![.\w]) guard means a hypothetical `ports.setCurrent(...)` still
+    // wouldn't count as a bare call either). `\s*` before the paren, not a
+    // literal `(` -- the first version of this pattern required the paren
+    // immediately adjacent, so `setCurrent (null)` (one space) evaded it
+    // entirely: injected into deleteProject during review, it left this
+    // test green with the Critical live on that path. There is no
+    // ESLint/formatter in this project to rule the spacing out structurally.
+    const bareCallPattern = /(?<![.\w])setCurrent\s*\(/g;
+    const allBareCalls = codeOnly.match(bareCallPattern) ?? [];
+    expect(allBareCalls.length).toBe(1);
+
+    // And that one call must be the one inside applyCurrent's own body --
+    // not just "exactly one somewhere", which could pass by coincidence if
+    // a future edit moved the legitimate call and added a stray one
+    // elsewhere.
+    const applyCurrentBody = codeOnly.match(
+      /const applyCurrent = useCallback\(\(next: Project \| null\) => \{[\s\S]*?\}, \[\]\);/,
+    );
+    expect(applyCurrentBody).not.toBeNull();
+    expect(applyCurrentBody?.[0].match(bareCallPattern)?.length).toBe(1);
+
+    // The body containing exactly one setCurrent(...) call proves nobody
+    // else *dispatches* current -- it does not prove applyCurrent actually
+    // keeps the ref in sync before doing so. Deleting
+    // `currentRef.current = next;` from applyCurrent reopens the Critical
+    // in full (currentRef.current would silently stop tracking `current`
+    // at all) while leaving this file's shape -- one setCurrent(...) call,
+    // inside applyCurrent -- completely unchanged, so every check above
+    // would still pass. This is the one line the entire round 1-3 fix
+    // rests on; pin it directly rather than trusting the shape around it.
+    expect(applyCurrentBody?.[0]).toContain("currentRef.current = next");
+  });
+});
+
+// IMPORTANT 1, the half that lives inside AppProvider. deleteProject and
+// scheduleSave are closures over React refs and window.setTimeout; vitest runs
+// this project under the "node" environment with no jsdom, so there is no way
+// to mount AppProvider and drive them. Their *shape* is still a real property
+// of the source, pinned the same way the applyCurrent invariant above is (and
+// the same way scripts/lint-styles.mjs pins "no raw color literals"). The
+// behaviour these two lines feed -- runScheduledSave's own bail -- is pinned
+// properly, against the real function, in "runScheduledSave — deleted
+// projects" above.
+describe("store.tsx deleteProject autosave invariant", () => {
+  /** store.tsx with comments removed -- this file's own prose describes the
+   *  very lines being matched. Same treatment as the applyCurrent guard. */
+  function codeOnly(): string {
+    return storeSource
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .split("\n")
+      .map((line) => line.split("//")[0])
+      .join("\n");
+  }
+
+  function bodyOf(declaration: string): string {
+    // Every useCallback in AppProvider closes with a dependency array at two
+    // spaces of indentation, and nothing inside a body is indented that
+    // shallowly, so the first "\n  );" after the declaration ends it.
+    const match = codeOnly().match(new RegExp(`const ${declaration} = useCallback\\([\\s\\S]*?\\n  \\);`));
+    expect(match, `could not find ${declaration}'s useCallback body in store.tsx`).not.toBeNull();
+    return match?.[0] ?? "";
+  }
+
+  it("cancels the pending autosave debounce before the project can go away", () => {
+    // Without this, the 700ms timer armed by the user's last edit (or by
+    // Cmd-Z, which Phase 4 lets them press on the dashboard) fires after the
+    // delete and writes its captured copy of the project straight back to
+    // storage -- the project reappears on the next refresh, having been
+    // deleted behind an explicit "This cannot be undone" confirmation.
+    // closeProject has always done this; deleteProject never touched
+    // saveTimer at all.
+    const body = bodyOf("deleteProject");
+    expect(body).toContain("window.clearTimeout(saveTimer.current)");
+
+    // ...and before anything that removes the project or yields to the event
+    // loop, since the queued timer task runs at the first yield.
+    const cancelAt = body.indexOf("window.clearTimeout(saveTimer.current)");
+    expect(cancelAt).toBeGreaterThanOrEqual(0);
+    expect(cancelAt).toBeLessThan(body.indexOf("await"));
+    expect(cancelAt).toBeLessThan(body.indexOf("webStore().remove(id)"));
+  });
+
+  it("records the deleted id, before its first await, for the debounce to check", () => {
+    // The belt-and-braces half: the cancel above is conditional on the
+    // deleted project being the current one (cancelling unconditionally would
+    // throw away an unrelated open project's unsaved edit), and under Tauri
+    // the delete yields at its invoke. Recording the id synchronously means a
+    // timer that fires during either gap still finds out.
+    const body = bodyOf("deleteProject");
+    const recordAt = body.indexOf("deletedIds.current.add(id)");
+    expect(recordAt).toBeGreaterThanOrEqual(0);
+    expect(recordAt).toBeLessThan(body.indexOf("await"));
+  });
+
+  it("scheduleSave actually hands runScheduledSave that deleted-id check", () => {
+    // Without this wiring the unit-tested guard would be dead code in the
+    // running app: runScheduledSave would be called with something that
+    // always answers "not deleted".
+    expect(bodyOf("scheduleSave")).toContain("deletedIds.current.has(id)");
+  });
+});
+
+// createOverlayMutators is openOverlay/closeOverlay's real logic, extracted the
+// same way createProjectMutators is above -- see the comment on it in store.tsx.
+// `overlayHarness()` stands in for AppProvider's overlayRef/openerRef/setOverlay
+// wiring with plain objects a test fully controls; `setOverlay` here mirrors
+// overlayRef.current synchronously (the same simplification `harness()` above
+// makes for currentRef) so assertions can read `overlayRef.current` directly
+// without simulating React's render timing.
+function overlayHarness() {
+  const overlayRef: { current: OverlayId | null } = { current: null };
+  const openerRef: { current: Focusable | null } = { current: null };
+  const setOverlay = vi.fn((next: OverlayId | null) => { overlayRef.current = next; });
+  const activeElement: { current: Focusable | null } = { current: null };
+  const getActiveElement = vi.fn<OverlayMutationPorts["getActiveElement"]>(() => activeElement.current);
+  // Stands in for AppProvider's real port, which defers to
+  // requestAnimationFrame and falls back to #main-content -- see
+  // restoreFocusVia, whose own behaviour is pinned separately below. Here it
+  // just forwards synchronously, so the assertions about *what closeOverlay
+  // hands it* stay about closeOverlay.
+  const restoreFocus = vi.fn<OverlayMutationPorts["restoreFocus"]>((opener) => { opener?.focus(); });
+  const mutators = createOverlayMutators({ overlayRef, openerRef, getActiveElement, setOverlay, restoreFocus });
+  return { mutators, overlayRef, openerRef, setOverlay, activeElement, getActiveElement, restoreFocus };
+}
+
+function focusable(): Focusable & { focus: ReturnType<typeof vi.fn> } {
+  return { focus: vi.fn() };
+}
+
+describe("createOverlayMutators", () => {
+  it("opens the overlay and captures what had focus", () => {
+    const { mutators, overlayRef, openerRef, activeElement } = overlayHarness();
+    const trigger = focusable();
+    activeElement.current = trigger;
+
+    mutators.openOverlay("palette");
+
+    expect(overlayRef.current).toBe("palette");
+    expect(openerRef.current).toBe(trigger);
+  });
+
+  it("only replaces the overlay id, not the captured opener, when switching overlays", () => {
+    // The trap: if opening a second overlay re-captured document.activeElement,
+    // it would grab an element that belongs to the first overlay's own chrome
+    // (about to unmount with it) instead of the page element the user was on
+    // before any overlay opened.
+    const { mutators, overlayRef, openerRef, activeElement } = overlayHarness();
+    const pageButton = focusable();
+    activeElement.current = pageButton;
+    mutators.openOverlay("palette");
+    expect(openerRef.current).toBe(pageButton);
+
+    // Simulate focus having moved to something inside the palette itself.
+    activeElement.current = focusable();
+    mutators.openOverlay("search");
+
+    expect(overlayRef.current).toBe("search");
+    expect(openerRef.current).toBe(pageButton);
+  });
+
+  it("closeOverlay clears the overlay and restores focus to the captured opener", () => {
+    const { mutators, overlayRef, openerRef, activeElement } = overlayHarness();
+    const trigger = focusable();
+    activeElement.current = trigger;
+    mutators.openOverlay("shortcuts");
+
+    mutators.closeOverlay();
+
+    expect(overlayRef.current).toBeNull();
+    expect(openerRef.current).toBeNull();
+    expect(trigger.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("closeOverlay is a no-op when nothing is open", () => {
+    const { mutators, overlayRef, setOverlay, restoreFocus } = overlayHarness();
+
+    expect(() => mutators.closeOverlay()).not.toThrow();
+
+    expect(overlayRef.current).toBeNull();
+    expect(setOverlay).not.toHaveBeenCalled();
+    expect(restoreFocus).not.toHaveBeenCalled();
+  });
+
+  // IMPORTANT 3: closeOverlay must hand the restore to its port rather than
+  // calling opener.focus() itself. It runs inside a discrete event handler,
+  // before React has committed -- so a synchronous focus() lands on an
+  // element that is about to be unmounted by the very navigation the overlay
+  // triggered, and document.activeElement falls back to <body>. Only the port
+  // can defer past the commit (see restoreFocusVia's own tests below).
+  it("closeOverlay hands the captured opener to restoreFocus, exactly once", () => {
+    const { mutators, openerRef, activeElement, restoreFocus } = overlayHarness();
+    const trigger = focusable();
+    activeElement.current = trigger;
+    mutators.openOverlay("search");
+
+    mutators.closeOverlay();
+
+    expect(restoreFocus).toHaveBeenCalledTimes(1);
+    expect(restoreFocus).toHaveBeenCalledWith(trigger);
+    expect(openerRef.current).toBeNull();
+  });
+
+  it("closeOverlay still calls restoreFocus when there was no opener to capture", () => {
+    // The port owns the "nothing left to focus" case -- in AppProvider that
+    // is the #main-content fallback, which is the whole point for a keyboard
+    // user whose opener was unmounted. A `opener?.focus()`-shaped call site
+    // (what this replaced) simply does nothing here, which is how focus ended
+    // up on <body>.
+    const { mutators, restoreFocus } = overlayHarness();
+    mutators.openOverlay("palette"); // nothing had focus, so openerRef stays null
+
+    mutators.closeOverlay();
+
+    expect(restoreFocus).toHaveBeenCalledTimes(1);
+    expect(restoreFocus).toHaveBeenCalledWith(null);
+  });
+});
+
+// restoreFocusVia is the port AppProvider supplies to createOverlayMutators:
+// requestAnimationFrame as `defer`, #main-content as `fallback`. Both are
+// injected so the decision is testable with no DOM (vitest runs this project
+// under the "node" environment).
+describe("restoreFocusVia", () => {
+  /** Captures the deferred callback instead of running it, so a test can
+   *  assert what has and has not happened *before* the commit. */
+  function deferred() {
+    const queued: Array<() => void> = [];
+    return { defer: (run: () => void) => { queued.push(run); }, flush: () => { for (const run of queued) run(); }, queued };
+  }
+
+  it("focuses nothing synchronously -- the restore only happens after the deferred callback runs", () => {
+    // This is the one assertion an isConnected guard alone could never make.
+    // At the moment closeOverlay runs, the opener is still mounted and still
+    // connected, so focusing it "works" and then React unmounts it. Pinning
+    // that nothing is focused until the deferred callback fires is what pins
+    // the fix itself.
+    const { defer, flush, queued } = deferred();
+    const opener = focusable();
+    const fallback = vi.fn(() => null);
+
+    restoreFocusVia(defer, opener, fallback);
+
+    expect(queued).toHaveLength(1);
+    expect(opener.focus).not.toHaveBeenCalled();
+
+    flush();
+    expect(opener.focus).toHaveBeenCalledTimes(1);
+    expect(fallback).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the fallback element when the opener has been unmounted by then", () => {
+    const { defer, flush } = deferred();
+    // A real HTMLElement reports isConnected === false once React has
+    // removed it from the document; that is exactly the state the opener is
+    // in by the time the deferred callback runs after a view switch.
+    const opener = { focus: vi.fn(), isConnected: false };
+    const landing = focusable();
+
+    restoreFocusVia(defer, opener, () => landing);
+    flush();
+
+    expect(opener.focus).not.toHaveBeenCalled();
+    expect(landing.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back when there was no opener at all", () => {
+    const { defer, flush } = deferred();
+    const landing = focusable();
+
+    restoreFocusVia(defer, null, () => landing);
+    flush();
+
+    expect(landing.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats an opener that does not report isConnected as connected", () => {
+    // Focusable is deliberately narrower than HTMLElement so tests can pass a
+    // plain { focus() {} }; undefined must not be read as "unmounted", or
+    // every non-DOM caller would silently route to the fallback.
+    const { defer, flush } = deferred();
+    const opener = focusable();
+    const landing = focusable();
+
+    restoreFocusVia(defer, opener, () => landing);
+    flush();
+
+    expect(opener.focus).toHaveBeenCalledTimes(1);
+    expect(landing.focus).not.toHaveBeenCalled();
+  });
+
+  it("survives a fallback that resolves to nothing", () => {
+    // document.getElementById("main-content") is null on any view that has
+    // not mounted the shell yet; the restore must not throw there.
+    const { defer, flush } = deferred();
+    restoreFocusVia(defer, { focus: vi.fn(), isConnected: false }, () => null);
+    expect(() => flush()).not.toThrow();
+  });
+});
+
+// createPendingSelectionMutators is setPendingSelection/consumePendingSelection's
+// real logic, extracted the same way createOverlayMutators is above (Task 11:
+// selecting a global-search result must land on the record itself, not just
+// its workspace -- spec §4.3; see store.tsx's pendingSelection doc for the
+// full design and why it carries the whole SearchHit). What's tested here is
+// the store field's read-and-clear semantics in isolation -- everything a
+// pure function under vitest's "node" environment (no DOM) can reach. Each
+// Tier-1 view's own consuming *effect* (TARAView.tsx, Architecture.tsx,
+// FunctionalSafety.tsx, GoalsPanel.tsx, ClaimsPanel.tsx) is not reachable
+// from here at all -- there is no DOM to mount a component against, so
+// nothing in this file exercises those effects; the visual capture is what
+// stands in for that (see this task's report).
+//
+// `pendingSelectionHarness()` mirrors `overlayHarness()` above: `setPending`
+// mirrors `pendingRef.current` synchronously the way a committed React
+// render would, so assertions can read `pendingRef.current` directly
+// without simulating React's own render timing.
+function pendingSelectionHarness() {
+  const pendingRef: { current: SearchHit | null } = { current: null };
+  const setPending = vi.fn((next: SearchHit | null) => { pendingRef.current = next; });
+  const mutators = createPendingSelectionMutators({ pendingRef, setPending });
+  return { mutators, pendingRef, setPending };
+}
+
+function hit(overrides: Partial<SearchHit> = {}): SearchHit {
+  return { kind: "item", id: "item-1", label: "Steering ECU", context: "No description", view: "tara", ...overrides };
+}
+
+describe("createPendingSelectionMutators", () => {
+  it("setPendingSelection stores the exact hit and notifies the setter", () => {
+    const { mutators, pendingRef, setPending } = pendingSelectionHarness();
+    const theHit = hit({ kind: "element", id: "elm-9", view: "architecture" });
+
+    mutators.setPendingSelection(theHit);
+
+    expect(pendingRef.current).toBe(theHit);
+    expect(setPending).toHaveBeenCalledWith(theHit);
+  });
+
+  it("consumePendingSelection returns the pending hit and clears it", () => {
+    const { mutators, pendingRef } = pendingSelectionHarness();
+    const theHit = hit({ assetId: "ast-1" });
+    mutators.setPendingSelection(theHit);
+
+    const consumed = mutators.consumePendingSelection();
+
+    expect(consumed).toBe(theHit);
+    expect(pendingRef.current).toBeNull();
+  });
+
+  // The property the whole design rests on: a Tier-1 view's mount effect
+  // calls consumePendingSelection unconditionally, with no separate "did I
+  // already handle this" flag of its own (see e.g. TARAView.tsx's or
+  // Architecture.tsx's consuming effect) -- so a second call, from
+  // anywhere, for any reason, must not replay the same selection a second
+  // time.
+  it("a second consumePendingSelection call returns null, not the same hit again", () => {
+    const { mutators } = pendingSelectionHarness();
+    mutators.setPendingSelection(hit());
+
+    const first = mutators.consumePendingSelection();
+    const second = mutators.consumePendingSelection();
+
+    expect(first).not.toBeNull();
+    expect(second).toBeNull();
+  });
+
+  it("consumePendingSelection returns null when nothing is pending, and still notifies null", () => {
+    const { mutators, setPending } = pendingSelectionHarness();
+
+    expect(mutators.consumePendingSelection()).toBeNull();
+    expect(setPending).toHaveBeenCalledWith(null);
+  });
+
+  it("setPendingSelection(null) clears a previously pending hit", () => {
+    const { mutators, pendingRef } = pendingSelectionHarness();
+    mutators.setPendingSelection(hit());
+
+    mutators.setPendingSelection(null);
+
+    expect(pendingRef.current).toBeNull();
+    expect(mutators.consumePendingSelection()).toBeNull();
+  });
+});
+
+// resolveTaraSelectionOnEffect is TARAView.tsx's folded mount/project-switch/
+// pending-selection effect's own decision logic, extracted so it's directly
+// testable with no DOM (this task: selecting a search hit while already
+// sitting on TARAView must reselect, not just a hit that arrives via a fresh
+// navigation -- see store.tsx's own doc on this function for the three cases
+// it tells apart).
+describe("resolveTaraSelectionOnEffect", () => {
+  it("an item hit wins regardless of projectChanged, landing on its own itemId with no asset", () => {
+    const theHit = hit({ kind: "item", id: "item-2", itemId: "item-2" });
+
+    expect(resolveTaraSelectionOnEffect(theHit, false, "item-1")).toEqual({ itemId: "item-2", assetId: null });
+    expect(resolveTaraSelectionOnEffect(theHit, true, "item-1")).toEqual({ itemId: "item-2", assetId: null });
+  });
+
+  it("an asset hit carries both its parent itemId and its own assetId through", () => {
+    const theHit = hit({ kind: "asset", id: "asset-1", itemId: "item-2", assetId: "asset-1" });
+
+    expect(resolveTaraSelectionOnEffect(theHit, false, "item-1")).toEqual({ itemId: "item-2", assetId: "asset-1" });
+  });
+
+  it("a pending hit with no itemId of its own falls back to firstItemId, not null", () => {
+    // Exercises the `pending.itemId ?? firstItemId` fallback specifically --
+    // no SearchHit kind that routes to the "tara" view is actually missing
+    // itemId in practice (collectSearchHits sets it on every one), but the
+    // function itself must still degrade sensibly if that ever changes.
+    const theHit = hit({ kind: "item", id: "item-2", itemId: undefined });
+
+    expect(resolveTaraSelectionOnEffect(theHit, false, "item-1")).toEqual({ itemId: "item-1", assetId: null });
+  });
+
+  it("no pending hit and projectChanged=true resets to the first item, clearing any asset", () => {
+    expect(resolveTaraSelectionOnEffect(null, true, "item-9")).toEqual({ itemId: "item-9", assetId: null });
+  });
+
+  it("no pending hit and projectChanged=true with no items at all resets to null", () => {
+    expect(resolveTaraSelectionOnEffect(null, true, null)).toEqual({ itemId: null, assetId: null });
+  });
+
+  // The case this task's fix exists to add: without it, the pending value's
+  // own read-and-clear (hit -> null a moment after case 2 already applied
+  // it) would immediately clobber that selection back to the first item.
+  it("no pending hit and projectChanged=false is a true no-op, not a reset", () => {
+    expect(resolveTaraSelectionOnEffect(null, false, "item-9")).toBeNull();
+  });
+});
+
+// resolveAssetRecordSelection is the sibling decision TARAView.tsx's same
+// effect uses to capture the record-level slice of an already-consumed
+// pending hit for AssetEditor.tsx (Phase 4 Task 12 -- damage/threat/
+// attackPath/mitigation had no selection concept anywhere in the app
+// before this). See store.tsx's own doc on the function for why this can't
+// just be AssetEditor calling consumePendingSelection itself.
+describe("resolveAssetRecordSelection", () => {
+  it("a damage hit carries its own id through with no threatId", () => {
+    // Damage scenarios aren't nested under a threat -- collectSearchHits
+    // never sets threatId on a "damage" kind hit, and this must not
+    // fabricate one.
+    const theHit = hit({ kind: "damage", id: "dmg-1", assetId: "asset-1" });
+    expect(resolveAssetRecordSelection(theHit)).toEqual({ kind: "damage", id: "dmg-1", threatId: undefined });
+  });
+
+  it("a threat hit carries its own id as both id and threatId", () => {
+    const theHit = hit({ kind: "threat", id: "thr-1", assetId: "asset-1", threatId: "thr-1" });
+    expect(resolveAssetRecordSelection(theHit)).toEqual({ kind: "threat", id: "thr-1", threatId: "thr-1" });
+  });
+
+  it("an attackPath hit carries its own id plus its parent threatId", () => {
+    const theHit = hit({ kind: "attackPath", id: "atk-1", assetId: "asset-1", threatId: "thr-1" });
+    expect(resolveAssetRecordSelection(theHit)).toEqual({ kind: "attackPath", id: "atk-1", threatId: "thr-1" });
+  });
+
+  it("a mitigation hit carries its synthetic id plus its parent threatId", () => {
+    const theHit = hit({ kind: "mitigation", id: "thr-1::mitigation-0", assetId: "asset-1", threatId: "thr-1" });
+    expect(resolveAssetRecordSelection(theHit)).toEqual({ kind: "mitigation", id: "thr-1::mitigation-0", threatId: "thr-1" });
+  });
+
+  it("no pending hit resolves to null", () => {
+    expect(resolveAssetRecordSelection(null)).toBeNull();
+  });
+
+  it("an item or asset hit resolves to null -- those are the tree's own selection, not AssetEditor's", () => {
+    expect(resolveAssetRecordSelection(hit({ kind: "item", id: "item-1" }))).toBeNull();
+    expect(resolveAssetRecordSelection(hit({ kind: "asset", id: "asset-1" }))).toBeNull();
+  });
+
+  it("a kind from an unrelated view resolves to null", () => {
+    expect(resolveAssetRecordSelection(hit({ kind: "goal", id: "goal-1", view: "assurance" }))).toBeNull();
+  });
+});
+
+// assuranceTabForPendingSelection is Assurance.tsx's tab-selection decision
+// for a pending search hit, shared by its lazy `useState` initializer and its
+// mount+update effect -- see store.tsx's own doc on this function.
+describe("assuranceTabForPendingSelection", () => {
+  it("a claim hit picks the claims tab", () => {
+    expect(assuranceTabForPendingSelection(hit({ kind: "claim", id: "claim-1", view: "assurance" }))).toBe("claims");
+  });
+
+  it("a goal hit picks the goals tab", () => {
+    expect(assuranceTabForPendingSelection(hit({ kind: "goal", id: "goal-1", view: "assurance" }))).toBe("goals");
+  });
+
+  it("no pending hit resolves to null, not a default tab", () => {
+    // The `null` result is what lets the effect leave `tab` exactly as the
+    // user left it; folding this onto a "goals" default here (instead of at
+    // each call site) would force the tab back to goals on every unrelated
+    // AppProvider re-render while Assurance is mounted, not just the ones
+    // that actually carry a pending hit.
+    expect(assuranceTabForPendingSelection(null)).toBeNull();
+  });
+
+  it("a kind that isn't goal or claim resolves to null, not a fallback tab", () => {
+    // Unreachable in practice from Assurance.tsx (only kind "goal"/"claim"
+    // ever carry view: "assurance" -- search.ts's collectSearchHits), but
+    // the function's own contract shouldn't silently pick a tab for a kind
+    // it wasn't told means anything to it.
+    expect(assuranceTabForPendingSelection(hit({ kind: "element", id: "elm-1", view: "architecture" }))).toBeNull();
   });
 });

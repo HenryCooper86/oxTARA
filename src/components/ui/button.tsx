@@ -26,11 +26,18 @@ export function Button({
   );
 }
 
-export function IconBtn({ icon, onClick, title, danger = false, disabled = false, className = "", style }: {
-  icon: React.ReactNode; onClick?: (e: React.MouseEvent) => void; title?: string; danger?: boolean; disabled?: boolean; className?: string; style?: React.CSSProperties;
+// `title` alone is not a reliable accessible name across screen-reader/browser
+// combinations (Spec §4.5). Every call site in this codebase already passes a
+// descriptive `title` for icon-only buttons ("Close", "Delete goal", ...), so
+// that string doubles as `aria-label` by default here -- fixing every existing
+// call site in one place instead of touching each of them. A caller with a
+// title that would make a poor accessible name (or none at all) can still
+// override it explicitly via `ariaLabel`.
+export function IconBtn({ icon, onClick, title, ariaLabel, danger = false, disabled = false, className = "", style }: {
+  icon: React.ReactNode; onClick?: (e: React.MouseEvent) => void; title?: string; ariaLabel?: string; danger?: boolean; disabled?: boolean; className?: string; style?: React.CSSProperties;
 }) {
   return (
-    <button type="button" title={title} disabled={disabled} onClick={onClick} style={style}
+    <button type="button" title={title} aria-label={ariaLabel ?? title} disabled={disabled} onClick={onClick} style={style}
       className={`icon-btn ${danger ? "icon-btn-danger" : ""} ${className}`}>
       {icon}
     </button>

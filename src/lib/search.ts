@@ -1,0 +1,267 @@
+// Project-wide search (⌘F) — spec §4.3. `searchProject` flattens every one of
+// the eleven record kinds the spec names into one `SearchHit[]`, then ranks
+// them against `query` in two strictly ordered tiers (see `rankSearchHits`).
+//
+// Every optional slice of `Project` (`architecture`, `functionalSafety`,
+// `assurance`) is read through `?? []`/`?.`, never assumed present — a
+// project saved before Phase 3 added the assurance case (or before
+// architecture/functional-safety existed at all) has none of these, and
+// `src/lib/__fixtures__/pre-phase-3-project.json` exists specifically to
+// pin that `searchProject` doesn't throw on one (search.test.ts).
+import type { View } from "./store";
+import type { ArchElement, Project } from "./types";
+import { fuzzyRank } from "./fuzzy";
+
+export type SearchKind =
+  | "item"
+  | "asset"
+  | "damage"
+  | "threat"
+  | "attackPath"
+  | "mitigation"
+  | "element"
+  | "flow"
+  | "hazardousEvent"
+  | "goal"
+  | "claim";
+
+// Spec §4.3's own list order — also `collectSearchHits`' traversal order,
+// which is what an empty query reproduces (see `rankSearchHits`). Guarded
+// the same airtight way store.tsx's `VIEWS`/nav.ts's `NAV` are: a new
+// `SearchKind` member added to the union and not to this array is a type
+// error here, not a silent gap a test could miss (an `ALL_KINDS` merely
+// *annotated* `SearchKind[]` in a test file does not enforce this — nothing
+// stops it from quietly falling one member behind the union). search.test.ts
+// imports this array directly rather than hand-duplicating the list, so the
+// two can never drift apart either.
+export const SEARCH_KINDS = [
+  "item", "asset", "damage", "threat", "attackPath", "mitigation",
+  "element", "flow", "hazardousEvent", "goal", "claim",
+] as const satisfies readonly SearchKind[];
+
+// A new SearchKind member missing from SEARCH_KINDS is a type error here, not a silent gap.
+type AllSearchKindsListed = Exclude<SearchKind, typeof SEARCH_KINDS[number]> extends never ? true : never;
+const _allSearchKindsListed: AllSearchKindsListed = true;
+void _allSearchKindsListed;
+
+export interface SearchHit {
+  kind: SearchKind;
+  id: string;
+  label: string;
+  /** A short secondary line locating the hit within the project — the
+   *  breadcrumb of ancestor names for a hit that lives inside the item
+   *  tree (e.g. "Telematics Control Unit › V2X Communication Module" for a
+   *  damage scenario), the linked goal's statement for a claim, or the
+   *  same "field or fallback text" pattern the record's own editor already
+   *  uses elsewhere in the app (e.g. `element.description || "No
+   *  description"`, matching Architecture.tsx's inspector) when there is
+   *  no ancestor to show. Exists so GlobalSearch can render a result the
+   *  user can place at a glance, without re-deriving this per record kind
+   *  in the UI layer. Also folded into ranking's demoted second tier — see
+   *  `rankSearchHits`.
+   */
+  context: string;
+  view: View;
+  /** Ancestor ids, present only where the record actually has that
+   *  ancestor: set on every hit inside the item tree (item/asset/damage/
+   *  threat/attackPath/mitigation) and on hazardousEvent (itemId only,
+   *  from `HazardousEvent.itemId`); absent on architecture (element/flow)
+   *  and the assurance case (goal/claim), neither of which is scoped to a
+   *  single item. `collectSearchHits` already has every one of these in
+   *  scope at push time — this keeps them on the hit instead of discarding
+   *  them down to just the display breadcrumb in `context`, so record-level
+   *  selection doesn't have to re-derive ancestry this traversal already
+   *  knew. That selection shipped in Phase 4 Task 12 and reads these fields
+   *  directly: `itemId`/`assetId` route TARAView.tsx to the right item and
+   *  asset, and `threatId` is what tells AssetEditor.tsx which collapsed
+   *  threat card to expand before highlighting an attack path or mitigation
+   *  nested inside it (store.tsx's `resolveTaraSelectionOnEffect` and
+   *  `resolveAssetRecordSelection` are the two functions that read them).
+   */
+  itemId?: string;
+  assetId?: string;
+  threatId?: string;
+}
+
+export const SEARCH_KIND_LABELS: Record<SearchKind, string> = {
+  item: "Items",
+  asset: "Assets",
+  damage: "Damage scenarios",
+  threat: "Threat scenarios",
+  attackPath: "Attack paths",
+  mitigation: "Mitigations",
+  element: "Architecture elements",
+  flow: "Flows",
+  hazardousEvent: "Hazardous events",
+  goal: "Cybersecurity goals",
+  claim: "Cybersecurity claims",
+};
+
+/** Breadcrumb-joins non-empty parts with the same separator throughout —
+ *  factored out so every multi-ancestor `context` below (asset, damage,
+ *  threat, attack path, mitigation) builds its breadcrumb identically. */
+function crumb(...parts: string[]): string {
+  return parts.join(" › ");
+}
+
+function elementLabel(elements: ArchElement[], id: string, fallback: string): string {
+  return elements.find((element) => element.id === id)?.name ?? fallback;
+}
+
+/**
+ * Flattens every searchable record in `project` into one `SearchHit[]`, in
+ * spec §4.3's kind order, unranked. Split out from `searchProject` so the
+ * traversal itself — the part a missing-kind mutation would hit — is a
+ * single, direct, side-effect-free function; ranking is a second, separate
+ * pass over its output (`rankSearchHits`). Callers that re-render on every
+ * keystroke (GlobalSearch.tsx) should memoize this call on `project` alone
+ * and re-run only `rankSearchHits` per keystroke, rather than calling
+ * `searchProject` (which re-traverses the whole project every time).
+ */
+export function collectSearchHits(project: Project): SearchHit[] {
+  const hits: SearchHit[] = [];
+
+  for (const item of project.items) {
+    hits.push({
+      kind: "item", id: item.id, label: item.name,
+      context: item.description || "No description", view: "tara",
+      itemId: item.id,
+    });
+
+    for (const asset of item.assets) {
+      hits.push({
+        kind: "asset", id: asset.id, label: asset.name, context: item.name, view: "tara",
+        itemId: item.id, assetId: asset.id,
+      });
+
+      for (const damage of asset.damageScenarios) {
+        hits.push({
+          kind: "damage", id: damage.id, label: damage.title, context: crumb(item.name, asset.name), view: "tara",
+          itemId: item.id, assetId: asset.id,
+        });
+      }
+
+      for (const threat of asset.threatScenarios) {
+        hits.push({
+          kind: "threat", id: threat.id, label: threat.title, context: crumb(item.name, asset.name), view: "tara",
+          itemId: item.id, assetId: asset.id, threatId: threat.id,
+        });
+
+        for (const path of threat.attackPaths) {
+          hits.push({
+            kind: "attackPath", id: path.id, label: path.title,
+            context: crumb(item.name, asset.name, threat.title), view: "tara",
+            itemId: item.id, assetId: asset.id, threatId: threat.id,
+          });
+        }
+
+        threat.mitigations.forEach((mitigation, index) => {
+          // Mitigations are plain strings on `ThreatScenario.mitigations`,
+          // not their own record with an id — `${threat.id}::mitigation-N`
+          // derives a stable id from the one real id available (the parent
+          // threat's) plus this mitigation's fixed position in that
+          // threat's own array, not from this hit's position in the
+          // overall search-result list, so it stays fixed across
+          // re-ranking the same way every other kind's id (already the
+          // record's own) does.
+          hits.push({
+            kind: "mitigation", id: `${threat.id}::mitigation-${index}`, label: mitigation,
+            context: crumb(item.name, asset.name, threat.title), view: "tara",
+            itemId: item.id, assetId: asset.id, threatId: threat.id,
+          });
+        });
+      }
+    }
+  }
+
+  const elements = project.architecture?.elements ?? [];
+  for (const element of elements) {
+    hits.push({
+      kind: "element", id: element.id, label: element.name,
+      context: element.description || "No description", view: "architecture",
+    });
+  }
+  for (const flow of project.architecture?.flows ?? []) {
+    const source = elementLabel(elements, flow.sourceId, "Unknown source");
+    const target = elementLabel(elements, flow.targetId, "Unknown target");
+    hits.push({ kind: "flow", id: flow.id, label: flow.name, context: `${source} → ${target}`, view: "architecture" });
+  }
+
+  for (const event of project.functionalSafety?.hazardousEvents ?? []) {
+    const itemName = project.items.find((item) => item.id === event.itemId)?.name ?? "Unknown item";
+    hits.push({
+      kind: "hazardousEvent", id: event.id, label: event.title, context: itemName, view: "safety",
+      itemId: event.itemId,
+    });
+  }
+
+  const goals = project.assurance?.goals ?? [];
+  for (const goal of goals) {
+    const linked = goal.threatScenarioIds.length;
+    hits.push({
+      kind: "goal", id: goal.id,
+      label: goal.statement.trim() || "Untitled goal",
+      context: `${linked} threat scenario${linked === 1 ? "" : "s"} linked`,
+      view: "assurance",
+    });
+  }
+  for (const claim of project.assurance?.claims ?? []) {
+    const linkedGoal = claim.goalId ? goals.find((goal) => goal.id === claim.goalId) : undefined;
+    const context = linkedGoal
+      ? (linkedGoal.statement.trim() || "Untitled goal")
+      : claim.goalId ? "Missing goal (deleted)" : "No goal linked";
+    hits.push({ kind: "claim", id: claim.id, label: claim.statement.trim() || "Untitled claim", context, view: "assurance" });
+  }
+
+  return hits;
+}
+
+/**
+ * Ranks an already-collected hit list against `query`, in two strictly
+ * ordered tiers: every hit whose own `label` matches (tier 1, ranked by
+ * `fuzzyRank` against `label` alone), then every REMAINING hit whose
+ * `label + " " + context` matches (tier 2, ranked the same way against
+ * that wider key) — every tier-2 hit sorts strictly below every tier-1
+ * hit, regardless of score.
+ *
+ * Composed from two separate `fuzzyRank` calls rather than hand-rolling
+ * `fuzzyScore` comparisons directly, for two reasons: it reuses fuzzyRank's
+ * own filter+sort+stable-tie-break behavior instead of re-deriving it, and
+ * it inherits fuzzyRank's documented empty-query contract ("returns every
+ * item unchanged and in order") for free — for `query === ""`, tier 1
+ * already *is* every hit in traversal order, and tier 2 contributes
+ * nothing (every hit is already in tier 1's `seen` set), so no separate
+ * empty-query branch is needed here either, the same way CommandPalette.tsx
+ * never needs one.
+ *
+ * Demoting context-only matches (rather than matching label+context at
+ * equal weight) matters specifically for search, where `context` is
+ * composed of record names the user actually knows and typed — unlike the
+ * command palette's `group`, a closed set of category words nobody types.
+ * Matching both fields at equal weight would mean a query like "gateway"
+ * surfaced not just the "Gateway" item but every asset, damage scenario,
+ * threat, attack path and mitigation *underneath* it too (their `context`
+ * breadcrumb all start with the item's own name), drowning the one hit the
+ * user actually typed for. Matching `label` only (the original design)
+ * went too far the other way: "gateway firmware" for an asset named
+ * "Firmware" under an item named "Gateway" — a phrasing a user who knows
+ * both names would reasonably try — matched nothing at all, since neither
+ * word appears complete in the asset's own label.
+ */
+export function rankSearchHits(hits: SearchHit[], query: string): SearchHit[] {
+  const byLabel = fuzzyRank(query, hits, (hit) => hit.label);
+  const seen = new Set(byLabel);
+  const byContext = fuzzyRank(query, hits, (hit) => `${hit.label} ${hit.context}`).filter((hit) => !seen.has(hit));
+  return [...byLabel, ...byContext];
+}
+
+/**
+ * The full query → visible-hits pipeline: flatten every kind
+ * (`collectSearchHits`), then rank via `rankSearchHits`. Prefer calling
+ * `collectSearchHits` once and `rankSearchHits` per keystroke directly in
+ * a re-rendering caller (GlobalSearch.tsx does) rather than this function,
+ * which re-traverses the whole project every call.
+ */
+export function searchProject(project: Project, query: string): SearchHit[] {
+  return rankSearchHits(collectSearchHits(project), query);
+}

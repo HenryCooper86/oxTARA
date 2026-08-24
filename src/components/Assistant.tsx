@@ -36,6 +36,22 @@ interface Msg {
   decision?: "pending" | "accepted" | "rejected";
 }
 
+// The assistant's streaming transcript region (Spec §4.5): `aria-live="polite"`
+// so a screen reader picks up both new messages and in-place token-by-token
+// growth of the current bot reply (sendFree's onToken callback mutates one
+// message's `text` in place, not the whole list). Pulled out as its own
+// component -- rather than an inline div inside Assistant() -- for two
+// reasons: it makes the "present and empty from the start" requirement
+// visible directly (this always renders the div, regardless of whether
+// `children` is anything), and it's renderable under `renderToStaticMarkup`
+// without `useApp()`'s AppProvider context, which this repo's node-environment
+// vitest config can't mount through a real DOM (see store.test.ts's
+// harness() comment) -- Assistant() itself can't be rendered standalone for
+// that reason, so this is what Assistant.test.tsx actually exercises.
+export function AssistantMessageLog({ listRef, children }: { listRef?: React.Ref<HTMLDivElement>; children?: React.ReactNode }) {
+  return <div className="assistant-msgs" aria-live="polite" ref={listRef}>{children}</div>;
+}
+
 export function Assistant({ ctx }: { ctx: AssistantContext }) {
   const app = useApp();
   const selectedProvider = activeProvider(app.settings);
@@ -83,7 +99,11 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
           if (project.id !== projectId) return;
           project.aiEvidence ??= [];
           project.aiEvidence.unshift(evidence);
-        });
+          // Not a user gesture -- past tense, unlike every other label in this file: this
+          // fires automatically the instant a generation completes, before the engineer
+          // has accepted or rejected anything. "Record AI evidence" would read as
+          // something the user did; they didn't do this one.
+        }, "AI evidence recorded");
       }
       setMessages((m) => [...m, {
         id: uid("m"), role: "bot", gen: res, genKind: kind,
@@ -132,20 +152,30 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
     app.mutateProject((project) => {
       const applied = applyGeneratedItems(project, kind, items, ctx);
       updateEvidenceDecision(project, msg.evidenceId, "accepted", applied.linkedEntities, "Accepted and inserted from TARA Copilot.");
-    });
+    }, "Insert Copilot results");
     setMessages((current) => current.map((item) => item.id === msg.id ? { ...item, decision: "accepted" } : item));
     app.toast(`Inserted ${items.length} generated result${items.length === 1 ? "" : "s"}`, "success");
   };
 
   const rejectSuggestion = (msg: Msg) => {
-    app.mutateProject((project) => updateEvidenceDecision(project, msg.evidenceId, "rejected", [], "Rejected by the engineer in TARA Copilot."));
+    app.mutateProject((project) => updateEvidenceDecision(project, msg.evidenceId, "rejected", [], "Rejected by the engineer in TARA Copilot."), "Reject Copilot suggestion");
     setMessages((current) => current.map((item) => item.id === msg.id ? { ...item, decision: "rejected" } : item));
     app.toast("Suggestion rejected and retained in the evidence ledger", "info");
   };
 
   const itemOnly = ctx.itemId && !ctx.assetId;
   const assetSel = !!ctx.assetId;
-  const threatSel = !!ctx.threatId;
+  // Gates the three quick actions that write *into a specific threat scenario*
+  // (generation.ts: applyGeneratedItems pushes attack paths / mitigations /
+  // an AI-estimated feasibility path into findThreat(project, threatId), and
+  // stamps an aiEvidence record naming it). Requiring the resolved *title*,
+  // not just the id, is deliberate on both counts: a threat the panel cannot
+  // name is one `findThreat` would not locate either, so every one of those
+  // three actions would fail with generationTargetError's "The source threat
+  // scenario no longer exists" -- and a target that cannot be named cannot be
+  // shown, which would put the buttons back in the state this fix removes,
+  // writing into a threat the engineer can't see.
+  const threatSel = !!ctx.threatId && !!ctx.threatTitle;
 
   return (
     <div className="assistant">
@@ -154,15 +184,23 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
             which icons.tsx documents as a dead prop (Icon never forwards inline styles) —
             this className is the first time the accent tint actually renders */}
         <IconSparkle size={17} className="text-accent" />
-        <div>
+        <div className="assistant-head-text">
           <div className="assistant-title">TARA Copilot</div>
           <div className="assistant-subtitle">
             {ctx.assetName ?? ctx.itemName ?? "No selection"} · {selectedProvider.protocol === "offline" ? "built-in knowledge base" : selectedProvider.model || selectedProvider.name}
           </div>
+          {/* The head showed the asset alone, so the three threat-scoped quick
+              actions below had no visible target at all -- an insert could land
+              in a threat the engineer had scrolled away from and never see it. */}
+          {threatSel && (
+            <div className="assistant-target" title={ctx.threatTitle}>
+              Writes into: <b>{ctx.threatTitle}</b>
+            </div>
+          )}
         </div>
       </div>
 
-      <div className="assistant-msgs" ref={listRef}>
+      <AssistantMessageLog listRef={listRef}>
         {messages.length === 0 && (
           <div className="assistant-empty">
             I can draft assets, damage scenarios, threat scenarios, attack paths and mitigations for the current
@@ -232,7 +270,7 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
             )}
           </div>
         ))}
-      </div>
+      </AssistantMessageLog>
 
       <div className="quick-grid">
         {itemOnly && (
@@ -245,13 +283,18 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
           <>
             <button className="quick-btn" onClick={() => runStructured("damage", "Suggest damage scenarios")}><IconPlus size={14} /> Damage scenarios</button>
             <button className="quick-btn" onClick={() => runStructured("threats", "Suggest threat scenarios")}><IconPlus size={14} /> Threats</button>
-            <button className="quick-btn" onClick={() => runStructured("feasibility", "Assess attack feasibility")}><IconSparkle size={14} /> Feasibility</button>
           </>
         )}
         {threatSel && (
           <>
             <button className="quick-btn" onClick={() => runStructured("attackPaths", "Suggest attack paths")}><IconPlus size={14} /> Attack paths</button>
             <button className="quick-btn" onClick={() => runStructured("mitigations", "Suggest mitigations")}><IconCheck size={14} /> Mitigations</button>
+            {/* Moved out of the asset-only group above, where it had always been
+                unreachable in practice: both generationTargetError and
+                applyGeneratedItems key "feasibility" off context.threatId, so
+                every insert from here failed with "The source threat scenario
+                no longer exists" for as long as ctx.threatId was never set. */}
+            <button className="quick-btn" onClick={() => runStructured("feasibility", "Assess attack feasibility")}><IconSparkle size={14} /> Feasibility</button>
           </>
         )}
       </div>

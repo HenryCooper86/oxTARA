@@ -14,9 +14,9 @@
 // presenting the value as certified.
 import React, { useEffect, useState } from "react";
 import { useApp } from "../../lib/store";
-import { assuranceReadiness, assuranceState, goalComplete, newGoal } from "../../lib/assurance";
-import { calOf } from "../../lib/treatment";
-import { SEC_PROP_LABELS, assetMaxImpact, impactValue, nowIso, threatRisk } from "../../lib/engine";
+import { assuranceReadiness, assuranceState, consumeAssuranceSelection, goalComplete, newGoal } from "../../lib/assurance";
+import { CAL_QUALIFIER, calOf } from "../../lib/treatment";
+import { ATTACK_VECTOR_LABELS, SEC_PROP_LABELS, assetMaxImpact, impactValue, nowIso, threatRisk } from "../../lib/engine";
 import type {
   Asset, AssuranceState, AttackVector, Cal, CybersecurityGoal, Item, Project, RiskValue, SecProp, ThreatScenario,
 } from "../../lib/types";
@@ -25,13 +25,7 @@ import { IconBadgeCheck, IconCheck, IconPlus, IconTrash, IconWarning } from "../
 
 const SEC_PROPS: SecProp[] = ["confidentiality", "integrity", "availability", "authenticity", "authorization", "nonRepudiation"];
 const ATTACK_VECTORS: AttackVector[] = ["network", "adjacent", "local", "physical"];
-const ATTACK_VECTOR_LABELS: Record<AttackVector, string> = {
-  network: "Network", adjacent: "Adjacent network", local: "Local", physical: "Physical",
-};
 const CAL_ORDER: Cal[] = ["CAL1", "CAL2", "CAL3", "CAL4"];
-
-/** Repeated verbatim everywhere a CAL value appears — see the file header. */
-const CAL_QUALIFIER = "ISO/SAE 21434 Annex D style — transcribed, not verified against the standard text. An engineer holding the standard must confirm this before it ships to a customer.";
 
 interface ThreatEntry { item: Item; asset: Asset; threat: ThreatScenario; risk: RiskValue }
 
@@ -48,14 +42,22 @@ function collectThreatEntries(project: Project): ThreatEntry[] {
 }
 
 /** Impact resolution mirrors `attackPathRisk`'s: a linked damage scenario wins over the
- * asset's max impact, maxed across every attack path the threat has (1 when it has
- * none). This is impact only — no feasibility folded in, since CAL is impact x vector. */
+ * asset's max impact, maxed across every attack path the threat has (the asset's own max
+ * impact when it has none). This is impact only — no feasibility folded in, since CAL is
+ * impact x vector. */
 function threatImpactValue(asset: Asset, threat: ThreatScenario): number {
   if (threat.attackPaths.length === 0) return assetMaxImpact(asset);
   return Math.max(...threat.attackPaths.map((path) => {
     const dmg = path.damageScenarioId ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId) : undefined;
     return dmg ? impactValue(dmg.impact) : assetMaxImpact(asset);
   }));
+}
+
+/** DOM id of a goal's row in the nav list — the scroll-into-view effect's target.
+ *  Exported so the test can read the rendered row back off its own id rather than
+ *  trusting that the render site and the effect agree on the format. */
+export function goalRowDomId(goalId: string): string {
+  return `assurance-goal-row-${goalId}`;
 }
 
 function CalBadge({ cal }: { cal: Cal }) {
@@ -82,22 +84,69 @@ export function GoalsPanel({ project }: { project: Project }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.goals.map((g) => g.id).join(","), selectedGoalId]);
 
-  const mutateAssurance = (mutate: (s: AssuranceState) => void) => {
+  // Applies a pending search hit of kind "goal". Declared after the reconcile
+  // effect above so its setSelectedGoalId call -- if any -- is the one that
+  // wins the same-commit race described on that effect's FunctionalSafety.tsx
+  // counterpart. Keyed on `app.pendingSelection` (the field), not `[]`:
+  // GoalsPanel mounts fresh each time `tab` becomes "goals" (a conditional
+  // `&&`, same unmount/remount shape as a top-level view), so this still
+  // fires once on a fresh mount the same as `[]` would -- but keying on the
+  // field also fires it again when a goal hit is selected while the goals tab
+  // is already showing (Assurance.tsx's own tab-switch effect has nothing to
+  // do in that case, since the tab doesn't need to change), which `[]` could
+  // never catch since GoalsPanel isn't remounting.
+  //
+  // `consumeAssuranceSelection` (assurance.ts) is the shared body, and it is
+  // NOT an unconditional consume: an earlier version of this effect consumed
+  // read-and-clear first and checked the kind afterwards, which silently ate
+  // ClaimsPanel's hits whenever a claim was searched from the goals tab --
+  // this panel is still mounted at that commit, and effects flush child-first,
+  // so it cleared the hit before Assurance.tsx's parent effect could switch
+  // tabs. See that function's doc for the full sequence; the guard is what
+  // makes the losing panel leave the hit alone. The echo firing (this effect
+  // re-running once its own consume clears the value back to null) stays a
+  // stable no-op, not a loop: the guard returns null and nothing is set.
+  useEffect(() => {
+    const id = consumeAssuranceSelection(app.pendingSelection, "goal", app.consumePendingSelection);
+    if (id) setSelectedGoalId(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app.pendingSelection]);
+
+  // Highlighting the selected row is not enough on its own: with a nav list
+  // this long the row a search just selected can sit hundreds of pixels below
+  // the fold, so the user sees an editor open on a record they cannot find in
+  // the list. Same shape the four AssetEditor record kinds already use
+  // (requestAnimationFrame, then `getElementById(...)?.scrollIntoView`): the
+  // frame's delay is what lets React commit the row -- freshly mounted on the
+  // tab switch a search hit arrives through -- before we look for it in the
+  // DOM. `block: "nearest"` keeps a click on an already-visible row from
+  // moving the list at all, which is why this can key on `selectedGoalId`
+  // itself rather than only on search-driven selections.
+  useEffect(() => {
+    if (!selectedGoalId) return;
+    if (typeof document === "undefined" || typeof requestAnimationFrame === "undefined") return;
+    const raf = requestAnimationFrame(() => {
+      document.getElementById(goalRowDomId(selectedGoalId))?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [selectedGoalId]);
+
+  const mutateAssurance = (mutate: (s: AssuranceState) => void, label: string) => {
     app.mutateProject((p) => {
       p.assurance = assuranceState(p);
       mutate(p.assurance);
       p.assurance.updatedAt = nowIso();
-    });
+    }, label);
   };
 
   const addGoal = (threatId?: string) => {
     const goal = newGoal({ threatScenarioIds: threatId ? [threatId] : [] });
-    mutateAssurance((s) => { s.goals.push(goal); });
+    mutateAssurance((s) => { s.goals.push(goal); }, "Add cybersecurity goal");
     setSelectedGoalId(goal.id);
   };
 
   const removeGoal = (id: string) => {
-    mutateAssurance((s) => { s.goals = s.goals.filter((g) => g.id !== id); });
+    mutateAssurance((s) => { s.goals = s.goals.filter((g) => g.id !== id); }, "Delete cybersecurity goal");
   };
 
   const selected = state.goals.find((g) => g.id === selectedGoalId) ?? null;
@@ -132,6 +181,7 @@ export function GoalsPanel({ project }: { project: Project }) {
                 return (
                   <button
                     key={goal.id}
+                    id={goalRowDomId(goal.id)}
                     type="button"
                     className={`assurance-record-row ${selectedGoalId === goal.id ? "active" : ""}`}
                     onClick={() => setSelectedGoalId(goal.id)}
@@ -182,13 +232,13 @@ function GoalEditor({ goal, threatEntries, uncoveredThreatIds, onDelete, mutateA
   threatEntries: ThreatEntry[];
   uncoveredThreatIds: Set<string>;
   onDelete: () => void;
-  mutateAssurance: (mutate: (s: AssuranceState) => void) => void;
+  mutateAssurance: (mutate: (s: AssuranceState) => void, label: string) => void;
 }) {
-  const mutateGoal = (mutate: (g: CybersecurityGoal) => void) => {
+  const mutateGoal = (mutate: (g: CybersecurityGoal) => void, label: string) => {
     mutateAssurance((s) => {
       const target = s.goals.find((g) => g.id === goal.id);
       if (target) mutate(target);
-    });
+    }, label);
   };
 
   const toggleProp = (sp: SecProp) => {
@@ -196,7 +246,7 @@ function GoalEditor({ goal, threatEntries, uncoveredThreatIds, onDelete, mutateA
       g.securityProperties = g.securityProperties.includes(sp)
         ? g.securityProperties.filter((x) => x !== sp)
         : [...g.securityProperties, sp];
-    });
+    }, "Edit goal security properties");
   };
 
   const toggleThreat = (threatId: string) => {
@@ -204,7 +254,7 @@ function GoalEditor({ goal, threatEntries, uncoveredThreatIds, onDelete, mutateA
       g.threatScenarioIds = g.threatScenarioIds.includes(threatId)
         ? g.threatScenarioIds.filter((id) => id !== threatId)
         : [...g.threatScenarioIds, threatId];
-    });
+    }, "Edit goal threat coverage");
   };
 
   const complete = goalComplete(goal);
@@ -229,12 +279,12 @@ function GoalEditor({ goal, threatEntries, uncoveredThreatIds, onDelete, mutateA
       <section className="assurance-record-section">
         <div className="assurance-record-section-title"><span>01</span><div><b>Required property</b><small>What must be true of the item. Not a mitigation, not a claim.</small></div></div>
         <Field label="Statement">
-          <TextArea rows={3} value={goal.statement} onChange={(e) => mutateGoal((g) => { g.statement = e.target.value; })}
+          <TextArea rows={3} value={goal.statement} onChange={(e) => mutateGoal((g) => { g.statement = e.target.value; }, "Edit goal statement")}
             placeholder="e.g. The gateway shall reject unsigned firmware images." />
         </Field>
         <div className="grid-2 mt-10">
           <Field label="Owner (optional)">
-            <TextInput value={goal.owner ?? ""} onChange={(e) => mutateGoal((g) => { g.owner = e.target.value || undefined; })}
+            <TextInput value={goal.owner ?? ""} onChange={(e) => mutateGoal((g) => { g.owner = e.target.value || undefined; }, "Edit goal owner")}
               placeholder="Responsible engineer or team" />
           </Field>
           <Field label="Security properties">
@@ -287,7 +337,7 @@ function GoalEditor({ goal, threatEntries, uncoveredThreatIds, onDelete, mutateA
         <Field label="Attack vector (for CAL determination)" hint="Chosen by the engineer; feeds only the suggestion below, never written to CAL by itself.">
           <Select
             value={goal.attackVector ?? ""}
-            onChange={(e) => mutateGoal((g) => { g.attackVector = (e.target.value || undefined) as AttackVector | undefined; })}
+            onChange={(e) => mutateGoal((g) => { g.attackVector = (e.target.value || undefined) as AttackVector | undefined; }, "Set goal attack vector")}
             options={[{ value: "", label: "— not set —" }, ...ATTACK_VECTORS.map((v) => ({ value: v, label: ATTACK_VECTOR_LABELS[v] }))]}
           />
         </Field>
@@ -304,7 +354,7 @@ function GoalEditor({ goal, threatEntries, uncoveredThreatIds, onDelete, mutateA
               size="sm"
               disabled={goal.cal === suggestedCal}
               icon={<IconCheck size={14} />}
-              onClick={() => mutateGoal((g) => { g.cal = suggestedCal; })}
+              onClick={() => mutateGoal((g) => { g.cal = suggestedCal; }, "Accept CAL suggestion")}
             >
               {goal.cal === suggestedCal ? "Suggestion accepted" : "Accept suggestion"}
             </Button>
@@ -314,7 +364,7 @@ function GoalEditor({ goal, threatEntries, uncoveredThreatIds, onDelete, mutateA
         <Field label="Cybersecurity Assurance Level (CAL)" className="mt-10" hint={`Set directly, or via the suggestion above — never inferred silently. ${CAL_QUALIFIER}`}>
           <Select
             value={goal.cal ?? ""}
-            onChange={(e) => mutateGoal((g) => { g.cal = (e.target.value || undefined) as Cal | undefined; })}
+            onChange={(e) => mutateGoal((g) => { g.cal = (e.target.value || undefined) as Cal | undefined; }, "Set goal CAL")}
             options={[{ value: "", label: "— not set —" }, ...CAL_ORDER.map((c) => ({ value: c, label: c }))]}
           />
         </Field>
