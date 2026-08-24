@@ -11,6 +11,7 @@ import {
   NODE_WIDTH,
   positionsFor,
 } from "../lib/canvas-geometry";
+import type { AttackTrace } from "../lib/attack-trace";
 import {
   coverageGaps,
   factsFor,
@@ -92,6 +93,9 @@ interface ArchitectureCanvasProps {
    *  risk arithmetic: the caller builds the index, the canvas renders bands. */
   overlay?: OverlayMode;
   threatIndex?: ThreatIndex | null;
+  /** A derived attack route to highlight. Everything off the route dims, so
+   *  the chain reads as a chain rather than as more coloured boxes. */
+  trace?: AttackTrace | null;
   /** Id of an element elsewhere in the page describing the canvas's keyboard
    *  path (Task 9 review, C2) -- wired onto the root as `aria-describedby`
    *  when given. Optional and omitted by the read-only Analyze-mode canvas
@@ -331,6 +335,7 @@ export function ArchitectureCanvas({
   onBoundaries,
   overlay = "none",
   threatIndex = null,
+  trace = null,
   describedById,
 }: ArchitectureCanvasProps) {
   const [drag, setDrag] = useState<{ id: string; startX: number; startY: number; origin: CanvasPosition } | null>(null);
@@ -462,6 +467,18 @@ export function ArchitectureCanvas({
     return resolved.map((region) => (region.id === boundaryDrag.id ? { ...region, ...boundaryDraft } : region));
   }, [architecture, positions, boundaryDrag, boundaryDraft]);
   const boundaryDepth = useMemo(() => nestingDepth(boundaries), [boundaries]);
+
+  const traceStep = useMemo(() => {
+    const map = new Map<string, number>();
+    trace?.steps.forEach((step, index) => map.set(step.elementId, index + 1));
+    return map;
+  }, [trace]);
+
+  const traceClass = (kind: "element" | "flow", id: string) => {
+    if (!trace || trace.steps.length === 0) return "";
+    const onRoute = kind === "element" ? trace.elementIds.has(id) : trace.flowIds.has(id);
+    return onRoute ? " is-traced" : " is-off-route";
+  };
 
   const gaps = useMemo(
     () => (overlay === "coverage" ? coverageGaps(architecture, threatIndex) : new Set<string>()),
@@ -796,7 +813,7 @@ export function ArchitectureCanvas({
           return (
             <path
               key={flow.id}
-              className={`architecture-flow-path${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${overlayClass("flow", flow.id)}`}
+              className={`architecture-flow-path${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${overlayClass("flow", flow.id)}${traceClass("flow", flow.id)}`}
               d={curvePath(flowCurve(source, target))}
               markerEnd="url(#tara-flow-arrow)"
             />
@@ -824,7 +841,7 @@ export function ArchitectureCanvas({
             key={flow.id}
             ref={(el) => { if (orderPos >= 0) itemRefs.current[orderPos] = el; }}
             type="button"
-            className={`architecture-flow-label${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}`}
+            className={`architecture-flow-label${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${traceClass("flow", flow.id)}`}
             style={{ left: placement.x, top: placement.y }}
             onClick={(event) => { event.stopPropagation(); onSelect({ kind: "flow", id: flow.id }); }}
             onFocus={() => setRovingKey(`flow:${flow.id}`)}
@@ -864,7 +881,7 @@ export function ArchitectureCanvas({
             ref={(el) => { if (orderPos >= 0) itemRefs.current[orderPos] = el; }}
             type="button"
             data-testid={`architecture-node-${element.id}`}
-            className={`architecture-node architecture-node-${element.kind}${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${element.security?.outOfScope ? " is-out-of-scope" : ""}${overlayClass("element", element.id)}`}
+            className={`architecture-node architecture-node-${element.kind}${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${element.security?.outOfScope ? " is-out-of-scope" : ""}${overlayClass("element", element.id)}${traceClass("element", element.id)}`}
             style={{ left: position.x, top: position.y, width: NODE_WIDTH, height: NODE_HEIGHT }}
             onClick={(event) => { event.stopPropagation(); onSelect({ kind: "element", id: element.id }); }}
             onPointerDown={(event) => {
@@ -885,6 +902,7 @@ export function ArchitectureCanvas({
               <small>{KIND_LABELS[element.kind]}</small>
             </span>
             {element.security?.safetyCritical ? <span className="architecture-node-safety">S</span> : null}
+            {traceStep.has(element.id) ? <span className="architecture-node-step" aria-hidden>{traceStep.get(element.id)}</span> : null}
           </button>
         );
       })}

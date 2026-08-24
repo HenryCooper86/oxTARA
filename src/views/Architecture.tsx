@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ArchitectureCanvas, type ArchitectureSelection } from "../components/ArchitectureCanvas";
 import { NODE_HEIGHT, NODE_WIDTH } from "../lib/canvas-geometry";
 import { buildThreatIndex, DEFAULT_LENS, type OverlayLens, type OverlayMode } from "../lib/canvas-overlays";
+import { traceSummary, traceToElement, type AttackTrace } from "../lib/attack-trace";
 import { materializeRegions, membershipFor, resolveRegions } from "../lib/canvas-boundaries";
 import { useApp } from "../lib/store";
 import { getArchitecture, newAttackPath, newThreat, uid } from "../lib/engine";
@@ -216,13 +217,15 @@ function SecurityFact({ label, checked }: { label: string; checked: boolean }) {
   return <span className={checked ? "security-fact is-covered" : "security-fact"}>{checked ? <IconCheck size={12} /> : <IconWarning size={12} />}{label}</span>;
 }
 
-function SelectionInspector({ architecture, selection, onEdit, onDelete, onRenameBoundary, onDeleteBoundary }: {
+function SelectionInspector({ architecture, selection, onEdit, onDelete, onRenameBoundary, onDeleteBoundary, trace, onTrace }: {
   architecture: ArchitectureModel;
   selection: ArchitectureSelection;
   onEdit: (selection: Exclude<ArchitectureSelection, null>) => void;
   onDelete: (selection: Exclude<ArchitectureSelection, null>) => void;
   onRenameBoundary: (id: string, name: string) => void;
   onDeleteBoundary: (id: string) => void;
+  trace: AttackTrace | null;
+  onTrace: (elementId: string | null) => void;
 }) {
   const element = selection?.kind === "element" ? architecture.elements.find((entry) => entry.id === selection.id) : undefined;
   const flow = selection?.kind === "flow" ? architecture.flows.find((entry) => entry.id === selection.id) : undefined;
@@ -248,6 +251,33 @@ function SelectionInspector({ architecture, selection, onEdit, onDelete, onRenam
           </div>
         </div>
         {security.outOfScope ? <div className="architecture-scope-note"><IconWarning size={14} /><span><b>Out of scope</b>{security.outOfScopeReason || "No rationale recorded"}</span></div> : null}
+        <div className="architecture-inspector-section">
+          <span>Attack route</span>
+          {trace && trace.targetId === element.id ? (
+            <>
+              <div className="architecture-route-steps">
+                {trace.steps.map((step, index) => {
+                  const via = step.viaFlowId ? architecture.flows.find((flow) => flow.id === step.viaFlowId) : undefined;
+                  const node = architecture.elements.find((entry) => entry.id === step.elementId);
+                  return (
+                    <div className="architecture-route-step" key={step.elementId}>
+                      <b>{index + 1}</b>
+                      <span>{node?.name ?? step.elementId}</span>
+                      {via ? <small>via {via.name || via.protocol}</small> : <small>entry point</small>}
+                    </div>
+                  );
+                })}
+              </div>
+              <small>{traceSummary(architecture, trace)}</small>
+              {/* Said plainly, because it is the difference between evidence
+                  and a suggestion: no route in this product is authored. */}
+              <p className="architecture-route-note">Derived from the modelled flows, following their direction. Not an authored attack path.</p>
+              <Button size="sm" variant="ghost" onClick={() => onTrace(null)}>Clear route</Button>
+            </>
+          ) : (
+            <Button size="sm" variant="subtle" icon={<IconSearch size={14} />} onClick={() => onTrace(element.id)}>Trace attack route here</Button>
+          )}
+        </div>
       </aside>
     );
   }
@@ -367,6 +397,7 @@ export function Architecture() {
   const [mode, setMode] = useState<ArchitectureMode>("design");
   const [overlay, setOverlay] = useState<OverlayMode>("none");
   const [lens, setLens] = useState<OverlayLens>(DEFAULT_LENS);
+  const [traceTargetId, setTraceTargetId] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ mode: "element" | "flow"; initial?: ArchElement | DataFlow } | null>(null);
   const [selection, setSelection] = useState<ArchitectureSelection>(null);
   const [selectedThreatId, setSelectedThreatId] = useState<string | null>(null);
@@ -494,6 +525,14 @@ export function Architecture() {
   const threatIndex = useMemo(
     () => (project && overlay !== "none" ? buildThreatIndex(project, app.feasibilityMethod, lens) : null),
     [project, overlay, lens, app.feasibilityMethod],
+  );
+
+  // Recomputed from the live diagram, never stored: a route is a consequence
+  // of the flows currently modelled, so caching one would let it survive the
+  // edit that invalidated it and quietly claim a path that no longer exists.
+  const trace = useMemo(
+    () => (traceTargetId ? traceToElement(architecture, traceTargetId) : null),
+    [architecture, traceTargetId],
   );
 
   const positionsOf = (current: ArchitectureModel) => {
@@ -652,16 +691,16 @@ export function Architecture() {
             <div className="architecture-panel-head architecture-canvas-panel-head">
               <div><b>Data-flow diagram</b><span id="architecture-canvas-hint">Tab in, then Arrow keys move between elements and flows, Enter selects, and Alt+Arrow repositions the focused element (hold Shift for a larger step).</span></div>
             </div>
-            <ArchitectureCanvas architecture={architecture} selected={selection} interactive onSelect={setSelection} onMove={moveElement} onLayout={applyLayout} onBoundaries={applyBoundaries} overlay={overlay} threatIndex={threatIndex} describedById="architecture-canvas-hint" />
+            <ArchitectureCanvas architecture={architecture} selected={selection} interactive onSelect={setSelection} onMove={moveElement} onLayout={applyLayout} onBoundaries={applyBoundaries} overlay={overlay} threatIndex={threatIndex} trace={trace} describedById="architecture-canvas-hint" />
             <ModelMessages messages={messages} onSelect={setSelection} />
           </section>
-          <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} onRenameBoundary={renameBoundary} onDeleteBoundary={removeBoundary} />
+          <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} onRenameBoundary={renameBoundary} onDeleteBoundary={removeBoundary} trace={trace} onTrace={setTraceTargetId} />
         </div>
       ) : (
         <div className="architecture-analysis-workbench">
           <section className="architecture-analysis-canvas">
             <div className="architecture-analysis-canvas-head"><div><b>Interaction focus</b><span>{selectedThreat?.interaction.label ?? "Select a threat below"}</span></div><div className="architecture-legend"><span><i className="legend-source" /> Involved</span><span><i className="legend-flow" /> Threatened flow</span></div></div>
-            <ArchitectureCanvas architecture={architecture} selected={selection} highlightedThreat={selectedThreat} compact onSelect={setSelection} overlay={overlay} threatIndex={threatIndex} />
+            <ArchitectureCanvas architecture={architecture} selected={selection} highlightedThreat={selectedThreat} compact onSelect={setSelection} overlay={overlay} threatIndex={threatIndex} trace={trace} />
           </section>
 
           <div className="architecture-analysis-grid">
