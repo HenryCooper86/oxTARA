@@ -86,7 +86,7 @@ export function Library() {
                     {open ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
                   </div>
                   <div className={`row row-wrap ${open ? "mb-10" : ""}`}>
-                    {t.securityProperties.map((sp) => <Pill key={sp} tone="accent">{SEC_PROP_LABELS[sp]}</Pill>)}
+                    {t.securityProperties.map((sp) => <Pill key={sp}>{SEC_PROP_LABELS[sp]}</Pill>)}
                   </div>
                   {open && (
                     <>

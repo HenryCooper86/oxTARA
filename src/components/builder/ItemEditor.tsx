@@ -139,7 +139,7 @@ export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset:
               </div>
               <div className="muted small mt-6 mb-10">{a.description || "No description"}</div>
               <div className="row row-wrap">
-                {a.securityProperties.map((sp) => <Pill key={sp} tone="accent">{SEC_PROP_LABELS[sp]}</Pill>)}
+                {a.securityProperties.map((sp) => <Pill key={sp}>{SEC_PROP_LABELS[sp]}</Pill>)}
               </div>
               <div className="muted-2 small mt-8">
                 {a.damageScenarios.length} damage · {a.threatScenarios.length} threat scenario{a.threatScenarios.length === 1 ? "" : "s"}

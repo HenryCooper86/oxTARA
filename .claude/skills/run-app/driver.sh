@@ -25,10 +25,44 @@ mkdir -p "$SHOT_DIR"
 
 running() { pgrep -f "target/debug/$PROC" >/dev/null 2>&1; }
 
-# Window frame as "x y w h", including the title bar.
+# Window frame as "x y w h", including the title bar. Empty if the app has no
+# real window yet.
+#
+# Deliberately NOT `window 1`: System Events hands back every window the process
+# owns, and when the app window is gone (closed, or mid-relaunch) window 1 is
+# whatever else it still owns -- in practice the 1728x33 menu bar. That is a
+# plausible-looking "x y w h" that silently produces a 33px-tall screenshot and
+# a baffling crop error three commands later. Every window smaller than the
+# app's own minimum is skipped instead, so "no window" reads as no window.
+MIN_W="${OXTARA_MIN_W:-400}"   # tauri.conf.json sets minWidth 1080 / minHeight
+MIN_H="${OXTARA_MIN_H:-300}"   # 680; these floors sit well below a resize.
 bounds() {
-  osascript -e "tell application \"System Events\" to tell process \"$PROC\" to get {position, size} of window 1" 2>/dev/null \
-    | tr -d ' ' | tr ',' ' '
+  osascript <<AS 2>/dev/null | awk -v w="$MIN_W" -v h="$MIN_H" '$3 >= w && $4 >= h { print; exit }'
+tell application "System Events" to tell process "$PROC"
+  set out to ""
+  repeat with win in windows
+    set p to position of win
+    set s to size of win
+    set out to out & (item 1 of p) & " " & (item 2 of p) & " " & (item 1 of s) & " " & (item 2 of s) & linefeed
+  end repeat
+  return out
+end tell
+AS
+}
+
+# Every window the process owns, for diagnosing a missing one.
+all_windows() {
+  osascript <<AS 2>/dev/null
+tell application "System Events" to tell process "$PROC"
+  set out to ""
+  repeat with win in windows
+    set p to position of win
+    set s to size of win
+    set out to out & (item 1 of p) & " " & (item 2 of p) & " " & (item 1 of s) & " " & (item 2 of s) & linefeed
+  end repeat
+  return out
+end tell
+AS
 }
 
 focus() { osascript -e "tell application \"System Events\" to tell process \"$PROC\" to set frontmost to true" >/dev/null 2>&1; }
@@ -59,7 +93,18 @@ cmd_wait() {
 # 1:1 with CSS pixels, so coordinates read off it match the DOM.
 cmd_shot() {
   local name="${1:-shot-$(date +%H%M%S)}" b x y w h
-  b="$(bounds)"; [ -z "$b" ] && { echo "ERROR: no window -- launch first"; return 1; }
+  b="$(bounds)"
+  if [ -z "$b" ]; then
+    if running; then
+      echo "ERROR: process is up but owns no window >= ${MIN_W}x${MIN_H}. It owns:"
+      all_windows | sed 's/^/  /'
+      echo "  (nothing listed = no windows at all)"
+      echo "  The window was closed or the app is mid-relaunch; 'quit' then 'launch'."
+    else
+      echo "ERROR: app is not running -- launch first"
+    fi
+    return 1
+  fi
   read -r x y w h <<<"$b"
   focus; sleep 0.4
   screencapture -x -R"$x,$y,$w,$h" "$SHOT_DIR/$name.png" || return 1
@@ -120,7 +165,8 @@ cmd_help() {
   cat <<'EOF'
 launch          start `npm run tauri dev`, wait for the window
 wait            wait for an already-starting app (or report the build error)
-bounds          print the window frame: x y w h
+bounds          print the app window frame: x y w h (empty if there is none)
+windows         list every window the process owns, for diagnosing a missing one
 shot [name]     screenshot the window -> $SHOT_DIR/<name>.png (+ -view.png at 1:1 CSS px)
 sidebar [name]  screenshot, then crop the sidebar column and the brand block
 palette <query> open the ⌘K palette and type <query>, then SCREENSHOT WITHOUT COMMITTING
@@ -135,6 +181,7 @@ case "${1:-help}" in
   launch) cmd_launch ;;
   wait) cmd_wait ;;
   bounds) bounds ;;
+  windows) all_windows ;;
   shot) shift; cmd_shot "${1:-}" ;;
   sidebar) shift; cmd_sidebar "${1:-}" ;;
   palette) shift; cmd_palette "$@" ;;
