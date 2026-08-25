@@ -11,24 +11,35 @@ import { AppearanceControls } from "./AppearanceControls";
 import {
   IconArrowLeft, IconBadgeCheck, IconBrain, IconCar, IconDashboard, IconFile, IconFlow,
   IconLibrary, IconSettings, IconShield, IconSparkle, IconOxTaraMark, IconWarning,
-  IconRefresh,
+  IconRefresh, IconSidebar,
 } from "./icons";
 
 // Icons are a rendering concern, not nav data -- src/lib/nav.ts (which
 // commands.ts also builds from) carries `id`/`label`/`projectRequired` only.
 // Keyed by `id` so it can't drift out of step with NAV's own order.
 const NAV_ICON: Record<View, React.ReactNode> = {
-  dashboard: <IconDashboard size={17} />,
-  tara: <IconCar size={17} />,
-  architecture: <IconFlow size={17} />,
-  safety: <IconWarning size={17} />,
-  assurance: <IconBadgeCheck size={17} />,
-  governance: <IconShield size={17} />,
-  continuousAssurance: <IconRefresh size={17} />,
-  library: <IconLibrary size={17} />,
-  reports: <IconFile size={17} />,
-  settings: <IconSettings size={17} />,
+  dashboard: <IconDashboard size={20} weight="duotone" />,
+  tara: <IconCar size={20} weight="duotone" />,
+  architecture: <IconFlow size={20} weight="duotone" />,
+  safety: <IconWarning size={20} weight="duotone" />,
+  assurance: <IconBadgeCheck size={20} weight="duotone" />,
+  governance: <IconShield size={20} weight="duotone" />,
+  continuousAssurance: <IconRefresh size={20} weight="duotone" />,
+  library: <IconLibrary size={20} weight="duotone" />,
+  reports: <IconFile size={20} weight="duotone" />,
+  settings: <IconSettings size={20} weight="duotone" />,
 };
+
+const SIDEBAR_COLLAPSED_KEY = "oxtara.sidebar-collapsed";
+
+function readSidebarCollapsed(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
 
 // Pure roving-tabindex step (Spec §4.5): given which entries are disabled,
 // the currently-focused index and a direction, returns the next *enabled*
@@ -60,6 +71,7 @@ export interface SidebarNavProps {
   pendingEvidence: number;
   pendingSafety: number;
   pendingAssurance: number;
+  collapsed?: boolean;
 }
 
 // The sidebar nav's own component, not inlined into Shell()'s JSX, so it can
@@ -69,6 +81,7 @@ export interface SidebarNavProps {
 // store.test.ts's harness() comment).
 export function SidebarNav({
   items, activeView, hasProject, onSelect, priorityRisks, pendingEvidence, pendingSafety, pendingAssurance,
+  collapsed = false,
 }: SidebarNavProps) {
   const disabledFlags = items.map((item) => !!item.projectRequired && !hasProject);
 
@@ -137,9 +150,10 @@ export function SidebarNav({
             }}
             disabled={disabled}
             tabIndex={index === effectiveRovingIndex ? 0 : -1}
-            title={disabled ? "Open a project to use this workspace" : undefined}
+            title={disabled ? "Open a project to use this workspace" : collapsed ? item.label : undefined}
           >
-            {NAV_ICON[item.id]}<span>{item.label}</span>
+            <span className="nav-item-icon">{NAV_ICON[item.id]}</span>
+            <span className={collapsed ? "sr-only" : "nav-item-label"}>{item.label}</span>
             {item.id === "reports" && priorityRisks + pendingEvidence > 0 && (
               <span
                 className={`nav-alert ${priorityRisks === 0 ? "nav-alert-review" : ""}`}
@@ -193,6 +207,7 @@ export function SaveIndicator({ saveState }: { saveState: SaveState }) {
 export function Shell({ children }: { children: React.ReactNode }) {
   const app = useApp();
   const mainRef = useRef<HTMLElement | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   // Armed by the shortcut listener below when a ⌘-digit resolves a workspace
   // other than the one on screen; consumed by the effect that follows it.
   const focusMainOnViewChangeRef = useRef(false);
@@ -308,6 +323,19 @@ export function Shell({ children }: { children: React.ReactNode }) {
     settings: "Workspace settings",
   };
 
+  const toggleSidebar = () => {
+    setSidebarCollapsed((current) => {
+      const next = !current;
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
+      } catch {
+        // Storage can be unavailable in hardened webviews. The control still
+        // works for the current session when persistence is blocked.
+      }
+      return next;
+    });
+  };
+
   return (
     <>
       {/* First focusable element in the DOM (Spec §4.5): lets a keyboard user
@@ -328,12 +356,18 @@ export function Shell({ children }: { children: React.ReactNode }) {
         Skip to main content
       </a>
       <div className="shell">
-        <aside className="sidebar">
-          <div className="brand">
-            <div className="brand-logo"><IconOxTaraMark size={20} /></div>
-            <div>
-              <div className="brand-name">oxTARA</div>
-              <div className="brand-sub">Security workbench</div>
+        <aside
+          id="app-sidebar"
+          className={`sidebar ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}
+          aria-label="Application sidebar"
+        >
+          <div className="sidebar-header">
+            <div className="brand" title={sidebarCollapsed ? "oxTARA — Security workbench" : undefined}>
+              <div className="brand-logo"><IconOxTaraMark size={36} /></div>
+              <div className="brand-copy">
+                <div className="brand-name">oxTARA</div>
+                <div className="brand-sub">Security workbench</div>
+              </div>
             </div>
           </div>
 
@@ -346,9 +380,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
             pendingEvidence={pendingEvidence}
             pendingSafety={pendingSafety}
             pendingAssurance={pendingAssurance}
+            collapsed={sidebarCollapsed}
           />
 
-          {app.current && readiness && (
+          {!sidebarCollapsed && app.current && readiness && (
             <button className="sidebar-project" onClick={() => app.setView("tara")}>
               <div className="sidebar-project-head">
                 <span>Active analysis</span>
@@ -367,13 +402,28 @@ export function Shell({ children }: { children: React.ReactNode }) {
           )}
 
           <div className="sidebar-foot">
-            <div className="provider-status"><span className="status-dot" /><IconBrain size={14} /><span>{providerStatusLabel}</span></div>
-            <div className="local-note">Local-first · ISO/SAE 21434 · ISO 26262</div>
+            <div className="provider-status" title={sidebarCollapsed ? providerStatusLabel : undefined}>
+              <span className="status-dot" />
+              <IconBrain size={16} weight="duotone" />
+              {!sidebarCollapsed && <span>{providerStatusLabel}</span>}
+            </div>
+            {!sidebarCollapsed && <div className="local-note">Local-first · ISO/SAE 21434 · ISO 26262</div>}
           </div>
         </aside>
 
         <div className="main">
           <header className="topbar">
+            <button
+              type="button"
+              className="icon-btn sidebar-toggle"
+              aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-controls="app-sidebar"
+              aria-expanded={!sidebarCollapsed}
+              title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              onClick={toggleSidebar}
+            >
+              <IconSidebar size={18} weight="bold" mirrored={sidebarCollapsed} />
+            </button>
             {app.current && app.view !== "dashboard" && (
               <button className="icon-btn" title="Close project and return to command center" aria-label="Close project and return to command center" onClick={app.closeProject}>
                 <IconArrowLeft size={17} />

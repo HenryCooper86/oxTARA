@@ -74,6 +74,32 @@ describe("Shell (rendered inside AppProvider)", () => {
     expect(markup).toContain('<span class="topbar-title" aria-live="polite" aria-atomic="true">Command center</span>');
   });
 
+  it("exposes an accessible control for collapsing the application sidebar", () => {
+    const markup = renderShell();
+    expect(markup).toContain('id="app-sidebar"');
+    expect(markup).toContain('aria-label="Collapse sidebar"');
+    expect(markup).toContain('aria-controls="app-sidebar"');
+    expect(markup).toContain('aria-expanded="true"');
+  });
+
+  it("keeps the sidebar toggle in the topbar so compact navigation does not shift vertically", () => {
+    const markup = renderShell();
+    const sidebarEnd = markup.indexOf("</aside>");
+    const toggle = markup.indexOf('aria-label="Collapse sidebar"');
+    expect(sidebarEnd).toBeGreaterThan(-1);
+    expect(toggle).toBeGreaterThan(sidebarEnd);
+  });
+
+  it("renders the compact topbar theme switch as labelled icon buttons", () => {
+    const markup = renderShell();
+    expect(markup).toContain('aria-label="Light theme"');
+    expect(markup).toContain('aria-label="Dark theme"');
+    expect(markup).toContain('aria-label="Use system theme"');
+    expect(markup).not.toContain('>Light</button>');
+    expect(markup).not.toContain('>Dark</button>');
+    expect(markup).not.toContain('>System</button>');
+  });
+
   it("renders two save-status live regions, polite and assertive, both empty while idle", () => {
     const markup = renderShell();
     // No project is open yet in a freshly-mounted AppProvider, so saveState
@@ -135,6 +161,12 @@ describe("SidebarNav", () => {
     const assuranceButton = markup.slice(buttonStart, buttonEnd);
     expect(assuranceButton).toContain('title="3 continuous assurance findings unresolved"');
     expect(assuranceButton).toContain(">3</span>");
+  });
+
+  it("keeps collapsed navigation labels accessible and exposes hover titles", () => {
+    const markup = renderToStaticMarkup(<SidebarNav {...baseProps} collapsed activeView="architecture" />);
+    expect(markup).toContain('title="Architecture"');
+    expect(markup).toContain('<span class="sr-only">Architecture</span>');
   });
 });
 

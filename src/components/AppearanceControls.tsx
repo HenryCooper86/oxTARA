@@ -2,11 +2,33 @@
 // see setTheme/setDensity in ../lib/store.tsx.
 import { useApp } from "../lib/store";
 import { SegmentedControl } from "./ui";
+import { IconMoon, IconSun, IconSystemTheme } from "./icons";
 
 const THEME_OPTIONS = [
   { value: "light" as const, label: "Light" },
   { value: "dark" as const, label: "Dark" },
   { value: "system" as const, label: "System" },
+];
+
+const THEME_ICON_OPTIONS = [
+  {
+    value: "light" as const,
+    label: <IconSun size={16} weight="bold" aria-hidden="true" />,
+    ariaLabel: "Light theme",
+    title: "Light theme",
+  },
+  {
+    value: "dark" as const,
+    label: <IconMoon size={16} weight="bold" aria-hidden="true" />,
+    ariaLabel: "Dark theme",
+    title: "Dark theme",
+  },
+  {
+    value: "system" as const,
+    label: <IconSystemTheme size={16} weight="bold" aria-hidden="true" />,
+    ariaLabel: "Use system theme",
+    title: "Use system theme",
+  },
 ];
 
 const DENSITY_OPTIONS = [
@@ -27,7 +49,8 @@ export function AppearanceControls({ compact = false }: { compact?: boolean }) {
       aria-label="Theme"
       value={app.theme}
       onChange={app.setTheme}
-      options={THEME_OPTIONS}
+      options={compact ? THEME_ICON_OPTIONS : THEME_OPTIONS}
+      className={compact ? "theme-segmented" : ""}
     />
   );
 

@@ -21,7 +21,7 @@ export function SegmentedControl<T extends string>({
 }: {
   value: T;
   onChange: (value: T) => void;
-  options: { value: T; label: React.ReactNode; disabled?: boolean }[];
+  options: { value: T; label: React.ReactNode; disabled?: boolean; ariaLabel?: string; title?: string }[];
   "aria-label": string;
   className?: string;
 }) {
@@ -33,6 +33,8 @@ export function SegmentedControl<T extends string>({
           type="button"
           role="radio"
           aria-checked={value === o.value}
+          aria-label={o.ariaLabel}
+          title={o.title}
           disabled={o.disabled}
           className={`segmented-btn ${value === o.value ? "segmented-btn-active" : ""}`}
           onClick={() => onChange(o.value)}
