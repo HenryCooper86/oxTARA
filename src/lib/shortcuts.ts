@@ -32,7 +32,8 @@ export type ShortcutId =
   | "view6"
   | "view7"
   | "view8"
-  | "view9";
+  | "view9"
+  | "view0";
 
 export type Platform = "mac" | "other";
 
@@ -53,7 +54,7 @@ interface ShortcutDef {
   group: string;
 }
 
-// view1..view9 map to store.tsx's `View` union in NAV's own declaration
+// view1..view9, then view0, map to store.tsx's `View` union in NAV order
 // order (dashboard, tara, architecture, safety, assurance, library, reports,
 // settings) — Task 7 wires these to workspace navigation in that order, and
 // commands.ts's `navTargetForShortcut` indexes into NAV the same way, so the
@@ -85,6 +86,7 @@ const DEFS: ShortcutDef[] = [
   { id: "view7", key: "7", mods: "mod", keys: "⌘7", label: `Go to ${NAV[6].label}`, group: "Workspace" },
   { id: "view8", key: "8", mods: "mod", keys: "⌘8", label: `Go to ${NAV[7].label}`, group: "Workspace" },
   { id: "view9", key: "9", mods: "mod", keys: "⌘9", label: `Go to ${NAV[8].label}`, group: "Workspace" },
+  { id: "view0", key: "0", mods: "mod", keys: "⌘0", label: `Go to ${NAV[9].label}`, group: "Workspace" },
 ];
 
 // The Architecture canvas's own keyboard path (Spec §4.5, Task 9 review C2):

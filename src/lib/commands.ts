@@ -75,7 +75,7 @@ export function detectPlatform(nav?: { platform?: string; userAgent?: string }):
 // something to check the hand-written VIEW_SHORTCUT_IDS array against.
 type ViewShortcutId = Extract<ShortcutId, `view${number}`>;
 
-// view1..view9, in NAV's own declaration order -- see shortcuts.ts's header
+// view1..view9 followed by view0, in NAV's own declaration order -- see shortcuts.ts's header
 // comment on DEFS, which documents ⌘1..⌘8 as following exactly this order.
 // `as const satisfies readonly ShortcutId[]` -- deliberately NOT an explicit
 // `: readonly ShortcutId[]` annotation -- so the array's own inferred type
@@ -88,7 +88,7 @@ type ViewShortcutId = Extract<ShortcutId, `view${number}`>;
 // every listed string really is a ShortcutId, same as the plain annotation
 // did.
 const VIEW_SHORTCUT_IDS = [
-  "view1", "view2", "view3", "view4", "view5", "view6", "view7", "view8", "view9",
+  "view1", "view2", "view3", "view4", "view5", "view6", "view7", "view8", "view9", "view0",
 ] as const satisfies readonly ShortcutId[];
 
 // M1 (Task 7 review): a ViewShortcutId missing from VIEW_SHORTCUT_IDS above

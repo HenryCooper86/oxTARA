@@ -4,6 +4,7 @@ import {
   createOverlayMutators,
   createPendingSelectionMutators,
   createProjectMutators,
+  commitContinuousAssuranceVia,
   commitGovernanceVia,
   mergeAppearance,
   mutateProjectVia,
@@ -25,6 +26,7 @@ import { createHistory } from "./history";
 import type { Project } from "./types";
 import type { SearchHit } from "./search";
 import { addGovernanceMember, ensureProjectGovernance } from "./governance";
+import { addBomComponent, ensureProjectContinuousAssurance } from "./continuous-assurance";
 import { newProject } from "./engine";
 // The literal text of store.tsx, for the source-level applyCurrent guard
 // below -- Vite's `?raw` suffix imports a module's file content as a
@@ -130,20 +132,25 @@ function harness() {
 }
 
 describe("createProjectMutators", () => {
-  it("keeps governance outside reversible analytical history", () => {
+  it("keeps governance and continuous assurance outside reversible analytical history", () => {
     const h = harness();
     let governed = ensureProjectGovernance(newProject({ id: "p1", name: "original" }), "2026-08-25T10:00:00.000Z", "audit-genesis");
     governed = addGovernanceMember(governed, { name: "Ava", role: "owner" }, undefined, "2026-08-25T10:00:01.000Z", "owner", "audit-owner");
+    governed = ensureProjectContinuousAssurance(governed, "2026-08-25T10:00:02.000Z", "caudit-genesis");
+    governed = addBomComponent(governed, { name: "Gateway firmware", version: "1.0.0", type: "firmware" }, "owner", "2026-08-25T10:00:03.000Z", "component-1", "caudit-component");
     h.currentRef.current = governed;
 
-    h.mutators.updateProject((p) => ({ ...p, name: "renamed", governance: undefined }), "Rename");
+    h.mutators.updateProject((p) => ({ ...p, name: "renamed", governance: undefined, continuousAssurance: undefined }), "Rename");
     expect(h.currentRef.current?.governance?.members).toHaveLength(1);
+    expect(h.currentRef.current?.continuousAssurance?.components).toHaveLength(1);
     h.mutators.undo();
     expect(h.currentRef.current?.name).toBe("original");
     expect(h.currentRef.current?.governance?.members[0].name).toBe("Ava");
+    expect(h.currentRef.current?.continuousAssurance?.components[0].name).toBe("Gateway firmware");
     h.mutators.redo();
     expect(h.currentRef.current?.name).toBe("renamed");
     expect(h.currentRef.current?.governance?.auditLog).toHaveLength(2);
+    expect(h.currentRef.current?.continuousAssurance?.auditLog).toHaveLength(2);
   });
 
   it("commits valid governance changes without adding an undo entry", () => {
@@ -158,6 +165,24 @@ describe("createProjectMutators", () => {
       "audit-owner",
     ));
     expect(h.currentRef.current?.governance?.members).toHaveLength(1);
+    expect(h.historyRef.current.size()).toBe(0);
+    expect(h.scheduleSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("commits valid continuous-assurance records without adding an undo entry", () => {
+    const h = harness();
+    let project = ensureProjectGovernance(newProject({ id: "p1" }), "2026-08-25T10:00:00.000Z", "audit-genesis");
+    project = addGovernanceMember(project, { name: "Ava", role: "owner" }, undefined, "2026-08-25T10:00:01.000Z", "owner", "audit-owner");
+    h.currentRef.current = ensureProjectContinuousAssurance(project, "2026-08-25T10:00:02.000Z", "caudit-genesis");
+    commitContinuousAssuranceVia(h, (current) => addBomComponent(
+      current,
+      { name: "Gateway firmware", version: "1.0.0", type: "firmware" },
+      "owner",
+      "2026-08-25T10:00:03.000Z",
+      "component-1",
+      "caudit-component",
+    ));
+    expect(h.currentRef.current?.continuousAssurance?.components).toHaveLength(1);
     expect(h.historyRef.current.size()).toBe(0);
     expect(h.scheduleSave).toHaveBeenCalledTimes(1);
   });

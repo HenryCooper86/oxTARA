@@ -7,11 +7,12 @@ import { createHistory, type History } from "./history";
 import { DEFAULT_AI_SETTINGS, normalizeAiSettings, settingsWithoutPersistedSecrets } from "./providers";
 import { applyAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference, type ThemePreference } from "./theme";
 import { assertGovernanceTransition, ensureProjectGovernance } from "./governance";
+import { assertContinuousAssuranceTransition, ensureProjectContinuousAssurance } from "./continuous-assurance";
 // Type-only -- search.ts imports `View` from here the same way, so neither
 // side of this pair pulls the other in at runtime (see pendingSelection below).
 import type { SearchHit } from "./search";
 
-export type View = "dashboard" | "tara" | "architecture" | "safety" | "assurance" | "governance" | "library" | "reports" | "settings";
+export type View = "dashboard" | "tara" | "architecture" | "safety" | "assurance" | "governance" | "continuousAssurance" | "library" | "reports" | "settings";
 
 // Runtime-enumerable companion to the `View` union above -- see commands.ts
 // (Task 5), which iterates this to build one navigation command per
@@ -19,7 +20,7 @@ export type View = "dashboard" | "tara" | "architecture" | "safety" | "assurance
 // is the only thing an exhaustiveness check (below) or a for-loop can walk.
 export const VIEWS = [
   "dashboard", "tara", "architecture", "safety",
-  "assurance", "governance", "library", "reports", "settings",
+  "assurance", "governance", "continuousAssurance", "library", "reports", "settings",
 ] as const satisfies readonly View[];
 
 // A new View member that is missing from VIEWS is a type error here, not a silent gap.
@@ -62,6 +63,11 @@ export function persistenceErrorMessage(action: string, error: unknown): string 
 
 export const isTauri = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+/** Additive storage-boundary migration for every protected subsystem. */
+export function ensureProtectedProjectState(project: Project): Project {
+  return ensureProjectContinuousAssurance(ensureProjectGovernance(project));
+}
 
 const LS_PROJECTS = "tara-agent.projects.v1";
 const LS_SETTINGS = "tara-agent.settings.v1";
@@ -108,6 +114,8 @@ interface AppCtx {
   mutateProject: (mutate: (p: Project) => void, label?: string) => void;
   /** Commits protected governance state without adding it to reversible undo. */
   commitGovernance: (fn: (p: Project) => Project) => void;
+  /** Commits protected assurance records without adding them to reversible undo. */
+  commitContinuousAssurance: (fn: (p: Project) => Project) => void;
   // Returns the label of the change just undone/redone, or undefined when
   // there was nothing to undo/redo -- see createProjectMutators' undo/redo
   // for why (spec §4.2's toast).
@@ -282,12 +290,17 @@ const DEFAULT_EDIT_LABEL = "Edit";
 function analysisSnapshot(project: Project): Project {
   const snapshot = structuredClone(project);
   delete snapshot.governance;
+  delete snapshot.continuousAssurance;
   return snapshot;
 }
 
-function restoreWithProtectedGovernance(snapshot: Project, current: Project | null): Project {
-  if (!current?.governance) return snapshot;
-  return { ...snapshot, governance: current.governance };
+function restoreWithProtectedState(snapshot: Project, current: Project | null): Project {
+  if (!current) return snapshot;
+  return {
+    ...snapshot,
+    governance: current.governance ?? snapshot.governance,
+    continuousAssurance: current.continuousAssurance ?? snapshot.continuousAssurance,
+  };
 }
 
 export function createProjectMutators(ports: ProjectMutationPorts) {
@@ -315,9 +328,11 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
     ports.redoBufferRef.current = [];
     ports.syncHistoryFlags();
     const next = fn(prev);
-    // Governance has its own append-only commit path. An ordinary analytical
-    // edit can carry a cloned copy through `fn`, but it can never replace it.
+    // Governance and continuous assurance have append-only commit paths. An
+    // ordinary analytical edit may carry clones through `fn`, but it can
+    // never replace either protected subsystem.
     if (prev.governance) next.governance = prev.governance;
+    if (prev.continuousAssurance) next.continuousAssurance = prev.continuousAssurance;
     next.updatedAt = new Date().toISOString();
     ports.applyCurrent(next);
     ports.scheduleSave(next);
@@ -343,7 +358,7 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
     const displaced = ports.currentRef.current;
     if (displaced) ports.redoBufferRef.current.push(analysisSnapshot(displaced));
     ports.syncHistoryFlags();
-    const restored = restoreWithProtectedGovernance(entry.snapshot, displaced);
+    const restored = restoreWithProtectedState(entry.snapshot, displaced);
     ports.applyCurrent(restored);
     ports.scheduleSave(restored);
     return entry.label;
@@ -358,7 +373,7 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
     const snapshot = ports.redoBufferRef.current.pop();
     ports.syncHistoryFlags();
     if (snapshot === undefined) return undefined;
-    const restored = restoreWithProtectedGovernance(snapshot, ports.currentRef.current);
+    const restored = restoreWithProtectedState(snapshot, ports.currentRef.current);
     ports.applyCurrent(restored);
     ports.scheduleSave(restored);
     return entry.label;
@@ -410,6 +425,20 @@ export function commitGovernanceVia(
   if (!previous) return;
   const next = fn(previous);
   assertGovernanceTransition(previous, next);
+  if (previous.continuousAssurance || next.continuousAssurance) assertContinuousAssuranceTransition(previous, next);
+  ports.applyCurrent(next);
+  ports.scheduleSave(next);
+}
+
+export function commitContinuousAssuranceVia(
+  ports: Pick<ProjectMutationPorts, "currentRef" | "applyCurrent" | "scheduleSave">,
+  fn: (project: Project) => Project,
+): void {
+  const previous = ports.currentRef.current;
+  if (!previous) return;
+  const next = fn(previous);
+  assertContinuousAssuranceTransition(previous, next);
+  if (previous.governance || next.governance) assertGovernanceTransition(previous, next);
   ports.applyCurrent(next);
   ports.scheduleSave(next);
 }
@@ -1239,12 +1268,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [applyCurrent, scheduleSave],
   );
 
+  const commitContinuousAssurance = useCallback(
+    (fn: (project: Project) => Project) => commitContinuousAssuranceVia({ currentRef, applyCurrent, scheduleSave }, fn),
+    [applyCurrent, scheduleSave],
+  );
+
   const openProject = useCallback(async (id: string) => {
     let p: Project | null = null;
     if (isTauri()) {
       try {
         const stored = await invoke<StoredLoadResult<Project>>("load_project", { id });
-        p = ensureProjectGovernance(stored.data);
+        p = ensureProtectedProjectState(stored.data);
         notifyStorageWarning(stored.warning, stored.recovered);
       } catch (error) {
         notifyStorageWarning(persistenceErrorMessage("Project could not be opened", error));
@@ -1253,13 +1287,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     if (!isTauri()) {
       const stored = webStore().load(id);
-      p = stored ? ensureProjectGovernance(stored) : null;
+      p = stored ? ensureProtectedProjectState(stored) : null;
     }
     if (p) {
       clearHistory();
       applyCurrent(p);
-      // Persist the additive governance schema immediately when an older
-      // project is opened, instead of waiting for an unrelated edit.
+      // Persist additive protected schemas immediately when an older project
+      // is opened, instead of waiting for an unrelated analytical edit.
       void persistProject(p);
       setView("tara");
     }
@@ -1276,7 +1310,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const createProject = useCallback(
     async (data: { name: string; vehicleType: string; description: string }) => {
-      const p = ensureProjectGovernance(newProject({ name: data.name, vehicleType: data.vehicleType, description: data.description }));
+      const p = ensureProtectedProjectState(newProject({ name: data.name, vehicleType: data.vehicleType, description: data.description }));
       if (!await persistProject(p)) return null;
       await refreshProjects();
       clearHistory();
@@ -1359,7 +1393,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     view, setView,
     projects, refreshProjects,
     current, openProject, closeProject, createProject, deleteProject,
-    updateProject, mutateProject, commitGovernance, undo, redo, canUndo, canRedo, saveNow, saveState,
+    updateProject, mutateProject, commitGovernance, commitContinuousAssurance, undo, redo, canUndo, canRedo, saveNow, saveState,
     settings, updateSettings, saveSettingsNow,
     feasibilityMethod, setFeasibilityMethod,
     theme, setTheme, density, setDensity,

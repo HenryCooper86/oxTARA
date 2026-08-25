@@ -277,6 +277,13 @@ export interface Project {
   functionalSafety?: FunctionalSafetyState;
   assurance?: AssuranceState;
   /**
+   * Protected continuous-assurance records introduced in Phase 5. The store
+   * keeps this subsystem outside ordinary undo/redo, just like governance:
+   * VEX decisions, test evidence, and their audit chain are historical facts,
+   * not analytical drafts that can be silently rewritten by an undo snapshot.
+   */
+  continuousAssurance?: ContinuousAssuranceState;
+  /**
    * Enterprise governance is additive for projects created before Phase 4.
    * `ensureProjectGovernance` upgrades an absent value at the storage boundary.
    * The store keeps this state outside ordinary undo/redo so baselines and the
@@ -292,7 +299,11 @@ export type GovernancePermission =
   | "reviewWork"
   | "approveWork"
   | "createBaselines"
-  | "viewHistory";
+  | "viewHistory"
+  | "manageInventory"
+  | "triageVulnerabilities"
+  | "recordEvidence"
+  | "assessChanges";
 
 export interface GovernanceMember {
   id: string;
@@ -303,7 +314,7 @@ export interface GovernanceMember {
   createdAt: string;
 }
 
-export type GovernanceReviewScope = "project" | "tara" | "architecture" | "safety" | "assurance" | "report";
+export type GovernanceReviewScope = "project" | "tara" | "architecture" | "safety" | "assurance" | "continuousAssurance" | "report";
 export type GovernanceReviewStatus = "open" | "inReview" | "changesRequested" | "approved" | "cancelled";
 
 export interface GovernanceReview {
@@ -370,6 +381,162 @@ export interface ProjectGovernance {
 
 /** Breaks the Project -> governance -> baseline -> Project recursion. */
 export type ProjectBaselineSnapshot = Omit<Project, "governance">;
+
+export type BomComponentType =
+  | "application"
+  | "framework"
+  | "library"
+  | "operatingSystem"
+  | "device"
+  | "firmware"
+  | "file"
+  | "container";
+export type BomComponentScope = "required" | "optional" | "excluded";
+export type BomSource = "manual" | "cycloneDx" | "spdx";
+
+/** CycloneDX/SPDX-ready component identity used by the local BOM foundation. */
+export interface BomComponent {
+  id: string;
+  bomRef: string;
+  name: string;
+  version: string;
+  type: BomComponentType;
+  scope: BomComponentScope;
+  supplier?: string;
+  purl?: string;
+  cpe?: string;
+  licenses: string[];
+  source: BomSource;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type VulnerabilitySeverity = "unknown" | "low" | "medium" | "high" | "critical";
+
+export interface VulnerabilityRecord {
+  id: string;
+  cveId: string;
+  summary: string;
+  source: string;
+  severity: VulnerabilitySeverity;
+  cvssScore?: number;
+  componentIds: string[];
+  fixedVersion?: string;
+  referenceUrls: string[];
+  publishedAt?: string;
+  modifiedAt?: string;
+  detectedAt: string;
+  updatedAt: string;
+}
+
+export type VexStatus = "affected" | "notAffected" | "fixed" | "underInvestigation";
+export type VexJustification =
+  | "componentNotPresent"
+  | "vulnerableCodeNotPresent"
+  | "vulnerableCodeNotInExecutePath"
+  | "vulnerableCodeCannotBeControlledByAdversary"
+  | "inlineMitigationsAlreadyExist";
+
+/** Append-only product-status assertion for one vulnerability/component pair. */
+export interface VexStatement {
+  id: string;
+  vulnerabilityId: string;
+  componentId: string;
+  status: VexStatus;
+  justification?: VexJustification;
+  impactStatement: string;
+  actionStatement?: string;
+  assessedBy: string;
+  createdAt: string;
+}
+
+export type TestEvidenceType =
+  | "unit"
+  | "integration"
+  | "system"
+  | "e2e"
+  | "penetration"
+  | "fuzz"
+  | "staticAnalysis"
+  | "dynamicAnalysis"
+  | "supplier";
+export type TestEvidenceOutcome = "passed" | "failed" | "blocked" | "notRun";
+
+/** Immutable evidence metadata; recordDigest seals all fields except itself. */
+export interface TestEvidenceRecord {
+  id: string;
+  title: string;
+  type: TestEvidenceType;
+  outcome: TestEvidenceOutcome;
+  tool?: string;
+  executedAt: string;
+  recordedAt: string;
+  recordedBy: string;
+  artifactUri?: string;
+  artifactHash?: string;
+  notes?: string;
+  componentIds: string[];
+  vulnerabilityIds: string[];
+  threatIds: string[];
+  recordDigest: string;
+}
+
+export type ChangeImpactLevel = "none" | "low" | "medium" | "high" | "critical";
+export type ChangeImpactStatus = "draft" | "inReview" | "changesRequested" | "approved" | "implemented";
+
+export interface ChangeImpactAssessment {
+  id: string;
+  title: string;
+  summary: string;
+  impact: ChangeImpactLevel;
+  status: ChangeImpactStatus;
+  baselineId?: string;
+  componentIds: string[];
+  vulnerabilityIds: string[];
+  evidenceIds: string[];
+  threatIds: string[];
+  requiredActions: string[];
+  createdBy: string;
+  approvedBy?: string;
+  approvalNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ContinuousAssuranceAuditAction =
+  | "continuousAssurance.initialized"
+  | "component.added"
+  | "component.updated"
+  | "vulnerability.added"
+  | "vulnerability.updated"
+  | "vex.recorded"
+  | "testEvidence.recorded"
+  | "changeImpact.created"
+  | "changeImpact.statusChanged";
+
+export interface ContinuousAssuranceAuditEntry {
+  id: string;
+  sequence: number;
+  occurredAt: string;
+  actorId?: string;
+  action: ContinuousAssuranceAuditAction;
+  entityType: "continuousAssurance" | "component" | "vulnerability" | "vex" | "testEvidence" | "changeImpact";
+  entityId: string;
+  summary: string;
+  stateHash: string;
+  previousHash: string;
+  hash: string;
+}
+
+export interface ContinuousAssuranceState {
+  schemaVersion: 1;
+  components: BomComponent[];
+  vulnerabilities: VulnerabilityRecord[];
+  vexStatements: VexStatement[];
+  testEvidence: TestEvidenceRecord[];
+  changeImpacts: ChangeImpactAssessment[];
+  auditLog: ContinuousAssuranceAuditEntry[];
+}
 
 export interface FunctionalSafetyState {
   standardVersion: string;

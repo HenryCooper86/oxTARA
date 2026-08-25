@@ -1,5 +1,6 @@
 // Project-wide search (⌘F) — spec §4.3. `searchProject` flattens every one of
-// the eleven record kinds the spec names into one `SearchHit[]`, then ranks
+// the original project records plus Phase 5 assurance records into one
+// `SearchHit[]`, then ranks
 // them against `query` in two strictly ordered tiers (see `rankSearchHits`).
 //
 // Every optional slice of `Project` (`architecture`, `functionalSafety`,
@@ -11,6 +12,7 @@
 import type { View } from "./store";
 import type { ArchElement, Project } from "./types";
 import { fuzzyRank } from "./fuzzy";
+import { CHANGE_IMPACT_STATUS_LABELS, TEST_EVIDENCE_OUTCOME_LABELS, VEX_STATUS_LABELS } from "./continuous-assurance";
 
 export type SearchKind =
   | "item"
@@ -23,7 +25,12 @@ export type SearchKind =
   | "flow"
   | "hazardousEvent"
   | "goal"
-  | "claim";
+  | "claim"
+  | "component"
+  | "vulnerability"
+  | "vexStatement"
+  | "testEvidence"
+  | "changeImpact";
 
 // Spec §4.3's own list order — also `collectSearchHits`' traversal order,
 // which is what an empty query reproduces (see `rankSearchHits`). Guarded
@@ -37,6 +44,7 @@ export type SearchKind =
 export const SEARCH_KINDS = [
   "item", "asset", "damage", "threat", "attackPath", "mitigation",
   "element", "flow", "hazardousEvent", "goal", "claim",
+  "component", "vulnerability", "vexStatement", "testEvidence", "changeImpact",
 ] as const satisfies readonly SearchKind[];
 
 // A new SearchKind member missing from SEARCH_KINDS is a type error here, not a silent gap.
@@ -95,6 +103,11 @@ export const SEARCH_KIND_LABELS: Record<SearchKind, string> = {
   hazardousEvent: "Hazardous events",
   goal: "Cybersecurity goals",
   claim: "Cybersecurity claims",
+  component: "BOM components",
+  vulnerability: "Vulnerabilities",
+  vexStatement: "VEX statements",
+  testEvidence: "Test evidence",
+  changeImpact: "Change impact",
 };
 
 /** Breadcrumb-joins non-empty parts with the same separator throughout —
@@ -211,6 +224,45 @@ export function collectSearchHits(project: Project): SearchHit[] {
       ? (linkedGoal.statement.trim() || "Untitled goal")
       : claim.goalId ? "Missing goal (deleted)" : "No goal linked";
     hits.push({ kind: "claim", id: claim.id, label: claim.statement.trim() || "Untitled claim", context, view: "assurance" });
+  }
+
+  const continuous = project.continuousAssurance;
+  const componentNames = new Map(continuous?.components.map((component) => [component.id, `${component.name} ${component.version}`]) ?? []);
+  const vulnerabilityNames = new Map(continuous?.vulnerabilities.map((vulnerability) => [vulnerability.id, vulnerability.cveId]) ?? []);
+  for (const component of continuous?.components ?? []) {
+    hits.push({
+      kind: "component", id: component.id, label: `${component.name} ${component.version}`,
+      context: component.purl || component.supplier || component.bomRef, view: "continuousAssurance",
+    });
+  }
+  for (const vulnerability of continuous?.vulnerabilities ?? []) {
+    hits.push({
+      kind: "vulnerability", id: vulnerability.id, label: vulnerability.cveId,
+      context: `${vulnerability.summary} · ${vulnerability.componentIds.map((id) => componentNames.get(id) ?? id).join(", ")}`,
+      view: "continuousAssurance",
+    });
+  }
+  for (const statement of continuous?.vexStatements ?? []) {
+    hits.push({
+      kind: "vexStatement", id: statement.id,
+      label: `${vulnerabilityNames.get(statement.vulnerabilityId) ?? "Unknown CVE"} · ${componentNames.get(statement.componentId) ?? "Unknown component"}`,
+      context: `${VEX_STATUS_LABELS[statement.status]} · ${statement.impactStatement}`,
+      view: "continuousAssurance",
+    });
+  }
+  for (const evidence of continuous?.testEvidence ?? []) {
+    hits.push({
+      kind: "testEvidence", id: evidence.id, label: evidence.title,
+      context: `${TEST_EVIDENCE_OUTCOME_LABELS[evidence.outcome]} · ${evidence.tool || "Tool not recorded"}`,
+      view: "continuousAssurance",
+    });
+  }
+  for (const assessment of continuous?.changeImpacts ?? []) {
+    hits.push({
+      kind: "changeImpact", id: assessment.id, label: assessment.title,
+      context: `${CHANGE_IMPACT_STATUS_LABELS[assessment.status]} · ${assessment.summary}`,
+      view: "continuousAssurance",
+    });
   }
 
   return hits;

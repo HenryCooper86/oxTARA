@@ -31,11 +31,11 @@ export const GOVERNANCE_REVIEW_STATUS_LABELS: Record<GovernanceReviewStatus, str
 };
 
 const ROLE_PERMISSIONS: Record<GovernanceRole, readonly GovernancePermission[]> = {
-  owner: ["manageMembers", "manageReviews", "reviewWork", "approveWork", "createBaselines", "viewHistory"],
-  manager: ["manageMembers", "manageReviews", "reviewWork", "createBaselines", "viewHistory"],
-  analyst: ["manageReviews", "viewHistory"],
-  reviewer: ["reviewWork", "viewHistory"],
-  approver: ["approveWork", "createBaselines", "viewHistory"],
+  owner: ["manageMembers", "manageReviews", "reviewWork", "approveWork", "createBaselines", "viewHistory", "manageInventory", "triageVulnerabilities", "recordEvidence", "assessChanges"],
+  manager: ["manageMembers", "manageReviews", "reviewWork", "createBaselines", "viewHistory", "manageInventory", "triageVulnerabilities", "recordEvidence", "assessChanges"],
+  analyst: ["manageReviews", "viewHistory", "manageInventory", "triageVulnerabilities", "recordEvidence", "assessChanges"],
+  reviewer: ["reviewWork", "viewHistory", "recordEvidence"],
+  approver: ["approveWork", "createBaselines", "viewHistory", "assessChanges"],
   observer: ["viewHistory"],
 };
 

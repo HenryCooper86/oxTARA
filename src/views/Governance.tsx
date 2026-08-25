@@ -35,6 +35,7 @@ const SCOPE_OPTIONS: { value: GovernanceReviewScope; label: string }[] = [
   { value: "architecture", label: "Architecture" },
   { value: "safety", label: "Functional safety" },
   { value: "assurance", label: "Assurance case" },
+  { value: "continuousAssurance", label: "Continuous assurance" },
   { value: "report", label: "Release report" },
 ];
 const PERMISSION_LABELS: Record<GovernancePermission, string> = {
@@ -44,6 +45,10 @@ const PERMISSION_LABELS: Record<GovernancePermission, string> = {
   approveWork: "Approve work",
   createBaselines: "Seal baselines",
   viewHistory: "View history",
+  manageInventory: "Manage BOM",
+  triageVulnerabilities: "Triage CVEs/VEX",
+  recordEvidence: "Record test evidence",
+  assessChanges: "Assess changes",
 };
 
 const GOVERNANCE_DATE_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });

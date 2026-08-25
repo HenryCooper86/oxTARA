@@ -25,7 +25,7 @@ function loadPrePhase3Fixture(): Project {
 // silent gap this test file could independently drift out of sync with.
 const ALL_KINDS: SearchKind[] = [...SEARCH_KINDS];
 
-/** A project with at least one real record of every one of the eleven kinds
+/** A project with at least one real record of every searchable kind
  *  spec §4.3 requires, each with a distinctive label so a query can target
  *  it specifically. Built by hand (not `makeProject`'s one-item-one-asset
  *  default) because architecture, functional safety and the assurance case
@@ -84,6 +84,36 @@ function fullProject(): {
       goals: [newGoal({ id: "goal_1", statement: "Reject unsigned firmware images", threatScenarioIds: [threat.id] })],
       claims: [newClaim({ id: "claim_1", statement: "Pen test found no signature bypass", goalId: "goal_1", rationale: "See report R-114." })],
     },
+    continuousAssurance: {
+      schemaVersion: 1,
+      components: [{
+        id: "component_1", bomRef: "pkg:openssl", name: "OpenSSL", version: "3.2.1", type: "library", scope: "required",
+        supplier: "OpenSSL Project", purl: "pkg:generic/openssl@3.2.1", licenses: ["Apache-2.0"], source: "manual",
+        createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
+      }],
+      vulnerabilities: [{
+        id: "vulnerability_1", cveId: "CVE-2026-12345", summary: "TLS parser memory corruption", source: "Supplier advisory",
+        severity: "high", cvssScore: 8.1, componentIds: ["component_1"], referenceUrls: [],
+        detectedAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
+      }],
+      vexStatements: [{
+        id: "vex_1", vulnerabilityId: "vulnerability_1", componentId: "component_1", status: "affected",
+        impactStatement: "Gateway TLS path is reachable", actionStatement: "Upgrade OpenSSL", assessedBy: "owner",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      }],
+      testEvidence: [{
+        id: "evidence_1", title: "TLS exploit regression", type: "penetration", outcome: "passed", tool: "Security lab",
+        executedAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner",
+        componentIds: ["component_1"], vulnerabilityIds: ["vulnerability_1"], threatIds: [], recordDigest: "digest",
+      }],
+      changeImpacts: [{
+        id: "change_1", title: "Upgrade gateway TLS stack", summary: "Moves to the patched supplier build", impact: "high", status: "inReview",
+        componentIds: ["component_1"], vulnerabilityIds: ["vulnerability_1"], evidenceIds: ["evidence_1"], threatIds: [],
+        requiredActions: ["Run regression suite"], createdBy: "owner",
+        createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
+      }],
+      auditLog: [],
+    },
   });
 
   return { project, item, asset, damage, threat, attackPath };
@@ -111,6 +141,11 @@ describe("searchProject", () => {
       hazardousEvent: "Loss of braking torque request",
       goal: "Reject unsigned firmware images",
       claim: "Pen test found no signature bypass",
+      component: "OpenSSL 3.2.1",
+      vulnerability: "CVE-2026-12345",
+      vexStatement: "Gateway TLS path is reachable",
+      testEvidence: "TLS exploit regression",
+      changeImpact: "Upgrade gateway TLS stack",
     };
     const hits = searchProject(fullProject().project, queryByKind[kind]);
     expect(hits.some((hit) => hit.kind === kind)).toBe(true);
@@ -133,6 +168,11 @@ describe("searchProject", () => {
     expect(byKind.get("hazardousEvent")?.view).toBe("safety");
     expect(byKind.get("goal")?.view).toBe("assurance");
     expect(byKind.get("claim")?.view).toBe("assurance");
+    expect(byKind.get("component")?.view).toBe("continuousAssurance");
+    expect(byKind.get("vulnerability")?.view).toBe("continuousAssurance");
+    expect(byKind.get("vexStatement")?.view).toBe("continuousAssurance");
+    expect(byKind.get("testEvidence")?.view).toBe("continuousAssurance");
+    expect(byKind.get("changeImpact")?.view).toBe("continuousAssurance");
   });
 
   // What record-level selection-on-navigate is built on (shipped in Phase 4

@@ -1,4 +1,5 @@
 // App root: provider + shell + view routing
+import { lazy, Suspense } from "react";
 import { AppProvider, useApp, type View } from "./lib/store";
 import { Shell } from "./components/Shell";
 import { ToastHost } from "./components/ui";
@@ -14,6 +15,9 @@ import { FunctionalSafety } from "./views/FunctionalSafety";
 import { Assurance } from "./views/Assurance";
 import { Governance } from "./views/Governance";
 
+const ContinuousAssurance = lazy(() => import("./views/ContinuousAssurance")
+  .then((module) => ({ default: module.ContinuousAssurance })));
+
 // Labels shown by the routed-view ErrorBoundary's fallback -- kept separate from Shell's
 // topbar titles because they name the failed *region* for a recovery message, not a page.
 const VIEW_LABEL: Record<View, string> = {
@@ -23,6 +27,7 @@ const VIEW_LABEL: Record<View, string> = {
   safety: "Functional safety & HARA",
   assurance: "Cybersecurity assurance case",
   governance: "Enterprise governance",
+  continuousAssurance: "Continuous product assurance",
   library: "Threat intelligence library",
   reports: "Evidence & reports",
   settings: "Workspace settings",
@@ -41,6 +46,11 @@ function Router() {
         {app.view === "safety" && <FunctionalSafety />}
         {app.view === "assurance" && <Assurance />}
         {app.view === "governance" && <Governance />}
+        {app.view === "continuousAssurance" && (
+          <Suspense fallback={<div className="view-loading" role="status">Loading product assurance…</div>}>
+            <ContinuousAssurance />
+          </Suspense>
+        )}
         {app.view === "library" && <Library />}
         {app.view === "reports" && <Reports />}
         {app.view === "settings" && <Settings />}

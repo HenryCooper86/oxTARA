@@ -39,7 +39,7 @@ export function GlobalSearch({ project, onSelect, onClose }: {
       items={ranked}
       query={query}
       onQueryChange={setQuery}
-      placeholder="Search items, assets, threats, mitigations…"
+      placeholder="Search items, threats, components, CVEs, evidence…"
       listboxId="global-search-listbox"
       listboxLabel="Search results"
       emptyMessage="No matching results"

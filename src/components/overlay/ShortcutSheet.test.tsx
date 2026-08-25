@@ -26,7 +26,7 @@ describe("groupShortcuts", () => {
     );
     expect(byName.get("Edit")?.map((s) => s.id)).toEqual(["save", "undo", "redo"]);
     expect(byName.get("Workspace")?.map((s) => s.id)).toEqual(
-      ["view1", "view2", "view3", "view4", "view5", "view6", "view7", "view8", "view9"],
+      ["view1", "view2", "view3", "view4", "view5", "view6", "view7", "view8", "view9", "view0"],
     );
   });
 

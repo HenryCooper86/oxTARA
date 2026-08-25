@@ -44,6 +44,7 @@ describe("matchShortcut", () => {
     expect(matchShortcut(key({ key: "1", metaKey: true }), "mac")).toBe("view1");
     expect(matchShortcut(key({ key: "8", metaKey: true }), "mac")).toBe("view8");
     expect(matchShortcut(key({ key: "9", metaKey: true }), "mac")).toBe("view9");
+    expect(matchShortcut(key({ key: "0", metaKey: true }), "mac")).toBe("view0");
   });
 
   it("treats ? as unmodified", () => {
@@ -76,9 +77,7 @@ describe("SHORTCUTS", () => {
 
   it("documents every workspace-switch id too", () => {
     const documented = new Set(SHORTCUTS.map((s) => s.id));
-    for (let i = 1; i <= 8; i++) {
-      expect(documented.has(`view${i}` as ShortcutId)).toBe(true);
-    }
+    for (const id of ["view1", "view2", "view3", "view4", "view5", "view6", "view7", "view8", "view9", "view0"] as ShortcutId[]) expect(documented.has(id)).toBe(true);
   });
 
   it("lists no duplicate key combinations", () => {
@@ -97,7 +96,7 @@ describe("SHORTCUTS", () => {
   it("names every workspace shortcut after NAV's own label, in NAV's order", () => {
     const workspace = SHORTCUTS.filter((s) => s.group === "Workspace");
     expect(workspace.map((s) => s.id)).toEqual(
-      ["view1", "view2", "view3", "view4", "view5", "view6", "view7", "view8", "view9"],
+      ["view1", "view2", "view3", "view4", "view5", "view6", "view7", "view8", "view9", "view0"],
     );
     expect(workspace).toHaveLength(NAV.length);
     workspace.forEach((shortcut, index) => {

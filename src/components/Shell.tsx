@@ -11,6 +11,7 @@ import { AppearanceControls } from "./AppearanceControls";
 import {
   IconArrowLeft, IconBadgeCheck, IconBrain, IconCar, IconDashboard, IconFile, IconFlow,
   IconLibrary, IconSettings, IconShield, IconSparkle, IconOxTaraMark, IconWarning,
+  IconRefresh,
 } from "./icons";
 
 // Icons are a rendering concern, not nav data -- src/lib/nav.ts (which
@@ -23,6 +24,7 @@ const NAV_ICON: Record<View, React.ReactNode> = {
   safety: <IconWarning size={17} />,
   assurance: <IconBadgeCheck size={17} />,
   governance: <IconShield size={17} />,
+  continuousAssurance: <IconRefresh size={17} />,
   library: <IconLibrary size={17} />,
   reports: <IconFile size={17} />,
   settings: <IconSettings size={17} />,
@@ -293,6 +295,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     safety: "Functional safety & HARA",
     assurance: "Cybersecurity assurance case",
     governance: "Enterprise governance",
+    continuousAssurance: "Continuous product assurance",
     library: "Threat intelligence library",
     reports: "Evidence & reports",
     settings: "Workspace settings",

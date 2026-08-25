@@ -56,6 +56,7 @@ function stubApp(overrides: Partial<AppContext> = {}): AppContext {
       app.current = clone;
     },
     commitGovernance: () => {},
+    commitContinuousAssurance: () => {},
     undo: () => undefined,
     redo: () => undefined,
     canUndo: false,
@@ -124,7 +125,7 @@ describe("baseCommands", () => {
 
   it("has a navigation command for every view in VIEWS -- adding a view to the union and not to VIEWS is a type error, so this loop is exhaustive by construction", () => {
     const commands = baseCommands(stubApp());
-    expect(VIEWS.length).toBe(9); // pins the count this test is actually iterating
+    expect(VIEWS.length).toBe(10); // pins the count this test is actually iterating
     for (const view of VIEWS) {
       const nav = findCommand(commands, `nav:${view}`);
       expect(nav.group).toBe("Navigate");
@@ -389,9 +390,8 @@ describe("navTargetForShortcut", () => {
   });
 
   it("maps every workspace shortcut id to NAV's own declaration order", () => {
-    for (let i = 0; i < 9; i++) {
-      expect(navTargetForShortcut(`view${i + 1}` as ShortcutId, true)).toBe(VIEWS[i]);
-    }
+    const ids: ShortcutId[] = ["view1", "view2", "view3", "view4", "view5", "view6", "view7", "view8", "view9", "view0"];
+    ids.forEach((id, index) => expect(navTargetForShortcut(id, true)).toBe(VIEWS[index]));
   });
 
   it("returns undefined for a non-view id", () => {
