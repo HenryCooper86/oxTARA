@@ -303,7 +303,11 @@ export type GovernancePermission =
   | "manageInventory"
   | "triageVulnerabilities"
   | "recordEvidence"
-  | "assessChanges";
+  | "assessChanges"
+  | "manageKnowledge"
+  | "importAssuranceData"
+  | "runMonitoring"
+  | "manageIntegrations";
 
 export interface GovernanceMember {
   id: string;
@@ -505,6 +509,7 @@ export interface ChangeImpactAssessment {
 
 export type ContinuousAssuranceAuditAction =
   | "continuousAssurance.initialized"
+  | "continuousAssurance.upgraded"
   | "component.added"
   | "component.updated"
   | "vulnerability.added"
@@ -512,7 +517,18 @@ export type ContinuousAssuranceAuditAction =
   | "vex.recorded"
   | "testEvidence.recorded"
   | "changeImpact.created"
-  | "changeImpact.statusChanged";
+  | "changeImpact.statusChanged"
+  | "knowledge.published"
+  | "knowledge.applied"
+  | "bom.imported"
+  | "advisory.imported"
+  | "monitor.created"
+  | "monitor.updated"
+  | "monitor.run"
+  | "finding.statusChanged"
+  | "integration.created"
+  | "integration.statusChanged"
+  | "integration.syncRecorded";
 
 export interface ContinuousAssuranceAuditEntry {
   id: string;
@@ -520,7 +536,21 @@ export interface ContinuousAssuranceAuditEntry {
   occurredAt: string;
   actorId?: string;
   action: ContinuousAssuranceAuditAction;
-  entityType: "continuousAssurance" | "component" | "vulnerability" | "vex" | "testEvidence" | "changeImpact";
+  entityType:
+    | "continuousAssurance"
+    | "component"
+    | "vulnerability"
+    | "vex"
+    | "testEvidence"
+    | "changeImpact"
+    | "knowledge"
+    | "knowledgeApplication"
+    | "import"
+    | "monitor"
+    | "monitorRun"
+    | "finding"
+    | "integration"
+    | "integrationSync";
   entityId: string;
   summary: string;
   stateHash: string;
@@ -529,13 +559,163 @@ export interface ContinuousAssuranceAuditEntry {
 }
 
 export interface ContinuousAssuranceState {
-  schemaVersion: 1;
+  schemaVersion: 2;
   components: BomComponent[];
   vulnerabilities: VulnerabilityRecord[];
   vexStatements: VexStatement[];
   testEvidence: TestEvidenceRecord[];
   changeImpacts: ChangeImpactAssessment[];
+  knowledgeRevisions: AttackKnowledgeRevision[];
+  knowledgeApplications: AttackKnowledgeApplication[];
+  importRecords: AssuranceImportRecord[];
+  monitors: AssuranceMonitor[];
+  monitorRuns: AssuranceMonitorRun[];
+  monitorFindings: AssuranceMonitorFinding[];
+  integrations: EcosystemIntegration[];
+  integrationSyncs: IntegrationSyncReceipt[];
   auditLog: ContinuousAssuranceAuditEntry[];
+}
+
+export type AttackKnowledgeKind = "attackPattern" | "attackStep" | "control";
+export type AttackKnowledgeSource = "manual" | "tara" | "capec" | "mitreAttack" | "supplier";
+export type AttackKnowledgeStatus = "active" | "deprecated";
+
+/** Immutable, versioned reusable attack/control knowledge. */
+export interface AttackKnowledgeRevision {
+  id: string;
+  knowledgeId: string;
+  revision: number;
+  kind: AttackKnowledgeKind;
+  status: AttackKnowledgeStatus;
+  title: string;
+  description: string;
+  source: AttackKnowledgeSource;
+  externalId?: string;
+  tags: string[];
+  preconditions: string[];
+  attackSteps: string[];
+  mitigations: string[];
+  componentTypes: BomComponentType[];
+  createdBy: string;
+  createdAt: string;
+  recordDigest: string;
+}
+
+/** Immutable evidence that a specific knowledge revision was applied to a TARA threat. */
+export interface AttackKnowledgeApplication {
+  id: string;
+  knowledgeId: string;
+  revisionId: string;
+  threatId: string;
+  appliedAttackSteps: string[];
+  appliedMitigations: string[];
+  note?: string;
+  appliedBy: string;
+  appliedAt: string;
+  recordDigest: string;
+}
+
+export type AssuranceImportFormat = "cycloneDx" | "spdx" | "osv" | "genericAdvisory";
+
+/** Append-only receipt for a BOM or advisory document import. */
+export interface AssuranceImportRecord {
+  id: string;
+  format: AssuranceImportFormat;
+  sourceName: string;
+  integrationId?: string;
+  documentDigest: string;
+  recordsRead: number;
+  recordsAdded: number;
+  recordsUpdated: number;
+  warnings: string[];
+  importedBy: string;
+  importedAt: string;
+  recordDigest: string;
+}
+
+export type AssuranceMonitorKind = "vulnerabilityExposure" | "evidenceFreshness" | "baselineDrift" | "integrationHealth";
+export type AssuranceMonitorCadence = "manual" | "daily" | "weekly";
+export type AssuranceMonitorStatus = "active" | "paused";
+export type AssuranceMonitorRunStatus = "healthy" | "attention" | "failed";
+export type AssuranceFindingSeverity = "info" | "low" | "medium" | "high" | "critical";
+export type AssuranceFindingStatus = "open" | "acknowledged" | "resolved";
+
+export interface AssuranceMonitor {
+  id: string;
+  name: string;
+  kind: AssuranceMonitorKind;
+  cadence: AssuranceMonitorCadence;
+  status: AssuranceMonitorStatus;
+  thresholdDays?: number;
+  integrationId?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Immutable execution receipt for one deterministic local assurance check. */
+export interface AssuranceMonitorRun {
+  id: string;
+  monitorId: string;
+  status: AssuranceMonitorRunStatus;
+  summary: string;
+  findingIds: string[];
+  startedAt: string;
+  completedAt: string;
+  recordedBy: string;
+  recordDigest: string;
+}
+
+export interface AssuranceMonitorFinding {
+  id: string;
+  monitorId: string;
+  runId: string;
+  fingerprint: string;
+  severity: AssuranceFindingSeverity;
+  status: AssuranceFindingStatus;
+  title: string;
+  detail: string;
+  componentId?: string;
+  vulnerabilityId?: string;
+  evidenceId?: string;
+  integrationId?: string;
+  ownerId?: string;
+  decisionNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type EcosystemIntegrationKind = "cycloneDx" | "spdx" | "osv" | "nvd" | "jira" | "webhook" | "sysml";
+export type EcosystemIntegrationDirection = "inbound" | "outbound" | "bidirectional";
+export type EcosystemIntegrationStatus = "active" | "paused";
+export type IntegrationSyncStatus = "success" | "partial" | "failed";
+
+/** Connector metadata only. Credentials are deliberately never stored here. */
+export interface EcosystemIntegration {
+  id: string;
+  name: string;
+  kind: EcosystemIntegrationKind;
+  direction: EcosystemIntegrationDirection;
+  status: EcosystemIntegrationStatus;
+  endpoint?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Append-only receipt from an external connector or manual sync. */
+export interface IntegrationSyncReceipt {
+  id: string;
+  integrationId: string;
+  status: IntegrationSyncStatus;
+  summary: string;
+  recordsRead: number;
+  recordsWritten: number;
+  externalReference?: string;
+  startedAt: string;
+  completedAt: string;
+  recordedBy: string;
+  recordDigest: string;
 }
 
 export interface FunctionalSafetyState {

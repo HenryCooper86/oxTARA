@@ -92,6 +92,7 @@ describe("SidebarNav", () => {
     priorityRisks: 0,
     pendingEvidence: 0,
     pendingSafety: 0,
+    pendingAssurance: 0,
   };
 
   it("renders exactly one tabIndex=0, on the active item, when nothing has been focused yet", () => {
@@ -124,6 +125,16 @@ describe("SidebarNav", () => {
     expect(buttonFor("Command center")).not.toContain("disabled");
     // ...while "tara" (projectRequired: true) is disabled.
     expect(buttonFor("TARA workspace")).toContain("disabled");
+  });
+
+  it("surfaces unresolved monitor findings on Product Assurance", () => {
+    const markup = renderToStaticMarkup(<SidebarNav {...baseProps} pendingAssurance={3} activeView="dashboard" />);
+    const assuranceLabel = markup.indexOf("Product assurance");
+    const buttonStart = markup.lastIndexOf("<button", assuranceLabel);
+    const buttonEnd = markup.indexOf("</button>", assuranceLabel);
+    const assuranceButton = markup.slice(buttonStart, buttonEnd);
+    expect(assuranceButton).toContain('title="3 continuous assurance findings unresolved"');
+    expect(assuranceButton).toContain(">3</span>");
   });
 });
 

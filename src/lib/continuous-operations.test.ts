@@ -1,0 +1,404 @@
+import { describe, expect, it } from "vitest";
+import { makeAsset, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
+import {
+  addVulnerability,
+  assertContinuousAssuranceTransition,
+  ensureProjectContinuousAssurance,
+  verifyContinuousAssuranceHistory,
+  verifySealedAssuranceRecord,
+  recordVexStatement,
+} from "./continuous-assurance";
+import {
+  applyAttackKnowledge,
+  createAssuranceMonitor,
+  createEcosystemIntegration,
+  importAdvisoryDocument,
+  importBomDocument,
+  latestAttackKnowledgeRevisions,
+  previewAssuranceImport,
+  publishAttackKnowledge,
+  recordIntegrationSync,
+  runAssuranceMonitor,
+  setAssuranceFindingStatus,
+} from "./continuous-operations";
+import {
+  GovernanceAuthorizationError,
+  addGovernanceMember,
+  canonicalJson,
+  ensureProjectGovernance,
+  sha256,
+} from "./governance";
+import type { ContinuousAssuranceAuditEntry, ContinuousAssuranceState, Project } from "./types";
+
+const T0 = "2026-08-25T10:00:00.000Z";
+const T1 = "2026-08-25T10:01:00.000Z";
+const T2 = "2026-08-25T10:02:00.000Z";
+const T3 = "2026-08-25T10:03:00.000Z";
+
+function governedProject(): Project {
+  const threat = makeThreat({ id: "threat-1", title: "Spoof update server", mitigations: [] });
+  const base = makeProject({
+    id: "project-1",
+    items: [makeItem({ id: "item-1", assets: [makeAsset({ id: "asset-1", threatScenarios: [threat] })] })],
+  });
+  let project = ensureProjectGovernance(base, T0, "gaudit-genesis");
+  project = addGovernanceMember(project, { name: "Ava Owner", role: "owner" }, undefined, T0, "owner", "gaudit-owner");
+  project = addGovernanceMember(project, { name: "Olivia Observer", role: "observer" }, "owner", T0, "observer", "gaudit-observer");
+  return ensureProjectContinuousAssurance(project, T0, "caudit-genesis");
+}
+
+function cycloneDx(version = "3.2.1"): string {
+  return JSON.stringify({
+    bomFormat: "CycloneDX",
+    specVersion: "1.6",
+    components: [{
+      "bom-ref": "openssl",
+      type: "library",
+      name: "OpenSSL",
+      version,
+      supplier: { name: "OpenSSL Project" },
+      purl: "pkg:generic/openssl",
+      licenses: [{ license: { id: "Apache-2.0" } }],
+    }],
+  });
+}
+
+function withBom(project = governedProject()): Project {
+  return importBomDocument(project, {
+    format: "cycloneDx",
+    sourceName: "Gateway CI",
+    document: cycloneDx(),
+  }, "owner", T1, "import-bom", "caudit-bom");
+}
+
+describe("Phase 6 assurance schema", () => {
+  it("upgrades a valid Phase 5 chain with one sealed migration event", () => {
+    const project = governedProject();
+    const genesisState = {
+      schemaVersion: 1,
+      components: [],
+      vulnerabilities: [],
+      vexStatements: [],
+      testEvidence: [],
+      changeImpacts: [],
+      auditLog: [],
+    };
+    const stateHash = sha256(canonicalJson({
+      schemaVersion: 1,
+      components: [],
+      vulnerabilities: [],
+      vexStatements: [],
+      testEvidence: [],
+      changeImpacts: [],
+    }));
+    const unsigned: Omit<ContinuousAssuranceAuditEntry, "hash"> = {
+      id: "legacy-genesis",
+      sequence: 1,
+      occurredAt: T0,
+      action: "continuousAssurance.initialized",
+      entityType: "continuousAssurance",
+      entityId: project.id,
+      summary: "Continuous-assurance controls initialized",
+      stateHash,
+      previousHash: "0".repeat(64),
+    };
+    genesisState.auditLog.push({ ...unsigned, hash: sha256(canonicalJson(unsigned)) } as never);
+    const legacy = { ...project, continuousAssurance: genesisState as unknown as ContinuousAssuranceState };
+
+    const upgraded = ensureProjectContinuousAssurance(legacy, T1, "upgrade-event");
+    expect(upgraded.continuousAssurance).toMatchObject({ schemaVersion: 2, knowledgeRevisions: [], monitors: [], integrations: [] });
+    expect(upgraded.continuousAssurance?.auditLog[upgraded.continuousAssurance.auditLog.length - 1]?.action).toBe("continuousAssurance.upgraded");
+    expect(verifyContinuousAssuranceHistory(upgraded.continuousAssurance!)).toEqual({ valid: true });
+  });
+});
+
+describe("BOM and advisory imports", () => {
+  it("previews, imports, and updates CycloneDX components with immutable receipts", () => {
+    const preview = previewAssuranceImport(cycloneDx(), "cycloneDx");
+    expect(preview).toMatchObject({ records: 1, validRecords: 1 });
+
+    let project = withBom();
+    expect(project.continuousAssurance?.components[0]).toMatchObject({ name: "OpenSSL", version: "3.2.1", source: "cycloneDx" });
+    expect(verifySealedAssuranceRecord(project.continuousAssurance!.importRecords[0])).toBe(true);
+    project = importBomDocument(project, {
+      format: "cycloneDx",
+      sourceName: "Gateway CI",
+      document: cycloneDx("3.2.2"),
+    }, "owner", T2, "import-bom-2", "caudit-bom-2");
+    expect(project.continuousAssurance?.components).toHaveLength(1);
+    expect(project.continuousAssurance?.components[0].version).toBe("3.2.2");
+    expect(project.continuousAssurance?.importRecords[1]).toMatchObject({ recordsAdded: 0, recordsUpdated: 1 });
+    expect(verifyContinuousAssuranceHistory(project.continuousAssurance!).valid).toBe(true);
+  });
+
+  it("imports SPDX package identity and licenses", () => {
+    const project = importBomDocument(governedProject(), {
+      format: "spdx",
+      sourceName: "Supplier SPDX",
+      document: JSON.stringify({
+        spdxVersion: "SPDX-2.3",
+        packages: [{
+          SPDXID: "SPDXRef-Package-zlib",
+          name: "zlib",
+          versionInfo: "1.3.1",
+          supplier: "Organization: zlib project",
+          licenseConcluded: "Zlib",
+          externalRefs: [{ referenceType: "purl", referenceLocator: "pkg:generic/zlib@1.3.1" }],
+        }],
+      }),
+    }, "owner", T1, "import-spdx", "caudit-spdx");
+    expect(project.continuousAssurance?.components[0]).toMatchObject({
+      bomRef: "SPDXRef-Package-zlib",
+      supplier: "zlib project",
+      licenses: ["Zlib"],
+      source: "spdx",
+    });
+  });
+
+  it("correlates an OSV CVE to the BOM by purl", () => {
+    const project = importAdvisoryDocument(withBom(), {
+      format: "osv",
+      sourceName: "OSV.dev",
+      document: JSON.stringify({
+        id: "GHSA-example",
+        aliases: ["CVE-2026-12345"],
+        summary: "TLS parser memory corruption",
+        database_specific: { severity: "HIGH", cvss_score: 8.1 },
+        affected: [{ package: { name: "OpenSSL", purl: "pkg:generic/openssl" } }],
+        references: [{ type: "ADVISORY", url: "https://example.test/CVE-2026-12345" }],
+      }),
+    }, "owner", T2, "import-osv", "caudit-osv");
+    expect(project.continuousAssurance?.vulnerabilities[0]).toMatchObject({
+      cveId: "CVE-2026-12345",
+      severity: "high",
+      cvssScore: 8.1,
+      source: "OSV.dev",
+    });
+    expect(project.continuousAssurance?.importRecords[project.continuousAssurance.importRecords.length - 1]).toMatchObject({ recordsAdded: 1, warnings: [] });
+  });
+
+  it("correlates generic advisory JSON to the BOM by component name", () => {
+    const project = importAdvisoryDocument(withBom(), {
+      format: "genericAdvisory",
+      sourceName: "Supplier PSIRT",
+      document: JSON.stringify({
+        vulnerabilities: [{
+          cve: "CVE-2026-54321",
+          description: "Certificate validation bypass",
+          cvssScore: 9.2,
+          components: ["OpenSSL"],
+          referenceUrls: ["https://example.test/CVE-2026-54321"],
+        }],
+      }),
+    }, "owner", T2, "import-generic", "caudit-generic");
+    expect(project.continuousAssurance?.vulnerabilities[0]).toMatchObject({
+      cveId: "CVE-2026-54321",
+      severity: "critical",
+      source: "Supplier PSIRT",
+    });
+  });
+
+  it("enforces explicit import permission", () => {
+    expect(() => importBomDocument(governedProject(), {
+      format: "cycloneDx",
+      sourceName: "Untrusted import",
+      document: cycloneDx(),
+    }, "observer", T1)).toThrow(GovernanceAuthorizationError);
+  });
+});
+
+describe("reusable attack knowledge", () => {
+  it("publishes immutable revisions and applies controls to a TARA threat", () => {
+    let project = publishAttackKnowledge(governedProject(), {
+      kind: "control",
+      status: "active",
+      title: "Signed update enforcement",
+      description: "Reject unsigned and rolled-back update packages.",
+      source: "capec",
+      externalId: "CAPEC-184",
+      tags: ["ota", "integrity"],
+      attackSteps: ["Deliver a forged firmware package"],
+      mitigations: ["Verify update signatures", "Enforce anti-rollback counters"],
+      componentTypes: ["firmware"],
+    }, "owner", T1, "knowledge-rev-1", "caudit-knowledge-1", "knowledge-1");
+    project = publishAttackKnowledge(project, {
+      knowledgeId: "knowledge-1",
+      kind: "control",
+      status: "active",
+      title: "Signed update enforcement",
+      description: "Reject unsigned, expired, and rolled-back update packages.",
+      source: "capec",
+      externalId: "CAPEC-184",
+      attackSteps: ["Deliver a forged firmware package"],
+      mitigations: ["Verify update signatures", "Enforce anti-rollback counters", "Validate signing certificate lifetime"],
+      componentTypes: ["firmware"],
+    }, "owner", T2, "knowledge-rev-2", "caudit-knowledge-2");
+    expect(latestAttackKnowledgeRevisions(project.continuousAssurance!)[0].revision).toBe(2);
+
+    project = applyAttackKnowledge(project, "knowledge-rev-2", "threat-1", "owner", "Applied during update review", T3, "application-1", "caudit-apply");
+    expect(project.items[0].assets[0].threatScenarios[0].attackMethod).toBe("Deliver a forged firmware package");
+    expect(project.items[0].assets[0].threatScenarios[0].mitigations).toContain("Validate signing certificate lifetime");
+    expect(project.continuousAssurance?.knowledgeApplications[0]).toMatchObject({
+      threatId: "threat-1",
+      revisionId: "knowledge-rev-2",
+      appliedAttackSteps: ["Deliver a forged firmware package"],
+    });
+    expect(verifySealedAssuranceRecord(project.continuousAssurance!.knowledgeApplications[0])).toBe(true);
+  });
+
+  it("detects an attempted knowledge-revision rewrite", () => {
+    const project = publishAttackKnowledge(governedProject(), {
+      kind: "attackStep",
+      status: "active",
+      title: "Diagnostic replay",
+      description: "Replay an authenticated diagnostic command.",
+      source: "manual",
+      attackSteps: ["Capture and replay a session"],
+    }, "owner", T1, "knowledge-rev-1", "caudit-knowledge-1", "knowledge-1");
+    const tampered = structuredClone(project);
+    tampered.continuousAssurance!.knowledgeRevisions[0].description = "Quietly rewritten";
+    expect(() => assertContinuousAssuranceTransition(project, tampered)).toThrow(/history|knowledge|receipt/i);
+  });
+
+  it("prevents application after the latest revision deprecates an entry", () => {
+    let project = publishAttackKnowledge(governedProject(), {
+      kind: "attackStep",
+      status: "active",
+      title: "Diagnostic replay",
+      description: "Replay an authenticated diagnostic command.",
+      source: "manual",
+      attackSteps: ["Capture and replay a session"],
+    }, "owner", T1, "knowledge-rev-1", "caudit-knowledge-1", "knowledge-1");
+    project = publishAttackKnowledge(project, {
+      knowledgeId: "knowledge-1",
+      kind: "attackStep",
+      status: "deprecated",
+      title: "Diagnostic replay",
+      description: "Superseded by the authenticated-session pattern.",
+      source: "manual",
+      attackSteps: ["Capture and replay a session"],
+    }, "owner", T2, "knowledge-rev-2", "caudit-knowledge-2");
+    expect(() => applyAttackKnowledge(project, "knowledge-rev-1", "threat-1", "owner")).toThrow(/latest active/i);
+  });
+});
+
+describe("continuous monitors and ecosystem receipts", () => {
+  it("runs vulnerability exposure monitoring and routes findings to resolution", () => {
+    let project = withBom();
+    const componentId = project.continuousAssurance!.components[0].id;
+    project = addVulnerability(project, {
+      cveId: "CVE-2026-12345",
+      summary: "TLS parser memory corruption",
+      severity: "critical",
+      componentIds: [componentId],
+    }, "owner", T2, "vulnerability-1", "caudit-vulnerability");
+    project = createAssuranceMonitor(project, {
+      name: "Critical CVE exposure",
+      kind: "vulnerabilityExposure",
+      cadence: "daily",
+    }, "owner", T2, "monitor-1", "caudit-monitor");
+    project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-1", "caudit-run", ["finding-1"]);
+    expect(project.continuousAssurance?.monitorRuns[0]).toMatchObject({ status: "attention", findingIds: ["finding-1"] });
+    expect(project.continuousAssurance?.monitorFindings[0]).toMatchObject({ severity: "critical", status: "open" });
+    project = setAssuranceFindingStatus(project, "finding-1", "resolved", "owner", "Patched version scheduled and VEX updated", T3, "caudit-resolve");
+    expect(project.continuousAssurance?.monitorFindings[0]).toMatchObject({ status: "resolved", ownerId: "owner" });
+    expect(verifyContinuousAssuranceHistory(project.continuousAssurance!).valid).toBe(true);
+  });
+
+  it("deduplicates active findings and resolves them when the condition clears", () => {
+    let project = withBom();
+    const componentId = project.continuousAssurance!.components[0].id;
+    project = addVulnerability(project, {
+      cveId: "CVE-2026-12345",
+      summary: "TLS parser memory corruption",
+      severity: "critical",
+      componentIds: [componentId],
+    }, "owner", T2, "vulnerability-1", "caudit-vulnerability");
+    project = createAssuranceMonitor(project, {
+      name: "Critical CVE exposure",
+      kind: "vulnerabilityExposure",
+      cadence: "daily",
+    }, "owner", T2, "monitor-1", "caudit-monitor");
+    project = runAssuranceMonitor(project, "monitor-1", "owner", T2, "run-1", "caudit-run-1", ["finding-1"]);
+    project = runAssuranceMonitor(project, "monitor-1", "owner", T2, "run-2", "caudit-run-2", ["finding-duplicate"]);
+    expect(project.continuousAssurance?.monitorFindings).toHaveLength(1);
+    expect(project.continuousAssurance?.monitorRuns[1].findingIds).toEqual(["finding-1"]);
+
+    project = recordVexStatement(project, {
+      vulnerabilityId: "vulnerability-1",
+      componentId,
+      status: "fixed",
+      impactStatement: "Patched in the current component build.",
+    }, "owner", T3, "vex-fixed", "caudit-vex-fixed");
+    project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-3", "caudit-run-3");
+    expect(project.continuousAssurance?.monitorRuns[2]).toMatchObject({ status: "healthy", findingIds: [] });
+    expect(project.continuousAssurance?.monitorFindings[0]).toMatchObject({
+      status: "resolved",
+      decisionNote: "Automatically resolved when the monitor condition cleared.",
+    });
+  });
+
+  it("records credential-free connector configuration and immutable sync health", () => {
+    let project = createEcosystemIntegration(governedProject(), {
+      name: "OSV advisory feed",
+      kind: "osv",
+      direction: "inbound",
+      endpoint: "https://api.osv.dev/v1/querybatch",
+    }, "owner", T1, "integration-1", "caudit-integration");
+    project = recordIntegrationSync(project, "integration-1", {
+      status: "success",
+      summary: "Advisory cursor advanced",
+      recordsRead: 18,
+      recordsWritten: 2,
+      externalReference: "cursor:2026-08-25",
+    }, "owner", T2, "sync-1", "caudit-sync");
+    project = createAssuranceMonitor(project, {
+      name: "OSV feed health",
+      kind: "integrationHealth",
+      cadence: "daily",
+      integrationId: "integration-1",
+    }, "owner", T2, "monitor-1", "caudit-monitor");
+    project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-1", "caudit-run");
+    expect(project.continuousAssurance?.monitorRuns[0].status).toBe("healthy");
+    expect(project.continuousAssurance?.monitorFindings).toEqual([]);
+    expect(verifySealedAssuranceRecord(project.continuousAssurance!.integrationSyncs[0])).toBe(true);
+  });
+
+  it("runs evidence-freshness and baseline-drift checks", () => {
+    let project = withBom();
+    project = createAssuranceMonitor(project, {
+      name: "Evidence freshness",
+      kind: "evidenceFreshness",
+      cadence: "weekly",
+      thresholdDays: 30,
+    }, "owner", T2, "monitor-evidence", "caudit-monitor-evidence");
+    project = runAssuranceMonitor(project, "monitor-evidence", "owner", T3, "run-evidence", "caudit-run-evidence", ["finding-evidence"]);
+    const componentId = project.continuousAssurance!.components[0].id;
+    expect(project.continuousAssurance?.monitorFindings[0]).toMatchObject({
+      id: "finding-evidence",
+      severity: "high",
+      componentId,
+    });
+
+    project = createAssuranceMonitor(project, {
+      name: "Release baseline drift",
+      kind: "baselineDrift",
+      cadence: "manual",
+    }, "owner", T2, "monitor-baseline", "caudit-monitor-baseline");
+    project = runAssuranceMonitor(project, "monitor-baseline", "owner", T3, "run-baseline", "caudit-run-baseline", ["finding-baseline"]);
+    expect(project.continuousAssurance?.monitorFindings[1]).toMatchObject({
+      id: "finding-baseline",
+      fingerprint: "baseline:missing",
+      severity: "medium",
+    });
+  });
+
+  it("rejects credentials embedded in connector endpoints", () => {
+    expect(() => createEcosystemIntegration(governedProject(), {
+      name: "Unsafe Jira",
+      kind: "jira",
+      direction: "outbound",
+      endpoint: "https://user:secret@example.test/api",
+    }, "owner", T1)).toThrow(/credentials/i);
+  });
+});

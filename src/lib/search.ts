@@ -1,5 +1,5 @@
 // Project-wide search (⌘F) — spec §4.3. `searchProject` flattens every one of
-// the original project records plus Phase 5 assurance records into one
+// the original project records plus Phase 5/6 assurance records into one
 // `SearchHit[]`, then ranks
 // them against `query` in two strictly ordered tiers (see `rankSearchHits`).
 //
@@ -30,7 +30,12 @@ export type SearchKind =
   | "vulnerability"
   | "vexStatement"
   | "testEvidence"
-  | "changeImpact";
+  | "changeImpact"
+  | "attackKnowledge"
+  | "importRecord"
+  | "monitor"
+  | "monitorFinding"
+  | "integration";
 
 // Spec §4.3's own list order — also `collectSearchHits`' traversal order,
 // which is what an empty query reproduces (see `rankSearchHits`). Guarded
@@ -45,6 +50,7 @@ export const SEARCH_KINDS = [
   "item", "asset", "damage", "threat", "attackPath", "mitigation",
   "element", "flow", "hazardousEvent", "goal", "claim",
   "component", "vulnerability", "vexStatement", "testEvidence", "changeImpact",
+  "attackKnowledge", "importRecord", "monitor", "monitorFinding", "integration",
 ] as const satisfies readonly SearchKind[];
 
 // A new SearchKind member missing from SEARCH_KINDS is a type error here, not a silent gap.
@@ -108,6 +114,11 @@ export const SEARCH_KIND_LABELS: Record<SearchKind, string> = {
   vexStatement: "VEX statements",
   testEvidence: "Test evidence",
   changeImpact: "Change impact",
+  attackKnowledge: "Attack knowledge",
+  importRecord: "Import receipts",
+  monitor: "Assurance monitors",
+  monitorFinding: "Monitor findings",
+  integration: "Ecosystem integrations",
 };
 
 /** Breadcrumb-joins non-empty parts with the same separator throughout —
@@ -261,6 +272,43 @@ export function collectSearchHits(project: Project): SearchHit[] {
     hits.push({
       kind: "changeImpact", id: assessment.id, label: assessment.title,
       context: `${CHANGE_IMPACT_STATUS_LABELS[assessment.status]} · ${assessment.summary}`,
+      view: "continuousAssurance",
+    });
+  }
+  const latestKnowledge = new Map<string, NonNullable<typeof continuous>["knowledgeRevisions"][number]>();
+  for (const revision of continuous?.knowledgeRevisions ?? []) latestKnowledge.set(revision.knowledgeId, revision);
+  for (const revision of latestKnowledge.values()) {
+    hits.push({
+      kind: "attackKnowledge", id: revision.knowledgeId, label: revision.title,
+      context: `${revision.description} · revision ${revision.revision} · ${revision.tags.join(", ") || "No tags"}`,
+      view: "continuousAssurance",
+    });
+  }
+  for (const record of continuous?.importRecords ?? []) {
+    hits.push({
+      kind: "importRecord", id: record.id, label: record.sourceName,
+      context: `${record.format} · ${record.recordsAdded} added · ${record.recordsUpdated} updated`,
+      view: "continuousAssurance",
+    });
+  }
+  for (const monitor of continuous?.monitors ?? []) {
+    hits.push({
+      kind: "monitor", id: monitor.id, label: monitor.name,
+      context: `${monitor.kind} · ${monitor.cadence} · ${monitor.status}`,
+      view: "continuousAssurance",
+    });
+  }
+  for (const finding of continuous?.monitorFindings ?? []) {
+    hits.push({
+      kind: "monitorFinding", id: finding.id, label: finding.title,
+      context: `${finding.severity} · ${finding.status} · ${finding.detail}`,
+      view: "continuousAssurance",
+    });
+  }
+  for (const integration of continuous?.integrations ?? []) {
+    hits.push({
+      kind: "integration", id: integration.id, label: integration.name,
+      context: `${integration.kind} · ${integration.direction} · ${integration.status}`,
       view: "continuousAssurance",
     });
   }

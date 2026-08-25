@@ -31,10 +31,10 @@ export const GOVERNANCE_REVIEW_STATUS_LABELS: Record<GovernanceReviewStatus, str
 };
 
 const ROLE_PERMISSIONS: Record<GovernanceRole, readonly GovernancePermission[]> = {
-  owner: ["manageMembers", "manageReviews", "reviewWork", "approveWork", "createBaselines", "viewHistory", "manageInventory", "triageVulnerabilities", "recordEvidence", "assessChanges"],
-  manager: ["manageMembers", "manageReviews", "reviewWork", "createBaselines", "viewHistory", "manageInventory", "triageVulnerabilities", "recordEvidence", "assessChanges"],
-  analyst: ["manageReviews", "viewHistory", "manageInventory", "triageVulnerabilities", "recordEvidence", "assessChanges"],
-  reviewer: ["reviewWork", "viewHistory", "recordEvidence"],
+  owner: ["manageMembers", "manageReviews", "reviewWork", "approveWork", "createBaselines", "viewHistory", "manageInventory", "triageVulnerabilities", "recordEvidence", "assessChanges", "manageKnowledge", "importAssuranceData", "runMonitoring", "manageIntegrations"],
+  manager: ["manageMembers", "manageReviews", "reviewWork", "createBaselines", "viewHistory", "manageInventory", "triageVulnerabilities", "recordEvidence", "assessChanges", "manageKnowledge", "importAssuranceData", "runMonitoring", "manageIntegrations"],
+  analyst: ["manageReviews", "viewHistory", "manageInventory", "triageVulnerabilities", "recordEvidence", "assessChanges", "manageKnowledge", "importAssuranceData", "runMonitoring"],
+  reviewer: ["reviewWork", "viewHistory", "recordEvidence", "runMonitoring"],
   approver: ["approveWork", "createBaselines", "viewHistory", "assessChanges"],
   observer: ["viewHistory"],
 };

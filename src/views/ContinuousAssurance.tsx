@@ -32,8 +32,9 @@ import {
 import { governanceMemberCan, governancePermissions, selectGovernanceActor } from "../lib/governance";
 import { Button, EmptyState, Field, Pill, Select, Tabs, TextArea, TextInput } from "../components/ui";
 import { IconBadgeCheck, IconCheck, IconFile, IconPlus, IconRefresh, IconShield, IconWarning } from "../components/icons";
+import { ContinuousOperations } from "./ContinuousOperations";
 
-type AssuranceTab = "inventory" | "vulnerabilities" | "evidence" | "changes" | "history";
+type AssuranceTab = "inventory" | "vulnerabilities" | "evidence" | "changes" | "operations" | "history";
 
 const COMPONENT_TYPE_OPTIONS = (Object.keys(BOM_COMPONENT_TYPE_LABELS) as BomComponentType[])
   .map((value) => ({ value, label: BOM_COMPONENT_TYPE_LABELS[value] }));
@@ -143,6 +144,18 @@ export function ContinuousAssurance() {
     } else if (hit.kind === "changeImpact") {
       setTab("changes");
       setSearchTarget(`change-${hit.id}`);
+    } else if (hit.kind === "attackKnowledge") {
+      setTab("operations");
+      setSearchTarget(`knowledge-${hit.id}`);
+    } else if (hit.kind === "importRecord") {
+      setTab("operations");
+      setSearchTarget(`import-${hit.id}`);
+    } else if (hit.kind === "monitor" || hit.kind === "monitorFinding") {
+      setTab("operations");
+      setSearchTarget(`${hit.kind === "monitor" ? "monitor" : "finding"}-${hit.id}`);
+    } else if (hit.kind === "integration") {
+      setTab("operations");
+      setSearchTarget(`integration-${hit.id}`);
     }
   }, [app.pendingSelection]);
 
@@ -261,7 +274,7 @@ export function ContinuousAssurance() {
         <div>
           <span className="eyebrow">Continuous assurance control room</span>
           <h1>Product Assurance</h1>
-          <p>Track the product BOM, make accountable CVE/VEX decisions, seal test evidence, and approve change impact against release baselines.</p>
+          <p>Track the product BOM, make accountable CVE/VEX decisions, seal evidence, reuse attack knowledge, monitor drift, and connect the assurance ecosystem.</p>
         </div>
         <div className="continuous-actor">
           <span>Acting as</span>
@@ -280,7 +293,7 @@ export function ContinuousAssurance() {
               options={activeMembers.map((member) => ({ value: member.id, label: `${member.name} · ${member.role}` }))}
             />
           ) : <b>Governance setup required</b>}
-          {active ? <small>{governancePermissions(active.role).filter((permission) => ["manageInventory", "triageVulnerabilities", "recordEvidence", "assessChanges", "approveWork"].includes(permission)).length} assurance permissions active</small> : <Button size="sm" variant="subtle" onClick={() => app.setView("governance")}>Configure roles</Button>}
+          {active ? <small>{governancePermissions(active.role).filter((permission) => ["manageInventory", "triageVulnerabilities", "recordEvidence", "assessChanges", "approveWork", "manageKnowledge", "importAssuranceData", "runMonitoring", "manageIntegrations"].includes(permission)).length} assurance permissions active</small> : <Button size="sm" variant="subtle" onClick={() => app.setView("governance")}>Configure roles</Button>}
         </div>
       </header>
 
@@ -307,6 +320,7 @@ export function ContinuousAssurance() {
             { id: "vulnerabilities", label: <>CVE / VEX <span className="tab-count">{summary.vulnerabilities}</span></> },
             { id: "evidence", label: <>Test evidence <span className="tab-count">{summary.evidence}</span></> },
             { id: "changes", label: <>Change impact <span className="tab-count">{state.changeImpacts.length}</span></> },
+            { id: "operations", label: <>Operations <span className="tab-count">{summary.openFindings}</span></> },
             { id: "history", label: <>History <span className="tab-count">{summary.auditEntries}</span></> },
           ]}
           active={tab}
@@ -476,6 +490,8 @@ export function ContinuousAssurance() {
           </aside>
         </div>
       )}
+
+      {tab === "operations" && <ContinuousOperations searchTarget={searchTarget} />}
 
       {tab === "history" && (
         <section className="continuous-panel continuous-history-panel">

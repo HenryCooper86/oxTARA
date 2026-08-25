@@ -49,6 +49,10 @@ const PERMISSION_LABELS: Record<GovernancePermission, string> = {
   triageVulnerabilities: "Triage CVEs/VEX",
   recordEvidence: "Record test evidence",
   assessChanges: "Assess changes",
+  manageKnowledge: "Publish attack knowledge",
+  importAssuranceData: "Import assurance data",
+  runMonitoring: "Run monitors",
+  manageIntegrations: "Manage integrations",
 };
 
 const GOVERNANCE_DATE_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });

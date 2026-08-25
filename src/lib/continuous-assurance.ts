@@ -24,7 +24,7 @@ import {
   sha256,
 } from "./governance";
 
-export const CONTINUOUS_ASSURANCE_SCHEMA_VERSION = 1 as const;
+export const CONTINUOUS_ASSURANCE_SCHEMA_VERSION = 2 as const;
 export const CONTINUOUS_ASSURANCE_GENESIS_HASH = "0".repeat(64);
 
 export const BOM_COMPONENT_TYPE_LABELS: Record<BomComponentType, string> = {
@@ -117,6 +117,14 @@ function assuranceStateHash(state: ContinuousAssuranceState): string {
     vexStatements: state.vexStatements,
     testEvidence: state.testEvidence,
     changeImpacts: state.changeImpacts,
+    knowledgeRevisions: state.knowledgeRevisions,
+    knowledgeApplications: state.knowledgeApplications,
+    importRecords: state.importRecords,
+    monitors: state.monitors,
+    monitorRuns: state.monitorRuns,
+    monitorFindings: state.monitorFindings,
+    integrations: state.integrations,
+    integrationSyncs: state.integrationSyncs,
   }));
 }
 
@@ -131,6 +139,11 @@ export interface ContinuousAssuranceVerification {
 }
 
 export function verifyTestEvidence(record: TestEvidenceRecord): boolean {
+  const { recordDigest, ...unsigned } = record;
+  return recordDigest === sha256(canonicalJson(unsigned));
+}
+
+export function verifySealedAssuranceRecord<T extends { recordDigest: string }>(record: T): boolean {
   const { recordDigest, ...unsigned } = record;
   return recordDigest === sha256(canonicalJson(unsigned));
 }
@@ -153,8 +166,18 @@ export function verifyContinuousAssuranceHistory(state: ContinuousAssuranceState
   if (finalEntry.stateHash !== assuranceStateHash(state)) {
     return { valid: false, brokenAt: finalEntry.sequence, reason: "The assurance records no longer match the sealed history." };
   }
-  if (!state.testEvidence.every(verifyTestEvidence)) {
+  if (!(state.testEvidence ?? []).every(verifyTestEvidence)) {
     return { valid: false, brokenAt: finalEntry.sequence, reason: "A test-evidence record digest does not match its contents." };
+  }
+  const sealedRecords = [
+    ...(state.knowledgeRevisions ?? []),
+    ...(state.knowledgeApplications ?? []),
+    ...(state.importRecords ?? []),
+    ...(state.monitorRuns ?? []),
+    ...(state.integrationSyncs ?? []),
+  ];
+  if (!sealedRecords.every(verifySealedAssuranceRecord)) {
+    return { valid: false, brokenAt: finalEntry.sequence, reason: "A Phase 6 assurance receipt digest does not match its contents." };
   }
   return { valid: true };
 }
@@ -167,6 +190,14 @@ function emptyState(): ContinuousAssuranceState {
     vexStatements: [],
     testEvidence: [],
     changeImpacts: [],
+    knowledgeRevisions: [],
+    knowledgeApplications: [],
+    importRecords: [],
+    monitors: [],
+    monitorRuns: [],
+    monitorFindings: [],
+    integrations: [],
+    integrationSyncs: [],
     auditLog: [],
   };
 }
@@ -195,7 +226,34 @@ export function ensureProjectContinuousAssurance(
   occurredAt = new Date().toISOString(),
   auditId = generatedId("caudit"),
 ): Project {
-  if (project.continuousAssurance) return project;
+  if (project.continuousAssurance) {
+    const existing = project.continuousAssurance as ContinuousAssuranceState & { schemaVersion: number };
+    if (existing.schemaVersion === CONTINUOUS_ASSURANCE_SCHEMA_VERSION) return project;
+    if (existing.schemaVersion !== 1) throw new Error(`Unsupported continuous-assurance schema version ${existing.schemaVersion}.`);
+    const verification = verifyContinuousAssuranceHistory(existing);
+    if (!verification.valid) throw new Error(`Cannot upgrade invalid continuous-assurance history: ${verification.reason}`);
+    const migrated: ContinuousAssuranceState = {
+      ...existing,
+      schemaVersion: CONTINUOUS_ASSURANCE_SCHEMA_VERSION,
+      knowledgeRevisions: [],
+      knowledgeApplications: [],
+      importRecords: [],
+      monitors: [],
+      monitorRuns: [],
+      monitorFindings: [],
+      integrations: [],
+      integrationSyncs: [],
+    };
+    const state = appendAudit(migrated, {
+      id: auditId,
+      occurredAt,
+      action: "continuousAssurance.upgraded",
+      entityType: "continuousAssurance",
+      entityId: project.id,
+      summary: "Continuous assurance upgraded for reusable knowledge, monitoring, and integrations",
+    }, existing);
+    return { ...project, continuousAssurance: state };
+  }
   const state = appendAudit(emptyState(), {
     id: auditId,
     occurredAt,
@@ -232,6 +290,18 @@ function assertKnownIds(label: string, values: readonly string[], known: Readonl
 function projectThreatIds(project: Project): Set<string> {
   return new Set(project.items.flatMap((item) => item.assets.flatMap((asset) => asset.threatScenarios.map((threat) => threat.id))));
 }
+
+// Phase 6 operations live in a separate module, but share this subsystem's
+// single authorization and cryptographic append path. Export narrow aliases
+// rather than duplicating either invariant there.
+export {
+  appendAudit as appendContinuousAssuranceAudit,
+  generatedId as generatedAssuranceId,
+  requirePermission as requireContinuousAssurancePermission,
+  stateOf as continuousAssuranceStateOf,
+  uniqueTrimmed as uniqueAssuranceValues,
+  withState as withContinuousAssuranceState,
+};
 
 export function addBomComponent(
   project: Project,
@@ -629,6 +699,13 @@ function assertIdentityPrefix<T extends { id: string }>(label: string, before: r
   }
 }
 
+function assertAppendOnlyRecords<T extends { id: string }>(label: string, before: readonly T[], after: readonly T[]): void {
+  assertIdentityPrefix(label, before, after);
+  for (let index = 0; index < before.length; index += 1) {
+    if (canonicalJson(before[index]) !== canonicalJson(after[index])) throw new Error(`Existing ${label} records cannot be changed.`);
+  }
+}
+
 export function assertContinuousAssuranceTransition(previous: Project, next: Project): void {
   const before = previous.continuousAssurance;
   const after = next.continuousAssurance;
@@ -646,15 +723,25 @@ export function assertContinuousAssuranceTransition(previous: Project, next: Pro
   assertIdentityPrefix("BOM component", before.components, after.components);
   assertIdentityPrefix("Vulnerability", before.vulnerabilities, after.vulnerabilities);
   assertIdentityPrefix("Change-impact", before.changeImpacts, after.changeImpacts);
-  if (after.vexStatements.length < before.vexStatements.length) throw new Error("VEX statements cannot be removed.");
-  if (after.testEvidence.length < before.testEvidence.length) throw new Error("Test evidence cannot be removed.");
-  for (let index = 0; index < before.vexStatements.length; index += 1) {
-    if (canonicalJson(before.vexStatements[index]) !== canonicalJson(after.vexStatements[index])) throw new Error("Existing VEX statements cannot be changed.");
-  }
-  for (let index = 0; index < before.testEvidence.length; index += 1) {
-    if (canonicalJson(before.testEvidence[index]) !== canonicalJson(after.testEvidence[index])) throw new Error("Existing test evidence cannot be changed.");
-  }
+  assertIdentityPrefix("Monitor", before.monitors, after.monitors);
+  assertIdentityPrefix("Monitor finding", before.monitorFindings, after.monitorFindings);
+  assertIdentityPrefix("Integration", before.integrations, after.integrations);
+  assertAppendOnlyRecords("VEX statement", before.vexStatements, after.vexStatements);
+  assertAppendOnlyRecords("test evidence", before.testEvidence, after.testEvidence);
+  assertAppendOnlyRecords("knowledge revision", before.knowledgeRevisions, after.knowledgeRevisions);
+  assertAppendOnlyRecords("knowledge application", before.knowledgeApplications, after.knowledgeApplications);
+  assertAppendOnlyRecords("import receipt", before.importRecords, after.importRecords);
+  assertAppendOnlyRecords("monitor run", before.monitorRuns, after.monitorRuns);
+  assertAppendOnlyRecords("integration sync", before.integrationSyncs, after.integrationSyncs);
   if (!after.testEvidence.every(verifyTestEvidence)) throw new Error("A test-evidence record failed SHA-256 verification.");
+  const sealedRecords = [
+    ...after.knowledgeRevisions,
+    ...after.knowledgeApplications,
+    ...after.importRecords,
+    ...after.monitorRuns,
+    ...after.integrationSyncs,
+  ];
+  if (!sealedRecords.every(verifySealedAssuranceRecord)) throw new Error("A Phase 6 assurance receipt failed SHA-256 verification.");
   const stableBefore = { ...before, auditLog: [] };
   const stableAfter = { ...after, auditLog: [] };
   if (canonicalJson(stableBefore) !== canonicalJson(stableAfter) && after.auditLog.length === before.auditLog.length) {
@@ -678,6 +765,17 @@ export function continuousAssuranceSummary(state: ContinuousAssuranceState) {
     passingEvidence: state.testEvidence.filter((record) => record.outcome === "passed").length,
     failedEvidence: state.testEvidence.filter((record) => record.outcome === "failed").length,
     openChanges: state.changeImpacts.filter((assessment) => assessment.status !== "approved" && assessment.status !== "implemented").length,
+    knowledge: new Set(state.knowledgeRevisions.map((revision) => revision.knowledgeId)).size,
+    knowledgeApplications: state.knowledgeApplications.length,
+    imports: state.importRecords.length,
+    activeMonitors: state.monitors.filter((monitor) => monitor.status === "active").length,
+    openFindings: state.monitorFindings.filter((finding) => finding.status !== "resolved").length,
+    integrations: state.integrations.length,
+    healthyIntegrations: state.integrations.filter((integration) => {
+      if (integration.status !== "active") return false;
+      const latest = [...state.integrationSyncs].reverse().find((sync) => sync.integrationId === integration.id);
+      return latest?.status === "success";
+    }).length,
     auditEntries: state.auditLog.length,
     integrity: verifyContinuousAssuranceHistory(state),
   };

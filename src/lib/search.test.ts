@@ -85,7 +85,7 @@ function fullProject(): {
       claims: [newClaim({ id: "claim_1", statement: "Pen test found no signature bypass", goalId: "goal_1", rationale: "See report R-114." })],
     },
     continuousAssurance: {
-      schemaVersion: 1,
+      schemaVersion: 2,
       components: [{
         id: "component_1", bomRef: "pkg:openssl", name: "OpenSSL", version: "3.2.1", type: "library", scope: "required",
         supplier: "OpenSSL Project", purl: "pkg:generic/openssl@3.2.1", licenses: ["Apache-2.0"], source: "manual",
@@ -112,6 +112,34 @@ function fullProject(): {
         requiredActions: ["Run regression suite"], createdBy: "owner",
         createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
       }],
+      knowledgeRevisions: [{
+        id: "knowledge_revision_1", knowledgeId: "knowledge_1", revision: 1, kind: "control", status: "active",
+        title: "Signed update enforcement", description: "Reject unsigned OTA packages", source: "capec", externalId: "CAPEC-184",
+        tags: ["ota"], preconditions: [], attackSteps: ["Deliver forged firmware"], mitigations: ["Verify update signatures"],
+        componentTypes: ["firmware"], createdBy: "owner", createdAt: "2026-01-01T00:00:00.000Z", recordDigest: "digest",
+      }],
+      knowledgeApplications: [],
+      importRecords: [{
+        id: "import_1", format: "cycloneDx", sourceName: "Supplier release BOM", documentDigest: "digest",
+        recordsRead: 12, recordsAdded: 4, recordsUpdated: 1, warnings: [], importedBy: "owner",
+        importedAt: "2026-01-01T00:00:00.000Z", recordDigest: "digest",
+      }],
+      monitors: [{
+        id: "monitor_1", name: "Critical CVE exposure watch", kind: "vulnerabilityExposure", cadence: "daily", status: "active",
+        createdBy: "owner", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
+      }],
+      monitorRuns: [],
+      monitorFindings: [{
+        id: "finding_1", monitorId: "monitor_1", runId: "run_1", fingerprint: "vulnerability:vulnerability_1",
+        severity: "high", status: "open", title: "TLS exposure remains open", detail: "The affected gateway parser is reachable.",
+        vulnerabilityId: "vulnerability_1", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
+      }],
+      integrations: [{
+        id: "integration_1", name: "OSV advisory connector", kind: "osv", direction: "inbound", status: "active",
+        endpoint: "https://api.osv.dev/v1", createdBy: "owner",
+        createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
+      }],
+      integrationSyncs: [],
       auditLog: [],
     },
   });
@@ -120,10 +148,9 @@ function fullProject(): {
 }
 
 describe("searchProject", () => {
-  it("reaches every one of the eleven record kinds spec §4.3 requires", () => {
-    // Matching only `results.length > 0` here would pass even if ten of
-    // eleven kinds were silently missing from the traversal — asserting the
-    // *set* of kinds present is what actually pins all eleven.
+  it("reaches every searchable project and assurance record kind", () => {
+    // Matching only `results.length > 0` here would pass even if most kinds
+    // were silently missing — asserting the set pins the whole traversal.
     const kinds = new Set(searchProject(fullProject().project, "").map((hit) => hit.kind));
     expect(kinds).toEqual(new Set(ALL_KINDS));
   });
@@ -146,6 +173,11 @@ describe("searchProject", () => {
       vexStatement: "Gateway TLS path is reachable",
       testEvidence: "TLS exploit regression",
       changeImpact: "Upgrade gateway TLS stack",
+      attackKnowledge: "Signed update enforcement",
+      importRecord: "Supplier release BOM",
+      monitor: "Critical CVE exposure watch",
+      monitorFinding: "TLS exposure remains open",
+      integration: "OSV advisory connector",
     };
     const hits = searchProject(fullProject().project, queryByKind[kind]);
     expect(hits.some((hit) => hit.kind === kind)).toBe(true);
@@ -173,6 +205,11 @@ describe("searchProject", () => {
     expect(byKind.get("vexStatement")?.view).toBe("continuousAssurance");
     expect(byKind.get("testEvidence")?.view).toBe("continuousAssurance");
     expect(byKind.get("changeImpact")?.view).toBe("continuousAssurance");
+    expect(byKind.get("attackKnowledge")?.view).toBe("continuousAssurance");
+    expect(byKind.get("importRecord")?.view).toBe("continuousAssurance");
+    expect(byKind.get("monitor")?.view).toBe("continuousAssurance");
+    expect(byKind.get("monitorFinding")?.view).toBe("continuousAssurance");
+    expect(byKind.get("integration")?.view).toBe("continuousAssurance");
   });
 
   // What record-level selection-on-navigate is built on (shipped in Phase 4

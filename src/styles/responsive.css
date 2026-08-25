@@ -24,6 +24,7 @@
   .governance-side-panel { position: static; }
   .continuous-grid { grid-template-columns: 1fr; }
   .continuous-side-panel { position: static; }
+  .continuous-ops-hero { grid-template-columns: 1fr; }
   .tara-right {
     position: fixed; top: 76px; right: 18px; bottom: 18px; z-index: 80;
     width: min(380px, calc(100vw - 36px)); min-width: 0;
@@ -92,6 +93,11 @@
   .continuous-change-actions .input { flex-basis: 100%; }
   .continuous-history-entry { grid-template-columns: 42px minmax(0, 1fr); }
   .continuous-history-entry > code { grid-column: 2; }
+  .continuous-ops-metrics { grid-template-columns: 1fr 1fr; }
+  .continuous-ops-metrics > div:nth-child(3) { border-left: 0; border-top: 1px solid var(--border-subtle); }
+  .continuous-ops-metrics > div:nth-child(4) { border-top: 1px solid var(--border-subtle); }
+  .continuous-ops-finding-actions { align-items: stretch; flex-wrap: wrap; }
+  .continuous-ops-finding-actions .input { flex-basis: 100%; }
   .command-hero { grid-template-columns: 1fr; }
   .hero-proof { display: grid; grid-template-columns: repeat(3,1fr); border-left: 0; border-top: 1px solid var(--border-subtle); padding: 18px 0 0; }
   .hero-proof > div { padding: 6px; }

@@ -59,6 +59,7 @@ export interface SidebarNavProps {
   priorityRisks: number;
   pendingEvidence: number;
   pendingSafety: number;
+  pendingAssurance: number;
 }
 
 // The sidebar nav's own component, not inlined into Shell()'s JSX, so it can
@@ -67,7 +68,7 @@ export interface SidebarNavProps {
 // config can't mount AppProvider through a real DOM (again, see
 // store.test.ts's harness() comment).
 export function SidebarNav({
-  items, activeView, hasProject, onSelect, priorityRisks, pendingEvidence, pendingSafety,
+  items, activeView, hasProject, onSelect, priorityRisks, pendingEvidence, pendingSafety, pendingAssurance,
 }: SidebarNavProps) {
   const disabledFlags = items.map((item) => !!item.projectRequired && !hasProject);
 
@@ -150,6 +151,11 @@ export function SidebarNav({
             {item.id === "safety" && pendingSafety > 0 && (
               <span className="nav-alert nav-alert-review" title={`${pendingSafety} HARA classification${pendingSafety === 1 ? "" : "s"} awaiting review`}>
                 {pendingSafety}
+              </span>
+            )}
+            {item.id === "continuousAssurance" && pendingAssurance > 0 && (
+              <span className="nav-alert" title={`${pendingAssurance} continuous assurance finding${pendingAssurance === 1 ? "" : "s"} unresolved`}>
+                {pendingAssurance}
               </span>
             )}
           </button>
@@ -283,6 +289,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const priorityRisks = (summary?.riskCounts[5] ?? 0) + (summary?.riskCounts[4] ?? 0);
   const pendingEvidence = app.current?.aiEvidence?.filter((record) => record.decision.status === "pending").length ?? 0;
   const pendingSafety = app.current ? safetySummary(app.current).pendingCount : 0;
+  const pendingAssurance = app.current?.continuousAssurance?.monitorFindings?.filter((finding) => finding.status !== "resolved").length ?? 0;
   const selectedProvider = activeProvider(app.settings);
   const providerStatusLabel = selectedProvider.protocol === "offline"
     ? "Offline intelligence"
@@ -338,6 +345,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             priorityRisks={priorityRisks}
             pendingEvidence={pendingEvidence}
             pendingSafety={pendingSafety}
+            pendingAssurance={pendingAssurance}
           />
 
           {app.current && readiness && (
