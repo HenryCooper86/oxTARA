@@ -10,7 +10,7 @@
 .tag-suggest button:focus-visible,
 .segmented-btn:focus-visible,
 .menu-item:focus-visible,
-.table-row-clickable:focus-visible {
+.table-row-action:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
@@ -236,6 +236,10 @@
 .table-row-clickable { cursor: pointer; transition: background 0.1s; }
 .table-row-clickable:hover { background: var(--surface-raised); }
 .table-row-clickable:active { background: var(--accent-subtle); }
+/* The row's action button carries the first cell's own content, so it must not
+   look like a button: no chrome, the cell's typography, and the full cell width
+   so clicking the whitespace beside a short name still hits it. */
+.table-row-action { display: block; width: 100%; padding: 0; text-align: inherit; color: inherit; font: inherit; background: none; border: 0; cursor: pointer; }
 .table-row-selected { background: var(--accent-subtle); }
 .table-empty-row td { text-align: center; color: var(--text-secondary); padding: var(--space-6); }
 
