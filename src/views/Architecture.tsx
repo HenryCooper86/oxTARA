@@ -5,7 +5,12 @@ import { buildThreatIndex, DEFAULT_LENS, type OverlayLens, type OverlayMode } fr
 import { traceSummary, traceToElement, type AttackTrace } from "../lib/attack-trace";
 import { materializeRegions, membershipFor, resolveRegions } from "../lib/canvas-boundaries";
 import { useApp } from "../lib/store";
-import { getArchitecture, newAttackPath, newThreat, uid } from "../lib/engine";
+import { getArchitecture, uid } from "../lib/engine";
+import {
+  importedArchitectureThreatsByIdentity,
+  syncArchitectureThreat,
+  type ImportedArchitectureThreatRef,
+} from "../lib/architecture-threats";
 import {
   ARCH_ELEMENT_SUGGESTIONS,
   AUTOMOTIVE_RULE_PACK,
@@ -13,6 +18,7 @@ import {
   PROTOCOL_SUGGESTIONS,
   elementKindFor,
   flowSecurityCoverage,
+  generatedThreatIdentity,
   generateThreatsFromArchitecture,
   validateArchitecture,
   type GeneratedThreat,
@@ -27,7 +33,6 @@ import type {
   ElementSecurityProfile,
   FlowSecurityProfile,
   StrideCat,
-  ThreatScenario,
   TrustBoundaryRegion,
 } from "../lib/types";
 import {
@@ -98,30 +103,6 @@ function initialPosition(index: number): CanvasPosition {
   const column = index % 4;
   const row = Math.floor(index / 4) % 2;
   return { x: 54 + column * 236, y: 120 + row * 210 };
-}
-
-function toThreat(generated: GeneratedThreat): ThreatScenario {
-  return newThreat({
-    title: generated.title,
-    description: generated.description,
-    stride: generated.stride,
-    attackMethod: generated.attackMethod,
-    status: "needsInvestigation",
-    attackPaths: [newAttackPath({
-      title: generated.attackMethod.slice(0, 100),
-      description: generated.attackMethod,
-      feasibility: generated.feasibility,
-    })],
-    mitigations: [generated.recommendation],
-    architectureSource: {
-      generatedThreatId: generated.id,
-      ruleId: generated.ruleId,
-      rulePackId: generated.rulePackId,
-      rulePackVersion: generated.rulePackVersion,
-      flowId: generated.interaction.flowId,
-      elementIds: [generated.interaction.sourceId, generated.interaction.targetId].filter((id): id is string => Boolean(id)),
-    },
-  });
 }
 
 function StencilPalette({ architecture, onAdd }: {
@@ -365,9 +346,23 @@ function ModelMessages({ messages, onSelect }: { messages: ModelMessage[]; onSel
   );
 }
 
-function ThreatInspector({ threat, inserted, canInsert, onInsert }: {
+type ThreatImportState =
+  | { kind: "candidate"; count: 0; versions: string[] }
+  | { kind: "current" | "stale" | "duplicate"; count: number; versions: string[] };
+
+function importStateFor(threat: GeneratedThreat, imported: Map<string, ImportedArchitectureThreatRef[]>): ThreatImportState {
+  const matches = imported.get(generatedThreatIdentity(threat)) ?? [];
+  if (!matches.length) return { kind: "candidate", count: 0, versions: [] };
+  const versions = [...new Set(matches.map((match) => match.threat.architectureSource?.rulePackVersion).filter((version): version is string => Boolean(version)))];
+  if (matches.length > 1) return { kind: "duplicate", count: matches.length, versions };
+  return versions[0] === threat.rulePackVersion
+    ? { kind: "current", count: 1, versions }
+    : { kind: "stale", count: 1, versions };
+}
+
+function ThreatInspector({ threat, importState, canInsert, onInsert }: {
   threat: GeneratedThreat | null;
-  inserted: boolean;
+  importState: ThreatImportState;
   canInsert: boolean;
   onInsert: (threat: GeneratedThreat) => void;
 }) {
@@ -384,8 +379,16 @@ function ThreatInspector({ threat, inserted, canInsert, onInsert }: {
       <div className="threat-detail-block"><span>Credible attack method</span><p>{threat.attackMethod}</p></div>
       <div className="threat-detail-block recommendation"><span>Recommended treatment</span><p>{threat.recommendation}</p></div>
       <div className="threat-rule-provenance"><span>Deterministic provenance</span><b>{threat.rulePackId} · v{threat.rulePackVersion}</b></div>
-      <Button variant={inserted ? "subtle" : "accent"} icon={inserted ? <IconCheck size={14} /> : <IconPlus size={14} />} disabled={inserted || !canInsert} onClick={() => onInsert(threat)}>
-        {inserted ? "Added to TARA" : "Add to TARA analysis"}
+      {(importState.kind === "stale" || importState.kind === "duplicate") && (
+        <div className="threat-version-warning"><IconWarning size={14} /><span><b>{importState.kind === "duplicate" ? `${importState.count} imported copies` : "Rule-pack update available"}</b><small>{importState.versions.length ? `Imported v${importState.versions.join(", v")} · current v${threat.rulePackVersion}` : `Current rule pack v${threat.rulePackVersion}`}</small></span></div>
+      )}
+      <Button
+        variant={importState.kind === "current" ? "subtle" : "accent"}
+        icon={importState.kind === "current" ? <IconCheck size={14} /> : importState.kind === "candidate" ? <IconPlus size={14} /> : <IconRefresh size={14} />}
+        disabled={importState.kind === "current" || (importState.kind === "candidate" && !canInsert)}
+        onClick={() => onInsert(threat)}
+      >
+        {importState.kind === "current" ? "Added to TARA" : importState.kind === "duplicate" ? `Update & consolidate ${importState.count}` : importState.kind === "stale" ? `Update to v${threat.rulePackVersion}` : "Add to TARA analysis"}
       </Button>
     </aside>
   );
@@ -445,6 +448,23 @@ export function Architecture() {
     (strideFilter === "all" || threat.stride === strideFilter)
     && (!normalizedSearch || `${threat.title} ${threat.interaction.label} ${threat.ruleId}`.toLowerCase().includes(normalizedSearch)),
   );
+  const importedByIdentity = useMemo<Map<string, ImportedArchitectureThreatRef[]>>(
+    () => project ? importedArchitectureThreatsByIdentity(project) : new Map(),
+    [project],
+  );
+  const generatedImportSummary = useMemo(() => {
+    const states = new Map<string, ThreatImportState>();
+    let newCount = 0;
+    let updateCount = 0;
+    for (const threat of generated) {
+      const identity = generatedThreatIdentity(threat);
+      const state = importStateFor(threat, importedByIdentity);
+      states.set(identity, state);
+      if (state.kind === "candidate") newCount++;
+      else if (state.kind === "stale" || state.kind === "duplicate") updateCount++;
+    }
+    return { states, newCount, updateCount };
+  }, [generated, importedByIdentity]);
 
   if (!project) {
     return <EmptyState icon={<IconShield size={24} />} title="No project open" hint="Open a project to model its data-flow architecture." action={<Button variant="primary" onClick={() => app.setView("dashboard")}>Go to dashboard</Button>} />;
@@ -453,7 +473,10 @@ export function Architecture() {
   const effectiveItemId = targetItemId || project.items[0]?.id || "";
   const targetAssets = project.items.find((item) => item.id === effectiveItemId)?.assets ?? [];
   const effectiveTargetAsset = targetAssetId || targetAssets[0]?.id || "";
-  const insertedThreatIds = new Set(project.items.flatMap((item) => item.assets.flatMap((asset) => asset.threatScenarios.map((threat) => threat.architectureSource?.generatedThreatId).filter((id): id is string => Boolean(id)))));
+  const selectedImportState = selectedThreat ? importStateFor(selectedThreat, importedByIdentity) : { kind: "candidate", count: 0, versions: [] } satisfies ThreatImportState;
+  const generatedStates = generatedImportSummary.states;
+  const newFindingCount = generatedImportSummary.newCount;
+  const updateFindingCount = generatedImportSummary.updateCount;
 
   const mutateArchitecture = (mutate: (current: ArchitectureModel) => void, label: string) => {
     app.mutateProject((currentProject) => {
@@ -631,23 +654,26 @@ export function Architecture() {
   };
 
   const insertThreat = (threat: GeneratedThreat) => {
-    if (!effectiveTargetAsset || insertedThreatIds.has(threat.id)) return;
+    const importState = importStateFor(threat, importedByIdentity);
+    if (importState.kind === "candidate" && !effectiveTargetAsset) return;
+    if (importState.kind === "current") return;
     app.mutateProject((currentProject) => {
-      const item = currentProject.items.find((entry) => entry.id === effectiveItemId);
-      const asset = item?.assets.find((entry) => entry.id === effectiveTargetAsset);
-      if (asset && !asset.threatScenarios.some((entry) => entry.architectureSource?.generatedThreatId === threat.id)) asset.threatScenarios.push(toThreat(threat));
-    }, "Insert architecture threat");
-    app.toast("Architecture threat added to the TARA analysis", "success");
+      syncArchitectureThreat(currentProject, threat, { itemId: effectiveItemId, assetId: effectiveTargetAsset });
+    }, importState.kind === "candidate" ? "Insert architecture threat" : importState.kind === "duplicate" ? "Update and consolidate architecture threats" : "Update architecture threat");
+    app.toast(importState.kind === "candidate" ? "Architecture threat added to the TARA analysis" : importState.kind === "duplicate" ? `${importState.count} imported copies updated and consolidated` : `Architecture threat updated to rule pack v${threat.rulePackVersion}`, "success");
   };
 
   const insertAll = () => {
     if (!effectiveTargetAsset) return;
-    const pending = generated.filter((threat) => !insertedThreatIds.has(threat.id));
-    if (!pending.length) { app.toast("All generated threats are already in the TARA analysis", "info"); return; }
+    const pending = generated.filter((threat) => importStateFor(threat, importedByIdentity).kind === "candidate");
+    if (!pending.length) { app.toast(updateFindingCount ? "No new findings to add; review the available rule-pack updates" : "All generated threats are already in the TARA analysis", "info"); return; }
     app.mutateProject((currentProject) => {
       const item = currentProject.items.find((entry) => entry.id === effectiveItemId);
       const asset = item?.assets.find((entry) => entry.id === effectiveTargetAsset);
-      if (asset) asset.threatScenarios.push(...pending.map(toThreat));
+      if (!asset) return;
+      for (const threat of pending) {
+        syncArchitectureThreat(currentProject, threat, { itemId: item!.id, assetId: asset.id });
+      }
     }, "Insert all architecture threats");
     app.toast(`${pending.length} architecture threats added to the TARA analysis`, "success");
   };
@@ -723,14 +749,14 @@ export function Architecture() {
           <div className="architecture-analysis-grid">
             <section className="threat-review-list">
               <div className="threat-review-toolbar">
-                <div><b>Generated threat review</b><span>{filteredThreats.length} of {generated.length} findings</span></div>
+                <div><b>Generated threat review</b><span>{filteredThreats.length} of {generated.length} findings · {newFindingCount} new{updateFindingCount ? ` · ${updateFindingCount} update${updateFindingCount === 1 ? "" : "s"}` : ""}</span></div>
                 <label className="architecture-search"><IconSearch size={14} /><input value={threatSearch} onChange={(event) => setThreatSearch(event.target.value)} placeholder="Search threats…" /></label>
                 <Select value={strideFilter} onChange={(event) => setStrideFilter(event.target.value as "all" | StrideCat)} options={STRIDE_OPTIONS} aria-label="Filter generated threats by STRIDE" />
               </div>
               <div className="threat-review-target">
                 <Field label="Insert into item"><Select value={effectiveItemId} onChange={(event) => { setTargetItemId(event.target.value); setTargetAssetId(""); }} options={project.items.map((item) => ({ value: item.id, label: item.name }))} /></Field>
                 <Field label="Insert into asset"><Select value={effectiveTargetAsset} onChange={(event) => setTargetAssetId(event.target.value)} options={targetAssets.map((asset) => ({ value: asset.id, label: asset.name }))} /></Field>
-                <Button size="sm" variant="accent" icon={<IconPlus size={14} />} onClick={insertAll} disabled={!effectiveTargetAsset || generated.length === 0}>Add all pending</Button>
+                <Button size="sm" variant="accent" icon={<IconPlus size={14} />} onClick={insertAll} disabled={!effectiveTargetAsset || newFindingCount === 0}>Add all new</Button>
               </div>
               {filteredThreats.length ? (
                 <div className="threat-review-table-wrap">
@@ -739,14 +765,14 @@ export function Architecture() {
                     <tbody>
                       {filteredThreats.map((threat) => {
                         const active = selectedThreat?.id === threat.id;
-                        const inserted = insertedThreatIds.has(threat.id);
+                        const importState = generatedStates.get(generatedThreatIdentity(threat)) ?? { kind: "candidate", count: 0, versions: [] } satisfies ThreatImportState;
                         return (
                           <tr key={threat.id} className={active ? "active" : ""}>
                             <td><button type="button" onClick={() => chooseThreat(threat)}><b>{threat.title}</b><code>{threat.ruleId}</code></button></td>
                             <td><StridePill stride={threat.stride} /></td>
                             <td>{threat.interaction.label}</td>
                             <td><RiskPill value={PRIORITY_RV[threat.priority]} /></td>
-                            <td>{inserted ? <Pill tone="success">In TARA</Pill> : <Pill tone="warn">Candidate</Pill>}</td>
+                            <td>{importState.kind === "current" ? <Pill tone="success">In TARA</Pill> : importState.kind === "duplicate" ? <Pill tone="danger">{importState.count} copies</Pill> : importState.kind === "stale" ? <Pill tone="warn">Update v{importState.versions[0] ?? "?"}</Pill> : <Pill tone="warn">Candidate</Pill>}</td>
                           </tr>
                         );
                       })}
@@ -755,7 +781,7 @@ export function Architecture() {
                 </div>
               ) : <div className="threat-review-empty"><IconSearch size={22} /><b>No matching threats</b><span>Adjust the STRIDE or text filter.</span></div>}
             </section>
-            <ThreatInspector threat={selectedThreat} inserted={Boolean(selectedThreat && insertedThreatIds.has(selectedThreat.id))} canInsert={Boolean(effectiveTargetAsset)} onInsert={insertThreat} />
+            <ThreatInspector threat={selectedThreat} importState={selectedImportState} canInsert={Boolean(effectiveTargetAsset)} onInsert={insertThreat} />
           </div>
         </div>
       )}

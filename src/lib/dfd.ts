@@ -10,6 +10,7 @@ import type {
   FeasibilityMetrics,
   FlowSecurityProfile,
   StrideCat,
+  ThreatScenario,
 } from "./types";
 
 export type TmtPriority = "critical" | "high" | "medium" | "low" | "informational";
@@ -36,6 +37,40 @@ export interface GeneratedThreat {
     flowId?: string;
     label: string;
   };
+}
+
+type ArchitectureThreatSource = NonNullable<ThreatScenario["architectureSource"]>;
+
+/**
+ * Version-agnostic identity for one rule finding on one architecture entity.
+ *
+ * `GeneratedThreat.id` deliberately includes the rule-pack version because it is
+ * provenance. It must not be used as the import/dedupe key: a version bump would make
+ * the same rule on the same flow look new and duplicate the threat in TARA. These two
+ * helpers keep provenance and entity identity separate.
+ */
+function ruleEntityIdentity(source: {
+  rulePackId: string;
+  ruleId: string;
+  flowId?: string;
+  elementIds: string[];
+}): string | null {
+  if (source.flowId) return `${source.rulePackId}:${source.ruleId}:flow:${source.flowId}`;
+  const elementIds = [...new Set(source.elementIds.filter(Boolean))].sort();
+  return elementIds.length ? `${source.rulePackId}:${source.ruleId}:element:${elementIds.join(",")}` : null;
+}
+
+export function generatedThreatIdentity(threat: GeneratedThreat): string {
+  return ruleEntityIdentity({
+    rulePackId: threat.rulePackId,
+    ruleId: threat.ruleId,
+    flowId: threat.interaction.flowId,
+    elementIds: [threat.interaction.sourceId, threat.interaction.targetId].filter((id): id is string => Boolean(id)),
+  }) ?? threat.id;
+}
+
+export function architectureThreatIdentity(source: ArchitectureThreatSource): string | null {
+  return ruleEntityIdentity(source);
 }
 
 export interface ModelMessage {
@@ -93,26 +128,10 @@ export const AUTOMOTIVE_RULE_PACK: {
     // rating; otherwise two projects both stamped v1.0.0 could hold contradictory ratings.
     // Bump this in the same commit as any change to a rule, a priority or GENERATED_FEASIBILITY.
     //
-    // WHAT A BUMP COSTS TODAY, AND WHY THE NEXT ONE IS BLOCKED ON A FIX. The version is a
-    // component of `generatedThreatId` (`${version}:${ruleId}:flow:${flowId}`), and
-    // Architecture.tsx builds `insertedThreatIds` from it at :305 and reads that set at :371,
-    // :382, :451 and :467. So after a bump, re-importing into a project that already holds
-    // findings from the previous version inserts corrected copies ALONGSIDE the stale ones.
-    //
-    // That is worse than "a visible duplicate the engineer can delete", which is how it was
-    // justified when 1.1.0 landed. `summarizeProject` (engine.ts:212-217) walks every
-    // threatScenario on every asset, so a duplicated finding is counted twice in `threatCount`,
-    // `attackPathCount`, `mitigationCount` AND `riskCounts` -- the report's headline counts and
-    // its whole risk distribution shift. Report sections 2 and 3 then print two rows for the same
-    // rule on the same flow, carrying two different ratings. The choice was also never between
-    // "duplicate" and "silently stale": NEITHER branch removes a stale rating from a project that
-    // has already imported it, so the bump alone leaves the old value in place either way.
-    //
-    // Before the next bump: give the dedupe a version-agnostic identity key
-    // (rulePackId + ruleId + scope + entityId), and put a "stale rule pack version" indicator on
-    // any imported threat whose architectureSource.rulePackVersion is behind this one, with a
-    // replace action. That indicator is a precondition for the next bump, not an optional
-    // follow-up -- without it every bump adds another double-counted copy per project.
+    // Import/dedupe does NOT use this versioned id. `generatedThreatIdentity` and
+    // `architectureThreatIdentity` match on rulePackId + ruleId + scope + entity id, so a bump is
+    // surfaced as an update and cannot silently create a second TARA threat. Architecture.tsx's
+    // explicit update action refreshes the generated fields while preserving engineer decisions.
     version: "1.1.0",
     methodology: "STRIDE per interaction with automotive protocol and trust-boundary context",
   },

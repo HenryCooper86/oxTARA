@@ -490,6 +490,11 @@
 .threat-detail-block.recommendation span { color: var(--status-success-fg); }
 .threat-rule-provenance { display: flex; flex-direction: column; margin: 13px 0 10px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
 .threat-rule-provenance b { margin-top: 2px; color: var(--accent-text); font: var(--text-2xs-size) var(--font-mono); }
+.threat-version-warning { display: grid; grid-template-columns: 16px minmax(0,1fr); gap: 7px; margin: 0 0 10px; padding: 8px; color: var(--status-warning-fg); background: var(--status-warning-bg); border: 1px solid var(--status-warning-border); border-radius: var(--radius-md); }
+.threat-version-warning svg { margin-top: 1px; }
+.threat-version-warning span { display: flex; min-width: 0; flex-direction: column; }
+.threat-version-warning b { font-size: var(--text-2xs-size); }
+.threat-version-warning small { margin-top: 1px; color: var(--text-secondary); font-size: var(--text-2xs-size); line-height: 1.35; }
 .threat-inspector > .btn { width: 100%; justify-content: center; }
 .modal-section-title { padding-top: 4px; color: var(--text-tertiary); border-top: 1px solid var(--border-subtle); font-size: var(--text-2xs-size); font-weight: 700; text-transform: uppercase; letter-spacing: .65px; }
 .security-toggle-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; padding: 10px 12px; background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }

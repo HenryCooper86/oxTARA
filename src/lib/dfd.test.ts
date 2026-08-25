@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  AUTOMOTIVE_RULE_PACK, elementKindFor, flowSecurityCoverage, GENERATED_FEASIBILITY,
-  generateThreatsFromArchitecture, protocolClasses, validateArchitecture,
+  AUTOMOTIVE_RULE_PACK, architectureThreatIdentity, elementKindFor, flowSecurityCoverage,
+  GENERATED_FEASIBILITY, generatedThreatIdentity, generateThreatsFromArchitecture,
+  protocolClasses, validateArchitecture,
 } from "./dfd";
 import { attackFeasibility, isRiskAcceptable, riskValue, threatRisk } from "./engine";
 import { evidenceFingerprint } from "./evidence";
@@ -151,6 +152,43 @@ describe("generateThreatsFromArchitecture", () => {
         expect(value).toBeLessThanOrEqual(5);
       }
     }
+  });
+});
+
+describe("generated threat import identity", () => {
+  it("does not change when only the rule-pack version changes", () => {
+    const generated = generateThreatsFromArchitecture(crossBoundaryArchitecture())[0];
+    const importedIdentity = architectureThreatIdentity({
+      generatedThreatId: `1.0.0:${generated.ruleId}:flow:${generated.interaction.flowId}`,
+      ruleId: generated.ruleId,
+      rulePackId: generated.rulePackId,
+      rulePackVersion: "1.0.0",
+      flowId: generated.interaction.flowId,
+      elementIds: [generated.interaction.sourceId, generated.interaction.targetId!],
+    });
+    expect(importedIdentity).toBe(generatedThreatIdentity(generated));
+    expect(generated.id).not.toBe(`1.0.0:${generated.ruleId}:flow:${generated.interaction.flowId}`);
+  });
+
+  it("uses sorted element identity when a finding is not tied to a flow", () => {
+    const source = {
+      generatedThreatId: "1.0.0:AUTO-I-002:element:el_store",
+      ruleId: "AUTO-I-002",
+      rulePackId: AUTOMOTIVE_RULE_PACK.manifest.id,
+      rulePackVersion: "1.0.0",
+      elementIds: ["el_store", "el_store"],
+    };
+    expect(architectureThreatIdentity(source)).toBe(`${AUTOMOTIVE_RULE_PACK.manifest.id}:AUTO-I-002:element:el_store`);
+  });
+
+  it("returns null for malformed provenance with no architecture entity", () => {
+    expect(architectureThreatIdentity({
+      generatedThreatId: "legacy",
+      ruleId: "AUTO-I-002",
+      rulePackId: AUTOMOTIVE_RULE_PACK.manifest.id,
+      rulePackVersion: "1.0.0",
+      elementIds: [],
+    })).toBeNull();
   });
 });
 
