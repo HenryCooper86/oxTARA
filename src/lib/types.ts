@@ -276,7 +276,100 @@ export interface Project {
   reportStudio?: ReportStudioState;
   functionalSafety?: FunctionalSafetyState;
   assurance?: AssuranceState;
+  /**
+   * Enterprise governance is additive for projects created before Phase 4.
+   * `ensureProjectGovernance` upgrades an absent value at the storage boundary.
+   * The store keeps this state outside ordinary undo/redo so baselines and the
+   * audit chain cannot be rewritten by restoring an analytical edit snapshot.
+   */
+  governance?: ProjectGovernance;
 }
+
+export type GovernanceRole = "owner" | "manager" | "analyst" | "reviewer" | "approver" | "observer";
+export type GovernancePermission =
+  | "manageMembers"
+  | "manageReviews"
+  | "reviewWork"
+  | "approveWork"
+  | "createBaselines"
+  | "viewHistory";
+
+export interface GovernanceMember {
+  id: string;
+  name: string;
+  email?: string;
+  role: GovernanceRole;
+  active: boolean;
+  createdAt: string;
+}
+
+export type GovernanceReviewScope = "project" | "tara" | "architecture" | "safety" | "assurance" | "report";
+export type GovernanceReviewStatus = "open" | "inReview" | "changesRequested" | "approved" | "cancelled";
+
+export interface GovernanceReview {
+  id: string;
+  title: string;
+  scope: GovernanceReviewScope;
+  reviewerId: string;
+  approverId?: string;
+  dueAt?: string;
+  status: GovernanceReviewStatus;
+  decisionNote?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectBaseline {
+  id: string;
+  name: string;
+  note?: string;
+  createdBy: string;
+  createdAt: string;
+  /** SHA-256 of the canonical JSON representation of `snapshot`. */
+  digest: string;
+  /** Frozen analytical project state; governance is deliberately excluded. */
+  snapshot: ProjectBaselineSnapshot;
+}
+
+export type GovernanceAuditAction =
+  | "governance.initialized"
+  | "member.added"
+  | "member.roleChanged"
+  | "member.deactivated"
+  | "review.created"
+  | "review.statusChanged"
+  | "baseline.created";
+
+export interface GovernanceAuditEntry {
+  id: string;
+  sequence: number;
+  occurredAt: string;
+  actorId?: string;
+  action: GovernanceAuditAction;
+  entityType: "governance" | "member" | "review" | "baseline";
+  entityId: string;
+  summary: string;
+  /** SHA-256 of the governed members, reviews, and baselines after this event. */
+  stateHash: string;
+  /** SHA-256 of the previous entry, or the fixed genesis marker. */
+  previousHash: string;
+  /** SHA-256 of every field above, including `previousHash`. */
+  hash: string;
+}
+
+export interface ProjectGovernance {
+  schemaVersion: 1;
+  /** Local-first acting identity. Enterprise identity-provider binding is additive later. */
+  activeMemberId?: string;
+  members: GovernanceMember[];
+  reviews: GovernanceReview[];
+  baselines: ProjectBaseline[];
+  auditLog: GovernanceAuditEntry[];
+}
+
+/** Breaks the Project -> governance -> baseline -> Project recursion. */
+export type ProjectBaselineSnapshot = Omit<Project, "governance">;
 
 export interface FunctionalSafetyState {
   standardVersion: string;

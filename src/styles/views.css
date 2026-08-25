@@ -213,6 +213,86 @@
 .md hr { border: none; border-top: 1px solid var(--border-subtle); margin: 1em 0; }
 .md a { word-break: break-all; }
 
+/* ---------- enterprise governance ---------- */
+.governance-page { min-width: 0; }
+.governance-titlebar { display: flex; align-items: flex-end; justify-content: space-between; gap: 22px; margin-bottom: 14px; }
+.governance-titlebar h1 { margin: 3px 0 2px; font-size: var(--text-xl-size); letter-spacing: -.35px; }
+.governance-titlebar p { max-width: 760px; margin: 0; color: var(--text-secondary); font-size: var(--text-xs-size); }
+.governance-actor { width: min(390px, 40%); display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; border: 1px solid var(--accent-border); border-radius: var(--radius-lg); background: var(--surface-raised); }
+.governance-actor > span { color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .65px; }
+.governance-actor small { color: var(--text-tertiary); font-size: var(--text-2xs-size); line-height: 1.35; }
+.governance-integrity { display: flex; align-items: center; gap: 11px; min-height: 54px; padding: 9px 13px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-raised); }
+.governance-integrity.is-valid { color: var(--status-success-fg); border-color: var(--status-success-border); background: var(--status-success-bg); }
+.governance-integrity.is-broken { color: var(--status-danger-fg); border-color: var(--status-danger-border); background: var(--status-danger-bg); }
+.governance-integrity > div { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.governance-integrity b { font-size: var(--text-xs-size); }
+.governance-integrity span { color: var(--text-secondary); font-size: var(--text-2xs-size); }
+.governance-integrity code { font: var(--text-2xs-size) var(--font-mono); color: inherit; }
+.governance-metrics { display: grid; grid-template-columns: repeat(4, 1fr); margin: 14px 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-raised); }
+.governance-metrics > div { display: flex; flex-direction: column; gap: 1px; padding: 11px 14px; }
+.governance-metrics > div + div { border-left: 1px solid var(--border-subtle); }
+.governance-metrics span { color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .55px; }
+.governance-metrics b { font-size: var(--text-lg-size); }
+.governance-metrics small { color: var(--text-secondary); font-size: var(--text-2xs-size); }
+.governance-toolbar { margin-bottom: 10px; padding: 5px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-canvas); }
+.governance-grid { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 12px; align-items: start; }
+.governance-panel { min-width: 0; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-raised); }
+.governance-panel-head { min-height: 59px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 13px; border-bottom: 1px solid var(--border-subtle); }
+.governance-panel-head > div:first-child { display: flex; flex-direction: column; }
+.governance-panel-head span { color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .55px; }
+.governance-panel-head b { font-size: var(--text-xs-size); }
+.governance-member-list, .governance-review-list, .governance-baseline-list, .governance-history-list { display: flex; flex-direction: column; }
+.governance-member { display: grid; grid-template-columns: 38px minmax(140px, 1fr) minmax(180px, 230px) auto; gap: 11px; align-items: center; padding: 11px 13px; border-bottom: 1px solid var(--border-subtle); }
+.governance-member:last-child { border-bottom: 0; }
+.governance-member.is-inactive { opacity: .58; }
+.governance-member > div { display: flex; flex-direction: column; min-width: 0; }
+.governance-member b, .governance-member small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.governance-member b { font-size: var(--text-xs-size); }
+.governance-member small { color: var(--text-tertiary); font-size: var(--text-2xs-size); }
+.governance-avatar { width: 36px; height: 36px; display: grid; place-items: center; color: var(--accent-text); background: var(--accent-subtle); border: 1px solid var(--accent-border); border-radius: var(--radius-full); font-size: var(--text-2xs-size); font-weight: 750; letter-spacing: .3px; }
+.governance-side-panel { position: sticky; top: 0; }
+.governance-form { display: flex; flex-direction: column; gap: 11px; padding: 13px; }
+.governance-role-matrix { display: flex; flex-direction: column; gap: 9px; padding: 13px; border-top: 1px solid var(--border-subtle); background: var(--surface-sunken); }
+.governance-role-matrix > span { color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .55px; }
+.governance-role-matrix > div { display: flex; flex-direction: column; }
+.governance-role-matrix b { font-size: var(--text-2xs-size); }
+.governance-role-matrix small { color: var(--text-tertiary); font-size: var(--text-2xs-size); line-height: 1.35; }
+.governance-setup-callout, .governance-warning { display: flex; align-items: flex-start; gap: 10px; margin: 13px; padding: 12px; border: 1px solid var(--accent-border); border-radius: var(--radius-md); color: var(--accent-text); background: var(--accent-subtle); }
+.governance-setup-callout div { display: flex; flex-direction: column; }
+.governance-setup-callout b { font-size: var(--text-xs-size); }
+.governance-setup-callout p { margin: 2px 0 0; color: var(--text-secondary); font-size: var(--text-2xs-size); }
+.governance-warning { color: var(--status-warning-fg); border-color: var(--status-warning-border); background: var(--status-warning-bg); font-size: var(--text-2xs-size); line-height: 1.4; }
+.governance-empty { min-height: 250px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; color: var(--text-tertiary); text-align: center; }
+.governance-empty b { color: var(--text-primary); font-size: var(--text-sm-size); }
+.governance-empty span { max-width: 430px; font-size: var(--text-xs-size); }
+.governance-review { padding: 13px; border-bottom: 1px solid var(--border-subtle); }
+.governance-review:last-child { border-bottom: 0; }
+.governance-review-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.governance-review-head > div { display: flex; flex-direction: column; }
+.governance-review-head span { color: var(--text-tertiary); font-size: var(--text-2xs-size); text-transform: uppercase; letter-spacing: .5px; }
+.governance-review-head b { font-size: var(--text-sm-size); }
+.governance-review-assignments { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 10px; color: var(--text-tertiary); font-size: var(--text-2xs-size); }
+.governance-review-assignments b { margin-left: 3px; color: var(--text-secondary); }
+.governance-decision-note { margin: 10px 0 0; padding: 8px 10px; border-left: 2px solid var(--accent); color: var(--text-secondary); background: var(--surface-sunken); font-size: var(--text-xs-size); }
+.governance-review-actions { display: flex; align-items: center; gap: 7px; margin-top: 11px; }
+.governance-review-actions .input { min-width: 160px; flex: 1; }
+.governance-baseline { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: flex-start; gap: 11px; padding: 13px; border-bottom: 1px solid var(--border-subtle); }
+.governance-baseline:last-child { border-bottom: 0; }
+.governance-baseline-icon { width: 40px; height: 40px; display: grid; place-items: center; color: var(--accent-text); border: 1px solid var(--accent-border); border-radius: var(--radius-md); background: var(--accent-subtle); }
+.governance-baseline > div:nth-child(2) { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.governance-baseline span { color: var(--text-tertiary); font-size: var(--text-2xs-size); }
+.governance-baseline b { font-size: var(--text-sm-size); }
+.governance-baseline p { margin: 2px 0; color: var(--text-secondary); font-size: var(--text-xs-size); }
+.governance-baseline code { overflow: hidden; color: var(--text-tertiary); font: var(--text-2xs-size) var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.governance-history-panel { max-width: 1180px; }
+.governance-history-entry { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 11px; padding: 11px 13px; border-bottom: 1px solid var(--border-subtle); }
+.governance-history-entry:last-child { border-bottom: 0; }
+.governance-sequence { color: var(--accent-text); font: var(--text-2xs-size) var(--font-mono); }
+.governance-history-entry > div { display: flex; flex-direction: column; min-width: 0; }
+.governance-history-entry span, .governance-history-entry small { color: var(--text-tertiary); font-size: var(--text-2xs-size); }
+.governance-history-entry b { overflow: hidden; font-size: var(--text-xs-size); text-overflow: ellipsis; white-space: nowrap; }
+.governance-history-entry code { color: var(--text-tertiary); font: var(--text-2xs-size) var(--font-mono); }
+
 /* ---------- library ---------- */
 .library-titlebar { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 .library-titlebar h1 { margin: 0; font-size: var(--text-xl-size); }

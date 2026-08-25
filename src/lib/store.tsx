@@ -6,11 +6,12 @@ import { newProject, projectMeta } from "./engine";
 import { createHistory, type History } from "./history";
 import { DEFAULT_AI_SETTINGS, normalizeAiSettings, settingsWithoutPersistedSecrets } from "./providers";
 import { applyAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference, type ThemePreference } from "./theme";
+import { assertGovernanceTransition, ensureProjectGovernance } from "./governance";
 // Type-only -- search.ts imports `View` from here the same way, so neither
 // side of this pair pulls the other in at runtime (see pendingSelection below).
 import type { SearchHit } from "./search";
 
-export type View = "dashboard" | "tara" | "architecture" | "safety" | "assurance" | "library" | "reports" | "settings";
+export type View = "dashboard" | "tara" | "architecture" | "safety" | "assurance" | "governance" | "library" | "reports" | "settings";
 
 // Runtime-enumerable companion to the `View` union above -- see commands.ts
 // (Task 5), which iterates this to build one navigation command per
@@ -18,7 +19,7 @@ export type View = "dashboard" | "tara" | "architecture" | "safety" | "assurance
 // is the only thing an exhaustiveness check (below) or a for-loop can walk.
 export const VIEWS = [
   "dashboard", "tara", "architecture", "safety",
-  "assurance", "library", "reports", "settings",
+  "assurance", "governance", "library", "reports", "settings",
 ] as const satisfies readonly View[];
 
 // A new View member that is missing from VIEWS is a type error here, not a silent gap.
@@ -105,6 +106,8 @@ interface AppCtx {
   // now do, and why: a toast naming what was undone (below) needs a label
   // more specific than "Edit" to actually say anything.
   mutateProject: (mutate: (p: Project) => void, label?: string) => void;
+  /** Commits protected governance state without adding it to reversible undo. */
+  commitGovernance: (fn: (p: Project) => Project) => void;
   // Returns the label of the change just undone/redone, or undefined when
   // there was nothing to undo/redo -- see createProjectMutators' undo/redo
   // for why (spec §4.2's toast).
@@ -276,6 +279,17 @@ export interface ProjectMutationPorts {
 
 const DEFAULT_EDIT_LABEL = "Edit";
 
+function analysisSnapshot(project: Project): Project {
+  const snapshot = structuredClone(project);
+  delete snapshot.governance;
+  return snapshot;
+}
+
+function restoreWithProtectedGovernance(snapshot: Project, current: Project | null): Project {
+  if (!current?.governance) return snapshot;
+  return { ...snapshot, governance: current.governance };
+}
+
 export function createProjectMutators(ports: ProjectMutationPorts) {
   function updateProject(fn: (p: Project) => Project, label: string = DEFAULT_EDIT_LABEL): void {
     const prev = ports.currentRef.current;
@@ -295,12 +309,15 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
     // stall at OEM scale, spent on a value nothing ever reads. history.push
     // invokes this synchronously before it returns (never later), so the
     // snapshot is still taken strictly before `fn(prev)` mutates anything.
-    ports.historyRef.current.push(() => structuredClone(prev), label, Date.now());
+    ports.historyRef.current.push(() => analysisSnapshot(prev), label, Date.now());
     // Any new change invalidates redo, same as history.push does to its own
     // redoStack -- keep the two in lockstep.
     ports.redoBufferRef.current = [];
     ports.syncHistoryFlags();
     const next = fn(prev);
+    // Governance has its own append-only commit path. An ordinary analytical
+    // edit can carry a cloned copy through `fn`, but it can never replace it.
+    if (prev.governance) next.governance = prev.governance;
     next.updatedAt = new Date().toISOString();
     ports.applyCurrent(next);
     ports.scheduleSave(next);
@@ -324,10 +341,11 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
     // back -- see the ProjectMutationPorts comment for why history.ts alone
     // can't hold onto this.
     const displaced = ports.currentRef.current;
-    if (displaced) ports.redoBufferRef.current.push(displaced);
+    if (displaced) ports.redoBufferRef.current.push(analysisSnapshot(displaced));
     ports.syncHistoryFlags();
-    ports.applyCurrent(entry.snapshot);
-    ports.scheduleSave(entry.snapshot);
+    const restored = restoreWithProtectedGovernance(entry.snapshot, displaced);
+    ports.applyCurrent(restored);
+    ports.scheduleSave(restored);
     return entry.label;
   }
 
@@ -337,9 +355,10 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
     // its returned snapshot is deliberately not what's restored below.
     const entry = ports.historyRef.current.redo();
     if (!entry) { ports.syncHistoryFlags(); return undefined; }
-    const restored = ports.redoBufferRef.current.pop();
+    const snapshot = ports.redoBufferRef.current.pop();
     ports.syncHistoryFlags();
-    if (restored === undefined) return undefined;
+    if (snapshot === undefined) return undefined;
+    const restored = restoreWithProtectedGovernance(snapshot, ports.currentRef.current);
     ports.applyCurrent(restored);
     ports.scheduleSave(restored);
     return entry.label;
@@ -381,6 +400,18 @@ export function mutateProjectVia(
     mutate(clone);
     return clone;
   }, label);
+}
+
+export function commitGovernanceVia(
+  ports: Pick<ProjectMutationPorts, "currentRef" | "applyCurrent" | "scheduleSave">,
+  fn: (project: Project) => Project,
+): void {
+  const previous = ports.currentRef.current;
+  if (!previous) return;
+  const next = fn(previous);
+  assertGovernanceTransition(previous, next);
+  ports.applyCurrent(next);
+  ports.scheduleSave(next);
 }
 
 /**
@@ -1203,25 +1234,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [updateProject],
   );
 
+  const commitGovernance = useCallback(
+    (fn: (project: Project) => Project) => commitGovernanceVia({ currentRef, applyCurrent, scheduleSave }, fn),
+    [applyCurrent, scheduleSave],
+  );
+
   const openProject = useCallback(async (id: string) => {
     let p: Project | null = null;
     if (isTauri()) {
       try {
         const stored = await invoke<StoredLoadResult<Project>>("load_project", { id });
-        p = stored.data;
+        p = ensureProjectGovernance(stored.data);
         notifyStorageWarning(stored.warning, stored.recovered);
       } catch (error) {
         notifyStorageWarning(persistenceErrorMessage("Project could not be opened", error));
         return;
       }
     }
-    if (!isTauri()) p = webStore().load(id);
+    if (!isTauri()) {
+      const stored = webStore().load(id);
+      p = stored ? ensureProjectGovernance(stored) : null;
+    }
     if (p) {
       clearHistory();
       applyCurrent(p);
+      // Persist the additive governance schema immediately when an older
+      // project is opened, instead of waiting for an unrelated edit.
+      void persistProject(p);
       setView("tara");
     }
-  }, [clearHistory, applyCurrent, notifyStorageWarning]);
+  }, [clearHistory, applyCurrent, notifyStorageWarning, persistProject]);
 
   const closeProject = useCallback(() => {
     if (saveTimer.current) { window.clearTimeout(saveTimer.current); saveTimer.current = null; }
@@ -1234,7 +1276,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const createProject = useCallback(
     async (data: { name: string; vehicleType: string; description: string }) => {
-      const p = newProject({ name: data.name, vehicleType: data.vehicleType, description: data.description });
+      const p = ensureProjectGovernance(newProject({ name: data.name, vehicleType: data.vehicleType, description: data.description }));
       if (!await persistProject(p)) return null;
       await refreshProjects();
       clearHistory();
@@ -1317,7 +1359,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     view, setView,
     projects, refreshProjects,
     current, openProject, closeProject, createProject, deleteProject,
-    updateProject, mutateProject, undo, redo, canUndo, canRedo, saveNow, saveState,
+    updateProject, mutateProject, commitGovernance, undo, redo, canUndo, canRedo, saveNow, saveState,
     settings, updateSettings, saveSettingsNow,
     feasibilityMethod, setFeasibilityMethod,
     theme, setTheme, density, setDensity,

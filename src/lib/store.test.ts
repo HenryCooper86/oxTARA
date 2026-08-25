@@ -4,6 +4,7 @@ import {
   createOverlayMutators,
   createPendingSelectionMutators,
   createProjectMutators,
+  commitGovernanceVia,
   mergeAppearance,
   mutateProjectVia,
   persistenceErrorMessage,
@@ -23,6 +24,8 @@ import { DEFAULT_AI_SETTINGS } from "./providers";
 import { createHistory } from "./history";
 import type { Project } from "./types";
 import type { SearchHit } from "./search";
+import { addGovernanceMember, ensureProjectGovernance } from "./governance";
+import { newProject } from "./engine";
 // The literal text of store.tsx, for the source-level applyCurrent guard
 // below -- Vite's `?raw` suffix imports a module's file content as a
 // plain string (typed via vite/client, referenced from src/vite-env.d.ts;
@@ -123,10 +126,42 @@ function harness() {
   const mutators = createProjectMutators({
     currentRef, historyRef, redoBufferRef, applyCurrent, scheduleSave, syncHistoryFlags,
   });
-  return { mutators, historyRef, redoBufferRef, currentRef, scheduleSave, syncHistoryFlags };
+  return { mutators, historyRef, redoBufferRef, currentRef, applyCurrent, scheduleSave, syncHistoryFlags };
 }
 
 describe("createProjectMutators", () => {
+  it("keeps governance outside reversible analytical history", () => {
+    const h = harness();
+    let governed = ensureProjectGovernance(newProject({ id: "p1", name: "original" }), "2026-08-25T10:00:00.000Z", "audit-genesis");
+    governed = addGovernanceMember(governed, { name: "Ava", role: "owner" }, undefined, "2026-08-25T10:00:01.000Z", "owner", "audit-owner");
+    h.currentRef.current = governed;
+
+    h.mutators.updateProject((p) => ({ ...p, name: "renamed", governance: undefined }), "Rename");
+    expect(h.currentRef.current?.governance?.members).toHaveLength(1);
+    h.mutators.undo();
+    expect(h.currentRef.current?.name).toBe("original");
+    expect(h.currentRef.current?.governance?.members[0].name).toBe("Ava");
+    h.mutators.redo();
+    expect(h.currentRef.current?.name).toBe("renamed");
+    expect(h.currentRef.current?.governance?.auditLog).toHaveLength(2);
+  });
+
+  it("commits valid governance changes without adding an undo entry", () => {
+    const h = harness();
+    h.currentRef.current = ensureProjectGovernance(newProject({ id: "p1" }), "2026-08-25T10:00:00.000Z", "audit-genesis");
+    commitGovernanceVia(h, (project) => addGovernanceMember(
+      project,
+      { name: "Ava", role: "owner" },
+      undefined,
+      "2026-08-25T10:00:01.000Z",
+      "owner",
+      "audit-owner",
+    ));
+    expect(h.currentRef.current?.governance?.members).toHaveLength(1);
+    expect(h.historyRef.current.size()).toBe(0);
+    expect(h.scheduleSave).toHaveBeenCalledTimes(1);
+  });
+
   it("undo restores the value from before the mutation", () => {
     const { mutators, currentRef } = harness();
     mutators.updateProject((p) => ({ ...p, name: "renamed" }), "Rename");

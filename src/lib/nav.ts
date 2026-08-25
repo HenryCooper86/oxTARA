@@ -35,6 +35,7 @@ export const NAV = [
   { id: "architecture", label: "Architecture", projectRequired: true },
   { id: "safety", label: "Functional safety", projectRequired: true },
   { id: "assurance", label: "Assurance case", projectRequired: true },
+  { id: "governance", label: "Governance", projectRequired: true },
   { id: "library", label: "Threat library", projectRequired: false },
   { id: "reports", label: "Risk evidence", projectRequired: true },
   { id: "settings", label: "Settings", projectRequired: false },

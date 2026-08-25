@@ -22,6 +22,7 @@ const NAV_ICON: Record<View, React.ReactNode> = {
   architecture: <IconFlow size={17} />,
   safety: <IconWarning size={17} />,
   assurance: <IconBadgeCheck size={17} />,
+  governance: <IconShield size={17} />,
   library: <IconLibrary size={17} />,
   reports: <IconFile size={17} />,
   settings: <IconSettings size={17} />,
@@ -70,13 +71,13 @@ export function SidebarNav({
 
   // The roving tab stop: exactly one item is `tabIndex={0}` at a time, every
   // other is `tabIndex={-1}`, so Tab enters/exits the whole nav as a single
-  // stop instead of eight. It follows two things, in this order: whichever
+  // stop instead of nine. It follows two things, in this order: whichever
   // item last *received DOM focus* (onFocus below, or arrow-key movement),
   // and -- whenever the workspace itself changes -- the newly active item.
   //
   // M9 (Phase 4 review): it used to seed from `activeView` and then never
   // resync, which contradicted its own comment. Seeding from the active item
-  // asserts "the tab stop is the current workspace"; ⌘1-8, the palette's "Go
+  // asserts "the tab stop is the current workspace"; ⌘1-9, the palette's "Go
   // to ..." commands and every other `app.setView` caller then moved the
   // active item without moving the stop, so tabbing into the sidebar after
   // ⌘3 landed on Command center while Architecture was the workspace on
@@ -116,7 +117,7 @@ export function SidebarNav({
             // I2 (Phase 4 review): before this, `grep -rn "aria-current" src`
             // returned zero hits app-wide -- which workspace is current was
             // conveyed by the `.active` class and nothing else, so a screen
-            // reader tabbing the sidebar could not tell one of the eight from
+            // reader tabbing the sidebar could not tell one of the nine from
             // the other seven. "page" (not "true") is the value for a
             // navigation link/button pointing at the view currently on
             // screen. Kept `undefined` rather than "false" on the others so
@@ -188,7 +189,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   // other than the one on screen; consumed by the effect that follows it.
   const focusMainOnViewChangeRef = useRef(false);
 
-  // The global keyboard shortcut listener (Task 7: ⌘S/⌘Z/⌘⇧Z/⌘1-8/⌘\\/?/⌘K/⌘F)
+  // The global keyboard shortcut listener (Task 7: ⌘S/⌘Z/⌘⇧Z/⌘1-9/⌘\\/?/⌘K/⌘F)
   // lives here, not inside OverlayHost (or App.tsx's OverlayShell that wraps
   // it in an ErrorBoundary). Shell mounts once, directly under AppProvider,
   // as Router's parent -- not a descendant of OverlayShell's boundary -- so
@@ -267,7 +268,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   // different question (where focus goes when an overlay *closes*) from this
   // one (where focus goes when a keyboard shortcut replaces the entire view),
   // and the two never fire for the same keystroke -- ⌘K/⌘F/? open overlays
-  // and resolve no nav target, ⌘1-8 resolve a nav target and open nothing.
+  // and resolve no nav target, ⌘1-9 resolve a nav target and open nothing.
   useEffect(() => {
     if (!focusMainOnViewChangeRef.current) return;
     focusMainOnViewChangeRef.current = false;
@@ -291,6 +292,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     architecture: "Architecture & data flows",
     safety: "Functional safety & HARA",
     assurance: "Cybersecurity assurance case",
+    governance: "Enterprise governance",
     library: "Threat intelligence library",
     reports: "Evidence & reports",
     settings: "Workspace settings",
@@ -299,7 +301,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   return (
     <>
       {/* First focusable element in the DOM (Spec §4.5): lets a keyboard user
-          jump straight past the brand block and eight-item nav instead of
+          jump straight past the brand block and nine-item nav instead of
           tabbing through all of it every time. Visually hidden until focused
           (.skip-link in base.css) and moves focus itself on activation --
           `href="#main-content"` alone would, at best, only scroll; the
@@ -377,7 +379,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   the DOM from first paint (a region and its first content
                   arriving in the same commit announces nothing -- the
                   subtlety SaveIndicator below documents), its content changes
-                  on every view change from any source (⌘1-8, the palette's
+                  on every view change from any source (⌘1-9, the palette's
                   "Go to ..." commands, a sidebar click), and the workspace
                   name is not duplicated in the accessibility tree. */}
               <span className="topbar-title" aria-live="polite" aria-atomic="true">{viewTitle[app.view]}</span>

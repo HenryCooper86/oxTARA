@@ -75,7 +75,7 @@ export function detectPlatform(nav?: { platform?: string; userAgent?: string }):
 // something to check the hand-written VIEW_SHORTCUT_IDS array against.
 type ViewShortcutId = Extract<ShortcutId, `view${number}`>;
 
-// view1..view8, in NAV's own declaration order -- see shortcuts.ts's header
+// view1..view9, in NAV's own declaration order -- see shortcuts.ts's header
 // comment on DEFS, which documents ⌘1..⌘8 as following exactly this order.
 // `as const satisfies readonly ShortcutId[]` -- deliberately NOT an explicit
 // `: readonly ShortcutId[]` annotation -- so the array's own inferred type
@@ -88,7 +88,7 @@ type ViewShortcutId = Extract<ShortcutId, `view${number}`>;
 // every listed string really is a ShortcutId, same as the plain annotation
 // did.
 const VIEW_SHORTCUT_IDS = [
-  "view1", "view2", "view3", "view4", "view5", "view6", "view7", "view8",
+  "view1", "view2", "view3", "view4", "view5", "view6", "view7", "view8", "view9",
 ] as const satisfies readonly ShortcutId[];
 
 // M1 (Task 7 review): a ViewShortcutId missing from VIEW_SHORTCUT_IDS above
@@ -170,7 +170,7 @@ export function shouldSkipForTextEntry(id: ShortcutId, target: EventTarget | nul
  * non-view id, and the shortcut simply did nothing.
  *
  * Shell.tsx calls `preventDefault` unconditionally the moment `matchShortcut`
- * resolves an id -- these are keys the app has claimed everywhere (⌘1-8, ⌘S,
+ * resolves an id -- these are keys the app has claimed everywhere (⌘1-9, ⌘S,
  * ⌘\, ...), so letting one fall through to the webview's own handling when it
  * can't act (a raw ⌘S can prompt a native "Save Page" dialog in some webview
  * embeddings) would be worse than a no-op, and inconsistent besides -- the

@@ -12,6 +12,7 @@ import { Reports } from "./views/Reports";
 import { Settings } from "./views/Settings";
 import { FunctionalSafety } from "./views/FunctionalSafety";
 import { Assurance } from "./views/Assurance";
+import { Governance } from "./views/Governance";
 
 // Labels shown by the routed-view ErrorBoundary's fallback -- kept separate from Shell's
 // topbar titles because they name the failed *region* for a recovery message, not a page.
@@ -21,6 +22,7 @@ const VIEW_LABEL: Record<View, string> = {
   architecture: "Architecture & data flows",
   safety: "Functional safety & HARA",
   assurance: "Cybersecurity assurance case",
+  governance: "Enterprise governance",
   library: "Threat intelligence library",
   reports: "Evidence & reports",
   settings: "Workspace settings",
@@ -38,6 +40,7 @@ function Router() {
         {app.view === "architecture" && <Architecture />}
         {app.view === "safety" && <FunctionalSafety />}
         {app.view === "assurance" && <Assurance />}
+        {app.view === "governance" && <Governance />}
         {app.view === "library" && <Library />}
         {app.view === "reports" && <Reports />}
         {app.view === "settings" && <Settings />}
