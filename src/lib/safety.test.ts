@@ -76,6 +76,8 @@ describe("safetyReadiness", () => {
     const readiness = safetyReadiness(makeProject());
     const coverageCheck = readiness.checks.find((check) => check.id === "hazardous-events");
     expect(coverageCheck?.state).toBe("blocking");
+    expect(readiness.started).toBe(false);
+    expect(readiness.score).toBe(0);
   });
 
   it("reports every check with a stable id and a state", () => {

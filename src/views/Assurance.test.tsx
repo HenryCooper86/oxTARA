@@ -77,6 +77,13 @@ const supportingClaim = (goalId: string, statement: string, over: Partial<Cybers
   newClaim({ goalId, statement, rationale: "Verified against three firmware samples.", status: "accepted", ...over });
 
 describe("Assurance — the readiness pill over the publication-gate list", () => {
+  it('reads "Not started" and renders zero readiness for an empty case', () => {
+    const markup = renderAssurance(makeProject());
+    expect(readinessPill(markup)).toEqual({ tone: "warn", label: "Not started" });
+    expect(markup).toContain('<b class="assurance-status status-warn">Not started</b>');
+    expect(markup).toContain('<div><span>Readiness</span><b>0%</b>');
+  });
+
   it('reads "Ready" when every check passes', () => {
     const goal = completeGoal("The gateway shall reject unsigned firmware.");
     const project = makeProject({ assurance: { goals: [goal], claims: [supportingClaim(goal.id, "Bench testing confirms it.")] } });

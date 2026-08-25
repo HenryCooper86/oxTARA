@@ -50,6 +50,8 @@ export interface SafetyReadinessCheck {
 }
 
 export interface SafetyReadiness {
+  /** False until the analysis contains at least one hazardous event. */
+  started: boolean;
   score: number;
   passed: number;
   warnings: number;
@@ -206,6 +208,7 @@ export function safetySummary(project: Project): SafetySummary {
 export function safetyReadiness(project: Project): SafetyReadiness {
   const state = functionalSafetyState(project);
   const events = state.hazardousEvents;
+  const started = events.length > 0;
   const incompleteDefinition = events.filter((event) => !eventDefinitionComplete(event));
   const incompleteClassification = events.filter((event) => !classificationComplete(event.classification));
   const pending = events.filter((event) => event.classification.decision.status !== "accepted");
@@ -291,8 +294,8 @@ export function safetyReadiness(project: Project): SafetyReadiness {
   const blockers = checks.filter((check) => check.state === "blocking").length;
   const warnings = checks.filter((check) => check.state === "warning").length;
   const passed = checks.filter((check) => check.state === "passed").length;
-  const score = Math.round(((passed + warnings * 0.5) / checks.length) * 100);
-  return { score, passed, warnings, blockers, checks };
+  const score = started ? Math.round(((passed + warnings * 0.5) / checks.length) * 100) : 0;
+  return { started, score, passed, warnings, blockers, checks };
 }
 
 export function safetyFingerprint(project: Project): string {

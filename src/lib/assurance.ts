@@ -6,7 +6,8 @@
 // supported by evidence and rationale. This module may import from `engine.ts` freely;
 // nothing in `engine.ts` may import from here (see the Phase 3 plan's constraint on not
 // adding a second import cycle).
-import { nowIso, threatRisk, uid } from "./engine";
+import { attackPathRisk, isRiskAcceptable, nowIso, threatRisk, uid } from "./engine";
+import { treatmentComplete } from "./treatment";
 // Type-only, so nothing is imported at runtime and no import cycle is created (search.ts
 // does not import this module, but the type-only form makes that impossible to regress).
 import type { SearchHit } from "./search";
@@ -264,13 +265,13 @@ interface RatedThreat {
   threat: ThreatScenario;
 }
 
-/** Threat scenarios rated high (4) or critical (5), mirroring `RISK_LABELS`. */
+/** Threat scenarios above the project's acceptable-risk threshold. */
 function priorityThreats(project: Project, method: FeasibilityMethod): RatedThreat[] {
   const out: RatedThreat[] = [];
   for (const item of project.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
-        if (threatRisk(asset, threat, method) >= 4) out.push({ asset, threat });
+        if (!isRiskAcceptable(threatRisk(asset, threat, method))) out.push({ asset, threat });
       }
     }
   }
@@ -290,6 +291,8 @@ export interface AssuranceReadinessCheck {
 }
 
 export interface AssuranceReadiness {
+  /** False until the case contains at least one cybersecurity goal or claim. */
+  started: boolean;
   score: number;
   passed: number;
   warnings: number;
@@ -303,13 +306,15 @@ export interface AssuranceReadiness {
  * checks here are blocking, but "goal-cal" is advisory ("warning"), same as
  * safetyReadiness's own "goal-integrity" and "cyber-interface" checks.
  *
- * Integrity checks: every high or critical threat scenario must be covered by a
- * cybersecurity goal ("goal-coverage"), every cybersecurity goal must carry at least
- * one supporting claim ("goal-claim-coverage"), and every claim that links to a goal
- * must link to one that still exists ("claim-goal-link").
+ * Integrity checks: every threat scenario above the acceptable-risk threshold must be
+ * covered by a cybersecurity goal ("goal-coverage"), every required attack path must
+ * carry a treatment decision ("treatment-decisions"), every cybersecurity goal must
+ * carry at least one supporting claim ("goal-claim-coverage"), and every claim that
+ * links to a goal must link to one that still exists ("claim-goal-link").
  */
 export function assuranceReadiness(project: Project, method: FeasibilityMethod): AssuranceReadiness {
   const state = assuranceState(project);
+  const started = state.goals.length > 0 || state.claims.length > 0;
 
   const priority = priorityThreats(project, method);
   const coveredThreatIds = new Set(state.goals.flatMap((goal) => goal.threatScenarioIds));
@@ -368,15 +373,49 @@ export function assuranceReadiness(project: Project, method: FeasibilityMethod):
     (claim) => !!claim.goalId && !goalIds.has(claim.goalId),
   );
 
+  const undecidedTreatmentPathIds: string[] = [];
+  let treatmentRequired = 0;
+  for (const item of project.items) {
+    for (const asset of item.assets) {
+      for (const threat of asset.threatScenarios) {
+        for (const path of threat.attackPaths) {
+          if (isRiskAcceptable(attackPathRisk(asset, path, method))) continue;
+          treatmentRequired++;
+          if (!treatmentComplete(path)) undecidedTreatmentPathIds.push(path.id);
+        }
+      }
+    }
+  }
+
   const checks: AssuranceReadinessCheck[] = [
+    {
+      id: "case-started",
+      label: "Assurance case started",
+      detail: started
+        ? `${state.goals.length} cybersecurity goal${state.goals.length === 1 ? "" : "s"} and ${state.claims.length} claim${state.claims.length === 1 ? "" : "s"} are recorded.`
+        : "Define at least one cybersecurity goal or claim before treating this assurance case as ready.",
+      state: started ? "passed" : "warning",
+      refIds: [],
+    },
     {
       id: "goal-coverage",
       label: "Cybersecurity goal coverage",
       detail: uncoveredThreats.length
-        ? `${uncoveredThreats.length} high or critical threat scenario${uncoveredThreats.length === 1 ? " has" : "s have"} no cybersecurity goal.`
-        : "Every high or critical threat scenario is covered by a cybersecurity goal.",
+        ? `${uncoveredThreats.length} threat scenario${uncoveredThreats.length === 1 ? " above" : "s above"} the acceptable-risk threshold ${uncoveredThreats.length === 1 ? "has" : "have"} no cybersecurity goal.`
+        : "Every threat scenario above the acceptable-risk threshold is covered by a cybersecurity goal.",
       state: uncoveredThreats.length ? "blocking" : "passed",
       refIds: uncoveredThreats.map(({ threat }) => threat.id),
+    },
+    {
+      id: "treatment-decisions",
+      label: "Risk-treatment decisions",
+      detail: treatmentRequired === 0
+        ? "No attack path exceeds the acceptable-risk threshold; no treatment decision is required."
+        : undecidedTreatmentPathIds.length
+          ? `${undecidedTreatmentPathIds.length} of ${treatmentRequired} attack path${treatmentRequired === 1 ? "" : "s"} above the acceptable-risk threshold ${undecidedTreatmentPathIds.length === 1 ? "needs" : "need"} an avoid, reduce, share or retain decision with rationale.`
+          : `Every attack path above the acceptable-risk threshold (${treatmentRequired}) carries a treatment decision with rationale.`,
+      state: undecidedTreatmentPathIds.length ? "blocking" : "passed",
+      refIds: undecidedTreatmentPathIds,
     },
     {
       id: "goal-definition",
@@ -442,8 +481,8 @@ export function assuranceReadiness(project: Project, method: FeasibilityMethod):
   const blockers = checks.filter((check) => check.state === "blocking").length;
   const warnings = checks.filter((check) => check.state === "warning").length;
   const passed = checks.filter((check) => check.state === "passed").length;
-  const score = Math.round(((passed + warnings * 0.5) / checks.length) * 100);
-  return { score, passed, warnings, blockers, checks };
+  const score = started ? Math.round(((passed + warnings * 0.5) / checks.length) * 100) : 0;
+  return { started, score, passed, warnings, blockers, checks };
 }
 
 export interface AssuranceSummary {

@@ -152,6 +152,9 @@ export function FunctionalSafety() {
     return <EmptyState icon={<IconShield size={24} />} title="No project open" hint="Open a project before starting a functional-safety analysis." />;
   }
 
+  const readinessTone: "success" | "warn" | "danger" = !readiness.started ? "warn" : readiness.blockers ? "danger" : readiness.warnings ? "warn" : "success";
+  const readinessLabel = !readiness.started ? "Not started" : readiness.blockers ? `${readiness.blockers} blocked` : readiness.warnings ? "Needs attention" : "Ready";
+
   const mutateSafety = (mutate: (p: Project) => void, label: string) => {
     app.mutateProject((p) => {
       p.functionalSafety = functionalSafetyState(p);
@@ -488,7 +491,7 @@ export function FunctionalSafety() {
           </main>
 
           <aside className="safety-inspector">
-            <div className="safety-panel-head"><div><span>Assurance</span><b>Publication gates</b></div><Pill tone={readiness.blockers ? "danger" : readiness.warnings ? "warn" : "success"}>{readiness.blockers ? `${readiness.blockers} blocked` : "Ready"}</Pill></div>
+            <div className="safety-panel-head"><div><span>Assurance</span><b>Publication gates</b></div><Pill tone={readinessTone}>{readinessLabel}</Pill></div>
             <div className="safety-inspector-scroll">
               <div className="safety-readiness-ring"><b>{readiness.score}%</b><span>concept readiness</span><div><i style={{ width: `${readiness.score}%` }} /></div></div>
               <div className="safety-check-list">

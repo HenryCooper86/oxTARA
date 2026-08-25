@@ -74,8 +74,8 @@ export function Assurance() {
     );
   }
 
-  const statusTone: "success" | "warn" | "danger" = readiness.blockers ? "danger" : readiness.warnings ? "warn" : "success";
-  const statusLabel = readiness.blockers ? "Blocked" : readiness.warnings ? "Needs attention" : "Ready";
+  const statusTone: "success" | "warn" | "danger" = !readiness.started ? "warn" : readiness.blockers ? "danger" : readiness.warnings ? "warn" : "success";
+  const statusLabel = !readiness.started ? "Not started" : readiness.blockers ? "Blocked" : readiness.warnings ? "Needs attention" : "Ready";
 
   return (
     <div className="assurance-page">
@@ -126,7 +126,7 @@ export function Assurance() {
                 rendered an amber "Ready" directly above a check list showing a warning
                 icon, contradicting the "Needs attention" the metric strip shows from
                 this same computed label a few pixels away. */}
-            <Pill tone={statusTone}>{readiness.blockers ? `${readiness.blockers} blocked` : statusLabel}</Pill>
+            <Pill tone={statusTone}>{readiness.started && readiness.blockers ? `${readiness.blockers} blocked` : statusLabel}</Pill>
           </div>
           <div className="assurance-inspector-scroll">
             <div className="assurance-readiness-ring"><b>{readiness.score}%</b><span>assurance readiness</span><div><i style={{ width: `${readiness.score}%` }} /></div></div>

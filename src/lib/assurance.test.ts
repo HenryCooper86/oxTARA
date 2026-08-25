@@ -376,25 +376,48 @@ describe("acceptClaim", () => {
 function highRiskAsset() {
   return makeAsset({
     damageScenarios: [makeDamage({ impact: IMPACT(4) })],
-    threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(5) })] })],
+    threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({
+      feasibility: FEAS(5),
+      treatment: { option: "retain", rationale: "Accepted by the OEM security board." },
+    })] })],
   });
 }
 
 describe("assuranceReadiness", () => {
-  it("has no blocking checks for an empty project", () => {
+  it("reports an empty assurance case as not started with zero readiness", () => {
     const readiness = assuranceReadiness(makeProject(), "max");
     expect(readiness.blockers).toBe(0);
-    for (const check of readiness.checks) expect(check.state).toBe("passed");
+    expect(readiness.started).toBe(false);
+    expect(readiness.score).toBe(0);
+    expect(readiness.checks.find((check) => check.id === "case-started")?.state).toBe("warning");
+    for (const check of readiness.checks.filter((candidate) => candidate.id !== "case-started")) {
+      expect(check.state).toBe("passed");
+    }
   });
 
-  it("blocks goal coverage when a high or critical threat scenario has no linked goal", () => {
+  it("blocks goal coverage when a threat above the acceptable-risk threshold has no linked goal", () => {
     const project = makeProject({ items: [makeItem({ assets: [highRiskAsset()] })] });
     const readiness = assuranceReadiness(project, "max");
     const coverage = readiness.checks.find((check) => check.id === "goal-coverage");
     expect(coverage?.state).toBe("blocking");
-    for (const check of readiness.checks.filter((c) => c.id !== "goal-coverage")) {
+    expect(readiness.checks.find((check) => check.id === "case-started")?.state).toBe("warning");
+    for (const check of readiness.checks.filter((c) => c.id !== "goal-coverage" && c.id !== "case-started")) {
       expect(check.state).toBe("passed");
     }
+  });
+
+  it("blocks readiness while an unacceptable attack path has no treatment decision", () => {
+    const asset = makeAsset({
+      damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+      threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(5) })] })],
+    });
+    const threatId = asset.threatScenarios[0].id;
+    const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: [threatId] });
+    const claim = newClaim({ goalId: goal.id, statement: "Bench testing confirms the behaviour.", rationale: "Verified against three firmware samples." });
+    const readiness = assuranceReadiness(makeProject({ items: [makeItem({ assets: [asset] })], assurance: { goals: [goal], claims: [claim] } }), "max");
+    const treatment = readiness.checks.find((check) => check.id === "treatment-decisions");
+    expect(treatment?.state).toBe("blocking");
+    expect(treatment?.refIds).toEqual([asset.threatScenarios[0].attackPaths[0].id]);
   });
 
   it("does not block goal coverage once the priority threat is linked to a goal", () => {
@@ -788,10 +811,9 @@ describe("pre-phase-3 project fixture — migration safety", () => {
 /**
  * The `goal-coverage` publication gate moves with the feasibility method.
  *
- * `priorityThreats` selects `threatRisk(...) >= 4`, and `threatRisk` now takes the
- * configured method, so a threat that is high under `max` can be medium under `average` --
- * and then it no longer requires a cybersecurity goal, flipping a BLOCKING gate to passed
- * on a Settings toggle.
+ * `priorityThreats` uses the same acceptable-risk threshold as treatment decisions, and
+ * `threatRisk` takes the configured method. A settings toggle may change the risk value,
+ * but a medium risk of 3 is still above the accepted threshold and still needs coverage.
  *
  * That is intended: the gate should reflect the risk model the analysis is actually using.
  * It is pinned here because it was entirely unasserted (a review noted `assurance.test.ts`
@@ -801,7 +823,7 @@ describe("pre-phase-3 project fixture — migration safety", () => {
  */
 describe("goal-coverage responds to the feasibility method", () => {
   // Lopsided: max = 5, mean = 9/5 = 1.8 -> 2. Against impact 5 that is risk 5 vs risk 3
-  // (RISK_MATRIX[1][4]), straddling the >= 4 priority threshold.
+  // (RISK_MATRIX[1][4]). Both remain above the acceptable threshold of risk <= 2.
   const LOPSIDED = { elapsedTime: 5, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1 };
 
   function uncoveredHighRiskProject(): Project {
@@ -821,13 +843,13 @@ describe("goal-coverage responds to the feasibility method", () => {
     return check;
   }
 
-  it("blocks under max and passes under average for the same uncovered threat", () => {
+  it("blocks under both methods while each result remains above the acceptable threshold", () => {
     const project = uncoveredHighRiskProject();
     expect(coverageCheck(project, "max").state).toBe("blocking");
-    expect(coverageCheck(project, "average").state).toBe("passed");
+    expect(coverageCheck(project, "average").state).toBe("blocking");
     // The refIds are what the report links a reader to, so pin that they follow too --
     // a gate that flipped state while still citing the threat would be worse than either.
     expect(coverageCheck(project, "max").refIds).toHaveLength(1);
-    expect(coverageCheck(project, "average").refIds).toHaveLength(0);
+    expect(coverageCheck(project, "average").refIds).toHaveLength(1);
   });
 });

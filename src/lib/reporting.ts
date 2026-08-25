@@ -297,6 +297,7 @@ function dedupeRefs(refs: ReportSourceRef[]): ReportSourceRef[] {
  */
 function assuranceCheckRefs(project: Project, check: AssuranceReadinessCheck): ReportSourceRef[] {
   const state = assuranceState(project);
+  if (check.id === "case-started") return [];
   if (check.id === "goal-coverage") {
     const threats = project.items.flatMap((item) => item.assets.flatMap((asset) => asset.threatScenarios));
     return check.refIds.map((id) => ({
@@ -304,6 +305,19 @@ function assuranceCheckRefs(project: Project, check: AssuranceReadinessCheck): R
       id,
       label: threats.find((threat) => threat.id === id)?.title.trim() || "Untitled threat scenario",
     }));
+  }
+  if (check.id === "treatment-decisions") {
+    const paths = project.items.flatMap((item) => item.assets.flatMap((asset) => asset.threatScenarios.flatMap((threat) => (
+      threat.attackPaths.map((path) => ({ path, threat }))
+    ))));
+    return check.refIds.map((id) => {
+      const match = paths.find(({ path }) => path.id === id);
+      return {
+        kind: "attackPath" as const,
+        id,
+        label: match ? `${match.threat.title} — ${match.path.title}` : "Untitled attack path",
+      };
+    });
   }
   if (check.id === "goal-definition" || check.id === "goal-claim-coverage" || check.id === "goal-cal") {
     return check.refIds.map((id) => ({
@@ -346,7 +360,12 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
   const assurance = assuranceState(project);
   const assuranceGate = assuranceReadiness(project, method);
   const assuranceStarted = assurance.goals.length > 0 || assurance.claims.length > 0;
-  const assuranceFailing = assuranceGate.checks.filter((check) => check.state !== "passed");
+  // Risk treatment already has its own first-class report gate immediately above. Keep
+  // it in the Assurance workbench's readiness calculation, but do not count the same
+  // missing decision twice in the report's publication-gate list.
+  const assuranceCaseChecks = assuranceGate.checks.filter((check) => check.id !== "treatment-decisions");
+  const assuranceFailing = assuranceCaseChecks.filter((check) => check.state !== "passed");
+  const assuranceBlockers = assuranceCaseChecks.filter((check) => check.state === "blocking").length;
 
   const checks: ReportReadinessCheck[] = [
     {
@@ -443,14 +462,14 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
       // fails its own gates is blocking.
       id: "assurance-case",
       label: "Cybersecurity assurance case",
-      detail: assuranceGate.blockers
-        ? `${assuranceGate.blockers} assurance gate${assuranceGate.blockers === 1 ? " is" : "s are"} blocking the case (clauses 9.4–9.5): ${assuranceFailing.filter((check) => check.state === "blocking").map((check) => check.label).join("; ")}.`
+      detail: assuranceBlockers
+        ? `${assuranceBlockers} assurance gate${assuranceBlockers === 1 ? " is" : "s are"} blocking the case (clauses 9.4–9.5): ${assuranceFailing.filter((check) => check.state === "blocking").map((check) => check.label).join("; ")}.`
         : !assuranceStarted
           ? "No cybersecurity goals or claims are recorded; the assurance case (ISO/SAE 21434 clauses 9.4–9.5) has not been started."
           : assuranceFailing.length
             ? `${assuranceFailing.length} assurance gate${assuranceFailing.length === 1 ? "" : "s"} still need${assuranceFailing.length === 1 ? "s" : ""} attention: ${assuranceFailing.map((check) => check.label).join("; ")}.`
             : `${assurance.goals.length} cybersecurity goal${assurance.goals.length === 1 ? "" : "s"} and ${assurance.claims.length} claim${assurance.claims.length === 1 ? "" : "s"} are recorded, and every assurance gate passes.`,
-      state: assuranceGate.blockers ? "blocking" : !assuranceStarted || assuranceFailing.length ? "warning" : "passed",
+      state: assuranceBlockers ? "blocking" : !assuranceStarted || assuranceFailing.length ? "warning" : "passed",
       // The failing checks' own refIds, resolved to their real entities; when nothing is
       // failing, the goals and claims that make up the case, so the passing gate is still
       // traceable to the records it passed on.
