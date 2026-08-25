@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { AiSettings, FeasibilityMethod, Project, ProjectMeta } from "./types";
 import { newProject, projectMeta } from "./engine";
 import { createHistory, type History } from "./history";
-import { DEFAULT_AI_SETTINGS, normalizeAiSettings } from "./providers";
+import { DEFAULT_AI_SETTINGS, normalizeAiSettings, settingsWithoutPersistedSecrets } from "./providers";
 import { applyAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference, type ThemePreference } from "./theme";
 // Type-only -- search.ts imports `View` from here the same way, so neither
 // side of this pair pulls the other in at runtime (see pendingSelection below).
@@ -77,6 +77,15 @@ function lsLoad<T>(key: string, fallback: T): T {
 
 function lsSave(key: string, v: unknown) {
   try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* ignore */ }
+}
+
+function loadBrowserSettings(): AiSettings {
+  const loaded = normalizeAiSettings(lsLoad<unknown>(LS_SETTINGS, DEFAULT_AI_SETTINGS));
+  const sanitized = settingsWithoutPersistedSecrets(loaded);
+  // Upgrade old browser-preview settings immediately so a legacy plaintext key
+  // is not left behind merely because the user never visits Settings again.
+  lsSave(LS_SETTINGS, sanitized);
+  return sanitized;
 }
 
 interface AppCtx {
@@ -793,16 +802,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [projects, setProjects] = useState<ProjectMeta[]>([]);
   const [current, setCurrent] = useState<Project | null>(null);
   const [saveState, setSaveState] = useState<SaveState>("idle");
-  const [settings, setSettings] = useState<AiSettings>(() =>
-    isTauri() ? DEFAULT_AI_SETTINGS : normalizeAiSettings(lsLoad<unknown>(LS_SETTINGS, DEFAULT_AI_SETTINGS)),
-  );
+  const [settings, setSettings] = useState<AiSettings>(() => {
+    // Earlier desktop builds mirrored all settings into WebView localStorage
+    // after a successful Tauri save. Scrub that legacy sibling copy even when
+    // the native settings file is now the authoritative source.
+    const browserSettings = loadBrowserSettings();
+    return isTauri() ? DEFAULT_AI_SETTINGS : browserSettings;
+  });
   // Mirrors `settings` on every render (same pattern as `currentRef` below) so
   // setTheme/setDensity can read the latest value synchronously without making
   // saveSettingsNow/persistSettings a dependency that changes on every keystroke.
   // `settingsRef` is the in-memory value — including any provider/routing/prompt/
-  // apiKey edits staged via updateSettings but not yet Saved. `persistedRef` is the
-  // last value actually written to disk (localStorage + Tauri); see persistSettings
-  // and setTheme/setDensity below for why the two must stay separate.
+  // API-key edits staged via updateSettings but not yet Saved. `persistedRef` is the
+  // last sanitized value actually written to the platform's settings storage; see
+  // persistSettings and setTheme/setDensity below for why the two must stay separate.
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const persistedRef = useRef(settings);
@@ -1057,22 +1070,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     void refreshProjects();
   }, [feasibilityMethod, refreshProjects]);
 
-  const persistSettings = useCallback(async (next: AiSettings): Promise<boolean> => {
+  const persistSettings = useCallback(async (next: AiSettings): Promise<AiSettings | null> => {
     if (isTauri()) {
       try {
-        await invoke("save_settings", { settings: next });
+        const stored = await invoke<unknown>("save_settings", { settings: next });
+        const normalized = normalizeAiSettings(stored);
+        persistedRef.current = normalized;
+        return normalized;
       } catch {
-        return false;
+        return null;
       }
     }
-    persistedRef.current = next;
-    lsSave(LS_SETTINGS, next);
-    return true;
+    const sanitized = settingsWithoutPersistedSecrets(next);
+    persistedRef.current = sanitized;
+    lsSave(LS_SETTINGS, sanitized);
+    return sanitized;
   }, []);
 
   const saveSettingsNow = useCallback(async () => {
-    const saved = await persistSettings(settingsRef.current);
-    toast(saved ? "Settings saved" : "Settings could not be saved to the app data directory", saved ? "success" : "error");
+    const submitted = settingsRef.current;
+    const saved = await persistSettings(submitted);
+    if (saved && isTauri() && settingsRef.current === submitted) {
+      settingsRef.current = saved;
+      setSettings(saved);
+    }
+    const successMessage = isTauri()
+      ? "Settings saved; provider keys are protected by the OS credential store"
+      : "Settings saved; browser preview keeps API keys for this session only";
+    toast(saved ? successMessage : "Settings could not be saved to the app data directory", saved ? "success" : "error");
   }, [persistSettings, toast]);
 
   const updateSettings = useCallback((s: Partial<AiSettings>) => {
@@ -1080,7 +1105,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Theme and density persist immediately, the same way setFeasibilityMethod does
-  // below — unlike the rest of AiSettings (providers, routing, prompt, apiKey),
+  // below — unlike the rest of AiSettings (providers, routing, prompt, API keys),
   // which stays staged in memory until the explicit Save button in views/Settings.tsx
   // calls saveSettingsNow.
   //

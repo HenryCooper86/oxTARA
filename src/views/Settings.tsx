@@ -1,6 +1,6 @@
 // Settings: provider pool, routing, and analysis options
 import React, { useState } from "react";
-import { useApp } from "../lib/store";
+import { isTauri, useApp } from "../lib/store";
 import { testProvider } from "../lib/ai";
 import { AppearanceControls } from "../components/AppearanceControls";
 import {
@@ -49,6 +49,7 @@ export function Settings() {
   const [isNew, setIsNew] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
+  const secureDesktopStorage = isTauri();
 
   const updateProvider = (provider: AiProviderConfig) => {
     const exists = settings.providers.some((item) => item.id === provider.id);
@@ -245,7 +246,12 @@ export function Settings() {
       </Card>
 
       <div className="settings-savebar">
-        <div><b>Local-first configuration</b><span>Provider profiles and keys are stored in oxTARA's local app settings.</span></div>
+        <div>
+          <b>Local-first configuration</b>
+          <span>{secureDesktopStorage
+            ? "Provider profiles stay in app settings; API keys are stored separately in your OS credential store."
+            : "Provider profiles save locally; API keys remain in memory for this browser-preview session only."}</span>
+        </div>
         <Button variant="primary" onClick={() => void app.saveSettingsNow()}>
           Save settings
         </Button>
@@ -314,7 +320,11 @@ function ProviderCard({
       <div className="provider-details">
         <div><span>Model</span><b>{provider.model || "Not selected"}</b></div>
         <div><span>Endpoint</span><b title={provider.baseUrl}>{offline ? "No network" : provider.baseUrl || "Not configured"}</b></div>
-        {!offline && <div><span>Credential</span><b>{provider.apiKey ? "Key saved locally" : keyOptional ? "No key required" : "No key"}</b></div>}
+        {!offline && <div><span>Credential</span><b>{provider.apiKey
+          ? "Key staged for save"
+          : provider.credentialStored
+            ? "Protected by OS credential store"
+            : keyOptional ? "No key required" : "No key"}</b></div>}
         {!offline && <div><span>Priority</span><b>{provider.priority}</b></div>}
       </div>
 
@@ -406,8 +416,28 @@ function ProviderEditor({ provider, isNew, onClose, onSave }: {
           <TextInput type="number" min={1} max={999} value={draft.priority} onChange={(event) => patchDraft({ priority: Math.max(1, Number(event.target.value) || 1) })} />
         </Field>
       </div>
-      <Field label="API key" hint={keyOptional ? "Optional for this local provider. Stored only in oxTARA's local settings." : "Stored only in oxTARA's local app settings."}>
-        <TextInput type="password" autoComplete="off" value={draft.apiKey} placeholder={keyOptional ? "Not required" : "Paste a provider API key later"} onChange={(event) => patchDraft({ apiKey: event.target.value })} />
+      <Field
+        label="API key"
+        hint={isTauri()
+          ? (draft.credentialStored ? "A key is protected by your OS credential store. Enter a value only to replace it." : "Saved to your OS credential store, never the settings file.")
+          : "Browser preview keeps API keys in memory for this session only."}
+      >
+        <div className="col">
+          <TextInput
+            type="password"
+            autoComplete="off"
+            value={draft.apiKey}
+            placeholder={draft.credentialStored ? "Saved key — enter a replacement" : keyOptional ? "Not required" : "Paste a provider API key later"}
+            onChange={(event) => patchDraft({ apiKey: event.target.value })}
+          />
+          {draft.credentialStored && !draft.apiKey && (
+            <div>
+              <Button size="sm" variant="subtle" onClick={() => patchDraft({ credentialStored: false })}>
+                Forget saved key
+              </Button>
+            </div>
+          )}
+        </div>
       </Field>
       <Field label="Routing tags" hint="Tags make profiles easy to recognize; advanced tag routing can come later.">
         <TagInput values={draft.tags} onChange={(tags) => patchDraft({ tags })} suggestions={["local", "private", "cloud", "fast", "reasoning", "automotive"]} />

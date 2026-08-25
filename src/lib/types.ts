@@ -420,6 +420,7 @@ export interface AiProviderConfig {
   protocol: AiProviderProtocol;
   baseUrl: string;
   apiKey: string;
+  credentialStored: boolean;
   model: string;
   enabled: boolean;
   priority: number;

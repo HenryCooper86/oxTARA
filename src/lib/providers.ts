@@ -31,6 +31,7 @@ export const OFFLINE_PROVIDER: AiProviderConfig = {
   protocol: "offline",
   baseUrl: "",
   apiKey: "",
+  credentialStored: false,
   model: "Automotive threat knowledge base",
   enabled: true,
   priority: 999,
@@ -57,6 +58,7 @@ export function createProviderFromPreset(presetId: string): AiProviderConfig {
     protocol: preset.protocol,
     baseUrl: preset.baseUrl,
     apiKey: "",
+    credentialStored: false,
     model: preset.model,
     enabled: true,
     priority: 10,
@@ -108,6 +110,7 @@ export function normalizeAiSettings(raw: unknown): AiSettings {
             ? rec.protocol : "openai-compatible") as AiProviderProtocol,
           baseUrl: String(rec.baseUrl ?? ""),
           apiKey: String(rec.apiKey ?? ""),
+          credentialStored: rec.credentialStored === true,
           model: String(rec.model ?? ""),
           enabled: rec.enabled !== false,
           priority: typeof rec.priority === "number" && Number.isFinite(rec.priority) ? rec.priority : (index + 1) * 10,
@@ -120,11 +123,12 @@ export function normalizeAiSettings(raw: unknown): AiSettings {
   if (providers.length === 0 && value.provider && value.provider !== "offline") {
     const protocol: AiProviderProtocol = value.provider === "ollama" ? "ollama" : "openai-compatible";
     providers.push({
-      id: providerId(String(value.provider)),
+      id: `legacy:${String(value.provider)}`,
       name: value.provider === "ollama" ? "Ollama" : value.provider === "openai" ? "OpenAI" : "Custom endpoint",
       protocol,
       baseUrl: String(value.baseUrl ?? ""),
       apiKey: String(value.apiKey ?? ""),
+      credentialStored: value.credentialStored === true,
       model: String(value.model ?? ""),
       enabled: true,
       priority: 10,
@@ -156,5 +160,19 @@ export function normalizeAiSettings(raw: unknown): AiSettings {
     systemPrompt: String(value.systemPrompt ?? ""),
     theme,
     density,
+  };
+}
+
+/** Browser preview has no OS credential boundary. Persist provider metadata but
+ * keep any API keys in memory for the current tab only, and scrub legacy keys
+ * the next time old localStorage settings are loaded or saved. */
+export function settingsWithoutPersistedSecrets(settings: AiSettings): AiSettings {
+  return {
+    ...settings,
+    providers: settings.providers.map((provider) => ({
+      ...provider,
+      apiKey: "",
+      credentialStored: false,
+    })),
   };
 }

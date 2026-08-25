@@ -11,6 +11,12 @@ use std::sync::{Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter, Manager};
 use tempfile::NamedTempFile;
 
+mod secrets;
+use secrets::{
+    commit_secret_deletions, contains_plaintext_secret, prepare_settings_for_storage,
+    resolve_provider_api_key, OsSecretStore,
+};
+
 const DEFAULT_SYSTEM_PROMPT: &str = "You are oxTARA, an expert automotive cybersecurity analyst specialising in ISO/SAE 21434 Threat Analysis and Risk Assessment. Answer precisely, using automotive domain terminology (ECU, CAN, Ethernet, OTA, HSM, secure boot, etc.). When asked for structured data, reply with valid JSON only.";
 const STORAGE_SCHEMA_VERSION: u64 = 1;
 static STORAGE_WRITE_LOCK: Mutex<()> = Mutex::new(());
@@ -25,6 +31,8 @@ pub struct AiProviderConfig {
     pub protocol: String,
     pub base_url: String,
     pub api_key: String,
+    #[serde(default)]
+    pub credential_stored: bool,
     pub model: String,
     pub enabled: bool,
     pub priority: u32,
@@ -335,6 +343,50 @@ where
     atomic_replace(path, &bytes)
 }
 
+fn settings_backup_needs_scrub(path: &Path) -> bool {
+    let backup = backup_file(path);
+    if !backup.exists() {
+        return false;
+    }
+    read_validated(&backup, &settings_data_from_document)
+        .map(|data| contains_plaintext_secret(&data))
+        .unwrap_or(true)
+}
+
+/// Settings have a stricter write boundary than projects: a legacy primary or
+/// backup may contain provider keys. Never rotate such a copy into the backup,
+/// and never leave an unreadable backup in place when it could still contain
+/// recoverable plaintext credential bytes.
+fn write_settings_with_backup(path: &Path, document: &serde_json::Value) -> Result<(), String> {
+    settings_data_from_document(document)?;
+    let bytes = serde_json::to_vec_pretty(document)
+        .map_err(|e| format!("cannot serialize stored settings: {e}"))?;
+    let _write_guard = storage_write_guard()?;
+
+    if let Ok(current_bytes) = std::fs::read(path) {
+        let current_is_sanitized = serde_json::from_slice::<serde_json::Value>(&current_bytes)
+            .ok()
+            .and_then(|value| settings_data_from_document(&value).ok())
+            .is_some_and(|data| !contains_plaintext_secret(&data));
+        if current_is_sanitized {
+            atomic_replace(&backup_file(path), &current_bytes)?;
+        }
+    }
+
+    atomic_replace(path, &bytes)?;
+
+    let backup = backup_file(path);
+    if backup.exists() {
+        let backup_is_sanitized = read_validated(&backup, &settings_data_from_document)
+            .map(|data| !contains_plaintext_secret(&data))
+            .unwrap_or(false);
+        if !backup_is_sanitized {
+            atomic_replace(&backup, &bytes)?;
+        }
+    }
+    Ok(())
+}
+
 fn stored_project_paths(dir: &Path) -> Result<BTreeSet<PathBuf>, String> {
     let mut paths = BTreeSet::new();
     let entries =
@@ -366,6 +418,7 @@ fn default_settings_value() -> serde_json::Value {
             "protocol": "offline",
             "baseUrl": "",
             "apiKey": "",
+            "credentialStored": false,
             "model": "Automotive threat knowledge base",
             "enabled": true,
             "priority": 999,
@@ -386,20 +439,46 @@ fn load_settings(app: AppHandle) -> Result<StoredLoadResult, String> {
             warning: None,
         });
     }
-    read_with_recovery(&path, &settings_data_from_document)
+    let mut stored = read_with_recovery(&path, &settings_data_from_document)?;
+    let prepared = prepare_settings_for_storage(&stored.data, None, &OsSecretStore)?;
+    let migrated = prepared.data != stored.data || settings_backup_needs_scrub(&path);
+    if migrated {
+        let document = serde_json::json!({
+            "schemaVersion": STORAGE_SCHEMA_VERSION,
+            "data": prepared.data,
+        });
+        write_settings_with_backup(&path, &document)?;
+        stored.data = document["data"].clone();
+        if let Some(warning) = stored.warning.take() {
+            stored.warning = Some(format!(
+                "{warning} Provider settings were also secured with OS credential storage."
+            ));
+        }
+    }
+    Ok(stored)
 }
 
 #[tauri::command]
-fn save_settings(app: AppHandle, settings: serde_json::Value) -> Result<(), String> {
+fn save_settings(app: AppHandle, settings: serde_json::Value) -> Result<serde_json::Value, String> {
     let path = settings_file(&app)?;
     if !settings.is_object() {
         return Err("settings data must be a JSON object".into());
     }
+    let previous = if path.exists() || backup_file(&path).exists() {
+        read_with_recovery(&path, &settings_data_from_document)
+            .ok()
+            .map(|stored| stored.data)
+    } else {
+        None
+    };
+    let prepared = prepare_settings_for_storage(&settings, previous.as_ref(), &OsSecretStore)?;
     let document = serde_json::json!({
         "schemaVersion": STORAGE_SCHEMA_VERSION,
-        "data": settings,
+        "data": prepared.data,
     });
-    write_json_with_backup(&path, &document, &settings_data_from_document)
+    write_settings_with_backup(&path, &document)?;
+    commit_secret_deletions(&prepared.delete_after_commit, &OsSecretStore)?;
+    Ok(document["data"].clone())
 }
 
 // ---------------- Commands: projects ----------------
@@ -566,9 +645,9 @@ fn emit_status(app: &AppHandle, signal_id: &str, status: &str, message: Option<S
 }
 
 #[tauri::command]
-async fn ai_stream_chat(app: AppHandle, req: AiRequest) -> Result<(), String> {
+async fn ai_stream_chat(app: AppHandle, mut req: AiRequest) -> Result<(), String> {
     let base = req.provider.base_url.trim().to_string();
-    let protocol = req.provider.protocol.as_str();
+    let protocol = req.provider.protocol.clone();
     if protocol == "offline" || base.is_empty() || req.provider.model.trim().is_empty() {
         emit_status(
             &app,
@@ -578,6 +657,18 @@ async fn ai_stream_chat(app: AppHandle, req: AiRequest) -> Result<(), String> {
         );
         return Ok(());
     }
+    req.provider.api_key = match resolve_provider_api_key(
+        &req.provider.id,
+        &req.provider.api_key,
+        req.provider.credential_stored,
+        &OsSecretStore,
+    ) {
+        Ok(secret) => secret,
+        Err(error) => {
+            emit_status(&app, &req.signal_id, "error", Some(error));
+            return Ok(());
+        }
+    };
 
     let mut system = if req.system_prompt.trim().is_empty() {
         DEFAULT_SYSTEM_PROMPT.to_string()
@@ -984,10 +1075,16 @@ async fn ai_stream_chat(app: AppHandle, req: AiRequest) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn test_provider(provider: AiProviderConfig) -> Result<serde_json::Value, String> {
+async fn test_provider(mut provider: AiProviderConfig) -> Result<serde_json::Value, String> {
     if provider.protocol == "offline" || provider.base_url.trim().is_empty() {
         return Err("AI_NOT_CONFIGURED".into());
     }
+    provider.api_key = resolve_provider_api_key(
+        &provider.id,
+        &provider.api_key,
+        provider.credential_stored,
+        &OsSecretStore,
+    )?;
     let client = reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(10))
         .build()
@@ -1232,6 +1329,72 @@ mod storage_tests {
             "schemaVersion": STORAGE_SCHEMA_VERSION
         }))
         .is_err());
+    }
+
+    #[test]
+    fn settings_writes_scrub_plaintext_primary_and_backup_copies() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("settings.json");
+        let legacy = json!({
+            "schemaVersion": STORAGE_SCHEMA_VERSION,
+            "data": {
+                "providers": [{
+                    "id": "cloud-1",
+                    "protocol": "openai-compatible",
+                    "apiKey": "plaintext-primary"
+                }]
+            }
+        });
+        let legacy_backup = json!({
+            "schemaVersion": STORAGE_SCHEMA_VERSION,
+            "data": {
+                "providers": [{
+                    "id": "cloud-1",
+                    "protocol": "openai-compatible",
+                    "apiKey": "plaintext-backup"
+                }]
+            }
+        });
+        std::fs::write(&path, serde_json::to_vec_pretty(&legacy).unwrap()).unwrap();
+        std::fs::write(
+            backup_file(&path),
+            serde_json::to_vec_pretty(&legacy_backup).unwrap(),
+        )
+        .unwrap();
+
+        let sanitized = json!({
+            "schemaVersion": STORAGE_SCHEMA_VERSION,
+            "data": {
+                "providers": [{
+                    "id": "cloud-1",
+                    "protocol": "openai-compatible",
+                    "apiKey": "",
+                    "credentialStored": true
+                }]
+            }
+        });
+        write_settings_with_backup(&path, &sanitized).unwrap();
+
+        for stored_path in [&path, &backup_file(&path)] {
+            let bytes = std::fs::read_to_string(stored_path).unwrap();
+            assert!(!bytes.contains("plaintext-primary"));
+            assert!(!bytes.contains("plaintext-backup"));
+            let document: serde_json::Value = serde_json::from_str(&bytes).unwrap();
+            let data = settings_data_from_document(&document).unwrap();
+            assert!(!contains_plaintext_secret(&data));
+        }
+    }
+
+    #[test]
+    fn production_csp_is_enabled_and_keeps_remote_networking_out_of_the_webview() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let csp = &config["app"]["security"]["csp"];
+        assert!(csp.is_object(), "production CSP must not be null or absent");
+        assert_eq!(csp["connect-src"], "ipc: http://ipc.localhost");
+        assert_eq!(csp["object-src"], "'none'");
+        assert_eq!(csp["frame-ancestors"], "'none'");
+        assert!(!csp["script-src"].as_str().unwrap().contains("unsafe-eval"));
     }
 
     #[test]

@@ -9,16 +9,34 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>oxTARA — AI Cybersecurity TARA for Automotive</title>
     <script>
-      // Runs before first paint. Mirrors resolveTheme in src/lib/theme.ts.
-      try {
-        var s = JSON.parse(localStorage.getItem("tara-agent.settings.v1") || "{}");
-        if (s.theme === "dark" || s.theme === "light") {
-          document.documentElement.setAttribute("data-theme", s.theme);
-        }
-        if (s.density === "compact") {
-          document.documentElement.setAttribute("data-density", "compact");
-        }
-      } catch (e) { /* first run, or storage unavailable */ }
+      // Runs before first paint. It also removes API keys written to WebView
+      // localStorage by older desktop builds before any application bundle runs.
+      (() => {
+        try {
+          const storageKey = "tara-agent.settings.v1";
+          const settings = JSON.parse(localStorage.getItem(storageKey) || "{}");
+          let changed = false;
+          if (Array.isArray(settings.providers)) {
+            settings.providers = settings.providers.map((provider) => {
+              if (!provider || typeof provider !== "object") return provider;
+              if (provider.apiKey || provider.credentialStored) changed = true;
+              return { ...provider, apiKey: "", credentialStored: false };
+            });
+          }
+          if (settings.apiKey || settings.credentialStored) {
+            settings.apiKey = "";
+            settings.credentialStored = false;
+            changed = true;
+          }
+          if (changed) localStorage.setItem(storageKey, JSON.stringify(settings));
+          if (settings.theme === "dark" || settings.theme === "light") {
+            document.documentElement.setAttribute("data-theme", settings.theme);
+          }
+          if (settings.density === "compact") {
+            document.documentElement.setAttribute("data-density", "compact");
+          }
+        } catch (e) { /* first run, or storage unavailable */ }
+      })();
     </script>
   </head>
   <body>
