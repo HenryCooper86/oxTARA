@@ -174,7 +174,7 @@ export function Dashboard() {
             const status = projectStatus(project);
             const readiness = n(project.readinessScore);
             return (
-              <Card key={project.id} className="project-card" onClick={() => app.openProject(project.id)}>
+              <Card key={project.id} className="project-card" onClick={() => app.openProject(project.id)} actionLabel={`Open ${project.name}`}>
                 <div className="project-card-top">
                   <Pill tone={status.tone}>{status.tone === "danger" || status.tone === "warn" ? <IconWarning size={11} /> : <IconShield size={11} />}{status.label}</Pill>
                   <button className="icon-btn icon-btn-danger" title="Delete project" aria-label={`Delete ${project.name}`} onClick={(event) => { event.stopPropagation(); void remove(project.id, project.name); }}>

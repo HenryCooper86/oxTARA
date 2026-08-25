@@ -8,7 +8,6 @@
 .tab:focus-visible,
 .tag-input .tag button:focus-visible,
 .tag-suggest button:focus-visible,
-.card-clickable:focus-visible,
 .segmented-btn:focus-visible,
 .menu-item:focus-visible,
 .table-row-clickable:focus-visible {
@@ -54,7 +53,22 @@
 
 /* ---------- cards ---------- */
 .card { background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: var(--space-4); }
-.card-clickable { cursor: pointer; transition: border-color 0.15s, transform 0.15s, box-shadow .15s; }
+.card-clickable { position: relative; cursor: pointer; transition: border-color 0.15s, transform 0.15s, box-shadow .15s; }
+/* The stretched primary action. Covers the card so a click anywhere still
+   activates it, and repeats .card's own radius token so its focus ring follows
+   the corners rather than cutting across them. (`inherit` would express that
+   dependency better, but the style gate accepts only var(--radius-*), and
+   loosening a deliberate gate for one rule is the worse trade.) */
+.card-primary-action { position: absolute; inset: 0; z-index: 1; border-radius: var(--radius-lg); background: transparent; border: 0; }
+/* Genuinely interactive descendants sit above the overlay, so they stay
+   clickable and keep their own focus and hover states -- this is what lets the
+   nested delete button remain a sibling control instead of being swallowed. */
+.card-clickable .card-actions,
+.card-clickable button:not(.card-primary-action),
+.card-clickable a,
+.card-clickable input,
+.card-clickable select,
+.card-clickable textarea { position: relative; z-index: 2; }
 .card-clickable:hover { border-color: var(--accent-border); transform: translateY(-2px); box-shadow: var(--elev-2); }
 .card-clickable:active { transform: translateY(-1px); box-shadow: var(--elev-1); }
 .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); margin-bottom: 10px; }

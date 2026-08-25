@@ -123,7 +123,7 @@ export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset:
       ) : (
         <div className="grid-2">
           {item.assets.map((a) => (
-            <Card key={a.id} onClick={() => onSelectAsset(a.id)}>
+            <Card key={a.id} onClick={() => onSelectAsset(a.id)} actionLabel={`Select asset ${a.name}`}>
               <div className="row justify-between">
                 <div className="row gap-8">
                   {/* previously an inline style setting color to var(--accent) on an Icon*
