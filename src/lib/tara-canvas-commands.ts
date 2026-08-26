@@ -191,6 +191,10 @@ function sortedRefs(refs: CanvasObjectRef[]): CanvasObjectRef[] {
     || JSON.stringify(a.parentIds ?? []).localeCompare(JSON.stringify(b.parentIds ?? [])));
 }
 
+function systemVisualGroup(project: Project, id: string): CanvasVisualGroup | undefined {
+  return readCanvasWorkspace(project).groups.find((group) => group.id === id && group.lens === "system");
+}
+
 function affectedRefs(project: Project, command: SystemCanvasCommand): CanvasObjectRef[] {
   switch (command.kind) {
     case "element.upsert":
@@ -220,7 +224,7 @@ function affectedRefs(project: Project, command: SystemCanvasCommand): CanvasObj
         ? [{ kind: "architectureElement" as const, id: key.slice("architectureElement:".length) }]
         : []));
     case "group.remove": {
-      const group = readCanvasWorkspace(project).groups.find(({ id }) => id === command.id);
+      const group = systemVisualGroup(project, command.id);
       return sortedRefs((group?.memberKeys ?? []).map((key) => ({
         kind: "architectureElement" as const,
         id: key.slice("architectureElement:".length),
@@ -472,23 +476,28 @@ export function prepareSystemCanvasCommand(project: Project, input: SystemCanvas
       return ready(fields, "Create visual group", { kind: "group", id: group.id });
     }
     case "group.rename":
-      if (!readCanvasWorkspace(project).groups.some(({ id }) => id === command.id)) return rejected(fields, "Visual group no longer exists.");
+      if (!systemVisualGroup(project, command.id)) return rejected(fields, "System visual group no longer exists.");
       if (!command.name) return rejected(fields, "Visual group name is required.");
       return ready(fields, "Rename visual group", { kind: "group", id: command.id });
     case "group.remove": {
-      const group = readCanvasWorkspace(project).groups.find(({ id }) => id === command.id);
-      if (!group) return rejected(fields, "Visual group no longer exists.");
+      const group = systemVisualGroup(project, command.id);
+      if (!group) return rejected(fields, "System visual group no longer exists.");
       const lockedCount = lockCount(project, group.memberKeys);
       if (lockedCount > 0) return rejected(fields, unlockReason(lockedCount, "changing visual-group membership"));
       return ready(fields, "Remove visual group", null);
     }
     case "group.collapse":
-      if (!readCanvasWorkspace(project).groups.some(({ id }) => id === command.id)) return rejected(fields, "Visual group no longer exists.");
+      if (!systemVisualGroup(project, command.id)) return rejected(fields, "System visual group no longer exists.");
       return ready(fields, command.collapsed ? "Collapse visual group" : "Expand visual group", { kind: "group", id: command.id });
     case "position.lock": {
       if (command.keys.length === 0) return rejected(fields, "Select at least one canvas object to change position locks.");
-      const existingKeys = systemGeometryKeys(project);
-      if (command.keys.some((key) => !existingKeys.has(key))) return rejected(fields, "Lock target no longer exists or has no System geometry.");
+      const lockableKeys = systemGeometryKeys(project);
+      readCanvasWorkspace(project).groups
+        .filter((group) => group.lens === "system")
+        .forEach((group) => group.memberKeys.forEach((key) => lockableKeys.add(key)));
+      if (command.keys.some((key) => !lockableKeys.has(key))) {
+        return rejected(fields, "Lock target no longer exists or has no System geometry.");
+      }
       return ready(fields, command.locked ? "Lock positions" : "Unlock positions", null);
     }
     default:
@@ -577,31 +586,36 @@ export function executeSystemCanvasCommand(
 
   const next = structuredClone(project);
   const command = plan.command;
-  next.architecture ??= { elements: [], flows: [] };
 
   switch (command.kind) {
     case "element.upsert":
+      next.architecture ??= { elements: [], flows: [] };
       upsertById(next.architecture.elements, command.element);
       writeSystemLayout(next, geometryEntries(command));
       break;
     case "flow.upsert":
+      next.architecture ??= { elements: [], flows: [] };
       upsertById(next.architecture.flows, command.flow);
       break;
     case "boundary.add":
+      next.architecture ??= { elements: [], flows: [] };
       next.architecture.boundaries ??= [];
       next.architecture.boundaries.push(command.boundary);
       writeSystemLayout(next, geometryEntries(command));
       break;
     case "boundary.rename": {
+      next.architecture ??= { elements: [], flows: [] };
       const boundary = next.architecture.boundaries?.find(({ id }) => id === command.id);
       if (boundary) boundary.name = command.name;
       break;
     }
     case "boundary.replace-all":
+      next.architecture ??= { elements: [], flows: [] };
       next.architecture.boundaries = command.boundaries;
       writeSystemLayout(next, geometryEntries(command));
       break;
     case "elements.move":
+      next.architecture ??= { elements: [], flows: [] };
       writeSystemLayout(next, geometryEntries(command));
       break;
     case "selection.remove":
@@ -614,6 +628,7 @@ export function executeSystemCanvasCommand(
         announcement: `${command.refs.length} canvas object${command.refs.length === 1 ? "" : "s"} removed`,
       };
     case "selection.paste":
+      next.architecture ??= { elements: [], flows: [] };
       next.architecture.elements.push(...command.payload.elements);
       next.architecture.flows.push(...command.payload.flows);
       writeSystemLayout(next, Object.fromEntries(Object.entries(command.payload.positions)
@@ -629,13 +644,13 @@ export function executeSystemCanvasCommand(
       ensureCanvasWorkspace(next).groups.push({ ...command.group, memberKeys: [...command.group.memberKeys] });
       break;
     case "group.rename": {
-      const group = ensureCanvasWorkspace(next).groups.find(({ id }) => id === command.id);
+      const group = ensureCanvasWorkspace(next).groups.find(({ id, lens }) => id === command.id && lens === "system");
       if (group) group.name = command.name;
       break;
     }
     case "group.remove": {
       const workspace = ensureCanvasWorkspace(next);
-      workspace.groups = workspace.groups.filter(({ id }) => id !== command.id);
+      workspace.groups = workspace.groups.filter(({ id, lens }) => id !== command.id || lens !== "system");
       workspace.collapsedGroupIds = workspace.collapsedGroupIds.filter((id) => id !== command.id);
       break;
     }

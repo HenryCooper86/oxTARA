@@ -85,7 +85,7 @@ export function canvasObjectKey(ref: CanvasObjectRef): string {
 
 /** Expand presentation-group selections before constructing a core position-lock command. */
 export function expandCanvasLockKeys(keys: readonly string[], groups: readonly CanvasVisualGroup[]): string[] {
-  const groupsById = new Map(groups.map((group) => [group.id, group]));
+  const groupsById = new Map(groups.filter((group) => group.lens === "system").map((group) => [group.id, group]));
   const expanded = keys.flatMap((key) => key.startsWith("group:")
     ? (groupsById.get(key.slice("group:".length))?.memberKeys ?? [])
     : [key]);

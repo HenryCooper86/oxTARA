@@ -73,6 +73,25 @@ function commandProject(): Project {
   };
 }
 
+function presentationOnlyProject(lens: "system" | "assetsHarm" = "system"): Project {
+  const project = commandProject();
+  delete project.architecture;
+  project.canvasWorkspace = {
+    schemaVersion: 1,
+    layouts: {},
+    groups: [{
+      id: "connectivity",
+      lens,
+      name: "Connectivity",
+      memberKeys: ["architectureElement:gateway", "architectureElement:cloud"],
+    }],
+    collapsedGroupIds: [],
+    lockedObjectKeys: [],
+    savedViews: [],
+  };
+  return project;
+}
+
 describe("System canvas command lifecycle", () => {
   it("applies a move to a clone with one deterministic label", () => {
     const project = commandProject();
@@ -638,6 +657,58 @@ describe("System canvas command lifecycle", () => {
       status: "rejected",
       reason: "Unlock 1 position before changing visual-group membership.",
     }));
+  });
+
+  it("applies System group presentation commands without creating canonical architecture", () => {
+    const renamed = executeSystemCanvasCommand(presentationOnlyProject(), {
+      kind: "group.rename", id: "connectivity", name: "Network",
+    });
+    expect(renamed.status).toBe("applied");
+    if (renamed.status !== "applied") return;
+    expect(renamed.project).not.toHaveProperty("architecture");
+    expect(renamed.project.canvasWorkspace?.groups[0].name).toBe("Network");
+
+    const collapsed = executeSystemCanvasCommand(presentationOnlyProject(), {
+      kind: "group.collapse", id: "connectivity", collapsed: true,
+    });
+    expect(collapsed.status).toBe("applied");
+    if (collapsed.status !== "applied") return;
+    expect(collapsed.project).not.toHaveProperty("architecture");
+    expect(collapsed.project.canvasWorkspace?.collapsedGroupIds).toEqual(["connectivity"]);
+
+    const lockedProject = presentationOnlyProject();
+    const lockKeys = expandCanvasLockKeys(["group:connectivity"], lockedProject.canvasWorkspace!.groups);
+    const locked = executeSystemCanvasCommand(lockedProject, { kind: "position.lock", keys: lockKeys, locked: true });
+    expect(locked.status).toBe("applied");
+    if (locked.status !== "applied") return;
+    expect(locked.project).not.toHaveProperty("architecture");
+    expect(locked.project.canvasWorkspace?.lockedObjectKeys).toEqual([
+      "architectureElement:cloud",
+      "architectureElement:gateway",
+    ]);
+
+    const removed = executeSystemCanvasCommand(presentationOnlyProject(), {
+      kind: "group.remove", id: "connectivity",
+    });
+    expect(removed.status).toBe("applied");
+    if (removed.status !== "applied") return;
+    expect(removed.project).not.toHaveProperty("architecture");
+    expect(removed.project.canvasWorkspace?.groups).toEqual([]);
+  });
+
+  it.each([
+    { kind: "group.rename" as const, id: "connectivity", name: "Network" },
+    { kind: "group.remove" as const, id: "connectivity" },
+    { kind: "group.collapse" as const, id: "connectivity", collapsed: true },
+  ])("does not address a non-System group through $kind", (command) => {
+    const project = presentationOnlyProject("assetsHarm");
+    const before = structuredClone(project);
+
+    expect(prepareSystemCanvasCommand(project, command)).toEqual(expect.objectContaining({
+      status: "rejected",
+      reason: "System visual group no longer exists.",
+    }));
+    expect(project).toEqual(before);
   });
 
   it("renames with trimming, collapses while locked, and removes presentation grouping only", () => {

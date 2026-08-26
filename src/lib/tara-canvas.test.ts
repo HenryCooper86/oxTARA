@@ -5,6 +5,7 @@ import {
   canvasFocusKeyEffect,
   canvasObjectKey,
   canvasPreferenceKey,
+  expandCanvasLockKeys,
   loadCanvasPreferences,
   parseCanvasPreferences,
   saveCanvasPreferences,
@@ -62,6 +63,16 @@ describe("TARA Canvas contracts", () => {
 
   it("creates stable explicit object keys", () => {
     expect(canvasObjectKey({ kind: "architectureElement", id: "ecu-1" })).toBe("architectureElement:ecu-1");
+  });
+
+  it("expands lock keys from System groups only", () => {
+    expect(expandCanvasLockKeys(["group:shared"], [
+      { id: "shared", lens: "assetsHarm", name: "Asset group", memberKeys: ["architectureElement:wrong"] },
+    ])).toEqual([]);
+    expect(expandCanvasLockKeys(["group:shared"], [
+      { id: "shared", lens: "assetsHarm", name: "Asset group", memberKeys: ["architectureElement:wrong"] },
+      { id: "system-group", lens: "system", name: "System group", memberKeys: ["architectureElement:gateway"] },
+    ])).toEqual([]);
   });
 
   it("exits focus only for an unmodified Escape key", () => {

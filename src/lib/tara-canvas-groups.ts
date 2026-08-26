@@ -24,6 +24,11 @@ export interface ProjectedGroupFlow extends DataFlow {
   targetPosition?: CanvasPosition;
 }
 
+export interface CanvasGroupMoveCommand {
+  kind: "elements.move";
+  positions: Record<string, CanvasPosition>;
+}
+
 const GROUP_PADDING = 24;
 const ELEMENT_KEY_PREFIX = "architectureElement:";
 
@@ -118,6 +123,23 @@ export function projectFlowThroughGroups(flow: DataFlow, resolved: ResolvedCanva
     ...flow,
     ...(sourceGroup?.collapsed ? { sourceGroupId: sourceGroup.id, sourcePosition: center(sourceGroup.rect) } : {}),
     ...(targetGroup?.collapsed ? { targetGroupId: targetGroup.id, targetPosition: center(targetGroup.rect) } : {}),
+  };
+}
+
+export function groupMoveCommand(
+  project: Project,
+  groupId: string,
+  delta: CanvasPosition,
+): CanvasGroupMoveCommand | undefined {
+  const group = resolveCanvasGroups(project).groupById.get(groupId);
+  if (!group) return undefined;
+  const positions = positionsFor(systemCanvasArchitecture(project));
+  return {
+    kind: "elements.move",
+    positions: Object.fromEntries(group.memberIds.map((id) => {
+      const position = positions.get(id)!;
+      return [id, { x: position.x + delta.x, y: position.y + delta.y }];
+    })),
   };
 }
 

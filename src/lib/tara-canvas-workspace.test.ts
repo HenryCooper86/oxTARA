@@ -81,6 +81,31 @@ describe("persisted TARA Canvas workspace", () => {
     });
   });
 
+  it("preserves valid non-System groups for their owning lens", () => {
+    const project = makeProject({
+      canvasWorkspace: {
+        schemaVersion: 1,
+        layouts: {},
+        groups: [{
+          id: "asset-cluster",
+          lens: "assetsHarm",
+          name: "Assets",
+          memberKeys: ["architectureElement:gateway"],
+        }],
+        collapsedGroupIds: [],
+        lockedObjectKeys: [],
+        savedViews: [],
+      },
+    });
+
+    expect(readCanvasWorkspace(project).groups).toEqual([{
+      id: "asset-cluster",
+      lens: "assetsHarm",
+      name: "Assets",
+      memberKeys: ["architectureElement:gateway"],
+    }]);
+  });
+
   it("prefers valid System workspace geometry over legacy element positions", () => {
     const project = makeProject({
       architecture: architectureFixture(),
