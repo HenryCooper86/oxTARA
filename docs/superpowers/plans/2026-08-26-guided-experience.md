@@ -484,7 +484,7 @@ git push origin main
 - Modify: `design-qa.md`
 - Modify: this plan to mark completed checkboxes and record final commands
 
-- [ ] **Step 1: Run the complete automated gate**
+- [x] **Step 1: Run the complete automated gate**
 
 ```bash
 npm run test:run
@@ -495,7 +495,7 @@ git diff --check
 
 Expected: every command exits 0 with no new warnings.
 
-- [ ] **Step 2: Run the local app in the approved in-app browser**
+- [x] **Step 2: Run the local app in the approved browser**
 
 Use the project's existing dev command and a free fixed port. Verify at desktop (1440×900) and compact width (390×844):
 
@@ -507,13 +507,13 @@ Use the project's existing dev command and a free fixed port. Verify at desktop 
 - first saved boundary, visible stage banner, current-stage semantics, and unchanged editors;
 - Tab/Shift+Tab, ArrowUp/ArrowDown, Enter/Space, visible focus, clipping, zoom, and console errors.
 
-- [ ] **Step 3: Perform blocking design QA**
+- [x] **Step 3: Perform blocking design QA**
 
 Capture the implementation at the same state and viewport as the relevant 2026-08-26 audit/Figma evidence. Compare the reference and implementation together. Update `design-qa.md` with P0–P3 findings and `final result: passed` only after all P0/P1/P2 findings are fixed and recaptured. Keep remaining P3 notes explicit.
 
 If a defect requires code changes, first add or strengthen the smallest focused test that would have caught it, observe RED, apply the fix, observe GREEN, and rerun the full gate.
 
-- [ ] **Step 4: Review the final diff and scope**
+- [x] **Step 4: Review the final diff and scope**
 
 ```bash
 git status --short --branch
@@ -524,7 +524,7 @@ rg -n "T[B]D|T[O]DO|F[I]XME|decide later|to be determined" docs/superpowers/plan
 
 Expected: only guided-experience implementation, tests, styles, plan tracking, and QA evidence are part of the phase; audit artifacts remain untracked.
 
-- [ ] **Step 5: Commit and push verification evidence or polish**
+- [x] **Step 5: Commit and push verification evidence or polish**
 
 ```bash
 git add design-qa.md docs/superpowers/plans/2026-08-26-guided-experience.md
@@ -535,7 +535,7 @@ git push origin main
 
 Before committing, omit unchanged paths from the staged set. Never stage `artifacts/usability-audit-2026-08-26/`.
 
-- [ ] **Step 6: Confirm remote completion**
+- [x] **Step 6: Confirm remote completion**
 
 ```bash
 git status --short --branch

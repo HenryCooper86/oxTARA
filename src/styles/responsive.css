@@ -67,6 +67,14 @@
   .assurance-standard-note { align-self: start; }
 }
 @media (max-width: 900px) {
+  .topbar { padding-inline: var(--space-3); gap: var(--space-2); }
+  .topbar-heading { flex: 1; }
+  .topbar-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar-project, .save-ind, .topbar > .btn { display: none; }
+  .view-content-tara { overflow: auto; }
+  .tara-layout { height: auto; min-height: 100%; flex-direction: column; }
+  .tara-left { width: 100%; min-width: 0; max-height: 240px; flex: 0 0 auto; }
+  .tara-center { overflow: visible; padding-right: 0; }
   .governance-titlebar { align-items: stretch; flex-direction: column; gap: 10px; }
   .governance-actor { width: auto; }
   .governance-metrics { grid-template-columns: 1fr 1fr; }

@@ -1,54 +1,70 @@
-# Design QA
+# Guided Experience Design QA
 
-Source visual truth: `/Users/admin/Desktop/Screen Shot 2026-08-25 at 15.37.56 PM.png` plus the three requested deltas (collapsible sidebar, professional icons, icon-only theme control).
+**Findings**
 
-Implementation screenshots:
+- No actionable P0, P1, or P2 findings remain after the compact-layout correction described below.
 
-- `/Users/admin/oxTara/tara-agent/artifacts/design-qa/sidebar-expanded.png`
-- `/Users/admin/oxTara/tara-agent/artifacts/design-qa/sidebar-collapsed.png`
+**Comparison Target**
 
-Viewport and normalization:
+- Source visual truth: Figma audit board `uM9iMyT5etjMGH6ei8CQyc`, node `1:2`, with the local board capture at `artifacts/usability-audit-2026-08-26/figma/audit-board-final.png` and the original flow captures in `artifacts/usability-audit-2026-08-26/`.
+- Rendered implementation: the local Vite app captured from Chrome at `http://127.0.0.1:4173/`.
+- State: light-theme desktop captures cover Home, analysis setup, zero-item guided start, and the first saved-boundary stage. Dark-theme compact captures cover setup, zero-item guided start, and the first saved-boundary stage.
+- Source-state caveat: the Figma artifact is an audit of the earlier flow rather than a pixel mock of the approved redesign. The paired evidence therefore evaluates the approved hierarchy, progressive disclosure, copy, component language, and responsive behavior; it does not claim false pixel parity between before-and-after content states.
 
-- CSS viewport: 1440 × 902.
-- Source: 2880 × 1804 at 2× density, downsampled to 1440 × 902.
-- Implementation: 1440 × 902 browser capture at 1× output density.
-- State: Command center, light-resolved system theme; expanded and collapsed sidebar states.
-- The source includes macOS window chrome and a populated local project. The browser implementation has no native window chrome and uses fresh browser storage; those expected state differences were excluded from layout judgments.
+**Viewport and Normalization**
 
-Comparison evidence:
+| Evidence | CSS viewport | Pixel dimensions | Density / normalization |
+|---|---:|---:|---|
+| Source Home and setup captures | Not encoded in source | 1728 × 996 | Original audit pixels; no density assumption |
+| Source workspace capture | Not encoded in source | 1728 × 996 | Original audit pixels; no density assumption |
+| Source empty-workspace capture | Not encoded in source | 1728 × 940 | Original audit pixels; no density assumption |
+| Desktop implementation captures | 1440 × 900 | 1440 × 900 | Browser density 1; captured at CSS size |
+| Compact implementation captures | 390 × 844 | 390 × 844 | Browser density 1; captured at CSS size |
+| Paired comparison images | Normalized panels | 1680 × 480 | Each artifact preserves aspect ratio inside an 840 × 480 panel; source is left, implementation is right |
 
-- Full view: `/Users/admin/oxTara/tara-agent/artifacts/design-qa/sidebar-full-comparison.png`
-- Sidebar focus: `/Users/admin/oxTara/tara-agent/artifacts/design-qa/sidebar-focused-comparison.png`
-- Theme focus: `/Users/admin/oxTara/tara-agent/artifacts/design-qa/sidebar-theme-comparison.png`
-- Alignment iteration (before / after): `/Users/admin/oxTara/tara-agent/artifacts/design-qa/sidebar-alignment-iteration.png`
-- The focused comparisons were required because icon weight, optical alignment, and the theme controls are too small to judge reliably from the full view alone.
+**Full-view Comparison Evidence**
 
-## Findings
+- `docs/superpowers/qa/2026-08-26-guided-experience/comparison-01-home.png`: the unchanged command-center shell now exposes four clear primary destinations, one Advanced disclosure, and Settings while retaining the established oxTARA typography, surfaces, tokens, and hero hierarchy.
+- `docs/superpowers/qa/2026-08-26-guided-experience/comparison-02-setup.png`: the original specialist-first form is replaced by three plain-language questions and selectable examples without changing the established modal treatment.
+- `docs/superpowers/qa/2026-08-26-guided-experience/comparison-03-first-run.png`: the sparse empty canvas is replaced by a dominant current action, two preview steps, and boundary examples; the duplicate zero-progress pulse is removed.
+- `docs/superpowers/qa/2026-08-26-guided-experience/comparison-04-guided-stage.png`: the existing professional editor remains intact and gains a compact, readiness-backed stage banner above it.
+- Compact implementation evidence: `implementation-setup-compact.png`, `implementation-first-run-compact.png`, and `implementation-guided-stage-compact.png` in the same QA directory.
 
-- No actionable P0, P1, or P2 differences remain.
-- Fonts and typography: unchanged Tara Sans hierarchy and weights match the source application.
-- Spacing and layout rhythm: the expanded rail remains 232px; the compact rail is 68px with centered 46px navigation targets. Expanded and compact states now share exact vertical centers for the brand (39px), first navigation row (101px), top-bar title (29.5px), and theme control (29.5px).
-- Colors and visual tokens: all new states use the existing surface, accent, border, focus, and text tokens in light and dark themes.
-- Image quality and icon fidelity: hand-authored stroke icons were replaced by the MIT-licensed Phosphor vector family; the oxTARA mark uses the supplied high-resolution app artwork.
-- Copy and content: navigation and settings copy is unchanged. Compact mode keeps full accessible names and hover titles while removing visible labels.
+**Focused Region Comparison Evidence**
 
-## Interaction verification
+- The setup modal is the focused region in `comparison-02-setup.png`; its labels, helper copy, examples, disabled/active action treatment, field rhythm, borders, and footer remain readable at the normalized size.
+- The first-run checklist is the focused content region in `comparison-03-first-run.png`; action hierarchy and the removal of the duplicated pulse are clearly visible.
+- No additional crops were needed because the two detail-critical regions are already legible in their dedicated paired comparisons and introduce no image assets or decorative art.
 
-- Collapse and expand controls were exercised by accessible name.
-- Collapsed state persisted through a browser reload.
-- Light, dark, and system icon buttons each updated their checked state and the document theme.
-- Command center, Threat library, and Settings navigation worked from the compact rail.
-- Expanded and compact alignment measurements matched exactly after the transition settled.
-- Browser console checked: no warnings or errors.
+**Required Fidelity Surfaces**
 
-## Comparison history
+- Fonts and typography: the implementation keeps the product's existing family, optical weights, type scale, line heights, and uppercase metadata treatment. New question headings wrap cleanly at 390px, and the compact topbar truncates its title instead of wrapping into controls.
+- Spacing and layout rhythm: desktop content aligns to the established sidebar and editor grid. At compact width, the item tree stacks above the editor, checklist actions become vertical, examples become one column, and the stage strip scrolls horizontally inside its own card.
+- Colors and tokens: new states use the existing accent, success, surface, border, focus, and text tokens in both light and dark themes; no raw palette or off-brand status treatment was introduced.
+- Image quality and asset fidelity: the flow contains no new product imagery. The existing oxTARA logo and Phosphor icon family remain unchanged; no placeholder, CSS-drawn, emoji, or custom inline-SVG asset was introduced.
+- Copy and content: the setup and journey now use the approved plain-language questions while preserving professional terms as secondary labels. The saved editor content remains the existing domain model.
+- Accessibility and interactions: native buttons and form controls retain visible focus. Browser QA covered Tab and Shift+Tab, ArrowUp and ArrowDown navigation, Enter and Space disclosure activation, blank-submit disabling, example pressed state, edit-after-example state, Enter submission, example-prefilled boundary creation, and the saved-boundary transition. The browser console contained no errors or warnings.
 
-- Pass 1: user follow-up and measurement exposed a P2 compact-state drift. Stacking the toggle beneath the logo pushed every navigation row down 28px, shifted the compact logo center, and briefly rotated the sidebar glyph through a diamond-like transition state.
-- Fix: moved the toggle to the rail/top-bar boundary, gave both sidebar headers the same 42px alignment box, centered the compact brand within the 67px content track, and changed the state cue from animated rotation to an immediate mirrored icon.
-- Pass 2: post-fix screenshots and DOM geometry confirm identical vertical centers in both states. The toggle is centered on the rail boundary, with a consistent 9px gap before the unchanged top-bar title. No actionable P0/P1/P2 issue remains.
+**Comparison History**
 
-## Follow-up Polish
+1. Initial compact pass — `P2`, responsive layout: at 390 × 844 the fixed 250px `.tara-left` tree left the guided editor about 32px wide, caused horizontal page overflow (`390px` client width versus `419px` scroll width), and crowded persistent topbar controls. Evidence was the first compact browser capture before correction.
+2. Fix: added a focused source-level regression test in `src/styles/responsive.test.ts`, then updated the 900px breakpoint so the TARA tree stacks above the editor, the view owns vertical scrolling, the editor can use the full compact width, and secondary topbar content is removed at that width.
+3. Post-fix pass — `passed`: `implementation-first-run-compact.png` and `implementation-guided-stage-compact.png` show the corrected layout. Browser measurements report `390px` body client and scroll widths, a `275px` editor and stage banner, and no horizontal overflow. The complete automated suite, production build, style lint, keyboard path, and console check also pass.
 
-- No remaining P3 alignment issues in the verified Command center states.
+**Open Questions**
+
+- None blocking. The setup failure-preservation branch is covered by automated component/integration tests rather than a browser-injected failure, because QA did not modify runtime state to force an artificial storage exception.
+
+**Implementation Checklist**
+
+- [x] Progressive navigation and Advanced persistence verified.
+- [x] Plain-language setup, examples, disabled state, edit state, Enter submit, and success flow verified.
+- [x] Zero-item checklist, example prefill, hidden pulse, and boundary creation verified.
+- [x] Guided stage banner and unchanged professional editors verified.
+- [x] Desktop and compact visual states, keyboard paths, console health, full tests, build, and style lint verified.
+
+**Follow-up Polish**
+
+- No remaining P3 visual changes are required for handoff.
 
 final result: passed
