@@ -29,7 +29,7 @@ import taraViewSource from "./TARAView.tsx?raw";
 
 // Mutable so each test can set the pending hit before rendering. Hoisted with
 // the `vi.mock` factory below, which vitest lifts above the imports.
-const holder = vi.hoisted(() => ({ pending: null as SearchHit | null }));
+const holder = vi.hoisted(() => ({ pending: null as SearchHit | null, project: null as Project | null }));
 
 // Only `useApp` is replaced. `resolveTaraSelectionOnEffect` and
 // `resolveAssetRecordSelection` stay REAL: they are the functions that turn a
@@ -40,7 +40,7 @@ vi.mock("../lib/store", async (importActual) => {
   return {
     ...actual,
     useApp: () => ({
-      current: fixtureProject(),
+      current: holder.project,
       pendingSelection: holder.pending,
       consumePendingSelection: () => holder.pending,
       mutateProject: () => {},
@@ -107,12 +107,17 @@ function fixtureProject(): Project {
   };
 }
 
+function emptyProject(): Project {
+  return { ...fixtureProject(), items: [] };
+}
+
 function hit(over: Partial<SearchHit> & Pick<SearchHit, "kind" | "id">): SearchHit {
   return { label: "", context: "", view: "tara", itemId: "itm-1", assetId: "ast-1", ...over };
 }
 
-function renderWith(pending: SearchHit | null): string {
+function renderWith(pending: SearchHit | null, project: Project = fixtureProject()): string {
   holder.pending = pending;
+  holder.project = project;
   return renderToStaticMarkup(<TARAView />);
 }
 
@@ -161,6 +166,31 @@ describe("TARAView selection wiring", () => {
     const markup = renderWith(hit({ kind: "asset", id: "ast-1" }));
     expect(classOf(markup, recordDomId("damage", "dmg-1"))).toBe("path-row");
     expect(classOf(markup, recordDomId("damage", "dmg-2"))).toBe("path-row");
+  });
+});
+
+describe("TARAView guided journey wiring", () => {
+  it("renders the guided first-run checklist without the duplicate pulse for a zero-item analysis", () => {
+    const markup = renderWith(null, emptyProject());
+    expect(markup).toContain("first-run-checklist");
+    expect(markup).toContain("What are you assessing?");
+    expect(markup).toContain("What needs protection?");
+    expect(markup).toContain("What harm could occur?");
+    expect(markup).toContain("Define system boundary");
+    expect(markup).toContain("No system boundaries yet.");
+    expect(markup).not.toContain("analysis-pulse-card");
+    expect(markup).not.toContain("guided-stage-banner");
+    expect(markup).not.toContain("Define the first system boundary");
+    expect(markup).not.toContain("Add first item");
+  });
+
+  it("adds the stage banner above the unchanged item editor once a boundary exists", () => {
+    const markup = renderWith(null, fixtureProject());
+    expect(markup).toContain("guided-stage-banner");
+    expect(markup).toContain("analysis-pulse-card");
+    expect(markup).toContain("Zonal E/E platform");
+    expect(markup).toContain("Assets (1)");
+    expect(markup).not.toContain("first-run-checklist");
   });
 });
 

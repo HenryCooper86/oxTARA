@@ -1,0 +1,114 @@
+import type { BoundaryExample, BoundaryExampleId, GuidedJourney } from "../../lib/guided-experience";
+import { BOUNDARY_EXAMPLES } from "../../lib/guided-experience";
+import { Button } from "../ui";
+import { IconLibrary, IconPlus } from "../icons";
+
+export interface FirstRunChecklistProps {
+  selectedExampleId: BoundaryExampleId | null;
+  onDefineBoundary: () => void;
+  onSelectExample: (example: BoundaryExample) => void;
+  onBrowseExamples: () => void;
+}
+
+const FIRST_RUN_STEPS = [
+  { question: "What are you assessing?", professionalTerm: "System boundary" },
+  { question: "What needs protection?", professionalTerm: "Assets" },
+  { question: "What harm could occur?", professionalTerm: "Damage scenarios" },
+] as const;
+
+export function FirstRunChecklist({
+  selectedExampleId,
+  onDefineBoundary,
+  onSelectExample,
+  onBrowseExamples,
+}: FirstRunChecklistProps) {
+  return (
+    <section className="first-run-checklist" aria-labelledby="first-run-heading">
+      <div className="first-run-intro">
+        <span className="section-kicker">Guided start</span>
+        <h2 id="first-run-heading">Build the analysis from the boundary out.</h2>
+        <p>Answer the practical questions first. oxTARA keeps the professional model and evidence structure underneath.</p>
+      </div>
+
+      <ol className="first-run-steps">
+        {FIRST_RUN_STEPS.map((step, index) => (
+          <li key={step.professionalTerm} className={`first-run-step ${index === 0 ? "current" : "upcoming"}`} aria-current={index === 0 ? "step" : undefined}>
+            <span className="first-run-step-number" aria-hidden="true">{index + 1}</span>
+            <div className="first-run-step-copy">
+              <span className="first-run-step-state">{index === 0 ? "Current" : "Next"}</span>
+              <h3>{step.question}</h3>
+              <p>{step.professionalTerm}</p>
+              {index === 0 && (
+                <>
+                  <div className="first-run-actions">
+                    <Button variant="primary" icon={<IconPlus size={15} />} onClick={onDefineBoundary}>Define system boundary</Button>
+                    <Button variant="subtle" icon={<IconLibrary size={15} />} onClick={onBrowseExamples}>Browse examples</Button>
+                  </div>
+                  <fieldset className="boundary-examples">
+                    <legend>Prefill from an example</legend>
+                    <div className="boundary-example-list">
+                      {BOUNDARY_EXAMPLES.map((example) => (
+                        <button
+                          key={example.id}
+                          type="button"
+                          className={`boundary-example ${selectedExampleId === example.id ? "selected" : ""}`}
+                          aria-pressed={selectedExampleId === example.id}
+                          onClick={() => onSelectExample(example)}
+                        >
+                          {example.label}
+                        </button>
+                      ))}
+                    </div>
+                  </fieldset>
+                </>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+const STAGE_LABEL: Record<GuidedJourney["stages"][number]["id"], string> = {
+  boundary: "Boundary",
+  assets: "Assets",
+  harm: "Harm",
+  attack: "Attack",
+  treatment: "Treatment",
+};
+
+const STATUS_LABEL: Record<GuidedJourney["stages"][number]["status"], string> = {
+  complete: "Complete",
+  current: "Current",
+  upcoming: "Upcoming",
+};
+
+export function GuidedStageBanner({ journey }: { journey: GuidedJourney }) {
+  const activeIndex = journey.stages.findIndex((stage) => stage.id === journey.activeStage.id);
+  return (
+    <section className="guided-stage-banner" aria-labelledby="guided-stage-heading">
+      <div className="guided-stage-copy">
+        <div className="guided-stage-meta">
+          <span>Step {activeIndex + 1} of {journey.stages.length}</span>
+          <span>{journey.activeStage.professionalTerm}</span>
+        </div>
+        <h2 id="guided-stage-heading">{journey.activeStage.question}</h2>
+        <p>{journey.activeStage.detail}</p>
+      </div>
+      <div className="guided-stage-list" role="list" aria-label="Analysis stages">
+        {journey.stages.map((stage) => (
+          <div
+            key={stage.id}
+            role="listitem"
+            className={`guided-stage guided-stage-${stage.status}`}
+            aria-current={stage.status === "current" ? "step" : undefined}
+          >
+            <span className="guided-stage-label">{STAGE_LABEL[stage.id]}</span>
+            <span className="guided-stage-status">{STATUS_LABEL[stage.status]}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}

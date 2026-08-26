@@ -105,6 +105,14 @@
   .kickoff-panel { grid-template-columns: auto 1fr; }
   .kickoff-panel .row { grid-column: 1 / -1; }
   .analysis-setup-example-grid { grid-template-columns: minmax(0,1fr); }
+  .first-run-checklist { padding: var(--space-2); }
+  .first-run-step { grid-template-columns: minmax(0,1fr); }
+  .first-run-step-number { width: 28px; height: 28px; }
+  .first-run-actions { align-items: stretch; flex-direction: column; }
+  .first-run-actions .btn { justify-content: center; }
+  .boundary-example-list { display: grid; grid-template-columns: minmax(0,1fr); }
+  .guided-stage-list { display: flex; overflow-x: auto; padding-bottom: var(--space-1); }
+  .guided-stage { min-width: 130px; }
   .settings-heading { align-items: flex-start; flex-direction: column; }
   .settings-active-model { min-width: 0; width: 100%; }
   .provider-summary { grid-template-columns: 1fr 1fr; }

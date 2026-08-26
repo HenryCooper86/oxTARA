@@ -2,12 +2,14 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { resolveAssetRecordSelection, resolveTaraSelectionOnEffect, useApp, type AssetRecordSelection } from "../lib/store";
 import { newItem, projectReadiness, summarizeProject } from "../lib/engine";
+import { buildGuidedJourney, type BoundaryExample, type BoundaryExampleId } from "../lib/guided-experience";
 import { ItemEditor } from "../components/builder/ItemEditor";
 import { AssetEditor } from "../components/builder/AssetEditor";
+import { FirstRunChecklist, GuidedStageBanner } from "../components/builder/GuidedJourney";
 import { Assistant, type AssistantContext } from "../components/Assistant";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { Button, EmptyState, Modal, Field, TextInput, TextArea, Pill } from "../components/ui";
-import { IconCar, IconLibrary, IconPlus, IconShield, IconWarning } from "../components/icons";
+import { IconCar, IconPlus, IconShield, IconWarning } from "../components/icons";
 
 /** The DOM id an item-tree row renders with -- shared between the row's own
  *  JSX below and the reveal effect that scrolls it into view, so the two are
@@ -68,12 +70,14 @@ export function TARAView() {
   const [showNewItem, setShowNewItem] = useState(false);
   const [itemName, setItemName] = useState("");
   const [itemDesc, setItemDesc] = useState("");
+  const [selectedBoundaryExampleId, setSelectedBoundaryExampleId] = useState<BoundaryExampleId | null>(null);
 
   const selectedItem = project?.items.find((i) => i.id === selectedItemId) ?? null;
   const selectedAsset = selectedItem?.assets.find((a) => a.id === selectedAssetId) ?? null;
 
   const summary = useMemo(() => (project ? summarizeProject(project, app.feasibilityMethod) : null), [project, app.feasibilityMethod]);
   const readiness = useMemo(() => (project ? projectReadiness(project, app.feasibilityMethod) : null), [project, app.feasibilityMethod]);
+  const journey = useMemo(() => (readiness ? buildGuidedJourney(readiness) : null), [readiness]);
 
   // Resets selection to the first item on mount/project-switch, the same as
   // before Task 11 -- also the one place a search result's pending selection
@@ -179,11 +183,19 @@ export function TARAView() {
     const it = newItem({ name: itemName.trim(), description: itemDesc.trim() });
     app.mutateProject((p) => { p.items.push(it); }, "Add item");
     setItemName(""); setItemDesc("");
+    setSelectedBoundaryExampleId(null);
     setShowNewItem(false);
     setSelectedItemId(it.id);
     setSelectedAssetId(null);
     setAssetRecordSelection(null);
-    app.toast("Item added", "success");
+    app.toast("Boundary added", "success");
+  };
+
+  const openBoundary = (example?: BoundaryExample) => {
+    setItemName(example?.name ?? "");
+    setItemDesc(example?.description ?? "");
+    setSelectedBoundaryExampleId(example?.id ?? null);
+    setShowNewItem(true);
   };
 
   const selectAsset = (assetId: string) => {
@@ -225,11 +237,11 @@ export function TARAView() {
       <div className="tara-left">
         <div className="row tara-tree-head">
           <span className="section-title section-title-flush">Items</span>
-          <Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => setShowNewItem(true)}>Item</Button>
+          <Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => openBoundary()}>Boundary</Button>
         </div>
         <div className="tara-tree-list">
           {project.items.length === 0 && (
-            <div className="muted small tara-tree-empty">No items yet. Add an item to begin.</div>
+            <div className="muted small tara-tree-empty">No system boundaries yet.</div>
           )}
           {project.items.map((it) => (
             <div key={it.id}>
@@ -256,7 +268,7 @@ export function TARAView() {
           ))}
         </div>
 
-        {summary && readiness && (
+        {project.items.length > 0 && summary && readiness && (
           <div className="analysis-pulse-card">
             <div className="analysis-pulse-head"><span>Analysis pulse</span><b>{readiness.score}%</b></div>
             <div className="progress-track"><span style={{ width: `${readiness.score}%` }} /></div>
@@ -275,17 +287,24 @@ export function TARAView() {
 
       {/* center: editor */}
       <div className="tara-center">
-        {!selectedItem ? (
-          <EmptyState
-            icon={<IconCar size={24} />}
-            title="Define the first system boundary"
-            hint="An item is the vehicle, platform or component you are analysing. From there, oxTARA guides you through assets, damage, threats, attack paths and treatment."
-            action={<div className="row row-wrap justify-center"><Button variant="primary" icon={<IconPlus size={15} />} onClick={() => setShowNewItem(true)}>Add first item</Button><Button variant="subtle" icon={<IconLibrary size={15} />} onClick={() => app.setView("library")}>Browse templates</Button></div>}
+        {project.items.length === 0 ? (
+          <FirstRunChecklist
+            selectedExampleId={selectedBoundaryExampleId}
+            onDefineBoundary={() => openBoundary()}
+            onSelectExample={openBoundary}
+            onBrowseExamples={() => app.setView("library")}
           />
-        ) : selectedAsset ? (
-          <AssetEditor itemId={selectedItem.id} asset={selectedAsset} assetRecordSelection={assetRecordSelection} onSelectRecord={setAssetRecordSelection} />
         ) : (
-          <ItemEditor item={selectedItem} onSelectAsset={selectAsset} />
+          <div className="guided-editor-stack">
+            {journey && <GuidedStageBanner journey={journey} />}
+            {!selectedItem ? (
+              <EmptyState icon={<IconCar size={24} />} title="Select a system boundary" hint="Choose a boundary from the item tree to continue the analysis." />
+            ) : selectedAsset ? (
+              <AssetEditor itemId={selectedItem.id} asset={selectedAsset} assetRecordSelection={assetRecordSelection} onSelectRecord={setAssetRecordSelection} />
+            ) : (
+              <ItemEditor item={selectedItem} onSelectAsset={selectAsset} />
+            )}
+          </div>
         )}
       </div>
 
@@ -303,12 +322,12 @@ export function TARAView() {
         </div>
       )}
 
-      <Modal open={showNewItem} title="Add item" onClose={() => setShowNewItem(false)}
-        footer={<><Button variant="ghost" onClick={() => setShowNewItem(false)}>Cancel</Button><Button variant="primary" onClick={addItem} disabled={!itemName.trim()}>Add item</Button></>}>
-        <Field label="Item name" hint="The system/component under analysis">
+      <Modal open={showNewItem} title={project.items.length === 0 ? "Define system boundary" : "Add boundary"} onClose={() => setShowNewItem(false)}
+        footer={<><Button variant="ghost" onClick={() => setShowNewItem(false)}>Cancel</Button><Button variant="primary" onClick={addItem} disabled={!itemName.trim()}>{project.items.length === 0 ? "Save boundary" : "Add boundary"}</Button></>}>
+        <Field label="What vehicle, platform, or component are you assessing?" hint="This becomes the first item in the professional analysis model.">
           <TextInput autoFocus value={itemName} onChange={(e) => setItemName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && itemName.trim() && addItem()} />
         </Field>
-        <Field label="Description"><TextArea value={itemDesc} onChange={(e) => setItemDesc(e.target.value)} /></Field>
+        <Field label="What does it do, and what is inside this boundary?"><TextArea value={itemDesc} onChange={(e) => setItemDesc(e.target.value)} /></Field>
       </Modal>
     </div>
   );

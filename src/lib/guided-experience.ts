@@ -43,6 +43,36 @@ export const ANALYSIS_SETUP_EXAMPLES = [
   },
 ] as const satisfies readonly AnalysisSetupExample[];
 
+export type BoundaryExampleId = "whole-vehicle" | "gateway-or-ecu" | "connected-service";
+
+export interface BoundaryExample {
+  id: BoundaryExampleId;
+  label: string;
+  name: string;
+  description: string;
+}
+
+export const BOUNDARY_EXAMPLES = [
+  {
+    id: "whole-vehicle",
+    label: "Whole vehicle",
+    name: "Whole vehicle",
+    description: "Complete vehicle, its in-vehicle networks, external interfaces and connected services.",
+  },
+  {
+    id: "gateway-or-ecu",
+    label: "Gateway or ECU",
+    name: "Central gateway ECU",
+    description: "Gateway or control unit, including its software, vehicle-network interfaces and diagnostic access.",
+  },
+  {
+    id: "connected-service",
+    label: "Connected service",
+    name: "Connected vehicle service",
+    description: "Vehicle-facing service, cloud backend, mobile or operator interfaces and supporting data flows.",
+  },
+] as const satisfies readonly BoundaryExample[];
+
 export type GuidedStageId = "boundary" | "assets" | "harm" | "attack" | "treatment";
 export type GuidedStageStatus = "complete" | "current" | "upcoming";
 

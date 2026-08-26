@@ -389,7 +389,7 @@ export function GuidedStageBanner(props: {
 }): React.ReactElement;
 ```
 
-- [ ] **Step 1: Add failing journey render tests**
+- [x] **Step 1: Add failing journey render tests**
 
 Create `src/components/builder/GuidedJourney.test.tsx` and assert:
 
@@ -400,7 +400,7 @@ Create `src/components/builder/GuidedJourney.test.tsx` and assert:
 - Whole vehicle, Gateway or ECU, and Connected service render as native buttons with pressed state;
 - banner renders `Step 2 of 5`, all five stage labels and textual statuses, the active question, professional term, detail, and exactly one `aria-current="step"`.
 
-- [ ] **Step 2: Observe journey RED**
+- [x] **Step 2: Observe journey RED**
 
 ```bash
 npx vitest run src/components/builder/GuidedJourney.test.tsx
@@ -408,17 +408,17 @@ npx vitest run src/components/builder/GuidedJourney.test.tsx
 
 Expected failure: `GuidedJourney.tsx` and boundary examples do not exist.
 
-- [ ] **Step 3: Implement presentational journey components**
+- [x] **Step 3: Implement presentational journey components**
 
 Keep both components context-free and mutation-free. Reuse existing Button, Card/Pill conventions, icons, and state tokens. Upcoming steps are visible non-interactive previews. The stage list may scroll at compact widths, while the active question and detail remain outside that scroll container.
 
-- [ ] **Step 4: Observe component GREEN**
+- [x] **Step 4: Observe component GREEN**
 
 ```bash
 npx vitest run src/components/builder/GuidedJourney.test.tsx src/lib/guided-experience.test.ts
 ```
 
-- [ ] **Step 5: Add failing real-render TARA integration tests**
+- [x] **Step 5: Add failing real-render TARA integration tests**
 
 Extend the existing `src/views/TARAView.test.tsx` mock harness so its hoisted holder owns both `pending` and `project`, and the real `TARAView` receives `holder.project` through `useApp`. Preserve the current selection-wiring tests against the existing non-empty fixture. Add a zero-item fixture and assert its server-rendered markup:
 
@@ -435,7 +435,7 @@ Render the existing non-empty fixture and assert the opposite branch:
 
 These tests exercise the real TARAView render branches. Keep the file's existing narrow raw-source test only for the event-handler wire that static rendering genuinely cannot invoke; do not add source-text assertions for the new journey.
 
-- [ ] **Step 6: Observe integration RED**
+- [x] **Step 6: Observe integration RED**
 
 ```bash
 npx vitest run src/views/TARAView.test.tsx
@@ -443,7 +443,7 @@ npx vitest run src/views/TARAView.test.tsx
 
 Expected failures: zero-item rendering still uses the generic EmptyState and non-empty rendering has no stage banner.
 
-- [ ] **Step 7: Integrate the journey into TARAView**
+- [x] **Step 7: Integrate the journey into TARAView**
 
 1. Derive `journey` from the existing memoized readiness using `buildGuidedJourney`.
 2. Render `FirstRunChecklist` whenever `project.items.length === 0`.
@@ -456,7 +456,7 @@ Expected failures: zero-item rendering still uses the generic EmptyState and non
 
 Add checklist and banner styles to `views.css`, with narrow-layout stacking/overflow only in `responsive.css`.
 
-- [ ] **Step 8: Verify Phase 3**
+- [x] **Step 8: Verify Phase 3**
 
 ```bash
 npx vitest run src/lib/guided-experience.test.ts src/components/builder/GuidedJourney.test.tsx src/views/TARAView.test.tsx src/lib/engine.test.ts
@@ -466,7 +466,7 @@ npm run lint:styles
 
 Expected: model, render, wiring, build, and style checks pass.
 
-- [ ] **Step 9: Commit and push Phase 3**
+- [x] **Step 9: Commit and push Phase 3**
 
 ```bash
 git add src/lib/guided-experience.ts src/lib/guided-experience.test.ts src/components/builder/GuidedJourney.tsx src/components/builder/GuidedJourney.test.tsx src/views/TARAView.tsx src/views/TARAView.test.tsx src/styles/views.css src/styles/responsive.css
