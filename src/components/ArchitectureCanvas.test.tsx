@@ -22,6 +22,7 @@ import {
   canvasBackgroundRequest,
   canvasBoundaryCommand,
   canvasContextRequest,
+  canvasDraftRoute,
   canvasEditingKeyEffect,
   canvasGroupMoveCommand,
   canvasGroupPreviewRect,
@@ -195,6 +196,66 @@ describe("Phase 2A canvas editing decisions", () => {
     expect(canvasPointerDraftEffect(7, 7, "pointercancel")).toEqual({ kind: "cancel" });
   });
 
+  it("admits exactly one pointer draft owner across mixed surfaces and releases it only for that pointer", () => {
+    let owner = canvasDraftRoute(null, {
+      type: "start", kind: "group", pointerId: 7, button: 0, isPrimary: true,
+    }).owner;
+    expect(owner).toEqual({ kind: "group", pointerId: 7 });
+
+    const secondStart = canvasDraftRoute(owner, {
+      type: "start", kind: "node", pointerId: 8, button: 0, isPrimary: true,
+    });
+    expect(secondStart).toEqual({ owner, effect: "ignore" });
+    expect(canvasDraftRoute(owner, { type: "pointermove", pointerId: 8 })).toEqual({ owner, effect: "ignore" });
+    expect(canvasDraftRoute(owner, { type: "pointerup", pointerId: 8 })).toEqual({ owner, effect: "ignore" });
+
+    expect(canvasDraftRoute(owner, { type: "pointermove", pointerId: 7 })).toEqual({ owner, effect: "preview" });
+    const completion = canvasDraftRoute(owner, { type: "pointerup", pointerId: 7 });
+    expect(completion).toEqual({ owner: null, effect: "commit" });
+    owner = completion.owner;
+    expect(canvasDraftRoute(owner, {
+      type: "start", kind: "connect", pointerId: 8, button: 0, isPrimary: true,
+    })).toEqual({ owner: { kind: "connect", pointerId: 8 }, effect: "start" });
+  });
+
+  it("rejects non-primary starts and makes cross-pointer cancellation a total no-op", () => {
+    expect(canvasDraftRoute(null, {
+      type: "start", kind: "pan", pointerId: 3, button: 0, isPrimary: false,
+    })).toEqual({ owner: null, effect: "ignore" });
+    const owner = { kind: "boundary" as const, pointerId: 4 };
+    expect(canvasDraftRoute(owner, { type: "pointercancel", pointerId: 5 })).toEqual({ owner, effect: "ignore" });
+    expect(canvasDraftRoute(owner, { type: "pointercancel", pointerId: 4 })).toEqual({ owner: null, effect: "cancel" });
+  });
+
+  it("routes an expanded group pointer sequence to one command and none for mixed, cancelled, or no-op terminals", () => {
+    const expandedGroup = { ...movableGroup, collapsed: false, rect: movableGroup.expandedRect };
+    const commands: ReturnType<typeof canvasGroupMoveCommand>[] = [];
+    let owner = canvasDraftRoute(null, {
+      type: "start", kind: "group", pointerId: 11, button: 0, isPrimary: true,
+    }).owner;
+
+    expect(canvasDraftRoute(owner, { type: "pointermove", pointerId: 12 }).effect).toBe("ignore");
+    expect(canvasDraftRoute(owner, { type: "pointerup", pointerId: 12 }).effect).toBe("ignore");
+    expect(canvasDraftRoute(owner, { type: "pointermove", pointerId: 11 }).effect).toBe("preview");
+    const terminal = canvasDraftRoute(owner, { type: "pointerup", pointerId: 11 });
+    if (terminal.effect === "commit") {
+      commands.push(canvasGroupMoveCommand(expandedGroup, memberPositions(), { x: 16, y: 8 }, new Set(), "pointerup"));
+    }
+    owner = terminal.owner;
+    expect(commands).toEqual([{
+      kind: "elements.move",
+      positions: { a: { x: 116, y: 108 }, b: { x: 316, y: 108 } },
+    }]);
+    expect(owner).toBeNull();
+    expect(canvasDraftRoute(owner, { type: "pointerup", pointerId: 11 }).effect).toBe("ignore");
+
+    const cancelled = canvasDraftRoute({ kind: "group", pointerId: 13 }, { type: "pointercancel", pointerId: 13 });
+    expect(cancelled).toEqual({ owner: null, effect: "cancel" });
+    expect(canvasGroupMoveCommand(expandedGroup, memberPositions(), { x: 0, y: 0 }, new Set(), "pointerup")).toBeUndefined();
+    expect(canvasGroupMoveCommand(expandedGroup, memberPositions(), { x: 16, y: 8 }, new Set(), "pointercancel")).toBeUndefined();
+    expect(commands).toHaveLength(1);
+  });
+
   it("moves every unlocked collapsed-group member in one pointer-up command", () => {
     expect(canvasGroupMoveCommand(
       movableGroup,
@@ -218,9 +279,9 @@ describe("Phase 2A canvas editing decisions", () => {
     expect(movableGroup.rect).toEqual({ x: 76, y: 76, width: 172, height: 76 });
   });
 
-  it("refuses the whole collapsed-group move when any member is locked", () => {
+  it("refuses the whole expanded-group move when any member is locked", () => {
     expect(canvasGroupMoveCommand(
-      movableGroup,
+      { ...movableGroup, collapsed: false, rect: movableGroup.expandedRect },
       memberPositions(),
       { x: 16, y: 0 },
       new Set(["architectureElement:b"]),
@@ -228,17 +289,18 @@ describe("Phase 2A canvas editing decisions", () => {
     )).toBeUndefined();
   });
 
-  it("emits no collapsed-group command for pointer no-op or cancellation", () => {
-    expect(canvasGroupMoveCommand(movableGroup, memberPositions(), { x: 0, y: 0 }, new Set(), "pointerup")).toBeUndefined();
-    expect(canvasGroupMoveCommand(movableGroup, memberPositions(), { x: 16, y: 0 }, new Set(), "pointercancel")).toBeUndefined();
+  it("emits no expanded-group command for pointer no-op or cancellation", () => {
+    const expandedGroup = { ...movableGroup, collapsed: false, rect: movableGroup.expandedRect };
+    expect(canvasGroupMoveCommand(expandedGroup, memberPositions(), { x: 0, y: 0 }, new Set(), "pointerup")).toBeUndefined();
+    expect(canvasGroupMoveCommand(expandedGroup, memberPositions(), { x: 16, y: 0 }, new Set(), "pointercancel")).toBeUndefined();
   });
 
-  it("materializes an Alt+Arrow group nudge as one atomic member command", () => {
+  it("materializes an Alt+Arrow expanded-group nudge as one atomic member command", () => {
     const effect = canvasObjectKeyEffect("ArrowDown", true, true, true);
     expect(effect).toEqual({ kind: "nudge", dx: 0, dy: 1 });
     if (effect.kind !== "nudge") return;
     expect(canvasGroupMoveCommand(
-      movableGroup,
+      { ...movableGroup, collapsed: false, rect: movableGroup.expandedRect },
       memberPositions(),
       { x: effect.dx * 8, y: effect.dy * 8 },
       new Set(),
@@ -247,6 +309,42 @@ describe("Phase 2A canvas editing decisions", () => {
       kind: "elements.move",
       positions: { a: { x: 100, y: 108 }, b: { x: 300, y: 108 } },
     });
+  });
+
+  it("clamps one shared group delta at the minimum corner without deforming member offsets", () => {
+    expect(canvasGroupMoveCommand(
+      movableGroup,
+      new Map([["a", { x: 30, y: 40 }], ["b", { x: 230, y: 140 }]]),
+      { x: -20, y: -30 },
+      new Set(),
+      "pointerup",
+    )).toEqual({
+      kind: "elements.move",
+      positions: { a: { x: 18, y: 24 }, b: { x: 218, y: 124 } },
+    });
+  });
+
+  it("clamps one shared group delta at the maximum corner without deforming member offsets", () => {
+    expect(canvasGroupMoveCommand(
+      movableGroup,
+      new Map([["a", { x: 11600, y: 11700 }], ["b", { x: 11820, y: 11920 }]]),
+      { x: 20, y: 20 },
+      new Set(),
+      "pointerup",
+    )).toEqual({
+      kind: "elements.move",
+      positions: { a: { x: 11608, y: 11704 }, b: { x: 11828, y: 11924 } },
+    });
+  });
+
+  it("treats an outward group move as a no-op when a member already pins each requested edge", () => {
+    expect(canvasGroupMoveCommand(
+      movableGroup,
+      new Map([["a", { x: 100, y: 100 }], ["b", { x: 11828, y: 11924 }]]),
+      { x: 20, y: 20 },
+      new Set(),
+      "pointerup",
+    )).toBeUndefined();
   });
 });
 
@@ -662,6 +760,7 @@ describe("ArchitectureCanvas Phase 2A markup", () => {
     expect(focusOrder(architecture, resolvedGroups).map(({ kind, id }) => `${kind}:${id}`)).toEqual([
       "group:powertrain",
       "element:outside",
+      "group:safety",
       "element:c",
       "element:d",
       "flow:crossing",
@@ -703,11 +802,78 @@ describe("ArchitectureCanvas Phase 2A markup", () => {
     expect(markup).toContain("Safety domain");
   });
 
+  it("exposes an expanded group as the same selectable roving group object while retaining its inert backplate", () => {
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={architecture}
+        selected={{ kind: "group", id: "safety" }}
+        interactive
+        onSelect={() => {}}
+        onCommand={() => {}}
+        onRequest={() => {}}
+        resolvedGroups={resolvedGroups}
+      />,
+    );
+    const backplateAt = markup.indexOf('class="architecture-analyst-group');
+    const backplateTag = markup.slice(backplateAt, markup.indexOf(">", backplateAt));
+    const surfaceAt = markup.indexOf('data-testid="architecture-group-safety"');
+    const surfaceTag = markup.slice(surfaceAt, markup.indexOf(">", surfaceAt));
+    const flowAt = markup.indexOf('class="architecture-flow-layer"');
+    const memberAt = markup.indexOf('data-testid="architecture-node-c"');
+
+    expect(backplateTag).toContain('aria-hidden="true"');
+    expect(backplateTag).toContain("z-index:-1");
+    expect(surfaceAt).toBeGreaterThan(backplateAt);
+    expect(surfaceAt).toBeLessThan(flowAt);
+    expect(memberAt).toBeGreaterThan(flowAt);
+    expect(surfaceTag).toContain('data-canvas-selection-kind="group"');
+    expect(surfaceTag).toContain('data-canvas-selection-id="safety"');
+    expect(surfaceTag).toContain('aria-label="Safety domain, expanded group, 2 elements"');
+    expect(surfaceTag).toContain('aria-pressed="true"');
+    expect(surfaceTag).toContain("tabindex=");
+    expect(selectionAnnouncement(architecture, { kind: "group", id: "safety" }, resolvedGroups))
+      .toBe("Selected group: Safety domain");
+    expect(canvasContextRequest(
+      { kind: "group", id: "safety" },
+      { x: 260, y: 180 },
+      { x: 20, y: 20 },
+      { x: 0, y: 0, k: 2 },
+    )).toEqual({
+      kind: "context",
+      selection: { kind: "group", id: "safety" },
+      screen: { x: 260, y: 180 },
+      world: { x: 120, y: 80 },
+    });
+  });
+
+  it("keeps a locked expanded group selectable and editable but removes its movement affordance", () => {
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={architecture}
+        selected={{ kind: "group", id: "safety" }}
+        interactive
+        onSelect={() => {}}
+        onCommand={() => {}}
+        onRequest={() => {}}
+        resolvedGroups={resolvedGroups}
+        lockedObjectKeys={new Set(["architectureElement:d"])}
+      />,
+    );
+    const surfaceAt = markup.indexOf('data-testid="architecture-group-safety"');
+    const surfaceTag = markup.slice(surfaceAt, markup.indexOf(">", surfaceAt));
+    expect(surfaceTag).toContain("is-locked");
+    expect(surfaceTag).not.toContain("is-movable");
+    expect(surfaceTag).toContain('aria-label="Safety domain, expanded group, 2 elements, position locked"');
+    expect(surfaceTag).toContain('data-canvas-selection-kind="group"');
+    expect(markup).toContain("Properties and relationships remain editable.");
+  });
+
   it("select-all returns every visible System ref including locks, crossings, boundaries, and the collapsed proxy", () => {
     const locked = new Set(["architectureElement:outside", "trustBoundary:vehicle"]);
     expect(visibleSelectableRefs(architecture, resolvedGroups, locked)).toEqual([
       { kind: "group", id: "powertrain" },
       { kind: "element", id: "outside" },
+      { kind: "group", id: "safety" },
       { kind: "element", id: "c" },
       { kind: "element", id: "d" },
       { kind: "flow", id: "crossing" },

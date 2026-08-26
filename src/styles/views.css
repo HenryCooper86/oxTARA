@@ -570,10 +570,17 @@
 .architecture-boundary-2 .architecture-boundary-label { color: var(--status-warning-fg); }
 .architecture-boundary-3 { border-color: var(--diagram-violet-border); background: var(--diagram-violet-bg); }
 .architecture-boundary-3 .architecture-boundary-label { color: var(--diagram-violet-fg); }
-/* Analyst groups are presentation-only: their quiet neutral boundary sits
-   above semantic trust-zone fills but below every flow and node. */
+/* An expanded analyst group's quiet neutral backplate sits above semantic
+   trust-zone fills but below every flow and node. Its compact label is the
+   only interactive surface, leaving member nodes and crossing flows clear. */
 .architecture-analyst-group { position: absolute; z-index: -1; pointer-events: none; background: var(--surface-overlay); border: 1px dashed var(--border-strong); border-radius: var(--radius-lg); }
-.architecture-analyst-group > span { position: absolute; left: 9px; top: 7px; padding: 1px 5px; color: var(--text-secondary); background: var(--surface-canvas); border-radius: var(--radius-sm); font-size: var(--text-2xs-size); font-weight: 650; letter-spacing: .55px; text-transform: uppercase; }
+.architecture-analyst-group.is-selected { border-color: var(--accent-text); border-style: solid; box-shadow: 0 0 0 1px var(--accent-border); }
+.architecture-analyst-group-label { position: absolute; z-index: 2; padding: 1px 5px; color: var(--text-secondary); background: var(--surface-canvas); border: 1px solid transparent; border-radius: var(--radius-sm); font-size: var(--text-2xs-size); font-weight: 650; letter-spacing: .55px; text-transform: uppercase; }
+.architecture-analyst-group-label:hover,
+.architecture-analyst-group-label.is-selected { color: var(--accent-text); border-color: var(--accent-border); }
+.architecture-analyst-group-label.is-movable { cursor: grab; touch-action: none; }
+.architecture-analyst-group-label.is-movable:active { cursor: grabbing; }
+.architecture-analyst-group-label.is-locked { cursor: default; }
 .architecture-flow-layer { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; overflow: visible; pointer-events: none; color: var(--text-tertiary); }
 .architecture-flow-path { fill: none; color: var(--text-tertiary); stroke: currentColor; stroke-width: 2.2; vector-effect: non-scaling-stroke; transition: opacity .18s, color .18s, stroke-width .18s; }
 .architecture-flow-path.is-selected { color: var(--accent-text); stroke-width: 3; }

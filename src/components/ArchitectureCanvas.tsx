@@ -250,13 +250,36 @@ export function canvasGroupMoveCommand(
 ): Extract<SystemCanvasCommand, { kind: "elements.move" }> | undefined {
   if (commitKind === "pointercancel" || (delta.x === 0 && delta.y === 0)
     || group.memberKeys.some((key) => lockedObjectKeys.has(key))) return undefined;
+  const translation = canvasGroupTranslation(group, positions, delta);
+  if (!translation || (translation.delta.x === 0 && translation.delta.y === 0)) return undefined;
+  return canvasMoveCommand(translation.positions);
+}
+
+export function canvasGroupTranslation(
+  group: ResolvedCanvasGroup,
+  positions: ReadonlyMap<string, CanvasPosition>,
+  delta: CanvasPosition,
+): { delta: CanvasPosition; positions: Map<string, CanvasPosition> } | undefined {
+  const origins = group.memberIds.map((id) => positions.get(id));
+  if (origins.length === 0 || origins.some((origin) => !origin)) return undefined;
+  const points = origins as CanvasPosition[];
+  const roundedDelta = { x: Math.round(delta.x), y: Math.round(delta.y) };
+  const sharedDelta = {
+    x: Math.max(
+      18 - Math.min(...points.map(({ x }) => x)),
+      Math.min(WORLD_MAX - NODE_WIDTH - Math.max(...points.map(({ x }) => x)), roundedDelta.x),
+    ),
+    y: Math.max(
+      24 - Math.min(...points.map(({ y }) => y)),
+      Math.min(WORLD_MAX - NODE_HEIGHT - Math.max(...points.map(({ y }) => y)), roundedDelta.y),
+    ),
+  };
   const moves = new Map<string, CanvasPosition>();
   for (const id of group.memberIds) {
-    const origin = positions.get(id);
-    if (!origin) return undefined;
-    moves.set(id, constrain({ x: origin.x + delta.x, y: origin.y + delta.y }));
+    const origin = positions.get(id)!;
+    moves.set(id, { x: origin.x + sharedDelta.x, y: origin.y + sharedDelta.y });
   }
-  return canvasMoveCommand(moves);
+  return { delta: sharedDelta, positions: moves };
 }
 
 export function canvasGroupPreviewRect(
@@ -285,6 +308,25 @@ export function shouldCommitPointerDraft(
 
 export function isPrimaryCanvasPointer(event: Pick<PointerEvent, "button" | "isPrimary">): boolean {
   return event.button === 0 && event.isPrimary;
+}
+
+export type CanvasDraftKind = "node" | "group" | "boundary" | "marquee" | "pan" | "connect";
+export type CanvasDraftOwner = { kind: CanvasDraftKind; pointerId: number };
+export type CanvasDraftRouteEvent =
+  | { type: "start"; kind: CanvasDraftKind; pointerId: number; button: number; isPrimary: boolean }
+  | { type: "pointermove" | "pointerup" | "pointercancel"; pointerId: number };
+
+export function canvasDraftRoute(
+  owner: CanvasDraftOwner | null,
+  event: CanvasDraftRouteEvent,
+): { owner: CanvasDraftOwner | null; effect: "start" | "preview" | "commit" | "cancel" | "ignore" } {
+  if (event.type === "start") {
+    if (owner || !isPrimaryCanvasPointer(event)) return { owner, effect: "ignore" };
+    return { owner: { kind: event.kind, pointerId: event.pointerId }, effect: "start" };
+  }
+  if (!owner || owner.pointerId !== event.pointerId) return { owner, effect: "ignore" };
+  if (event.type === "pointermove") return { owner, effect: "preview" };
+  return { owner: null, effect: event.type === "pointerup" ? "commit" : "cancel" };
 }
 
 export function canvasPointerDraftEffect(
@@ -402,12 +444,12 @@ export function focusOrder(architecture: Architecture, resolvedGroups?: Resolved
         position: element.position ?? defaultPosition(index, total),
       }))
       .filter((element) => !resolvedGroups?.hiddenElementIds.has(element.id)),
-    ...(resolvedGroups?.groups.flatMap((group, index) => group.collapsed ? [{
+    ...(resolvedGroups?.groups.map((group, index) => ({
       kind: "group" as const,
       id: group.id,
       index: total + index,
       position: { x: group.rect.x, y: group.rect.y },
-    }] : []) ?? []),
+    })) ?? []),
   ]
     .sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x || a.index - b.index)
     .map(({ kind, id }) => ({ kind, id }));
@@ -564,6 +606,24 @@ export function SelectionAnnouncer({
   return <span className="sr-only" aria-live="polite" aria-atomic="true">{selectionAnnouncement(architecture, selected, resolvedGroups)}</span>;
 }
 
+type CanvasActiveDraft =
+  | {
+    kind: "node"; pointerId: number; id: string; startX: number; startY: number;
+    origin: CanvasPosition; position: CanvasPosition; groupOrigins: Map<string, CanvasPosition> | null;
+  }
+  | {
+    kind: "group"; pointerId: number; id: string; startX: number; startY: number;
+    originRect: ResolvedCanvasGroup["rect"]; origins: Map<string, CanvasPosition>; delta: CanvasPosition;
+  }
+  | {
+    kind: "boundary"; pointerId: number; id: string; handle: ResizeHandle | null;
+    startX: number; startY: number; origin: TrustBoundaryRegion;
+    geometry: { x: number; y: number; width: number; height: number };
+  }
+  | { kind: "marquee"; pointerId: number; start: CanvasPosition; current: CanvasPosition }
+  | { kind: "pan"; pointerId: number; startX: number; startY: number; origin: Viewport; moved: boolean }
+  | { kind: "connect"; pointerId: number; sourceId: string; targetId: string | null };
+
 export function ArchitectureCanvas({
   architecture,
   selected,
@@ -593,32 +653,8 @@ export function ArchitectureCanvas({
   groupWarningCounts,
   shortcutsEnabled = true,
 }: ArchitectureCanvasProps) {
-  const [drag, setDrag] = useState<{ pointerId: number; id: string; startX: number; startY: number; origin: CanvasPosition } | null>(null);
-  const [draftPosition, setDraftPosition] = useState<CanvasPosition | null>(null);
-  const [groupDrag, setGroupDrag] = useState<{
-    pointerId: number;
-    id: string;
-    startX: number;
-    startY: number;
-    origin: CanvasPosition;
-  } | null>(null);
-  const [groupDraftPosition, setGroupDraftPosition] = useState<CanvasPosition | null>(null);
-  const [boundaryDrag, setBoundaryDrag] = useState<{
-    pointerId: number;
-    id: string;
-    /** null = moving the whole region; otherwise the grip being pulled. */
-    handle: ResizeHandle | null;
-    startX: number;
-    startY: number;
-    origin: TrustBoundaryRegion;
-  } | null>(null);
-  const [boundaryDraft, setBoundaryDraft] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
-  // Marquee in world coordinates, so it stays anchored to the diagram while
-  // the viewport pans under it mid-drag.
-  const [marquee, setMarquee] = useState<{ pointerId: number; start: CanvasPosition; current: CanvasPosition } | null>(null);
-  // Where every co-moving node started, captured once at pointerdown: deriving
-  // it per frame from live positions would compound rounding every move.
-  const [groupOrigins, setGroupOrigins] = useState<Map<string, CanvasPosition> | null>(null);
+  const [activeDraft, setActiveDraft] = useState<CanvasActiveDraft | null>(null);
+  const activeDraftRef = useRef<CanvasActiveDraft | null>(null);
   // The Alt+Arrow nudge announcement (M8). Its own live region, separate
   // from SelectionAnnouncer's: a nudge and a selection are different events,
   // and pushing both through one region would mean a nudge that lands on the
@@ -627,7 +663,25 @@ export function ArchitectureCanvas({
   const [nudgeText, setNudgeText] = useState("");
   const [focusedElementId, setFocusedElementId] = useState<string | null>(null);
   const [hoveredElementId, setHoveredElementId] = useState<string | null>(null);
-  const [connectionDraft, setConnectionDraft] = useState<{ pointerId: number; sourceId: string; targetId: string | null } | null>(null);
+
+  const replaceActiveDraft = (next: CanvasActiveDraft | null) => {
+    activeDraftRef.current = next;
+    setActiveDraft(next);
+  };
+  const startActiveDraft = (
+    event: Pick<React.PointerEvent, "pointerId" | "button" | "isPrimary">,
+    draft: CanvasActiveDraft,
+  ): boolean => {
+    const owner = activeDraftRef.current
+      ? { kind: activeDraftRef.current.kind, pointerId: activeDraftRef.current.pointerId }
+      : null;
+    const route = canvasDraftRoute(owner, {
+      type: "start", kind: draft.kind, pointerId: event.pointerId, button: event.button, isPrimary: event.isPrimary,
+    });
+    if (route.effect !== "start") return false;
+    replaceActiveDraft(draft);
+    return true;
+  };
 
   // The canvas's roving tab stop (Spec §4.5): elements and flows are one
   // stop, not dozens. Deliberately keyed to whichever item last *received
@@ -757,22 +811,27 @@ export function ArchitectureCanvas({
     architecture.elements.forEach((element, index) => {
       next.set(element.id, element.position ?? defaultPosition(index, architecture.elements.length));
     });
-    if (drag && draftPosition) {
-      next.set(drag.id, draftPosition);
+    if (activeDraft?.kind === "node") {
+      next.set(activeDraft.id, activeDraft.position);
       // Everything else in the group follows the dragged node by the same
       // delta, so a multi-drag stays rigid instead of each node snapping to
       // its own grid line independently.
-      if (groupOrigins) {
-        const dx = draftPosition.x - (groupOrigins.get(drag.id)?.x ?? draftPosition.x);
-        const dy = draftPosition.y - (groupOrigins.get(drag.id)?.y ?? draftPosition.y);
-        for (const [id, origin] of groupOrigins) {
-          if (id === drag.id) continue;
+      if (activeDraft.groupOrigins) {
+        const dx = activeDraft.position.x - (activeDraft.groupOrigins.get(activeDraft.id)?.x ?? activeDraft.position.x);
+        const dy = activeDraft.position.y - (activeDraft.groupOrigins.get(activeDraft.id)?.y ?? activeDraft.position.y);
+        for (const [id, origin] of activeDraft.groupOrigins) {
+          if (id === activeDraft.id) continue;
           next.set(id, constrain({ x: origin.x + dx, y: origin.y + dy }));
         }
       }
     }
+    if (activeDraft?.kind === "group") {
+      const group = resolvedGroups?.groupById.get(activeDraft.id);
+      const translation = group ? canvasGroupTranslation(group, activeDraft.origins, activeDraft.delta) : undefined;
+      for (const [id, position] of translation?.positions ?? []) next.set(id, position);
+    }
     return next;
-  }, [architecture.elements, drag, draftPosition, groupOrigins]);
+  }, [architecture.elements, activeDraft, resolvedGroups]);
 
   const byId = useMemo(() => new Map(architecture.elements.map((element) => [element.id, element])), [architecture.elements]);
   const visibleElements = useMemo(
@@ -787,17 +846,25 @@ export function ArchitectureCanvas({
     () => resolvedGroups?.groups.filter((group) => group.collapsed) ?? [],
     [resolvedGroups],
   );
+  const groupPreviewRects = useMemo(() => new Map((resolvedGroups?.groups ?? []).map((group) => {
+    const delta = activeDraft?.kind === "group" && activeDraft.id === group.id ? activeDraft.delta : { x: 0, y: 0 };
+    return [group.id, {
+      ...group.rect,
+      x: group.rect.x + delta.x,
+      y: group.rect.y + delta.y,
+    }];
+  })), [resolvedGroups, activeDraft]);
   const collapsedGroupRects = useMemo(() => new Map(collapsedGroups.map((group) => [
     group.id,
-    canvasGroupPreviewRect(group, groupDrag?.id, groupDraftPosition),
-  ])), [collapsedGroups, groupDrag, groupDraftPosition]);
+    groupPreviewRects.get(group.id) ?? group.rect,
+  ])), [collapsedGroups, groupPreviewRects]);
   // Draft geometry while a boundary is being dragged or resized, so the box
   // tracks the pointer without a model write per frame.
   const boundaries = useMemo(() => {
     const resolved = regionsFor({ ...architecture, elements: architecture.elements }, positions);
-    if (!boundaryDrag || !boundaryDraft) return resolved;
-    return resolved.map((region) => (region.id === boundaryDrag.id ? { ...region, ...boundaryDraft } : region));
-  }, [architecture, positions, boundaryDrag, boundaryDraft]);
+    if (activeDraft?.kind !== "boundary") return resolved;
+    return resolved.map((region) => (region.id === activeDraft.id ? { ...region, ...activeDraft.geometry } : region));
+  }, [architecture, positions, activeDraft]);
   const boundaryDepth = useMemo(() => nestingDepth(boundaries), [boundaries]);
 
   const traceStep = useMemo(() => {
@@ -845,10 +912,6 @@ export function ArchitectureCanvas({
   const [viewport, setViewport] = useState<Viewport>(() => initialViewport ?? IDENTITY);
   const [frameSize, setFrameSize] = useState({ width: 0, height: 0 });
   const [guides, setGuides] = useState<{ vertical: number[]; horizontal: number[] }>({ vertical: [], horizontal: [] });
-  // A background press is a pan *or* a deselect -- which one is only known
-  // once the pointer either moves or doesn't, so `moved` decides on release.
-  const [pan, setPan] = useState<{ pointerId: number; startX: number; startY: number; origin: Viewport; moved: boolean } | null>(null);
-
   const nodeRects = useMemo(() => [
     ...visibleElements.map((element) => {
       const position = positions.get(element.id)!;
@@ -1042,11 +1105,10 @@ export function ArchitectureCanvas({
     target instanceof HTMLElement && target.dataset.canvasBg === "true";
 
   const pointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    const activePointerId = connectionDraft?.pointerId ?? marquee?.pointerId
-      ?? boundaryDrag?.pointerId ?? groupDrag?.pointerId ?? pan?.pointerId ?? drag?.pointerId;
-    if (activePointerId !== undefined
-      && canvasPointerDraftEffect(activePointerId, event.pointerId, "pointermove").kind === "ignore") return;
-    if (connectionDraft) {
+    const draft = activeDraftRef.current;
+    const owner = draft ? { kind: draft.kind, pointerId: draft.pointerId } : null;
+    if (canvasDraftRoute(owner, { type: "pointermove", pointerId: event.pointerId }).effect !== "preview" || !draft) return;
+    if (draft.kind === "connect") {
       const rect = frameRef.current?.getBoundingClientRect();
       if (!rect) return;
       const point = screenToWorld(viewport, { x: event.clientX - rect.left, y: event.clientY - rect.top });
@@ -1056,77 +1118,87 @@ export function ArchitectureCanvas({
           && point.y >= position.y && point.y <= position.y + NODE_HEIGHT;
       });
       const targetId = target?.id ?? null;
-      if (targetId !== connectionDraft.targetId) setConnectionDraft({ ...connectionDraft, targetId });
+      if (targetId !== draft.targetId) replaceActiveDraft({ ...draft, targetId });
       return;
     }
-    if (marquee) {
+    if (draft.kind === "marquee") {
       const rect = frameRef.current?.getBoundingClientRect();
       if (!rect) return;
-      setMarquee({
-        ...marquee,
+      replaceActiveDraft({
+        ...draft,
         current: screenToWorld(viewport, { x: event.clientX - rect.left, y: event.clientY - rect.top }),
       });
       return;
     }
-    if (boundaryDrag) {
-      const dx = (event.clientX - boundaryDrag.startX) / viewport.k;
-      const dy = (event.clientY - boundaryDrag.startY) / viewport.k;
-      setBoundaryDraft(boundaryDrag.handle
-        ? resizeRegion(boundaryDrag.origin, boundaryDrag.handle, dx, dy)
+    if (draft.kind === "boundary") {
+      const dx = (event.clientX - draft.startX) / viewport.k;
+      const dy = (event.clientY - draft.startY) / viewport.k;
+      const geometry = draft.handle
+        ? resizeRegion(draft.origin, draft.handle, dx, dy)
         : {
-          x: Math.max(0, snapTo(boundaryDrag.origin.x + dx, GRID)),
-          y: Math.max(0, snapTo(boundaryDrag.origin.y + dy, GRID)),
-          width: boundaryDrag.origin.width,
-          height: boundaryDrag.origin.height,
-        });
+          x: Math.max(0, snapTo(draft.origin.x + dx, GRID)),
+          y: Math.max(0, snapTo(draft.origin.y + dy, GRID)),
+          width: draft.origin.width,
+          height: draft.origin.height,
+        };
+      replaceActiveDraft({ ...draft, geometry });
       return;
     }
-    if (groupDrag) {
-      const free = constrain({
-        x: groupDrag.origin.x + (event.clientX - groupDrag.startX) / viewport.k,
-        y: groupDrag.origin.y + (event.clientY - groupDrag.startY) / viewport.k,
-      });
-      if (event.altKey) {
-        setGuides({ vertical: [], horizontal: [] });
-        setGroupDraftPosition(free);
-        return;
-      }
-      const others = nodeRects.filter((rect) => rect.id !== `group:${groupDrag.id}`);
-      const aligned = alignmentGuides(
-        { x: free.x, y: free.y, width: NODE_WIDTH, height: NODE_HEIGHT },
+    if (draft.kind === "group") {
+      const free = {
+        x: draft.originRect.x + (event.clientX - draft.startX) / viewport.k,
+        y: draft.originRect.y + (event.clientY - draft.startY) / viewport.k,
+      };
+      const group = resolvedGroups?.groupById.get(draft.id);
+      if (!group) return;
+      const memberIds = new Set(group.memberIds);
+      const others = nodeRects.filter((rect) => rect.id !== `group:${draft.id}` && !memberIds.has(rect.id));
+      const aligned = event.altKey ? null : alignmentGuides(
+        {
+          x: free.x, y: free.y,
+          width: draft.originRect.width ?? NODE_WIDTH,
+          height: draft.originRect.height ?? NODE_HEIGHT,
+        },
         others,
         6 / viewport.k,
       );
-      setGuides({ vertical: aligned.vertical, horizontal: aligned.horizontal });
-      setGroupDraftPosition(constrain({
+      setGuides(aligned
+        ? { vertical: aligned.vertical, horizontal: aligned.horizontal }
+        : { vertical: [], horizontal: [] });
+      const target = aligned ? {
         x: aligned.vertical.length ? aligned.position.x : snapTo(free.x, GRID),
         y: aligned.horizontal.length ? aligned.position.y : snapTo(free.y, GRID),
-      }));
+      } : free;
+      const translation = canvasGroupTranslation(group, draft.origins, {
+        x: target.x - draft.originRect.x,
+        y: target.y - draft.originRect.y,
+      });
+      if (translation) replaceActiveDraft({ ...draft, delta: translation.delta });
       return;
     }
-    if (pan) {
-      const dx = event.clientX - pan.startX;
-      const dy = event.clientY - pan.startY;
-      if (!pan.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
-      if (!pan.moved) setPan({ ...pan, moved: true });
-      setViewport(panBy(pan.origin, dx, dy));
+    if (draft.kind === "pan") {
+      const dx = event.clientX - draft.startX;
+      const dy = event.clientY - draft.startY;
+      if (!draft.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+      if (!draft.moved) replaceActiveDraft({ ...draft, moved: true });
+      setViewport(panBy(draft.origin, dx, dy));
       return;
     }
-    if (!drag) return;
+    if (draft.kind !== "node") return;
     // Screen delta -> world delta is a single divide by the scale, where the
     // old percentage mapping needed the container's measured size and got the
     // two axes independently wrong whenever it was not exactly 2:1.
     const free = constrain({
-      x: drag.origin.x + (event.clientX - drag.startX) / viewport.k,
-      y: drag.origin.y + (event.clientY - drag.startY) / viewport.k,
+      x: draft.origin.x + (event.clientX - draft.startX) / viewport.k,
+      y: draft.origin.y + (event.clientY - draft.startY) / viewport.k,
     });
     // Alt suspends snapping for the one drag that needs to sit off-grid.
     if (event.altKey) {
       setGuides({ vertical: [], horizontal: [] });
-      setDraftPosition(free);
+      replaceActiveDraft({ ...draft, position: free });
       return;
     }
-    const others = nodeRects.filter((rect) => rect.id !== drag.id);
+    const others = nodeRects.filter((rect) => rect.id !== draft.id);
     // Tolerance is specified in screen pixels and converted, so the pull feels
     // identical at every zoom instead of growing as you zoom in.
     const aligned = alignmentGuides(
@@ -1135,110 +1207,96 @@ export function ArchitectureCanvas({
       6 / viewport.k,
     );
     setGuides({ vertical: aligned.vertical, horizontal: aligned.horizontal });
-    setDraftPosition(constrain({
+    replaceActiveDraft({ ...draft, position: constrain({
       // An axis with no alignment guide falls back to the 8px grid -- the same
       // step Alt+Arrow nudges by, so dragging and nudging land on one lattice.
       x: aligned.vertical.length ? aligned.position.x : snapTo(free.x, GRID),
       y: aligned.horizontal.length ? aligned.position.y : snapTo(free.y, GRID),
-    }));
+    }) });
   };
 
   const finishDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    const activePointerId = connectionDraft?.pointerId ?? marquee?.pointerId
-      ?? boundaryDrag?.pointerId ?? groupDrag?.pointerId ?? pan?.pointerId ?? drag?.pointerId;
-    if (activePointerId !== undefined
-      && canvasPointerDraftEffect(activePointerId, event.pointerId, event.type as "pointerup" | "pointercancel").kind === "ignore") return;
-    if (connectionDraft) {
-      if (event.type === "pointercancel") {
-        setNudgeText("Connection cancelled.");
-      } else if (connectionDraft.targetId && isCompatibleConnectionTarget(
-        connectionDraft.sourceId,
-        connectionDraft.targetId,
+    const draft = activeDraftRef.current;
+    const owner = draft ? { kind: draft.kind, pointerId: draft.pointerId } : null;
+    const route = canvasDraftRoute(owner, {
+      type: event.type as "pointerup" | "pointercancel",
+      pointerId: event.pointerId,
+    });
+    if (route.effect === "ignore" || !draft) return;
+    replaceActiveDraft(null);
+    setGuides({ vertical: [], horizontal: [] });
+    if (route.effect === "cancel") {
+      if (draft.kind === "connect") setNudgeText("Connection cancelled.");
+      return;
+    }
+    if (draft.kind === "connect") {
+      if (draft.targetId && isCompatibleConnectionTarget(
+        draft.sourceId,
+        draft.targetId,
         compatibleTargetIds,
       )) {
-        onRequest?.({ kind: "connect-pair", sourceId: connectionDraft.sourceId, targetId: connectionDraft.targetId });
-      } else if (connectionDraft.targetId) {
+        onRequest?.({ kind: "connect-pair", sourceId: draft.sourceId, targetId: draft.targetId });
+      } else if (draft.targetId) {
         setNudgeText("That target is not compatible. Connection cancelled.");
       } else {
         setNudgeText("Connection cancelled.");
       }
-      setConnectionDraft(null);
       return;
     }
-    if (groupDrag && groupDraftPosition) {
-      const group = resolvedGroups?.groupById.get(groupDrag.id);
+    if (draft.kind === "group") {
+      const group = resolvedGroups?.groupById.get(draft.id);
       const command = group ? canvasGroupMoveCommand(
         group,
-        positions,
-        { x: groupDraftPosition.x - groupDrag.origin.x, y: groupDraftPosition.y - groupDrag.origin.y },
+        draft.origins,
+        draft.delta,
         lockedObjectKeys,
-        event.type as "pointerup" | "pointercancel",
+        "pointerup",
       ) : undefined;
       if (command && onCommand) {
         onCommand(command);
-        setNudgeText(nudgeAnnouncement(group!.name, groupDraftPosition));
+        setNudgeText(nudgeAnnouncement(group!.name, {
+          x: draft.originRect.x + draft.delta.x,
+          y: draft.originRect.y + draft.delta.y,
+        }));
       }
-      setGroupDrag(null);
-      setGroupDraftPosition(null);
-      setGuides({ vertical: [], horizontal: [] });
       return;
     }
-    if (event.type === "pointercancel") {
-      setMarquee(null);
-      setBoundaryDrag(null);
-      setBoundaryDraft(null);
-      setGroupDrag(null);
-      setGroupDraftPosition(null);
-      setDrag(null);
-      setDraftPosition(null);
-      setGroupOrigins(null);
-      setPan(null);
-      setGuides({ vertical: [], horizontal: [] });
-      return;
-    }
-    if (marquee) {
-      const box = rectFromCorners(marquee.start, marquee.current);
+    if (draft.kind === "marquee") {
+      const box = rectFromCorners(draft.start, draft.current);
       // A stray click with Shift held makes a zero-area marquee; treat it as
       // "clear the selection" rather than selecting whatever it grazed.
       onMulti?.(box.width < 4 && box.height < 4
         ? []
         : marqueeHits(box, nodeRects.filter((rect) => !rect.id.startsWith("group:"))));
-      setMarquee(null);
       return;
     }
-    if (boundaryDrag && boundaryDraft) {
-      const region = boundaries.find((entry) => entry.id === boundaryDrag.id);
-      const changed = boundaryDrag.origin.x !== boundaryDraft.x || boundaryDrag.origin.y !== boundaryDraft.y
-        || boundaryDrag.origin.width !== boundaryDraft.width || boundaryDrag.origin.height !== boundaryDraft.height;
-      if (region && changed) commitBoundary({ ...region, ...boundaryDraft });
-      setBoundaryDrag(null);
-      setBoundaryDraft(null);
+    if (draft.kind === "boundary") {
+      const region = boundaries.find((entry) => entry.id === draft.id);
+      const changed = draft.origin.x !== draft.geometry.x || draft.origin.y !== draft.geometry.y
+        || draft.origin.width !== draft.geometry.width || draft.origin.height !== draft.geometry.height;
+      if (region && changed) commitBoundary({ ...region, ...draft.geometry });
       return;
     }
-    if (drag && draftPosition && shouldCommitPointerDraft(event.type, drag.origin, draftPosition)) {
-      if (groupOrigins && groupOrigins.size > 1) {
+    if (draft.kind === "node" && shouldCommitPointerDraft("pointerup", draft.origin, draft.position)) {
+      if (draft.groupOrigins && draft.groupOrigins.size > 1) {
         const moves = new Map<string, CanvasPosition>();
-        const dx = draftPosition.x - (groupOrigins.get(drag.id)?.x ?? draftPosition.x);
-        const dy = draftPosition.y - (groupOrigins.get(drag.id)?.y ?? draftPosition.y);
-        for (const [id, origin] of groupOrigins) {
-          moves.set(id, id === drag.id ? draftPosition : constrain({ x: origin.x + dx, y: origin.y + dy }));
+        const dx = draft.position.x - (draft.groupOrigins.get(draft.id)?.x ?? draft.position.x);
+        const dy = draft.position.y - (draft.groupOrigins.get(draft.id)?.y ?? draft.position.y);
+        for (const [id, origin] of draft.groupOrigins) {
+          moves.set(id, id === draft.id ? draft.position : constrain({ x: origin.x + dx, y: origin.y + dy }));
         }
         if (onCommand) onCommand(canvasMoveCommand(moves));
         else onMoveMany?.(moves);
       } else {
-        const moves = new Map([[drag.id, draftPosition]]);
+        const moves = new Map([[draft.id, draft.position]]);
         if (onCommand) onCommand(canvasMoveCommand(moves));
-        else onMove?.(drag.id, draftPosition);
+        else onMove?.(draft.id, draft.position);
       }
+      return;
     }
     // A background press that never moved is a click on empty space, which
     // clears the selection. One that moved was a pan, and must not.
-    if (pan && !pan.moved && isBackground(event.target)) onSelect(null);
-    setDrag(null);
-    setDraftPosition(null);
-    setGroupOrigins(null);
-    setPan(null);
-    setGuides({ vertical: [], horizontal: [] });
+    if (draft.kind === "pan" && !draft.moved && isBackground(event.target)) onSelect(null);
   };
 
   const selectionFromTarget = (target: EventTarget | null): ArchitectureSelection => {
@@ -1345,8 +1403,8 @@ export function ArchitectureCanvas({
     const lockKeys = lockKeysForSelection(focusedSelection);
     const effect = canvasEditingKeyEffect(event, lockKeys.length > 0);
     let handled = false;
-    if (effect.kind === "cancel" && connectionDraft) {
-      setConnectionDraft(null);
+    if (effect.kind === "cancel" && activeDraft?.kind === "connect") {
+      replaceActiveDraft(null);
       setNudgeText("Connection cancelled.");
       handled = true;
     } else if (effect.kind === "remove") handled = removeCurrentSelection();
@@ -1390,7 +1448,7 @@ export function ArchitectureCanvas({
 
   return (
     <div
-      className={`architecture-canvas${compact ? " architecture-canvas-compact" : ""}${drag || groupDrag ? " is-dragging" : ""}`}
+      className={`architecture-canvas${compact ? " architecture-canvas-compact" : ""}${activeDraft?.kind === "node" || activeDraft?.kind === "group" ? " is-dragging" : ""}`}
       data-testid="architecture-canvas"
       // I4 (Phase 4 review): `aria-describedby` was landing on a plain
       // <div> -- no role (implicit `generic`), no tabIndex, never focused.
@@ -1410,7 +1468,6 @@ export function ArchitectureCanvas({
       aria-describedby={describedById}
       ref={frameRef}
       onPointerDown={(event) => {
-        if (!isPrimaryCanvasPointer(event)) return;
         if (!isBackground(event.target)) return;
         // Shift keeps the marquee off the default gesture: background drag has
         // panned since the viewport landed, and silently repurposing it would
@@ -1419,11 +1476,15 @@ export function ArchitectureCanvas({
           const rect = frameRef.current?.getBoundingClientRect();
           if (rect) {
             const point = screenToWorld(viewport, { x: event.clientX - rect.left, y: event.clientY - rect.top });
-            setMarquee({ pointerId: event.pointerId, start: point, current: point });
+            if (startActiveDraft(event, { kind: "marquee", pointerId: event.pointerId, start: point, current: point })) {
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }
             return;
           }
         }
-        setPan({ pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, origin: viewport, moved: false });
+        if (startActiveDraft(event, {
+          kind: "pan", pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, origin: viewport, moved: false,
+        })) event.currentTarget.setPointerCapture(event.pointerId);
       }}
       onPointerMove={pointerMove}
       onPointerUp={finishDrag}
@@ -1503,11 +1564,13 @@ export function ArchitectureCanvas({
                 onRequest?.({ kind: "edit", selection: { kind: "boundary", id: boundary.id } });
               }}
               onPointerDown={(event) => {
-                if (!editable || !isPrimaryCanvasPointer(event)) return;
+                if (!editable) return;
                 event.stopPropagation();
-                event.currentTarget.setPointerCapture(event.pointerId);
-                setBoundaryDrag({ pointerId: event.pointerId, id: boundary.id, handle: null, startX: event.clientX, startY: event.clientY, origin: boundary });
-                setBoundaryDraft({ x: boundary.x, y: boundary.y, width: boundary.width, height: boundary.height });
+                if (startActiveDraft(event, {
+                  kind: "boundary", pointerId: event.pointerId, id: boundary.id, handle: null,
+                  startX: event.clientX, startY: event.clientY, origin: boundary,
+                  geometry: { x: boundary.x, y: boundary.y, width: boundary.width, height: boundary.height },
+                })) event.currentTarget.setPointerCapture(event.pointerId);
               }}
               onFocus={() => setRovingKey(`boundary:${boundary.id}`)}
               onKeyDown={(event) => onCanvasKeyDown(event, orderPos, undefined, editable ? boundary : undefined)}
@@ -1526,11 +1589,12 @@ export function ArchitectureCanvas({
                   key={handle}
                   className={`architecture-boundary-grip architecture-boundary-grip-${handle}`}
                   onPointerDown={(event) => {
-                    if (!isPrimaryCanvasPointer(event)) return;
                     event.stopPropagation();
-                    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-                    setBoundaryDrag({ pointerId: event.pointerId, id: boundary.id, handle, startX: event.clientX, startY: event.clientY, origin: boundary });
-                    setBoundaryDraft({ x: boundary.x, y: boundary.y, width: boundary.width, height: boundary.height });
+                    if (startActiveDraft(event, {
+                      kind: "boundary", pointerId: event.pointerId, id: boundary.id, handle,
+                      startX: event.clientX, startY: event.clientY, origin: boundary,
+                      geometry: { x: boundary.x, y: boundary.y, width: boundary.width, height: boundary.height },
+                    })) (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
                   }}
                   aria-hidden
                 />
@@ -1541,24 +1605,6 @@ export function ArchitectureCanvas({
       })}
 
       {resolvedGroups?.groups.map((group) => {
-        if (!group.collapsed) {
-          return (
-            <div
-              key={group.id}
-              className="architecture-analyst-group"
-              style={{
-                left: group.rect.x,
-                top: group.rect.y,
-                width: group.rect.width ?? NODE_WIDTH,
-                height: group.rect.height ?? NODE_HEIGHT,
-                zIndex: -1,
-              }}
-              aria-hidden="true"
-            >
-              <span>{group.name}</span>
-            </div>
-          );
-        }
         const active = selected?.kind === "group" && selected.id === group.id;
         const locked = group.memberKeys.some((key) => lockedObjectKeys.has(key));
         const movable = canStartGeometryDrag(interactive, Boolean(onCommand), group.memberKeys, lockedObjectKeys);
@@ -1566,7 +1612,62 @@ export function ArchitectureCanvas({
         const warningLabel = `${warningCount} warning${warningCount === 1 ? "" : "s"}`;
         const orderPos = orderIndexById.get(`group:${group.id}`) ?? -1;
         const lockDescriptionId = `architecture-lock-group-${group.id}`;
-        const groupRect = collapsedGroupRects.get(group.id) ?? group.rect;
+        const groupRect = groupPreviewRects.get(group.id) ?? group.rect;
+        if (!group.collapsed) {
+          return (
+            <React.Fragment key={group.id}>
+              <div
+                className={`architecture-analyst-group${active ? " is-selected" : ""}`}
+                style={{
+                  left: groupRect.x,
+                  top: groupRect.y,
+                  width: groupRect.width ?? NODE_WIDTH,
+                  height: groupRect.height ?? NODE_HEIGHT,
+                  zIndex: -1,
+                }}
+                aria-hidden="true"
+              />
+              <button
+                ref={(element) => { if (orderPos >= 0) itemRefs.current[orderPos] = element; }}
+                type="button"
+                data-testid={`architecture-group-${group.id}`}
+                data-canvas-selection-kind="group"
+                data-canvas-selection-id={group.id}
+                className={`architecture-analyst-group-label${active ? " is-selected" : ""}${locked ? " is-locked" : ""}${movable ? " is-movable" : ""}`}
+                style={{ left: groupRect.x + 9, top: groupRect.y + 7 }}
+                onClick={(event) => { event.stopPropagation(); onSelect({ kind: "group", id: group.id }); }}
+                onDoubleClick={(event) => {
+                  event.stopPropagation();
+                  onRequest?.({ kind: "edit", selection: { kind: "group", id: group.id } });
+                }}
+                onPointerDown={(event) => {
+                  if (!movable || event.shiftKey) return;
+                  event.stopPropagation();
+                  const origins = new Map(group.memberIds.flatMap((id) => {
+                    const position = positions.get(id);
+                    return position ? [[id, position] as const] : [];
+                  }));
+                  if (origins.size !== group.memberIds.length) return;
+                  if (startActiveDraft(event, {
+                    kind: "group", pointerId: event.pointerId, id: group.id,
+                    startX: event.clientX, startY: event.clientY,
+                    originRect: group.rect, origins, delta: { x: 0, y: 0 },
+                  })) event.currentTarget.setPointerCapture(event.pointerId);
+                }}
+                onFocus={() => setRovingKey(`group:${group.id}`)}
+                onKeyDown={(event) => onCanvasKeyDown(event, orderPos, undefined, undefined, movable ? group : undefined)}
+                tabIndex={orderPos === effectiveRovingIndex ? 0 : -1}
+                aria-pressed={active}
+                aria-label={`${group.name}, expanded group, ${group.memberIds.length} elements${locked ? ", position locked" : ""}`}
+                aria-describedby={locked ? lockDescriptionId : undefined}
+              >
+                {group.name}
+                {locked ? <IconLock className="architecture-lock-icon" size={13} aria-hidden="true" /> : null}
+              </button>
+              {locked ? <span className="sr-only" id={lockDescriptionId}>{group.name} position is locked. Properties and relationships remain editable.</span> : null}
+            </React.Fragment>
+          );
+        }
         return (
           <button
             key={group.id}
@@ -1588,17 +1689,18 @@ export function ArchitectureCanvas({
               onRequest?.({ kind: "edit", selection: { kind: "group", id: group.id } });
             }}
             onPointerDown={(event) => {
-              if (!movable || event.shiftKey || !isPrimaryCanvasPointer(event)) return;
+              if (!movable || event.shiftKey) return;
               event.stopPropagation();
-              event.currentTarget.setPointerCapture(event.pointerId);
-              setGroupDrag({
-                pointerId: event.pointerId,
-                id: group.id,
-                startX: event.clientX,
-                startY: event.clientY,
-                origin: { x: group.rect.x, y: group.rect.y },
-              });
-              setGroupDraftPosition({ x: group.rect.x, y: group.rect.y });
+              const origins = new Map(group.memberIds.flatMap((id) => {
+                const position = positions.get(id);
+                return position ? [[id, position] as const] : [];
+              }));
+              if (origins.size !== group.memberIds.length) return;
+              if (startActiveDraft(event, {
+                kind: "group", pointerId: event.pointerId, id: group.id,
+                startX: event.clientX, startY: event.clientY,
+                originRect: group.rect, origins, delta: { x: 0, y: 0 },
+              })) event.currentTarget.setPointerCapture(event.pointerId);
             }}
             onFocus={() => setRovingKey(`group:${group.id}`)}
             onKeyDown={(event) => onCanvasKeyDown(event, orderPos, undefined, undefined, movable ? group : undefined)}
@@ -1619,8 +1721,8 @@ export function ArchitectureCanvas({
         );
       })}
 
-      {marquee ? (() => {
-        const box = rectFromCorners(marquee.start, marquee.current);
+      {activeDraft?.kind === "marquee" ? (() => {
+        const box = rectFromCorners(activeDraft.start, activeDraft.current);
         return <div className="architecture-marquee" style={{ left: box.x, top: box.y, width: box.width, height: box.height }} aria-hidden />;
       })() : null}
 
@@ -1721,6 +1823,7 @@ export function ArchitectureCanvas({
         );
         const showConnect = interactive && Boolean(onRequest)
           && (active || focusedElementId === element.id || hoveredElementId === element.id);
+        const connectionDraft = activeDraft?.kind === "connect" ? activeDraft : null;
         const compatible = connectionDraft
           ? isCompatibleConnectionTarget(connectionDraft.sourceId, element.id, compatibleTargetIds)
           : false;
@@ -1754,20 +1857,22 @@ export function ArchitectureCanvas({
                 onRequest?.({ kind: "edit", selection: { kind: "element", id: element.id } });
               }}
               onPointerDown={(event) => {
-                if (!canDrag || event.shiftKey || !isPrimaryCanvasPointer(event)) return;
-                event.currentTarget.setPointerCapture(event.pointerId);
-                setDrag({ pointerId: event.pointerId, id: element.id, startX: event.clientX, startY: event.clientY, origin: position });
-                setDraftPosition(position);
+                if (!canDrag || event.shiftKey) return;
                 // Dragging any member moves the whole group; dragging a
                 // non-member is an ordinary single move.
+                let origins: Map<string, CanvasPosition> | null = null;
                 if (dragIds.length > 1) {
-                  const origins = new Map<string, CanvasPosition>();
+                  origins = new Map<string, CanvasPosition>();
                   for (const id of dragIds) {
                     const start = positions.get(id);
                     if (start) origins.set(id, start);
                   }
-                  setGroupOrigins(origins);
                 }
+                if (startActiveDraft(event, {
+                  kind: "node", pointerId: event.pointerId, id: element.id,
+                  startX: event.clientX, startY: event.clientY,
+                  origin: position, position, groupOrigins: origins,
+                })) event.currentTarget.setPointerCapture(event.pointerId);
               }}
               onMouseEnter={() => setHoveredElementId(element.id)}
               onMouseLeave={() => setHoveredElementId((current) => current === element.id ? null : current)}
@@ -1816,10 +1921,10 @@ export function ArchitectureCanvas({
                   }
                 }}
                 onPointerDown={(event) => {
-                  if (!isPrimaryCanvasPointer(event)) return;
                   event.stopPropagation();
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                  setConnectionDraft({ pointerId: event.pointerId, sourceId: element.id, targetId: null });
+                  if (startActiveDraft(event, {
+                    kind: "connect", pointerId: event.pointerId, sourceId: element.id, targetId: null,
+                  })) event.currentTarget.setPointerCapture(event.pointerId);
                 }}
                 onClick={(event) => {
                   event.stopPropagation();
