@@ -1,4 +1,4 @@
-import type { CanvasObjectRef, Project } from "./types";
+import type { AiEvidenceRecord, CanvasObjectRef, Project } from "./types";
 import { pruneCanvasWorkspace, readCanvasWorkspace } from "./tara-canvas-workspace";
 
 export type CanvasImpactCategory =
@@ -38,14 +38,33 @@ const CONSEQUENCE_ORDER: CanvasImpactConsequence[] = [
   "remove", "unlink", "prune-presentation", "retain-unresolved", "retain-protected",
 ];
 
+function parentPath(ref: CanvasImpactItem["ref"]): string[] {
+  return "parentIds" in ref ? ref.parentIds ?? [] : [];
+}
+
+function refIdentity(ref: CanvasImpactItem["ref"]): string {
+  return JSON.stringify([ref.kind, ref.id, parentPath(ref)]);
+}
+
 function refKey(ref: CanvasImpactItem["ref"]): string {
-  return `${ref.kind}:${ref.id}`;
+  const parents = parentPath(ref);
+  return `${ref.kind}:${parents.length > 0 ? `${parents.join("/")}/` : ""}${ref.id}`;
+}
+
+function refComparator(a: CanvasImpactItem["ref"], b: CanvasImpactItem["ref"]): number {
+  return a.kind.localeCompare(b.kind)
+    || a.id.localeCompare(b.id)
+    || JSON.stringify(parentPath(a)).localeCompare(JSON.stringify(parentPath(b)));
 }
 
 function sortedRoots(refs: CanvasObjectRef[]): CanvasObjectRef[] {
   const unique = new Map<string, CanvasObjectRef>();
-  for (const ref of refs) unique.set(refKey(ref), { kind: ref.kind, id: ref.id });
-  return [...unique.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
+  for (const ref of refs) unique.set(refIdentity(ref), {
+    kind: ref.kind,
+    id: ref.id,
+    ...(ref.parentIds && ref.parentIds.length > 0 ? { parentIds: [...ref.parentIds] } : {}),
+  });
+  return [...unique.values()].sort(refComparator);
 }
 
 function architectureLabel(project: Project, ref: CanvasObjectRef): string {
@@ -62,8 +81,7 @@ function architectureLabel(project: Project, ref: CanvasObjectRef): string {
 function itemComparator(a: CanvasImpactItem, b: CanvasImpactItem): number {
   return CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category)
     || CONSEQUENCE_ORDER.indexOf(a.consequence) - CONSEQUENCE_ORDER.indexOf(b.consequence)
-    || a.ref.kind.localeCompare(b.ref.kind)
-    || a.ref.id.localeCompare(b.ref.id)
+    || refComparator(a.ref, b.ref)
     || a.detail.localeCompare(b.detail);
 }
 
@@ -98,7 +116,7 @@ export function removalImpact(project: Project, refs: CanvasObjectRef[]): Canvas
   const removedKeys = new Set(removedRefs.map(refKey));
   const items = new Map<string, CanvasImpactItem>();
   const add = (item: CanvasImpactItem) => {
-    items.set(`${item.category}:${item.consequence}:${refKey(item.ref)}:${item.detail}`, item);
+    items.set(JSON.stringify([item.category, item.consequence, refIdentity(item.ref), item.detail]), item);
   };
 
   for (const ref of removedRefs) {
@@ -107,14 +125,16 @@ export function removalImpact(project: Project, refs: CanvasObjectRef[]): Canvas
 
   for (const element of project.architecture?.elements ?? []) {
     if (!removedElementIds.has(element.id) || !element.assetId) continue;
-    const asset = project.items.flatMap((item) => item.assets).find(({ id }) => id === element.assetId);
-    if (asset) add({
-      category: "assets",
-      ref: { kind: "asset", id: asset.id },
-      label: asset.name,
-      consequence: "unlink",
-      detail: `Remove architecture link from architectureElement:${element.id}.`,
-    });
+    for (const item of project.items) {
+      const asset = item.assets.find(({ id }) => id === element.assetId);
+      if (asset) add({
+        category: "assets",
+        ref: { kind: "asset", id: asset.id, parentIds: [item.id] },
+        label: asset.name,
+        consequence: "unlink",
+        detail: `Remove architecture link from architectureElement:${element.id}.`,
+      });
+    }
   }
 
   const removedBoundaryNames = new Set((project.architecture?.boundaries ?? [])
@@ -131,7 +151,8 @@ export function removalImpact(project: Project, refs: CanvasObjectRef[]): Canvas
     });
   }
 
-  const affectedThreatIds = new Set<string>();
+  const affectedThreatRefs: CanvasObjectRef[] = [];
+  const affectedPathRefs: CanvasObjectRef[] = [];
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
     const source = threat.architectureSource;
     if (!source) continue;
@@ -140,28 +161,43 @@ export function removalImpact(project: Project, refs: CanvasObjectRef[]): Canvas
       ...(source.flowId && removedFlowIds.has(source.flowId) ? [`dataFlow:${source.flowId}`] : []),
     ].sort();
     if (sourceKeys.length === 0) continue;
-    affectedThreatIds.add(threat.id);
+    const threatRef: CanvasObjectRef = {
+      kind: "threatScenario",
+      id: threat.id,
+      parentIds: [item.id, asset.id],
+    };
+    affectedThreatRefs.push(threatRef);
     add({
       category: "threats",
-      ref: { kind: "threatScenario", id: threat.id },
+      ref: threatRef,
       label: threat.title,
       consequence: "retain-unresolved",
       detail: `Retain architecture source referencing ${sourceKeys.join(", ")}.`,
     });
     for (const path of threat.attackPaths) {
+      const pathRef: CanvasObjectRef = {
+        kind: "attackPath",
+        id: path.id,
+        parentIds: [item.id, asset.id, threat.id],
+      };
+      affectedPathRefs.push(pathRef);
       add({
         category: "attackPaths",
-        ref: { kind: "attackPath", id: path.id },
+        ref: pathRef,
         label: path.title,
         consequence: "retain-unresolved",
-        detail: `Retain under threatScenario:${threat.id} with an unresolved architecture source.`,
+        detail: `Retain under ${refKey(threatRef)} with an unresolved architecture source.`,
       });
       if (path.treatment) add({
         category: "treatment",
-        ref: { kind: "riskDecision", id: path.id },
+        ref: {
+          kind: "riskDecision",
+          id: path.id,
+          parentIds: [item.id, asset.id, threat.id, path.id],
+        },
         label: `${path.title} treatment`,
         consequence: "retain-unresolved",
-        detail: `Retain treatment for attackPath:${path.id}.`,
+        detail: `Retain treatment for ${refKey(pathRef)}.`,
       });
     }
   }
@@ -169,15 +205,29 @@ export function removalImpact(project: Project, refs: CanvasObjectRef[]): Canvas
   const workspace = readCanvasWorkspace(project);
   for (const ref of removedRefs) {
     const key = refKey(ref);
-    const locations: string[] = [];
-    if (workspace.groups.some((group) => group.memberKeys.includes(key))) locations.push("group membership");
-    if (workspace.lockedObjectKeys.includes(key)) locations.push("position lock");
-    if (locations.length > 0) add({
+    const groups = workspace.groups.filter((group) => group.memberKeys.includes(key)).sort((a, b) => a.id.localeCompare(b.id));
+    const emptiedGroupIds = groups
+      .filter((group) => group.memberKeys.every((memberKey) => removedKeys.has(memberKey)))
+      .map(({ id }) => id);
+    const collapsedConsequences = emptiedGroupIds.flatMap((groupId) => {
+      const locations = [
+        ...(workspace.collapsedGroupIds.includes(groupId) ? ["workspace"] : []),
+        ...workspace.savedViews.filter((view) => view.collapsedGroupIds.includes(groupId)).map((view) => `savedView:${view.id}`),
+      ].sort();
+      return locations.length > 0 ? [`group:${groupId} from ${locations.join(", ")}`] : [];
+    });
+    const detail = [
+      ...(groups.length > 0 ? [`Prune group memberships ${groups.map(({ id }) => `group:${id}`).join(", ")}`] : []),
+      ...(emptiedGroupIds.length > 0 ? [`remove ${emptiedGroupIds.map((id) => `emptied group:${id}`).join(", ")}`] : []),
+      ...(collapsedConsequences.length > 0 ? [`prune collapsed ${collapsedConsequences.join(", ")}`] : []),
+      ...(workspace.lockedObjectKeys.includes(key) ? [`prune position lock ${key}`] : []),
+    ];
+    if (detail.length > 0) add({
       category: "savedViews",
       ref,
       label: architectureLabel(project, ref),
       consequence: "prune-presentation",
-      detail: `Prune ${locations.sort().join(" and ")} for ${key}.`,
+      detail: `${detail.join("; ")}.`,
     });
   }
   for (const view of workspace.savedViews) {
@@ -202,29 +252,53 @@ export function removalImpact(project: Project, refs: CanvasObjectRef[]): Canvas
   }
 
   for (const record of project.continuousAssurance?.testEvidence ?? []) {
-    const linkedThreatIds = record.threatIds.filter((id) => affectedThreatIds.has(id)).sort();
-    if (linkedThreatIds.length > 0) add({
+    const linkedThreatRefs = affectedThreatRefs.filter((ref) => record.threatIds.includes(ref.id)).sort(refComparator);
+    if (linkedThreatRefs.length > 0) add({
       category: "evidence",
       ref: { kind: "testEvidence", id: record.id },
       label: record.title,
       consequence: "retain-protected",
-      detail: `Retain sealed evidence linked to ${linkedThreatIds.map((id) => `threatScenario:${id}`).join(", ")}.`,
+      detail: `Retain sealed evidence linked to ${linkedThreatRefs.map(refKey).join(", ")}.`,
     });
   }
 
-  for (const threatId of [...affectedThreatIds].sort()) {
+  for (const threatRef of affectedThreatRefs.sort(refComparator)) {
     const protectedIds = [
-      ...(project.continuousAssurance?.testEvidence ?? []).filter((record) => record.threatIds.includes(threatId)).map(({ id }) => `testEvidence:${id}`),
-      ...(project.continuousAssurance?.changeImpacts ?? []).filter((record) => record.threatIds.includes(threatId)).map(({ id }) => `changeImpact:${id}`),
-      ...(project.continuousAssurance?.knowledgeApplications ?? []).filter((record) => record.threatId === threatId).map(({ id }) => `knowledgeApplication:${id}`),
+      ...(project.continuousAssurance?.testEvidence ?? []).filter((record) => record.threatIds.includes(threatRef.id)).map(({ id }) => `testEvidence:${id}`),
+      ...(project.continuousAssurance?.changeImpacts ?? []).filter((record) => record.threatIds.includes(threatRef.id)).map(({ id }) => `changeImpact:${id}`),
+      ...(project.continuousAssurance?.knowledgeApplications ?? []).filter((record) => record.threatId === threatRef.id).map(({ id }) => `knowledgeApplication:${id}`),
     ].sort();
     if (protectedIds.length > 0) add({
       category: "protectedHistory",
-      ref: { kind: "threatScenario", id: threatId },
-      label: threatId,
+      ref: threatRef,
+      label: threatRef.id,
       consequence: "retain-protected",
       detail: `Retain protected continuous-assurance references ${protectedIds.join(", ")}.`,
     });
+  }
+
+  const contextMatches = (ref: CanvasObjectRef, record: AiEvidenceRecord): boolean => {
+    const parents = ref.parentIds ?? [];
+    return (!record.context.itemId || parents[0] === record.context.itemId)
+      && (!record.context.assetId || parents[1] === record.context.assetId)
+      && (ref.kind !== "attackPath" || !record.context.threatId || parents[2] === record.context.threatId);
+  };
+  for (const record of project.aiEvidence ?? []) {
+    for (const linked of record.linkedEntities) {
+      const candidates = linked.kind === "threat"
+        ? affectedThreatRefs.filter((ref) => ref.id === linked.id)
+        : linked.kind === "attackPath"
+          ? affectedPathRefs.filter((ref) => ref.id === linked.id
+            && (!linked.parentId || ref.parentIds?.[2] === linked.parentId))
+          : [];
+      for (const ref of candidates.filter((candidate) => contextMatches(candidate, record)).sort(refComparator)) add({
+        category: "evidence",
+        ref,
+        label: record.actionLabel,
+        consequence: "retain-protected",
+        detail: `Retain aiEvidence:${record.id} linked to ${refKey(ref)}.`,
+      });
+    }
   }
 
   return { roots, items: [...items.values()].sort(itemComparator) };
@@ -234,8 +308,8 @@ export function impactKey(impact: CanvasRemovalImpact): string {
   const roots = sortedRoots(impact.roots);
   const items = [...impact.items].sort(itemComparator);
   return JSON.stringify({
-    roots: roots.map(({ kind, id }) => [kind, id]),
-    items: items.map((item) => [item.category, item.consequence, item.ref.kind, item.ref.id, item.detail]),
+    roots: roots.map((ref) => [ref.kind, ref.id, parentPath(ref)]),
+    items: items.map((item) => [item.category, item.consequence, item.ref.kind, item.ref.id, parentPath(item.ref), item.detail]),
   });
 }
 

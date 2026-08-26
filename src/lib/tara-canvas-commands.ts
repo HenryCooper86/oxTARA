@@ -167,8 +167,10 @@ function normalizeCommand(command: SystemCanvasCommand): { command: SystemCanvas
 
 function sortedRefs(refs: CanvasObjectRef[]): CanvasObjectRef[] {
   const byKey = new Map<string, CanvasObjectRef>();
-  refs.forEach((ref) => byKey.set(`${ref.kind}:${ref.id}`, ref));
-  return [...byKey.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
+  refs.forEach((ref) => byKey.set(JSON.stringify([ref.kind, ref.id, ref.parentIds ?? []]), ref));
+  return [...byKey.values()].sort((a, b) => a.kind.localeCompare(b.kind)
+    || a.id.localeCompare(b.id)
+    || JSON.stringify(a.parentIds ?? []).localeCompare(JSON.stringify(b.parentIds ?? [])));
 }
 
 function affectedRefs(project: Project, command: SystemCanvasCommand): CanvasObjectRef[] {

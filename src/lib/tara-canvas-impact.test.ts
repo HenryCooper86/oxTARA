@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DataFlow, Project } from "./types";
+import type { AiEvidenceRecord, DataFlow, Project } from "./types";
 import {
   applySafeRemoval,
   impactKey,
@@ -180,6 +180,43 @@ function projectWithArchitectureThreat(): Project {
   return project;
 }
 
+function aiEvidenceFixture(): AiEvidenceRecord {
+  return {
+    id: "ai-threat-review",
+    createdAt: "2026-08-26T00:00:00.000Z",
+    generationKind: "attackPaths",
+    actionLabel: "Review diagnostic threat",
+    source: "built-in",
+    provider: {
+      providerId: "builtin",
+      providerName: "Built in",
+      model: "offline",
+      protocol: "offline",
+      routingMode: "manual",
+      attemptedProviders: [],
+      fallbackUsed: false,
+    },
+    context: {
+      projectId: "project",
+      itemId: "vehicle",
+      assetId: "communications",
+      threatId: "spoof-diagnostics",
+      summary: "Diagnostic threat review",
+      fingerprint: "context-fingerprint",
+    },
+    promptVersion: "v1",
+    output: [],
+    outputFingerprint: "output-fingerprint",
+    assurance: { confidence: "medium", assumptions: [], notChecked: [], evidence: [] },
+    durationMs: 1,
+    decision: { status: "accepted" },
+    linkedEntities: [
+      { kind: "threat", id: "spoof-diagnostics", label: "Threat label", snapshotFingerprint: "threat-fingerprint" },
+      { kind: "attackPath", id: "remote-diag", parentId: "spoof-diagnostics", label: "Path label", snapshotFingerprint: "path-fingerprint" },
+    ],
+  };
+}
+
 describe("TARA Canvas removal impact", () => {
   it("classifies compatible deletion, presentation pruning, and retained records", () => {
     const impact = removalImpact(projectWithArchitectureThreat(), [{ kind: "architectureElement", id: "gateway" }]);
@@ -187,15 +224,15 @@ describe("TARA Canvas removal impact", () => {
     expect(impact.items).toEqual(expect.arrayContaining([
       expect.objectContaining({ category: "architecture", ref: { kind: "architectureElement", id: "gateway" }, consequence: "remove" }),
       expect.objectContaining({ category: "architecture", ref: { kind: "dataFlow", id: "diag" }, consequence: "remove" }),
-      expect.objectContaining({ category: "assets", ref: { kind: "asset", id: "communications" }, consequence: "unlink" }),
-      expect.objectContaining({ category: "threats", ref: { kind: "threatScenario", id: "spoof-diagnostics" }, consequence: "retain-unresolved" }),
-      expect.objectContaining({ category: "attackPaths", ref: { kind: "attackPath", id: "remote-diag" }, consequence: "retain-unresolved" }),
-      expect.objectContaining({ category: "treatment", ref: { kind: "riskDecision", id: "remote-diag" }, consequence: "retain-unresolved" }),
+      expect.objectContaining({ category: "assets", ref: { kind: "asset", id: "communications", parentIds: ["vehicle"] }, consequence: "unlink" }),
+      expect.objectContaining({ category: "threats", ref: { kind: "threatScenario", id: "spoof-diagnostics", parentIds: ["vehicle", "communications"] }, consequence: "retain-unresolved" }),
+      expect.objectContaining({ category: "attackPaths", ref: { kind: "attackPath", id: "remote-diag", parentIds: ["vehicle", "communications", "spoof-diagnostics"] }, consequence: "retain-unresolved" }),
+      expect.objectContaining({ category: "treatment", ref: { kind: "riskDecision", id: "remote-diag", parentIds: ["vehicle", "communications", "spoof-diagnostics", "remote-diag"] }, consequence: "retain-unresolved" }),
       expect.objectContaining({ category: "evidence", ref: { kind: "testEvidence", id: "penetration-test" }, consequence: "retain-protected" }),
       expect.objectContaining({ category: "savedViews", ref: { kind: "architectureElement", id: "gateway" }, consequence: "prune-presentation" }),
       expect.objectContaining({ category: "savedViews", ref: { kind: "savedView", id: "diagnostics-view" }, consequence: "prune-presentation" }),
       expect.objectContaining({ category: "protectedHistory", ref: { kind: "baseline", id: "release-1" }, consequence: "retain-protected" }),
-      expect.objectContaining({ category: "protectedHistory", ref: { kind: "threatScenario", id: "spoof-diagnostics" }, consequence: "retain-protected" }),
+      expect.objectContaining({ category: "protectedHistory", ref: { kind: "threatScenario", id: "spoof-diagnostics", parentIds: ["vehicle", "communications"] }, consequence: "retain-protected" }),
     ]));
   });
 
@@ -258,6 +295,80 @@ describe("TARA Canvas removal impact", () => {
     ]);
 
     expect(impactKey({ roots: [...impact.roots].reverse(), items: [...impact.items].reverse() })).toBe(impactKey(impact));
+  });
+
+  it("fingerprints stable group ids and emptied collapsed-group consequences", () => {
+    const project = projectWithArchitectureThreat();
+    const before = removalImpact(project, [{ kind: "architectureElement", id: "gateway" }]);
+    const groupItem = before.items.find((item) => item.category === "savedViews" && item.ref.kind === "architectureElement");
+    const renamed = projectWithArchitectureThreat();
+    renamed.canvasWorkspace!.groups[0].name = "Renamed working set";
+    renamed.canvasWorkspace!.groups[1].name = "Renamed gateway group";
+    const changed = projectWithArchitectureThreat();
+    changed.canvasWorkspace!.groups.push({
+      id: "late-group",
+      lens: "system",
+      name: "Late analyst label",
+      memberKeys: ["architectureElement:gateway"],
+    });
+    changed.canvasWorkspace!.collapsedGroupIds.push("late-group");
+    changed.canvasWorkspace!.savedViews[0].collapsedGroupIds.push("late-group");
+
+    expect(groupItem?.detail).toContain("group:gateway-only");
+    expect(groupItem?.detail).toContain("group:working-set");
+    expect(groupItem?.detail).toContain("emptied group:gateway-only");
+    expect(groupItem?.detail).toContain("savedView:diagnostics-view");
+    expect(groupItem?.detail).not.toContain("Gateway only");
+    expect(impactKey(removalImpact(renamed, [{ kind: "architectureElement", id: "gateway" }]))).toBe(impactKey(before));
+    expect(impactKey(removalImpact(changed, [{ kind: "architectureElement", id: "gateway" }]))).not.toBe(impactKey(before));
+  });
+
+  it("keeps reused local ids distinct through canonical parent hierarchies", () => {
+    const project = projectWithArchitectureThreat();
+    const duplicateAsset = structuredClone(project.items[0].assets[0]);
+    duplicateAsset.id = "secondary-communications";
+    duplicateAsset.name = "Secondary communications";
+    project.items[0].assets.push(duplicateAsset);
+
+    const impact = removalImpact(project, [{ kind: "architectureElement", id: "gateway" }]);
+
+    expect(impact.items.filter((item) => item.category === "threats").map(({ ref }) => ref)).toEqual([
+      { kind: "threatScenario", id: "spoof-diagnostics", parentIds: ["vehicle", "communications"] },
+      { kind: "threatScenario", id: "spoof-diagnostics", parentIds: ["vehicle", "secondary-communications"] },
+    ]);
+    expect(impact.items.filter((item) => item.category === "attackPaths").map(({ ref }) => ref)).toEqual([
+      { kind: "attackPath", id: "remote-diag", parentIds: ["vehicle", "communications", "spoof-diagnostics"] },
+      { kind: "attackPath", id: "remote-diag", parentIds: ["vehicle", "secondary-communications", "spoof-diagnostics"] },
+    ]);
+    expect(impact.items.filter((item) => item.category === "treatment").map(({ ref }) => ref)).toEqual([
+      { kind: "riskDecision", id: "remote-diag", parentIds: ["vehicle", "communications", "spoof-diagnostics", "remote-diag"] },
+      { kind: "riskDecision", id: "remote-diag", parentIds: ["vehicle", "secondary-communications", "spoof-diagnostics", "remote-diag"] },
+    ]);
+  });
+
+  it("reports and fingerprints retained AI evidence without mutating it during removal", () => {
+    const project = projectWithArchitectureThreat();
+    const beforeEvidence = structuredClone(aiEvidenceFixture());
+    const withoutEvidenceKey = impactKey(removalImpact(project, [{ kind: "architectureElement", id: "gateway" }]));
+    project.aiEvidence = [structuredClone(beforeEvidence)];
+
+    const withEvidence = removalImpact(project, [{ kind: "architectureElement", id: "gateway" }]);
+    const aiItems = withEvidence.items.filter((item) => item.category === "evidence" && item.detail.includes("aiEvidence:ai-threat-review"));
+
+    expect(aiItems.map(({ ref, consequence }) => ({ ref, consequence }))).toEqual([
+      {
+        ref: { kind: "attackPath", id: "remote-diag", parentIds: ["vehicle", "communications", "spoof-diagnostics"] },
+        consequence: "retain-protected",
+      },
+      {
+        ref: { kind: "threatScenario", id: "spoof-diagnostics", parentIds: ["vehicle", "communications"] },
+        consequence: "retain-protected",
+      },
+    ]);
+    expect(impactKey(withEvidence)).not.toBe(withoutEvidenceKey);
+
+    applySafeRemoval(project, [{ kind: "architectureElement", id: "gateway" }]);
+    expect(project.aiEvidence).toEqual([beforeEvidence]);
   });
 
   it("reports only removed records that are actually present in a protected baseline", () => {

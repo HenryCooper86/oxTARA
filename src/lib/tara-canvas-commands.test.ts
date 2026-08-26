@@ -420,6 +420,67 @@ describe("System canvas command lifecycle", () => {
     expect(plan).toHaveProperty("impactKey");
   });
 
+  it("keeps hierarchical affected refs distinct when local threat ids are reused", () => {
+    const project = commandProject();
+    const threat = {
+      id: "duplicate-threat",
+      title: "Duplicate local threat",
+      description: "",
+      stride: "spoofing" as const,
+      mitigations: [],
+      attackPaths: [{
+        id: "duplicate-path",
+        title: "Duplicate local path",
+        description: "",
+        vector: "remote",
+        feasibility: {
+          elapsedTime: 3,
+          specialistExpertise: 3,
+          knowledge: 3,
+          windowOfOpportunity: 3,
+          equipment: 3,
+        },
+        treatment: { option: "reduce" as const, rationale: "Reduce" },
+      }],
+      architectureSource: {
+        generatedThreatId: "generated",
+        ruleId: "rule",
+        rulePackId: "pack",
+        rulePackVersion: "1",
+        elementIds: ["gateway"],
+      },
+    };
+    project.items = [{
+      id: "vehicle",
+      name: "Vehicle",
+      description: "",
+      components: [],
+      assets: [
+        { id: "asset-a", name: "Asset A", description: "", securityProperties: [], damageScenarios: [], threatScenarios: [structuredClone(threat)] },
+        { id: "asset-b", name: "Asset B", description: "", securityProperties: [], damageScenarios: [], threatScenarios: [structuredClone(threat)] },
+      ],
+    }];
+
+    const plan = prepareSystemCanvasCommand(project, {
+      kind: "selection.remove",
+      refs: [{ kind: "architectureElement", id: "gateway" }],
+    });
+
+    expect(plan.status).toBe("confirmation");
+    expect(plan.affectedRefs.filter((ref) => ref.kind === "threatScenario")).toEqual([
+      { kind: "threatScenario", id: "duplicate-threat", parentIds: ["vehicle", "asset-a"] },
+      { kind: "threatScenario", id: "duplicate-threat", parentIds: ["vehicle", "asset-b"] },
+    ]);
+    expect(plan.affectedRefs.filter((ref) => ref.kind === "attackPath")).toEqual([
+      { kind: "attackPath", id: "duplicate-path", parentIds: ["vehicle", "asset-a", "duplicate-threat"] },
+      { kind: "attackPath", id: "duplicate-path", parentIds: ["vehicle", "asset-b", "duplicate-threat"] },
+    ]);
+    expect(plan.affectedRefs.filter((ref) => ref.kind === "riskDecision")).toEqual([
+      { kind: "riskDecision", id: "duplicate-path", parentIds: ["vehicle", "asset-a", "duplicate-threat", "duplicate-path"] },
+      { kind: "riskDecision", id: "duplicate-path", parentIds: ["vehicle", "asset-b", "duplicate-threat", "duplicate-path"] },
+    ]);
+  });
+
   it("does not clone or apply a consequential removal without accepted confirmation", () => {
     const project = commandProject();
     const clone = vi.spyOn(globalThis, "structuredClone");
