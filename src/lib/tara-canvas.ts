@@ -25,6 +25,44 @@ export interface CanvasObjectRef {
   parentIds?: string[];
 }
 
+export interface CanvasProjectionNode {
+  key: string;
+  ref: CanvasObjectRef;
+  label: string;
+  secondaryLabel: string;
+  position?: { x: number; y: number };
+}
+
+export interface CanvasProjectionEdge {
+  key: string;
+  ref: CanvasObjectRef;
+  label: string;
+  secondaryLabel: string;
+  sourceKey: string;
+  targetKey: string;
+}
+
+export interface CanvasProjectionGroup {
+  key: string;
+  ref: CanvasObjectRef;
+  label: string;
+  rect: { x: number; y: number; width: number; height: number };
+}
+
+export interface CanvasProjectionIssue {
+  key: string;
+  summary: string;
+  refs: CanvasObjectRef[];
+}
+
+export interface CanvasProjection {
+  lens: TaraCanvasLens;
+  nodes: CanvasProjectionNode[];
+  edges: CanvasProjectionEdge[];
+  groups: CanvasProjectionGroup[];
+  issues: CanvasProjectionIssue[];
+}
+
 export interface CanvasWorkspacePreferences {
   lens: TaraCanvasLens;
   railTab: CanvasRailTab;
