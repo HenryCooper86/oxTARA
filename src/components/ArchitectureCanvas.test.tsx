@@ -509,4 +509,22 @@ describe("ArchitectureCanvas viewport restoration", () => {
     expect(canvasSource).toContain("const suppliedInitialViewport = initialViewport !== undefined");
     expect(canvasSource).toContain("useRef(suppliedInitialViewport)");
   });
+
+  it("keeps the grid on the full viewport while its origin and pitch follow pan and zoom", () => {
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={outOfOrderArchitecture()}
+        selected={null}
+        onSelect={() => {}}
+        initialViewport={{ x: 24, y: -16, k: 0.8 }}
+      />,
+    );
+    const gridAt = markup.indexOf('class="architecture-canvas-grid"');
+    const worldAt = markup.indexOf('class="architecture-world"');
+    expect(gridAt).toBeGreaterThan(-1);
+    expect(gridAt).toBeLessThan(worldAt);
+    const gridTag = markup.slice(gridAt, markup.indexOf(">", gridAt));
+    expect(gridTag).toContain("background-position:24px -16px,24px -16px,24px -16px,24px -16px");
+    expect(gridTag).toContain("background-size:64px 64px,64px 64px,12.8px 12.8px,12.8px 12.8px");
+  });
 });

@@ -531,7 +531,7 @@
    translate-then-scale about the origin, and the browser's default 50% 50%
    origin would add a scale-dependent offset those functions do not model --
    the diagram would slide sideways on every zoom step. */
-.architecture-world { position: absolute; top: 0; left: 0; transform-origin: 0 0; will-change: transform; }
+.architecture-world { position: absolute; top: 0; left: 0; z-index: 1; transform-origin: 0 0; will-change: transform; }
 /* Alignment guides, drawn only while dragging. Sized past the world's own
    bounds so a guide reads as a full-length line at any pan offset. */
 .architecture-guide { position: absolute; z-index: 5; background: var(--accent); opacity: .75; pointer-events: none; }
@@ -546,7 +546,7 @@
 .architecture-viewport-controls button:hover:not(:disabled) { background: var(--surface-raised); color: var(--text-primary); }
 .architecture-viewport-controls button:disabled { opacity: .4; cursor: default; }
 .architecture-zoom-level { width: auto !important; min-width: 44px; padding: 0 6px; font-size: var(--text-2xs-size); font-weight: 600; font-variant-numeric: tabular-nums; }
-.architecture-canvas-grid { position: absolute; inset: 0; z-index: -3; opacity: .42; background-image: linear-gradient(var(--canvas-grid-strong) 1px, transparent 1px), linear-gradient(90deg, var(--canvas-grid-strong) 1px, transparent 1px), linear-gradient(var(--canvas-grid-soft) 1px, transparent 1px), linear-gradient(90deg, var(--canvas-grid-soft) 1px, transparent 1px); background-size: 80px 80px, 80px 80px, 16px 16px, 16px 16px; }
+.architecture-canvas-grid { position: absolute; inset: 0; z-index: 0; opacity: .42; background-image: linear-gradient(var(--canvas-grid-strong) 1px, transparent 1px), linear-gradient(90deg, var(--canvas-grid-strong) 1px, transparent 1px), linear-gradient(var(--canvas-grid-soft) 1px, transparent 1px), linear-gradient(90deg, var(--canvas-grid-soft) 1px, transparent 1px); background-size: 80px 80px, 80px 80px, 16px 16px, 16px 16px; }
 /* The region box itself stays click-through so a node inside it is still
    grabbable; only its label and grips take pointer events. */
 .architecture-boundary { position: absolute; border: 1px dashed var(--accent-border); border-radius: var(--radius-lg); background: var(--accent-subtle); pointer-events: none; }

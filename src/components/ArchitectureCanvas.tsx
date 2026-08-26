@@ -676,6 +676,19 @@ export function ArchitectureCanvas({
     }));
   };
 
+  const gridOrigin = `${viewport.x}px ${viewport.y}px`;
+  const majorGridStep = 80 * viewport.k;
+  const minorGridStep = 16 * viewport.k;
+  const gridStyle = {
+    backgroundPosition: [gridOrigin, gridOrigin, gridOrigin, gridOrigin].join(","),
+    backgroundSize: [
+      `${majorGridStep}px ${majorGridStep}px`,
+      `${majorGridStep}px ${majorGridStep}px`,
+      `${minorGridStep}px ${minorGridStep}px`,
+      `${minorGridStep}px ${minorGridStep}px`,
+    ].join(","),
+  };
+
   const runAutoLayout = () => {
     if (!onLayout) return;
     const next = layeredLayout(
@@ -844,6 +857,8 @@ export function ArchitectureCanvas({
       <SelectionAnnouncer architecture={architecture} selected={selected} />
       <span className="sr-only" aria-live="polite" aria-atomic="true">{nudgeText}</span>
 
+      <div className="architecture-canvas-grid" data-canvas-bg="true" style={gridStyle} aria-hidden />
+
       <div
         className="architecture-world"
         data-canvas-bg="true"
@@ -853,8 +868,6 @@ export function ArchitectureCanvas({
           transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.k})`,
         }}
       >
-      <div className="architecture-canvas-grid" data-canvas-bg="true" aria-hidden />
-
       {boundaries.map((boundary, index) => {
         const depth = boundaryDepth.get(boundary.id) ?? 0;
         const active = selected?.kind === "boundary" && selected.id === boundary.id;

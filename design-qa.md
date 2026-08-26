@@ -1,22 +1,25 @@
-# TARA Canvas Phase 1 — Design QA
+# Canvas Grid Viewport Fix — Design QA
 
-## QA target
+## Comparison target
 
-- Approved source: `docs/superpowers/specs/assets/2026-08-26-tara-canvas-analyst-command-deck.png`
-- Implementation capture: `docs/superpowers/qa/2026-08-26-tara-canvas-phase-1/default-workspace.png`
-- Expanded-workspace evidence: `docs/superpowers/qa/2026-08-26-tara-canvas-phase-1/focus-mode.png`
-- Combined comparison: `docs/superpowers/qa/2026-08-26-tara-canvas-phase-1/reference-comparison.png`
-- Native viewport: 1229 × 768 px, desktop density, light theme
-- Approved source: 1487 × 1058 px; scaled proportionally and centered inside a 1229 × 768 panel for the combined full-view comparison
-- State: Zonal Gateway Reference TARA, System lens, Design mode, Add rail open, Central gateway selected, inspector open, one validation warning, 100% zoom
+- Source visual truth: `docs/superpowers/qa/2026-08-26-canvas-grid-fix/reported-defect.png`
+- Rendered implementation: `docs/superpowers/qa/2026-08-26-canvas-grid-fix/implementation-full.png`
+- Focused canvas crop: `docs/superpowers/qa/2026-08-26-canvas-grid-fix/implementation-canvas.png`
+- Combined before/after input: `docs/superpowers/qa/2026-08-26-canvas-grid-fix/before-after-comparison.png`
 
-## Evidence coverage
+## Viewport and state
 
-The combined image places the complete approved reference on the left and the complete native implementation on the right. It preserves the entire source instead of cropping it, so the difference in source and native aspect ratios remains explicit. The standard-workspace capture exercises the command bar, lens navigation, object palette, model canvas, validation surface, property inspector, status bar, and application shell. The focus-mode capture verifies the maximized analytical surface with the inspector and tool panel collapsed.
+- Reported source: 2240 × 1672 px annotated canvas capture at 64% zoom.
+- Native implementation: 1228 × 768 px full-window capture; focused canvas crop is 788 × 447 px at 64% zoom.
+- Computer Use does not expose a browser `deviceScaleFactor` or CSS-pixel measurement for the native WebView, so no density assumption was used. Both sides were scaled proportionally and centered in equal 1000 × 700 comparison panels.
+- State: light theme, System lens, Design mode, Add rail open, inspector closed, 64% zoom.
+- The live project had one additional analyst-created element and trust zone compared with the reported screenshot. The QA judgment is deliberately limited to the reported grid/viewport defect; model-content differences were not treated as visual drift and user data was not modified for the comparison.
 
-A separate focused crop was not needed: the original-resolution 2466 × 768 comparison keeps the command bar, rail, canvas, inspector, and status surfaces legible, while the focus-mode image supplies direct evidence for the smaller maximized-view controls and the complete model topology.
+## Evidence
 
-## Rubric findings
+The combined image contains the actual reported screenshot on the left and the post-fix native canvas on the right. It shows the relevant full canvas region at a readable size. The focused implementation crop is the detail comparison; another crop was unnecessary because grid continuity, grid pitch, viewport edges, model placement, and the fixed zoom controls are all visible there.
+
+## Findings
 
 ### P0 — blocking
 
@@ -28,21 +31,28 @@ None remaining.
 
 ### P2 — material
 
-- Fixed: closing the inspector removed its content but left the 320 px grid track reserved, producing a blank column in focus mode. The workspace now switches to a two-column rail/canvas grid whenever the inspector is closed, and a regression test asserts the layout contract.
-- Fixed: undoing a newly added model object could leave its local selection counted in the status bar. Selection totals now filter against objects that still exist in the current architecture model, with a regression test covering the stale-selection case.
+- Fixed: the grid was a child of the transformed 1000 × 500 model world. Fit zoom scaled that world to 64%, so the grid stopped at a smaller rectangle while the rest of the canvas was blank. The grid now fills the viewport as a sibling behind the transformed model world, and its background origin and major/minor pitch follow the active pan and zoom values.
 
-### P3 — polish / approved scope boundary
+### Required fidelity surfaces
 
-- The approved source visualizes cross-lens threat, harm, control, trace, minimap, and baseline concepts in one mature canvas. Phase 1 deliberately makes System fully operational while keeping the four future lenses visible and disabled with accessible availability explanations. Those semantic graph layers remain planned work, not a mismatch in the approved Phase 1 contract.
-- The native verification window is shorter and wider than the approved source. At 100% with both side panels open, the center viewport shows a narrower portion of the model. The implementation preserves the analyst's zoom preference and provides Fit, rail collapse, inspector collapse, and reversible focus mode; the focus evidence shows the entire four-node architecture at 100% with no blank reserved column.
+- Fonts and typography: unchanged; node, flow, boundary, and zoom-control typography retains the existing oxTARA hierarchy and truncation behavior.
+- Spacing and layout rhythm: corrected; the visual work surface now reaches every canvas edge instead of exposing a content-sized inner rectangle.
+- Colors and tokens: unchanged; the grid continues to use the existing strong/soft canvas-grid tokens and opacity.
+- Image quality and assets: no product imagery or new assets were introduced. Existing Phosphor controls remain sharp and fixed-size outside the transformed world.
+- Copy and content: unchanged. The correction affects only canvas rendering and background interaction geometry.
 
 ## Comparison history
 
-1. Initial native comparison reproduced the approved Analyst Command Deck hierarchy but exposed the hidden-inspector grid-track defect in maximized mode. Result: P2, corrected before acceptance.
-2. Final native comparison confirmed the corrected full-width focus canvas, stable hierarchy, matching warm-neutral visual system, readable selected-object treatment, working validation prominence, and complete application chrome. No P0, P1, or actionable P2 findings remain.
+1. Reported state — P2: at 64% zoom, the grid visibly ended at the scaled model-world bounds, leaving a large blank area inside the canvas.
+2. Post-fix state — passed: the 64% grid covers the full native canvas, retains consistent line spacing, and has no visible internal world boundary. The model world and viewport controls remain independently positioned.
 
-## Acceptance
+## Verification
 
-The implementation matches the selected direction at the approved Phase 1 depth: an analyst-first command deck, a single System-lens work surface, reversible panel density, complete local history feedback, ISO/SAE 21434 completeness warnings, and a maximized desktop canvas. Deferred cross-lens objects are visibly and accessibly staged without pretending to be implemented.
+- Regression test proves the grid renders before the transformed world and derives its origin and pitch from `{ x, y, k }`.
+- `npm run test:run`: 60 files, 1265 tests passed.
+- `npm run lint:styles`: passed.
+- `npm run build`: passed.
+- `cargo test --manifest-path src-tauri/Cargo.toml`: 13 tests passed.
+- `npm run tauri -- build`: macOS app and DMG generated.
 
 final result: passed
