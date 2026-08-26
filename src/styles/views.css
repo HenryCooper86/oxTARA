@@ -598,6 +598,9 @@
 .architecture-group-proxy:hover { border-color: var(--text-tertiary); }
 .architecture-group-proxy.is-selected { border-color: var(--accent-text); border-style: solid; box-shadow: 0 0 0 3px var(--accent-border), var(--elev-2); }
 .architecture-group-proxy:focus-visible { z-index: 5; outline: 2px solid var(--border-focus); outline-offset: -2px; }
+.architecture-group-proxy.is-movable { cursor: grab; touch-action: none; }
+.architecture-group-proxy.is-movable:active { cursor: grabbing; }
+.architecture-group-warning { color: var(--status-warning-fg); font-size: var(--text-2xs-size); font-weight: 650; }
 .architecture-node:hover { border-color: var(--text-tertiary); transform: translateY(-1px); }
 .architecture-node:active { cursor: grabbing; }
 .architecture-node.is-selected { border-color: var(--accent-text); box-shadow: 0 0 0 3px var(--accent-border), var(--elev-2); }

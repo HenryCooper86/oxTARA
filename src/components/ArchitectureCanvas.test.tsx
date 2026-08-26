@@ -23,7 +23,11 @@ import {
   canvasBoundaryCommand,
   canvasContextRequest,
   canvasEditingKeyEffect,
+  canvasGroupMoveCommand,
+  canvasGroupPreviewRect,
   canvasMoveCommand,
+  canvasObjectKeyEffect,
+  canvasPointerDraftEffect,
   canvasKeyEffect,
   canStartGeometryDrag,
   isCompatibleConnectionTarget,
@@ -36,9 +40,11 @@ import {
   SelectionAnnouncer,
   shouldCommitPointerDraft,
   visibleSelectableElementIds,
+  visibleSelectableRefs,
 } from "./ArchitectureCanvas";
-import type { Architecture, ArchElement, CanvasPosition, DataFlow } from "../lib/types";
+import type { Architecture, ArchElement, CanvasPosition, DataFlow, Project } from "../lib/types";
 import type { ResolvedCanvasGroups } from "../lib/tara-canvas-groups";
+import { prepareSystemCanvasCommand } from "../lib/tara-canvas-commands";
 
 function el(id: string, name: string, position?: CanvasPosition): ArchElement {
   return { id, name, kind: "process", description: "", boundaries: [], position };
@@ -69,6 +75,16 @@ describe("Phase 2A canvas editing decisions", () => {
     value: string,
     over: Partial<Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "shiftKey" | "altKey">> = {},
   ) => ({ key: value, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...over });
+  const movableGroup = {
+    id: "network", lens: "system" as const, name: "Network",
+    memberKeys: ["architectureElement:a", "architectureElement:b"], memberIds: ["a", "b"],
+    collapsed: true, expandedRect: { x: 76, y: 76, width: 420, height: 124 },
+    rect: { x: 76, y: 76, width: 172, height: 76 },
+  };
+  const memberPositions = () => new Map([
+    ["a", { x: 100, y: 100 }],
+    ["b", { x: 300, y: 100 }],
+  ]);
 
   it("maps removal, selection, fitting, and lock shortcuts without conflating a lockable selection with general editing", () => {
     expect(canvasEditingKeyEffect(key("Delete"), false)).toEqual({ kind: "remove" });
@@ -136,6 +152,26 @@ describe("Phase 2A canvas editing decisions", () => {
     expect(canvasBoundaryCommand(boundaries)).toEqual({ kind: "boundary.replace-all", boundaries });
   });
 
+  it("prepares a full canvas boundary command when its locked sibling is unchanged", () => {
+    const vehicle = { id: "vehicle", name: "Vehicle", x: 20, y: 30, width: 800, height: 500 };
+    const backend = { id: "backend", name: "Backend", x: 860, y: 30, width: 300, height: 500 };
+    const project: Project = {
+      id: "project", name: "Canvas", description: "", vehicleType: "Vehicle", version: "1.0",
+      standard: "ISO/SAE 21434", createdAt: "2026-08-26T00:00:00.000Z", updatedAt: "2026-08-26T00:00:00.000Z",
+      items: [], architecture: { elements: [], flows: [], boundaries: [vehicle, backend] },
+      canvasWorkspace: {
+        schemaVersion: 1, layouts: {}, groups: [], collapsedGroupIds: [], savedViews: [],
+        lockedObjectKeys: ["trustBoundary:vehicle"],
+      },
+    };
+    const command = canvasBoundaryCommand([vehicle, { ...backend, x: 880 }]);
+
+    expect(prepareSystemCanvasCommand(project, command)).toEqual(expect.objectContaining({
+      status: "ready",
+      command,
+    }));
+  });
+
   it("commits a pointer draft only after a changed pointer-up, never on cancellation or a click without movement", () => {
     const origin = { x: 100, y: 200 };
     expect(shouldCommitPointerDraft("pointerup", origin, { x: 108, y: 200 })).toBe(true);
@@ -143,10 +179,74 @@ describe("Phase 2A canvas editing decisions", () => {
     expect(shouldCommitPointerDraft("pointercancel", origin, { x: 108, y: 200 })).toBe(false);
   });
 
-  it("reserves geometry drafts for the primary pointer so right-click remains a context request only", () => {
-    expect(isPrimaryCanvasPointer(0)).toBe(true);
-    expect(isPrimaryCanvasPointer(1)).toBe(false);
-    expect(isPrimaryCanvasPointer(2)).toBe(false);
+  it("reserves geometry drafts for the primary contact's primary button", () => {
+    expect(isPrimaryCanvasPointer({ button: 0, isPrimary: true })).toBe(true);
+    expect(isPrimaryCanvasPointer({ button: 0, isPrimary: false })).toBe(false);
+    expect(isPrimaryCanvasPointer({ button: 1, isPrimary: true })).toBe(false);
+    expect(isPrimaryCanvasPointer({ button: 2, isPrimary: true })).toBe(false);
+  });
+
+  it("ignores cross-pointer preview, commit, and cancellation while the initiating pointer owns the draft", () => {
+    expect(canvasPointerDraftEffect(7, 8, "pointermove")).toEqual({ kind: "ignore" });
+    expect(canvasPointerDraftEffect(7, 8, "pointerup")).toEqual({ kind: "ignore" });
+    expect(canvasPointerDraftEffect(7, 8, "pointercancel")).toEqual({ kind: "ignore" });
+    expect(canvasPointerDraftEffect(7, 7, "pointermove")).toEqual({ kind: "preview" });
+    expect(canvasPointerDraftEffect(7, 7, "pointerup")).toEqual({ kind: "commit" });
+    expect(canvasPointerDraftEffect(7, 7, "pointercancel")).toEqual({ kind: "cancel" });
+  });
+
+  it("moves every unlocked collapsed-group member in one pointer-up command", () => {
+    expect(canvasGroupMoveCommand(
+      movableGroup,
+      memberPositions(),
+      { x: 16, y: -8 },
+      new Set(),
+      "pointerup",
+    )).toEqual({
+      kind: "elements.move",
+      positions: { a: { x: 116, y: 92 }, b: { x: 316, y: 92 } },
+    });
+  });
+
+  it("previews only the active collapsed proxy without mutating its resolved rectangle", () => {
+    expect(canvasGroupPreviewRect(movableGroup, "network", { x: 124, y: 92 })).toEqual({
+      x: 124, y: 92, width: 172, height: 76,
+    });
+    expect(canvasGroupPreviewRect(movableGroup, "other", { x: 124, y: 92 })).toEqual({
+      x: 76, y: 76, width: 172, height: 76,
+    });
+    expect(movableGroup.rect).toEqual({ x: 76, y: 76, width: 172, height: 76 });
+  });
+
+  it("refuses the whole collapsed-group move when any member is locked", () => {
+    expect(canvasGroupMoveCommand(
+      movableGroup,
+      memberPositions(),
+      { x: 16, y: 0 },
+      new Set(["architectureElement:b"]),
+      "pointerup",
+    )).toBeUndefined();
+  });
+
+  it("emits no collapsed-group command for pointer no-op or cancellation", () => {
+    expect(canvasGroupMoveCommand(movableGroup, memberPositions(), { x: 0, y: 0 }, new Set(), "pointerup")).toBeUndefined();
+    expect(canvasGroupMoveCommand(movableGroup, memberPositions(), { x: 16, y: 0 }, new Set(), "pointercancel")).toBeUndefined();
+  });
+
+  it("materializes an Alt+Arrow group nudge as one atomic member command", () => {
+    const effect = canvasObjectKeyEffect("ArrowDown", true, true, true);
+    expect(effect).toEqual({ kind: "nudge", dx: 0, dy: 1 });
+    if (effect.kind !== "nudge") return;
+    expect(canvasGroupMoveCommand(
+      movableGroup,
+      memberPositions(),
+      { x: effect.dx * 8, y: effect.dy * 8 },
+      new Set(),
+      "keyboard",
+    )).toEqual({
+      kind: "elements.move",
+      positions: { a: { x: 100, y: 108 }, b: { x: 300, y: 108 } },
+    });
   });
 });
 
@@ -217,6 +317,13 @@ describe("focusOrder", () => {
 });
 
 describe("canvasKeyEffect", () => {
+  it("suspends roving and nudge decisions while a parent transient surface owns shortcuts", () => {
+    expect(canvasObjectKeyEffect("ArrowRight", false, true, false)).toEqual({ kind: "none" });
+    expect(canvasObjectKeyEffect("ArrowRight", true, true, false)).toEqual({ kind: "none" });
+    expect(canvasObjectKeyEffect("ArrowRight", false, true, true)).toEqual({ kind: "move", delta: 1 });
+    expect(canvasObjectKeyEffect("ArrowRight", true, true, true)).toEqual({ kind: "nudge", dx: 1, dy: 0 });
+  });
+
   it("treats a plain ArrowRight/ArrowDown as roving-focus 'move' forward, regardless of canMove", () => {
     expect(canvasKeyEffect("ArrowRight", false, true)).toEqual({ kind: "move", delta: 1 });
     expect(canvasKeyEffect("ArrowDown", false, false)).toEqual({ kind: "move", delta: 1 });
@@ -488,6 +595,20 @@ describe("ArchitectureCanvas (rendered markup)", () => {
     expect(markup).toContain('aria-label="Data-flow diagram"');
     expect(markup).not.toContain("aria-describedby");
   });
+
+  it("retains one accessible tab stop while parent-owned surfaces suspend object shortcuts", () => {
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={outOfOrderArchitecture()}
+        selected={null}
+        interactive
+        shortcutsEnabled={false}
+        onSelect={() => {}}
+        onCommand={() => {}}
+      />,
+    );
+    expect(markup.match(/tabindex="0"/g) ?? []).toHaveLength(1);
+  });
 });
 
 describe("ArchitectureCanvas Phase 2A markup", () => {
@@ -582,11 +703,21 @@ describe("ArchitectureCanvas Phase 2A markup", () => {
     expect(markup).toContain("Safety domain");
   });
 
-  it("select-all includes every visible element, including locked ones, while collapsed members stay hidden", () => {
+  it("select-all returns every visible System ref including locks, crossings, boundaries, and the collapsed proxy", () => {
+    const locked = new Set(["architectureElement:outside", "trustBoundary:vehicle"]);
+    expect(visibleSelectableRefs(architecture, resolvedGroups, locked)).toEqual([
+      { kind: "group", id: "powertrain" },
+      { kind: "element", id: "outside" },
+      { kind: "element", id: "c" },
+      { kind: "element", id: "d" },
+      { kind: "flow", id: "crossing" },
+      { kind: "flow", id: "expanded-flow" },
+      { kind: "boundary", id: "vehicle" },
+    ]);
     expect(visibleSelectableElementIds(
       architecture,
       resolvedGroups,
-      new Set(["architectureElement:outside", "architectureElement:c"]),
+      locked,
     )).toEqual(["outside", "c", "d"]);
   });
 
@@ -625,6 +756,32 @@ describe("ArchitectureCanvas Phase 2A markup", () => {
     expect(markup.match(/class="architecture-connect-handle"/g) ?? []).toHaveLength(3);
     expect(markup.match(/class="architecture-connect-handle"[^>]*aria-hidden="true"/g) ?? []).toHaveLength(3);
     expect(markup.match(/class="architecture-connect-handle"[^>]*tabindex="-1"/g) ?? []).toHaveLength(3);
+  });
+
+  it("shows and names zero and nonzero warning counts on collapsed group proxies", () => {
+    const withWarnings = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={architecture}
+        selected={null}
+        onSelect={() => {}}
+        resolvedGroups={resolvedGroups}
+        groupWarningCounts={new Map([["powertrain", 3]])}
+      />,
+    );
+    expect(withWarnings).toContain('aria-label="Powertrain, collapsed group, 2 elements, 3 warnings"');
+    expect(withWarnings).toContain('class="architecture-group-warning">3 warnings</span>');
+
+    const withoutWarnings = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={architecture}
+        selected={null}
+        onSelect={() => {}}
+        resolvedGroups={resolvedGroups}
+        groupWarningCounts={new Map()}
+      />,
+    );
+    expect(withoutWarnings).toContain('aria-label="Powertrain, collapsed group, 2 elements, 0 warnings"');
+    expect(withoutWarnings).toContain('class="architecture-group-warning">0 warnings</span>');
   });
 });
 

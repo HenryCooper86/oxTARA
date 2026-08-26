@@ -91,6 +91,26 @@ function isFiniteBoundary(boundary: TrustBoundaryRegion): boolean {
     && Number.isFinite(boundary.height);
 }
 
+function changedBoundaryLockKeys(
+  current: readonly TrustBoundaryRegion[],
+  next: readonly TrustBoundaryRegion[],
+): string[] {
+  const currentById = new Map(current.map((boundary) => [boundary.id, boundary]));
+  const nextById = new Map(next.map((boundary) => [boundary.id, boundary]));
+  const changed = new Set<string>();
+  for (const boundary of current) {
+    const replacement = nextById.get(boundary.id);
+    if (!replacement || boundary.x !== replacement.x || boundary.y !== replacement.y
+      || boundary.width !== replacement.width || boundary.height !== replacement.height) {
+      changed.add(`trustBoundary:${boundary.id}`);
+    }
+  }
+  for (const boundary of next) {
+    if (!currentById.has(boundary.id)) changed.add(`trustBoundary:${boundary.id}`);
+  }
+  return [...changed];
+}
+
 function cloneElement(element: ArchElement): ArchElement {
   return {
     ...element,
@@ -358,10 +378,10 @@ export function prepareSystemCanvasCommand(project: Project, input: SystemCanvas
       if (new Set(command.boundaries.map(({ id }) => id)).size !== command.boundaries.length) {
         return rejected(fields, "Trust boundary ids must be unique.");
       }
-      const lockedCount = lockCount(project, [
-        ...(architecture?.boundaries ?? []).map(({ id }) => `trustBoundary:${id}`),
-        ...command.boundaries.map(({ id }) => `trustBoundary:${id}`),
-      ]);
+      const lockedCount = lockCount(project, changedBoundaryLockKeys(
+        architecture?.boundaries ?? [],
+        command.boundaries,
+      ));
       if (lockedCount > 0) return rejected(fields, unlockReason(lockedCount, "replacing trust boundaries"));
       return ready(fields, "Edit trust boundary", null);
     }

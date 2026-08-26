@@ -845,6 +845,26 @@ describe("System canvas command lifecycle", () => {
     })).toEqual(expect.objectContaining({ status: "rejected", reason: "Unlock 1 position before overwriting pasted geometry." }));
   });
 
+  it("allows an unlocked boundary edit when a locked sibling is unchanged in the full replacement", () => {
+    const project = commandProject();
+    project.architecture!.boundaries = [
+      boundaryFixture(),
+      boundaryFixture({ id: "backend", name: "Backend", x: 760, width: 420 }),
+    ];
+    project.canvasWorkspace = {
+      schemaVersion: 1, layouts: {}, groups: [], collapsedGroupIds: [],
+      lockedObjectKeys: ["trustBoundary:vehicle"], savedViews: [],
+    };
+
+    expect(prepareSystemCanvasCommand(project, {
+      kind: "boundary.replace-all",
+      boundaries: [
+        boundaryFixture(),
+        boundaryFixture({ id: "backend", name: "Backend", x: 780, width: 420 }),
+      ],
+    })).toEqual(expect.objectContaining({ status: "ready", label: "Edit trust boundary" }));
+  });
+
   it("rejects an empty paste before cloning", () => {
     const project = commandProject();
     const clone = vi.spyOn(globalThis, "structuredClone");
