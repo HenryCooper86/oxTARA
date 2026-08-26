@@ -59,7 +59,7 @@ export function TaraCanvasWorkspace({
   return (
     <section className={`tara-canvas-workspace ${focusMode ? "is-focus-mode" : ""}`} data-focus-mode={focusMode || undefined}>
       {commandBar}
-      <div className="tara-canvas-grid">
+      <div className={`tara-canvas-grid ${inspectorOpen ? "" : "is-inspector-closed"}`}>
         {rail}
         <section ref={surfaceRef} className="tara-canvas-surface" aria-label="TARA model canvas" tabIndex={-1}>{canvas}</section>
         {inspectorOpen ? (

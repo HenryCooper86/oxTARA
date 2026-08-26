@@ -485,7 +485,7 @@ describe("runShortcut", () => {
     const toasts: string[] = [];
     runShortcut("view3", stubApp({ current: null, setView: (v) => { view = v; }, toast: (msg) => toasts.push(msg) }));
     expect(view).toBe("dashboard"); // setView never called
-    expect(toasts).toEqual(["Open a project to use Architecture"]);
+    expect(toasts).toEqual(["Open a project to use TARA Canvas"]);
   });
 
   // spec §4.2: "a toast confirms what was undone, naming the action".

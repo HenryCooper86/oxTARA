@@ -16,6 +16,11 @@ describe("TARA Canvas route composition", () => {
     expect(architectureSelectionCount({ kind: "boundary", id: "zone-1" }, ["ecu-1"])).toBe(2);
   });
 
+  it("does not report local selections whose model objects were removed by undo", () => {
+    const exists = (candidate: { id: string }) => candidate.id === "ecu-1";
+    expect(architectureSelectionCount({ kind: "element", id: "stale" }, ["ecu-1", "stale"], exists)).toBe(1);
+  });
+
   it("summarizes validation severity with readable singular and plural labels", () => {
     expect(canvasValidationLabel(0, 0)).toBe("Model valid");
     expect(canvasValidationLabel(0, 1)).toBe("1 warning");

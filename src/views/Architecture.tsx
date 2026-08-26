@@ -118,9 +118,18 @@ function initialPosition(index: number): CanvasPosition {
   return { x: 54 + column * 236, y: 120 + row * 210 };
 }
 
-export function architectureSelectionCount(selection: ArchitectureSelection, multi: string[]): number {
-  const selected = new Set(multi.map((id) => `element:${id}`));
-  if (selection) selected.add(`${selection.kind}:${selection.id}`);
+export function architectureSelectionCount(
+  selection: ArchitectureSelection,
+  multi: string[],
+  exists: (selection: Exclude<ArchitectureSelection, null>) => boolean = () => true,
+): number {
+  const selected = new Set(
+    multi
+      .map((id) => ({ kind: "element" as const, id }))
+      .filter(exists)
+      .map(({ id }) => `element:${id}`),
+  );
+  if (selection && exists(selection)) selected.add(`${selection.kind}:${selection.id}`);
   return selected.size;
 }
 
@@ -749,7 +758,13 @@ export function Architecture() {
   const validationErrors = messages.filter((message) => message.severity === "error").length;
   const validationWarnings = messages.filter((message) => message.severity === "warning").length;
   const validationLabel = canvasValidationLabel(validationErrors, validationWarnings);
-  const selectedCount = architectureSelectionCount(selection, multi);
+  const canvasSelectionExists = (candidate: Exclude<ArchitectureSelection, null>) => {
+    if (candidate.kind === "element") return architecture.elements.some((element) => element.id === candidate.id);
+    if (candidate.kind === "flow") return architecture.flows.some((flow) => flow.id === candidate.id);
+    return resolveRegions(architecture.boundaries, architecture.elements, positionsOf(architecture), NODE_WIDTH, NODE_HEIGHT)
+      .some((boundary) => boundary.id === candidate.id);
+  };
+  const selectedCount = architectureSelectionCount(selection, multi, canvasSelectionExists);
   const saveLabel = app.saveState === "saving"
     ? "Saving…"
     : app.saveState === "error"

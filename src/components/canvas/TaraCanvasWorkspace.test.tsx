@@ -140,7 +140,10 @@ describe("Analyst Command Deck components", () => {
         statusBar={<div>Status</div>}
       />,
     );
+    expect(markup).toContain('class="tara-canvas-grid is-inspector-closed"');
     expect(markup).not.toContain('aria-label="Canvas inspector"');
     expect(markup).not.toContain("Hidden inspector");
+    expect(taraCanvasCss).toContain(".tara-canvas-grid.is-inspector-closed");
+    expect(taraCanvasCss).toContain("grid-template-columns: max-content minmax(0, 1fr);");
   });
 });
