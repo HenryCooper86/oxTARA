@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import responsiveCss from "./responsive.css?raw";
 
 const compactRules = responsiveCss.slice(responsiveCss.indexOf("@media (max-width: 900px)"));
+const drawerRules = responsiveCss.slice(
+  responsiveCss.indexOf("@media (max-width: 1180px)"),
+  responsiveCss.indexOf("@media (max-width: 900px)"),
+);
 
 describe("compact TARA workspace", () => {
   it("stacks the fixed-width item tree above the guided editor", () => {
@@ -14,5 +18,19 @@ describe("compact TARA workspace", () => {
   it("removes secondary topbar content that crowds the compact workspace", () => {
     expect(compactRules).toMatch(/\.topbar-project,\s*\.save-ind,\s*\.topbar\s*>\s*\.btn\s*\{[^}]*display:\s*none/);
     expect(compactRules).toMatch(/\.topbar-heading\s*\{[^}]*flex:\s*1/);
+  });
+});
+
+describe("responsive TARA Canvas", () => {
+  it("moves the inspector into an anchored workspace drawer at 1180px", () => {
+    expect(drawerRules).toMatch(/\.tara-canvas-inspector\s*\{[^}]*position:\s*absolute[^}]*right:\s*0/);
+    expect(drawerRules).toMatch(/\.tara-canvas-grid\s*\{[^}]*position:\s*relative/);
+  });
+
+  it("keeps the canvas visible with overlay panels and scrollable lenses at 900px", () => {
+    expect(compactRules).toMatch(/\.tara-canvas-rail,\s*\.tara-canvas-inspector\s*\{[^}]*position:\s*absolute/);
+    expect(compactRules).toMatch(/\.tara-canvas-surface\s*\{[^}]*min-width:\s*0/);
+    expect(compactRules).toMatch(/\.tara-canvas-lenses\s*\{[^}]*overflow-x:\s*auto/);
+    expect(compactRules).toMatch(/\.tara-canvas-validation\s*\{[^}]*display:\s*flex/);
   });
 });

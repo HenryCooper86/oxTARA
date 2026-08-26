@@ -37,6 +37,14 @@
   .architecture-inspector-empty > svg { margin-top: 24px; }
   .architecture-analysis-grid { grid-template-columns: minmax(0,1fr) 300px; }
   .threat-review-toolbar { grid-template-columns: minmax(140px,1fr) minmax(150px,210px) 145px; }
+  .tara-canvas-grid { position: relative; grid-template-columns: max-content minmax(0,1fr); }
+  .tara-canvas-inspector {
+    position: absolute; top: 0; right: 0; bottom: 0; z-index: 24;
+    width: min(340px, calc(100% - 64px));
+    box-shadow: var(--elev-3);
+  }
+  .tara-canvas-search { min-width: 120px; }
+  .tara-canvas-validation span { display: none; }
   .report-studio-titlebar { align-items: stretch; flex-direction: column; gap: 10px; }
   .report-studio-meta { width: 100%; }
   .report-studio-toolbar { align-items: stretch; flex-direction: column; padding: 0 6px 6px; }
@@ -154,6 +162,23 @@
   .threat-review-toolbar > div:first-child { grid-column: 1 / -1; }
   .threat-review-target { grid-template-columns: 1fr 1fr; }
   .threat-review-target .btn { grid-column: 1 / -1; justify-content: center; }
+  .tara-canvas-commandbar { gap: 4px; padding-inline: 6px; }
+  .tara-canvas-lenses { min-width: 0; flex: 1; overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  .tara-canvas-lenses button { flex: 0 0 auto; padding-inline: 8px; }
+  .tara-canvas-search { display: none; }
+  .tara-canvas-validation { display: flex; }
+  .tara-canvas-grid { grid-template-columns: 64px minmax(0,1fr); }
+  .tara-canvas-rail, .tara-canvas-inspector {
+    position: absolute; top: 0; bottom: 0; z-index: 28;
+    max-width: calc(100% - 16px);
+  }
+  .tara-canvas-rail { left: 0; }
+  .tara-canvas-inspector { right: 0; width: min(340px, calc(100% - 64px)); }
+  .tara-canvas-surface { grid-column: 2; min-width: 0; }
+  .tara-canvas-mode-tabs > button { padding-inline: 6px; }
+  .tara-canvas-mode-tabs > button span { display: none; }
+  .tara-canvas-statusbar { gap: 10px; }
+  .tara-canvas-statusbar > span:nth-child(2), .tara-canvas-statusbar > span:nth-child(5) { display: none; }
   .report-studio-workbench { grid-template-columns: minmax(0,1fr); }
   .report-studio-sidebar { max-height: 520px; border-right: 0; border-bottom: 1px solid var(--border-subtle); }
   .report-studio-canvas { min-height: 650px; }

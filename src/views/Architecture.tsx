@@ -762,6 +762,39 @@ export function Architecture() {
     setCanvasPreferences((current) => ({ ...current, ...patch }));
   };
 
+  const compactCanvas = () => typeof window !== "undefined" && window.matchMedia("(max-width: 900px)").matches;
+
+  const toggleCanvasInspector = () => {
+    setCanvasPreferences((current) => {
+      const inspectorOpen = !current.inspectorOpen;
+      return {
+        ...current,
+        inspectorOpen,
+        railOpen: inspectorOpen && compactCanvas() ? false : current.railOpen,
+      };
+    });
+  };
+
+  const openCanvasRail = (railTab: CanvasRailTab) => {
+    setCanvasPreferences((current) => ({
+      ...current,
+      railTab,
+      railOpen: true,
+      inspectorOpen: compactCanvas() ? false : current.inspectorOpen,
+    }));
+  };
+
+  const toggleCanvasRail = () => {
+    setCanvasPreferences((current) => {
+      const railOpen = !current.railOpen;
+      return {
+        ...current,
+        railOpen,
+        inspectorOpen: railOpen && compactCanvas() ? false : current.inspectorOpen,
+      };
+    });
+  };
+
   const undoCanvasChange = () => {
     const label = app.undo();
     if (label) app.toast(`Undid ${label}`, "info");
@@ -884,7 +917,7 @@ export function Architecture() {
         focusMode={focusMode}
         inspectorOpen={canvasPreferences.inspectorOpen}
         onExitFocus={() => setFocusMode(false)}
-        onToggleInspector={() => updateCanvasPreferences({ inspectorOpen: !canvasPreferences.inspectorOpen })}
+        onToggleInspector={toggleCanvasInspector}
         commandBar={(
           <CanvasCommandBar
             lens={canvasPreferences.lens}
@@ -899,7 +932,7 @@ export function Architecture() {
             onRedo={redoCanvasChange}
             onSearch={() => app.openOverlay("search")}
             onToggleFocus={() => setFocusMode((current) => !current)}
-            onToggleInspector={() => updateCanvasPreferences({ inspectorOpen: !canvasPreferences.inspectorOpen })}
+            onToggleInspector={toggleCanvasInspector}
             actions={(
               <div className="tara-canvas-mode-tabs" role="tablist" aria-label="System lens mode">
                 <button type="button" role="tab" aria-selected={mode === "design"} className={mode === "design" ? "active" : ""} onClick={() => setMode("design")}><IconFlow size={14} /> Design <span>{architecture.elements.length}</span></button>
@@ -914,8 +947,8 @@ export function Architecture() {
             activeTab={canvasPreferences.railTab}
             open={canvasPreferences.railOpen}
             availableTabs={SYSTEM_RAIL_TABS}
-            onTabChange={(railTab) => updateCanvasPreferences({ railTab, railOpen: true })}
-            onToggle={() => updateCanvasPreferences({ railOpen: !canvasPreferences.railOpen })}
+            onTabChange={openCanvasRail}
+            onToggle={toggleCanvasRail}
           >
             {railContent}
           </CanvasRail>

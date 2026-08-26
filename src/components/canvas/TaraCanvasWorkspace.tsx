@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { canvasFocusKeyEffect } from "../../lib/tara-canvas";
 import { IconX } from "../icons";
 
 export interface TaraCanvasWorkspaceProps {
@@ -24,12 +25,43 @@ export function TaraCanvasWorkspace({
   onExitFocus,
   onToggleInspector,
 }: TaraCanvasWorkspaceProps) {
+  const surfaceRef = useRef<HTMLElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onExitFocusRef = useRef(onExitFocus);
+
+  useEffect(() => {
+    onExitFocusRef.current = onExitFocus;
+  }, [onExitFocus]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("tara-canvas-focus-mode", focusMode);
+    if (!focusMode) {
+      return () => document.documentElement.classList.remove("tara-canvas-focus-mode");
+    }
+
+    previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    surfaceRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (canvasFocusKeyEffect(event.key, event.metaKey, event.ctrlKey, event.altKey) !== "exit") return;
+      event.preventDefault();
+      onExitFocusRef.current();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.documentElement.classList.remove("tara-canvas-focus-mode");
+      if (previousFocusRef.current?.isConnected) previousFocusRef.current.focus();
+      previousFocusRef.current = null;
+    };
+  }, [focusMode]);
+
   return (
     <section className={`tara-canvas-workspace ${focusMode ? "is-focus-mode" : ""}`} data-focus-mode={focusMode || undefined}>
       {commandBar}
       <div className="tara-canvas-grid">
         {rail}
-        <section className="tara-canvas-surface" aria-label="TARA model canvas" tabIndex={-1}>{canvas}</section>
+        <section ref={surfaceRef} className="tara-canvas-surface" aria-label="TARA model canvas" tabIndex={-1}>{canvas}</section>
         {inspectorOpen ? (
           <aside className="tara-canvas-inspector" aria-label="Canvas inspector">
             <button type="button" className="tara-canvas-inspector-close" aria-label="Hide canvas inspector" title="Hide inspector" onClick={onToggleInspector}>

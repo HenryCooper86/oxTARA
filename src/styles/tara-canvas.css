@@ -1,0 +1,531 @@
+/* TARA Canvas — desktop-first Analyst Command Deck.
+   Domain-specific diagram colors remain in views.css; this file owns only the
+   workspace hierarchy, panels, and interaction chrome. */
+
+.view-content-architecture {
+  overflow: hidden;
+  padding: 0;
+}
+
+.tara-canvas-page,
+.tara-canvas-workspace {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.tara-canvas-workspace {
+  display: grid;
+  grid-template-rows: 52px minmax(0, 1fr) 34px;
+  overflow: hidden;
+  color: var(--text-primary);
+  background: var(--surface-canvas);
+}
+
+.tara-canvas-commandbar {
+  position: relative;
+  z-index: 12;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px var(--space-2);
+  background: var(--surface-raised);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.tara-canvas-lenses {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.tara-canvas-lenses button,
+.tara-canvas-command-actions > button,
+.tara-canvas-mode-tabs > button {
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  font-size: var(--text-xs-size);
+  font-weight: 600;
+  transition: color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
+}
+
+.tara-canvas-lenses button:hover:not(:disabled),
+.tara-canvas-command-actions > button:hover:not(:disabled),
+.tara-canvas-mode-tabs > button:hover:not(:disabled) {
+  color: var(--text-primary);
+  background: var(--surface-overlay);
+}
+
+.tara-canvas-lenses button.active,
+.tara-canvas-mode-tabs > button.active {
+  color: var(--accent-text);
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+}
+
+.tara-canvas-lenses button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.tara-canvas-search {
+  min-width: 150px;
+  max-width: 260px;
+  height: 34px;
+  flex: 1 1 200px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px;
+  color: var(--text-tertiary);
+  text-align: left;
+  background: var(--surface-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.tara-canvas-search:hover {
+  color: var(--text-secondary);
+  border-color: var(--border-strong);
+}
+
+.tara-canvas-search span {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs-size);
+}
+
+.tara-canvas-search kbd {
+  padding: 2px 5px;
+  color: var(--text-tertiary);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  font: var(--text-2xs-size) var(--font-mono);
+}
+
+.tara-canvas-command-actions {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.tara-canvas-command-actions > button {
+  width: 34px;
+  padding: 0;
+}
+
+.tara-canvas-command-actions > button:disabled {
+  opacity: .38;
+  cursor: not-allowed;
+}
+
+.tara-canvas-command-actions > .tara-canvas-validation {
+  width: auto;
+  padding-inline: 9px;
+  color: var(--text-secondary);
+}
+
+.tara-canvas-validation svg {
+  color: var(--accent-text);
+}
+
+.tara-canvas-mode-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-inline: 2px;
+  border-inline: 1px solid var(--border-subtle);
+}
+
+.tara-canvas-mode-tabs > button {
+  min-height: 30px;
+  padding-inline: 8px;
+  font-size: var(--text-2xs-size);
+}
+
+.tara-canvas-mode-tabs > button:last-child:not(:nth-child(2)) {
+  width: 30px;
+  padding: 0;
+}
+
+.tara-canvas-mode-tabs span {
+  min-width: 17px;
+  height: 17px;
+  display: inline-grid;
+  place-items: center;
+  padding-inline: 4px;
+  color: var(--text-tertiary);
+  background: var(--surface-inset);
+  border-radius: var(--radius-full);
+  font-size: var(--text-2xs-size);
+}
+
+.tara-canvas-grid {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) 320px;
+  overflow: hidden;
+}
+
+.tara-canvas-rail {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 64px 220px;
+  background: var(--surface-raised);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.tara-canvas-rail.is-collapsed {
+  grid-template-columns: 64px;
+}
+
+.tara-canvas-rail-tabs {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 8px 6px;
+  background: var(--surface-sunken);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.tara-canvas-rail-tabs button {
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px 2px;
+  color: var(--text-tertiary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  font-size: var(--text-2xs-size);
+}
+
+.tara-canvas-rail-tabs button:hover:not(:disabled) {
+  color: var(--text-primary);
+  background: var(--surface-overlay);
+}
+
+.tara-canvas-rail-tabs button.active {
+  color: var(--accent-text);
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+}
+
+.tara-canvas-rail-tabs button:disabled {
+  opacity: .44;
+  cursor: not-allowed;
+}
+
+.tara-canvas-rail-tabs .tara-canvas-rail-toggle {
+  min-height: 38px;
+  margin-top: auto;
+}
+
+.tara-canvas-rail-panel {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.tara-canvas-rail-heading {
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--text-xs-size);
+}
+
+.tara-canvas-rail-content {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+.tara-canvas-rail-actions {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+  padding: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.tara-canvas-rail-actions .btn {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.tara-canvas-rail .architecture-stencils {
+  max-height: none;
+  background: transparent;
+  border: 0;
+}
+
+.tara-canvas-rail .architecture-panel-head {
+  min-height: 50px;
+}
+
+.tara-canvas-outline,
+.tara-canvas-layers-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 10px;
+}
+
+.tara-canvas-outline section,
+.tara-canvas-layers-panel section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tara-canvas-outline section > span,
+.tara-canvas-layers-panel section > span {
+  padding: 2px 5px 5px;
+  color: var(--text-tertiary);
+  font-size: var(--text-2xs-size);
+  font-weight: 700;
+  letter-spacing: .55px;
+  text-transform: uppercase;
+}
+
+.tara-canvas-outline section > button {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+  padding: 7px 8px;
+  color: var(--text-secondary);
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+}
+
+.tara-canvas-outline section > button:hover {
+  color: var(--text-primary);
+  background: var(--surface-overlay);
+}
+
+.tara-canvas-outline section > button.active {
+  color: var(--accent-text);
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+}
+
+.tara-canvas-outline section > button > span {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.tara-canvas-outline b,
+.tara-canvas-outline small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-2xs-size);
+}
+
+.tara-canvas-outline small {
+  color: var(--text-tertiary);
+}
+
+.tara-canvas-layers-panel .architecture-overlay-controls {
+  align-items: stretch;
+  flex-direction: column;
+}
+
+.tara-canvas-layers-panel .seg {
+  width: 100%;
+}
+
+.tara-canvas-layers-panel .architecture-messages {
+  min-height: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.tara-canvas-surface {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  outline: 0;
+  background: var(--surface-inset);
+}
+
+.tara-canvas-system-content,
+.tara-canvas-analysis-content {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.tara-canvas-system-content > .architecture-canvas {
+  min-height: 0;
+  flex: 1;
+  aspect-ratio: auto;
+}
+
+.tara-canvas-system-content > .architecture-messages {
+  min-height: 94px;
+  max-height: 138px;
+  overflow: auto;
+}
+
+.tara-canvas-analysis-content {
+  display: grid;
+  grid-template-rows: minmax(260px, 48%) minmax(0, 1fr);
+  border: 0;
+}
+
+.tara-canvas-analysis-content .architecture-analysis-canvas,
+.tara-canvas-analysis-content .threat-review-list {
+  min-height: 0;
+  overflow: hidden;
+  border-right: 0;
+}
+
+.tara-canvas-analysis-content .architecture-analysis-canvas {
+  display: flex;
+  flex-direction: column;
+}
+
+.tara-canvas-analysis-content .architecture-canvas {
+  min-height: 0;
+  height: auto;
+  flex: 1;
+}
+
+.tara-canvas-analysis-content .threat-review-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.tara-canvas-analysis-content .threat-review-table-wrap {
+  flex: 1;
+}
+
+.tara-canvas-inspector {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--surface-raised);
+  border-left: 1px solid var(--border-subtle);
+}
+
+.tara-canvas-inspector-close {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  z-index: 3;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  color: var(--text-tertiary);
+  background: var(--surface-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.tara-canvas-inspector-close:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.tara-canvas-inspector > .architecture-inspector,
+.tara-canvas-inspector > .threat-inspector {
+  min-height: 100%;
+  padding-top: 44px;
+  border: 0;
+}
+
+.tara-canvas-inspector > .architecture-inspector .architecture-panel-head {
+  margin-top: -44px;
+  padding-right: 48px;
+}
+
+.tara-canvas-statusbar {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 0 12px;
+  color: var(--text-tertiary);
+  background: var(--surface-raised);
+  border-top: 1px solid var(--border-subtle);
+  font-size: var(--text-2xs-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.tara-canvas-statusbar span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.tara-canvas-statusbar svg {
+  color: var(--accent-text);
+}
+
+.tara-canvas-status-spacer {
+  flex: 1;
+}
+
+.tara-canvas-focus-mode #app-sidebar,
+.tara-canvas-focus-mode .topbar {
+  display: none;
+}
+
+.tara-canvas-focus-mode .shell,
+.tara-canvas-focus-mode .main,
+.tara-canvas-focus-mode .view-content-architecture {
+  width: 100vw;
+  height: 100vh;
+}
+
+.tara-canvas-focus-mode .view-content-architecture {
+  padding: 0;
+}
+
+.tara-canvas-workspace.is-focus-mode {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+}

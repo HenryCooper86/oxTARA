@@ -6,6 +6,8 @@ import {
   CanvasStatusBar,
   TaraCanvasWorkspace,
 } from ".";
+import workspaceSource from "./TaraCanvasWorkspace.tsx?raw";
+import taraCanvasCss from "../../styles/tara-canvas.css?raw";
 
 const noop = () => {};
 
@@ -59,6 +61,25 @@ function renderWorkspace() {
 }
 
 describe("Analyst Command Deck components", () => {
+  it("implements a reversible in-app focus lifecycle", () => {
+    expect(workspaceSource).toContain('document.documentElement.classList.toggle("tara-canvas-focus-mode", focusMode)');
+    expect(workspaceSource).toContain('document.documentElement.classList.remove("tara-canvas-focus-mode")');
+    expect(workspaceSource).toContain("canvasFocusKeyEffect(event.key, event.metaKey, event.ctrlKey, event.altKey)");
+    expect(workspaceSource).toContain("previousFocusRef.current?.isConnected");
+  });
+
+  it("defines the complete Analyst Command Deck visual hierarchy", () => {
+    for (const selector of [
+      ".tara-canvas-workspace",
+      ".tara-canvas-commandbar",
+      ".tara-canvas-grid",
+      ".tara-canvas-rail",
+      ".tara-canvas-inspector",
+      ".tara-canvas-statusbar",
+      ".tara-canvas-focus-mode",
+    ]) expect(taraCanvasCss).toContain(selector);
+  });
+
   it("renders the canvas workspace regions and primary command semantics", () => {
     const markup = renderWorkspace();
     expect(markup).toContain('aria-label="TARA Canvas lenses"');
