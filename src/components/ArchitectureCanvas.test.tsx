@@ -23,14 +23,17 @@ import {
   canvasBoundaryCommand,
   canvasContextRequest,
   canvasDraftRoute,
+  canvasDraftCancellationAnnouncement,
   canvasDraftTargetIsValid,
   canvasEditingKeyEffect,
+  canvasEffectiveShortcutSelection,
   canvasGroupMoveCommand,
   canvasGroupKeyboardNudge,
   canvasGroupPreviewRect,
   canvasMoveCommand,
   canvasObjectKeyEffect,
   canvasPointerDraftEffect,
+  canvasRootKeyDecision,
   canvasSelectionActivation,
   canvasKeyEffect,
   canvasLockKeysForSelection,
@@ -235,6 +238,27 @@ describe("Phase 2A canvas editing decisions", () => {
     for (const kind of ["node", "group", "boundary", "pan", "connect"] as const) {
       expect(canvasDraftRoute({ kind, pointerId: 21 }, { type: "escape" }))
         .toEqual({ owner: null, effect: "cancel" });
+    }
+  });
+
+  it("routes Escape to every active draft before interactive and shortcut admission gates", () => {
+    const escape = key("Escape");
+    const actions: string[] = [];
+    for (const kind of ["node", "group", "boundary", "marquee", "pan", "connect"] as const) {
+      const decision = canvasRootKeyDecision(escape, kind, false, false, false);
+      expect(decision).toEqual({ kind: "cancel-draft" });
+      if (decision.kind === "admit-editing") actions.push("editing");
+    }
+    expect(actions).toEqual([]);
+    expect(canvasRootKeyDecision(escape, null, false, false, false)).toEqual({ kind: "none" });
+    expect(canvasRootKeyDecision(key("Delete"), "node", false, false, false)).toEqual({ kind: "none" });
+  });
+
+  it("uses one cancellation announcement decision for connection loss, Escape, and pointer cancellation", () => {
+    expect(canvasDraftCancellationAnnouncement("connect")).toBe("Connection cancelled.");
+    expect(canvasDraftCancellationAnnouncement("pan", "escape")).toBe("Canvas action cancelled.");
+    for (const kind of ["node", "group", "boundary", "marquee", "pan"] as const) {
+      expect(canvasDraftCancellationAnnouncement(kind)).toBe("");
     }
   });
 
@@ -513,6 +537,52 @@ describe("Phase 2A canvas editing decisions", () => {
       screen: { x: 120, y: 80 },
       world: { x: 100, y: 60 },
     });
+  });
+
+  it("routes every selection-scoped shortcut through focused expanded and collapsed group identity in the same key event", () => {
+    const effectInputs = [
+      key("Delete"),
+      key("f"),
+      key("c", { ctrlKey: true }),
+      key("d", { metaKey: true }),
+      key("g", { metaKey: true }),
+      key("g", { metaKey: true, shiftKey: true }),
+      key("F10", { shiftKey: true }),
+      key("l"),
+    ];
+    for (const collapsed of [false, true]) {
+      const focused = { kind: "group" as const, id: collapsed ? "collapsed" : "expanded" };
+      for (const input of effectInputs) {
+        const effect = canvasEditingKeyEffect(input, true);
+        expect(canvasEffectiveShortcutSelection(
+          effect,
+          focused,
+          { kind: "element", id: "old-a" },
+          ["old-a", "old-b"],
+        )).toEqual({ selection: focused, multi: [], activate: true });
+      }
+    }
+  });
+
+  it("keeps global shortcuts free of focused-group selection side effects", () => {
+    const controlledSelection = { kind: "element" as const, id: "old-a" };
+    const controlledMulti = ["old-a", "old-b"];
+    for (const input of [
+      key("a", { metaKey: true }),
+      key("a"),
+      key("v", { metaKey: true }),
+      key("f", { shiftKey: true }),
+      key("Escape"),
+    ]) {
+      const effect = canvasEditingKeyEffect(input, true);
+      expect(canvasEffectiveShortcutSelection(
+        effect,
+        { kind: "group", id: "focused" },
+        controlledSelection,
+        controlledMulti,
+      )).toEqual({ selection: controlledSelection, multi: controlledMulti, activate: false });
+    }
+    expect(canvasSelectionActivation({ kind: "element", id: "a" }, ["a", "b"]).multi).toEqual(["a", "b"]);
   });
 
   it("clamps one shared group delta at the minimum corner without deforming member offsets", () => {
@@ -1070,6 +1140,30 @@ describe("ArchitectureCanvas Phase 2A markup", () => {
     expect(surfaceTag).toContain('aria-label="Safety domain, expanded group, 2 elements, position locked"');
     expect(surfaceTag).toContain('data-canvas-selection-kind="group"');
     expect(markup).toContain("Properties and relationships remain editable.");
+  });
+
+  it("suppresses stale controlled element multi-selection while a group is the effective selection", () => {
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={architecture}
+        selected={{ kind: "group", id: "safety" }}
+        multi={["c", "d"]}
+        interactive
+        onSelect={() => {}}
+        onCommand={() => {}}
+        resolvedGroups={resolvedGroups}
+      />,
+    );
+
+    expect(markup).not.toContain("is-multi");
+    expect(markup).not.toContain('aria-label="Align selected elements"');
+    expect(markup).not.toContain("2 selected");
+    expect(canvasEffectiveShortcutSelection(
+      canvasEditingKeyEffect({ key: "l", metaKey: false, ctrlKey: false, shiftKey: false, altKey: false }, true),
+      { kind: "group", id: "safety" },
+      { kind: "group", id: "safety" },
+      ["c", "d"],
+    )).toEqual({ selection: { kind: "group", id: "safety" }, multi: [], activate: true });
   });
 
   it("select-all returns every visible System ref including locks, crossings, boundaries, and the collapsed proxy", () => {

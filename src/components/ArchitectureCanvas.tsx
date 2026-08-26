@@ -197,6 +197,26 @@ export function canvasEditingKeyEffect(event: CanvasEditingKeyInput, canToggleLo
   return { kind: "none" };
 }
 
+export function canvasRootKeyDecision(
+  event: CanvasEditingKeyInput,
+  activeDraftKind: CanvasDraftKind | null,
+  interactive: boolean,
+  shortcutsEnabled: boolean,
+  editableTarget: boolean,
+): { kind: "cancel-draft" | "admit-editing" | "none" } {
+  if (activeDraftKind && canvasEditingKeyEffect(event, false).kind === "cancel") return { kind: "cancel-draft" };
+  if (!interactive || !shortcutsEnabled || editableTarget) return { kind: "none" };
+  return { kind: "admit-editing" };
+}
+
+export function canvasDraftCancellationAnnouncement(
+  kind: CanvasDraftKind,
+  cause: "escape" | "passive" = "passive",
+): string {
+  if (kind === "connect") return "Connection cancelled.";
+  return cause === "escape" ? "Canvas action cancelled." : "";
+}
+
 export function canvasWorldPosition(screen: CanvasPosition, frameOrigin: CanvasPosition, viewport: Viewport): CanvasPosition {
   return screenToWorld(viewport, { x: screen.x - frameOrigin.x, y: screen.y - frameOrigin.y });
 }
@@ -477,6 +497,29 @@ export function canvasSelectionActivation(
   };
 }
 
+export function canvasEffectiveShortcutSelection(
+  effect: CanvasEditingKeyEffect,
+  focusedSelection: ArchitectureSelection,
+  controlledSelection: ArchitectureSelection,
+  controlledMulti: readonly string[],
+): { selection: ArchitectureSelection; multi: string[]; activate: boolean } {
+  const selectionScoped = effect.kind === "remove" || effect.kind === "copy" || effect.kind === "duplicate"
+    || effect.kind === "group" || effect.kind === "ungroup" || effect.kind === "fit-selection"
+    || effect.kind === "toggle-lock" || effect.kind === "context";
+  if (!selectionScoped) {
+    return { selection: controlledSelection, multi: [...controlledMulti], activate: false };
+  }
+  const selection = focusedSelection ?? controlledSelection;
+  const activation = canvasSelectionActivation(selection, controlledMulti);
+  return {
+    ...activation,
+    activate: Boolean(focusedSelection && (
+      focusKey(focusedSelection) !== (controlledSelection ? focusKey(controlledSelection) : "")
+      || activation.multi.length !== controlledMulti.length
+    )),
+  };
+}
+
 export function canvasLockKeysForSelection(
   selection: ArchitectureSelection,
   selectedElementIds: readonly string[],
@@ -747,6 +790,11 @@ export function ArchitectureCanvas({
   groupWarningCounts,
   shortcutsEnabled = true,
 }: ArchitectureCanvasProps) {
+  // A controlled parent can lag or decline `onMulti([])` after selecting a
+  // group. Keep that stale element set out of every rendered and actionable
+  // canvas path while preserving the prop so selection activation can still
+  // request the clear from parents that expose the compatibility callback.
+  const actionableMulti = selected?.kind === "group" ? [] : multi;
   const [activeDraft, setActiveDraft] = useState<CanvasActiveDraft | null>(null);
   const activeDraftRef = useRef<CanvasActiveDraft | null>(null);
   // The Alt+Arrow nudge announcement (M8). Its own live region, separate
@@ -1008,6 +1056,8 @@ export function ArchitectureCanvas({
     if (canvasDraftRoute(owner, event).effect !== "cancel") return false;
     replaceActiveDraft(null);
     setGuides({ vertical: [], horizontal: [] });
+    const announcement = canvasDraftCancellationAnnouncement(draft!.kind, event.type === "escape" ? "escape" : "passive");
+    if (announcement) setNudgeText(announcement);
     return true;
   };
 
@@ -1242,7 +1292,7 @@ export function ArchitectureCanvas({
     else onLayout?.(constrained);
   };
 
-  const selectedRects = () => nodeRects.filter((rect) => multi.includes(rect.id));
+  const selectedRects = () => nodeRects.filter((rect) => actionableMulti.includes(rect.id));
 
   const applyMoves = (moves: Map<string, CanvasPosition>) => {
     if (moves.size === 0 || (!onCommand && !onMoveMany)) return;
@@ -1378,7 +1428,8 @@ export function ArchitectureCanvas({
     replaceActiveDraft(null);
     setGuides({ vertical: [], horizontal: [] });
     if (route.effect === "cancel") {
-      if (draft.kind === "connect") setNudgeText("Connection cancelled.");
+      const announcement = canvasDraftCancellationAnnouncement(draft.kind);
+      if (announcement) setNudgeText(announcement);
       return;
     }
     if (draft.kind === "connect") {
@@ -1503,43 +1554,43 @@ export function ArchitectureCanvas({
     onSelect(activation.selection);
   };
 
-  const selectedElementIds = selected?.kind === "group" ? [] : multi.length > 0
-    ? multi.filter((id) => visibleElements.some((element) => element.id === id))
+  const selectedElementIds = actionableMulti.length > 0
+    ? actionableMulti.filter((id) => visibleElements.some((element) => element.id === id))
     : selected?.kind === "element" ? [selected.id] : [];
 
   const lockKeysForSelection = (selection: ArchitectureSelection): string[] => {
     return canvasLockKeysForSelection(selection, selectedElementIds, resolvedGroups);
   };
 
-  const removeCurrentSelection = (): boolean => {
+  const removeCurrentSelection = (selection: ArchitectureSelection, elementIds: readonly string[]): boolean => {
     if (!onCommand) return false;
-    if (selected?.kind === "group") {
-      onCommand({ kind: "group.remove", id: selected.id });
+    if (selection?.kind === "group") {
+      onCommand({ kind: "group.remove", id: selection.id });
       return true;
     }
-    const refs = selectedElementIds.length > 0
-      ? selectedElementIds.map((id) => ({ kind: "architectureElement" as const, id }))
-      : selected ? [{
-        kind: selected.kind === "element" ? "architectureElement" as const
-          : selected.kind === "flow" ? "dataFlow" as const : "trustBoundary" as const,
-        id: selected.id,
+    const refs = elementIds.length > 0
+      ? elementIds.map((id) => ({ kind: "architectureElement" as const, id }))
+      : selection ? [{
+        kind: selection.kind === "element" ? "architectureElement" as const
+          : selection.kind === "flow" ? "dataFlow" as const : "trustBoundary" as const,
+        id: selection.id,
       }] : [];
     if (refs.length === 0) return false;
     onCommand({ kind: "selection.remove", refs });
     return true;
   };
 
-  const fitSelection = (): boolean => {
+  const fitSelection = (selection: ArchitectureSelection, elementIds: readonly string[]): boolean => {
     let rects: Rect[] = [];
-    if (selectedElementIds.length > 0) rects = nodeRects.filter((rect) => selectedElementIds.includes(rect.id));
-    else if (selected?.kind === "group") {
-      const rect = resolvedGroups?.groupById.get(selected.id)?.rect;
+    if (elementIds.length > 0) rects = nodeRects.filter((rect) => elementIds.includes(rect.id));
+    else if (selection?.kind === "group") {
+      const rect = resolvedGroups?.groupById.get(selection.id)?.rect;
       if (rect) rects = [{ x: rect.x, y: rect.y, width: rect.width ?? NODE_WIDTH, height: rect.height ?? NODE_HEIGHT }];
-    } else if (selected?.kind === "boundary") {
-      const rect = boundaries.find((boundary) => boundary.id === selected.id);
+    } else if (selection?.kind === "boundary") {
+      const rect = boundaries.find((boundary) => boundary.id === selection.id);
       if (rect) rects = [rect];
-    } else if (selected?.kind === "flow") {
-      const flow = visibleFlows.find((entry) => entry.id === selected.id);
+    } else if (selection?.kind === "flow") {
+      const flow = visibleFlows.find((entry) => entry.id === selection.id);
       const visual = flow && visualFlows.get(flow.id);
       if (visual) rects = [
         { x: visual.source.x, y: visual.source.y, width: NODE_WIDTH, height: NODE_HEIGHT },
@@ -1553,32 +1604,43 @@ export function ArchitectureCanvas({
   };
 
   const onEditingKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (!interactive || !shortcutsEnabled || isTextEntryTarget(event.target)) return;
+    const rootDecision = canvasRootKeyDecision(
+      event,
+      activeDraftRef.current?.kind ?? null,
+      interactive,
+      shortcutsEnabled,
+      isTextEntryTarget(event.target),
+    );
+    if (rootDecision.kind === "cancel-draft") {
+      if (cancelActiveDraft({ type: "escape" })) event.preventDefault();
+      return;
+    }
+    if (rootDecision.kind === "none") return;
     const focusedSelection = selectionFromTarget(event.target) ?? selected;
-    const lockKeys = lockKeysForSelection(focusedSelection);
-    const effect = canvasEditingKeyEffect(event, lockKeys.length > 0);
-    if (effect.kind !== "none" && focusedSelection?.kind === "group"
-      && (multi.length > 0 || selected?.kind !== "group" || selected.id !== focusedSelection.id)) {
-      activateCanvasSelection(focusedSelection);
+    const candidateLockKeys = lockKeysForSelection(focusedSelection);
+    const effect = canvasEditingKeyEffect(event, candidateLockKeys.length > 0);
+    const effective = canvasEffectiveShortcutSelection(effect, focusedSelection, selected, multi);
+    const effectiveElementIds = effective.multi.length > 0
+      ? effective.multi.filter((id) => visibleElements.some((element) => element.id === id))
+      : effective.selection?.kind === "element" ? [effective.selection.id] : [];
+    const lockKeys = canvasLockKeysForSelection(effective.selection, effectiveElementIds, resolvedGroups);
+    if (effective.activate) {
+      if (effective.multi.length !== multi.length) onMulti?.(effective.multi);
+      onSelect(effective.selection);
     }
     let handled = false;
-    if (effect.kind === "cancel" && activeDraftRef.current) {
-      const draftKind = activeDraftRef.current.kind;
-      cancelActiveDraft({ type: "escape" });
-      setNudgeText(draftKind === "connect" ? "Connection cancelled." : "Canvas action cancelled.");
+    if (effect.kind === "remove") handled = removeCurrentSelection(effective.selection, effectiveElementIds);
+    else if (effect.kind === "copy" && onShortcutAction && (effective.selection || effectiveElementIds.length > 0)) {
+      onShortcutAction({ kind: "copy", selection: effective.selection, elementIds: effectiveElementIds });
       handled = true;
-    } else if (effect.kind === "remove") handled = removeCurrentSelection();
-    else if (effect.kind === "copy" && onShortcutAction && (focusedSelection || selectedElementIds.length > 0)) {
-      onShortcutAction({ kind: "copy", selection: focusedSelection, elementIds: selectedElementIds });
+    } else if (effect.kind === "duplicate" && onShortcutAction && (effective.selection || effectiveElementIds.length > 0)) {
+      onShortcutAction({ kind: "duplicate", selection: effective.selection, elementIds: effectiveElementIds });
       handled = true;
-    } else if (effect.kind === "duplicate" && onShortcutAction && (focusedSelection || selectedElementIds.length > 0)) {
-      onShortcutAction({ kind: "duplicate", selection: focusedSelection, elementIds: selectedElementIds });
+    } else if (effect.kind === "group" && onShortcutAction && effectiveElementIds.length >= 2) {
+      onShortcutAction({ kind: "group", elementIds: effectiveElementIds });
       handled = true;
-    } else if (effect.kind === "group" && onShortcutAction && selectedElementIds.length >= 2) {
-      onShortcutAction({ kind: "group", elementIds: selectedElementIds });
-      handled = true;
-    } else if (effect.kind === "ungroup" && onShortcutAction && focusedSelection?.kind === "group") {
-      onShortcutAction({ kind: "ungroup", groupId: focusedSelection.id });
+    } else if (effect.kind === "ungroup" && onShortcutAction && effective.selection?.kind === "group") {
+      onShortcutAction({ kind: "ungroup", groupId: effective.selection.id });
       handled = true;
     } else if (effect.kind === "paste" && onRequest) {
       onRequest({ kind: "paste-at", position: canvasWorldPosition(canvasCenterScreen(), frameOrigin(), viewport) });
@@ -1588,7 +1650,7 @@ export function ArchitectureCanvas({
       if (onSelectAll) onSelectAll(refs);
       else onMulti?.(refs.filter((ref) => ref.kind === "element").map(({ id }) => id));
       handled = true;
-    } else if (effect.kind === "fit-selection") handled = fitSelection();
+    } else if (effect.kind === "fit-selection") handled = fitSelection(effective.selection, effectiveElementIds);
     else if (effect.kind === "fit-model") {
       fitToContent();
       handled = true;
@@ -1599,8 +1661,8 @@ export function ArchitectureCanvas({
       onRequest(canvasBackgroundRequest(canvasCenterScreen(), frameOrigin(), viewport));
       handled = true;
     } else if (effect.kind === "context" && onRequest) {
-      const screen = screenPointForSelection(focusedSelection);
-      onRequest(canvasContextRequest(focusedSelection, screen, frameOrigin(), viewport));
+      const screen = screenPointForSelection(effective.selection);
+      onRequest(canvasContextRequest(effective.selection, screen, frameOrigin(), viewport));
       handled = true;
     }
     if (handled) event.preventDefault();
@@ -1980,7 +2042,7 @@ export function ArchitectureCanvas({
         const orderPos = orderIndexById.get(`element:${element.id}`) ?? -1;
         const lockKey = `architectureElement:${element.id}`;
         const locked = lockedObjectKeys.has(lockKey);
-        const dragIds = multi.includes(element.id) && multi.length > 1 ? multi : [element.id];
+        const dragIds = actionableMulti.includes(element.id) && actionableMulti.length > 1 ? actionableMulti : [element.id];
         const dragKeys = dragIds.map((id) => `architectureElement:${id}`);
         const canDrag = canStartGeometryDrag(
           interactive,
@@ -2005,18 +2067,18 @@ export function ArchitectureCanvas({
               data-canvas-selection-kind="element"
               data-canvas-selection-id={element.id}
               data-canvas-focus-element={element.id}
-              className={`architecture-node architecture-node-${element.kind}${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${element.security?.outOfScope ? " is-out-of-scope" : ""}${overlayClass("element", element.id)}${traceClass("element", element.id)}${multi.includes(element.id) ? " is-multi" : ""}${locked ? " is-locked" : ""}${compatible ? " is-connect-compatible" : ""}${connectionTarget ? compatible ? " is-connect-target" : " is-connect-incompatible" : ""}`}
+              className={`architecture-node architecture-node-${element.kind}${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${element.security?.outOfScope ? " is-out-of-scope" : ""}${overlayClass("element", element.id)}${traceClass("element", element.id)}${actionableMulti.includes(element.id) ? " is-multi" : ""}${locked ? " is-locked" : ""}${compatible ? " is-connect-compatible" : ""}${connectionTarget ? compatible ? " is-connect-target" : " is-connect-incompatible" : ""}`}
               style={{ left: position.x, top: position.y, width: NODE_WIDTH, height: NODE_HEIGHT }}
               onClick={(event) => {
                 event.stopPropagation();
                 if (event.shiftKey && onMulti) {
-                  onMulti(toggleSelected(multi, element.id));
+                  onMulti(toggleSelected(actionableMulti, element.id));
                   return;
                 }
                 // A plain click on a node outside the group replaces the group:
                 // leaving a stale multi-selection lit while editing something
                 // else invites moving boxes you had forgotten were selected.
-                if (multi.length > 0 && !multi.includes(element.id)) onMulti?.([]);
+                if (multi.length > 0 && (selected?.kind === "group" || !actionableMulti.includes(element.id))) onMulti?.([]);
                 onSelect({ kind: "element", id: element.id });
               }}
               onDoubleClick={(event) => {
@@ -2115,15 +2177,15 @@ export function ArchitectureCanvas({
         </div>
       ) : null}
 
-      {interactive && (onCommand || onMoveMany) && multi.length >= 2 ? (
+      {interactive && (onCommand || onMoveMany) && actionableMulti.length >= 2 ? (
         <div className="architecture-align-bar" role="group" aria-label="Align selected elements">
-          <span>{multi.length} selected</span>
+          <span>{actionableMulti.length} selected</span>
           {(["left", "hcenter", "right", "top", "vmiddle", "bottom"] as const).map((mode) => (
             <button key={mode} type="button" title={ALIGN_TITLES[mode]} aria-label={ALIGN_TITLES[mode]} onClick={() => applyMoves(alignRects(selectedRects(), mode))}>
               {ALIGN_SHORT[mode]}
             </button>
           ))}
-          {multi.length >= 3 ? (["horizontal", "vertical"] as const).map((axis) => (
+          {actionableMulti.length >= 3 ? (["horizontal", "vertical"] as const).map((axis) => (
             <button key={axis} type="button" title={`Distribute ${axis}ly`} aria-label={`Distribute ${axis}ly`} onClick={() => applyMoves(distributeRects(selectedRects(), axis))}>
               {axis === "horizontal" ? "↔" : "↕"}
             </button>
