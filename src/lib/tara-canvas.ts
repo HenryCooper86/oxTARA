@@ -1,5 +1,5 @@
 import { clampScale, IDENTITY, type Viewport } from "./canvas-viewport";
-import type { CanvasObjectKind, CanvasObjectRef, TaraCanvasLens } from "./types";
+import type { CanvasObjectKind, CanvasObjectRef, CanvasVisualGroup, TaraCanvasLens } from "./types";
 
 export type { CanvasObjectKind, CanvasObjectRef, TaraCanvasLens } from "./types";
 
@@ -81,6 +81,15 @@ function defaultPreferences(): CanvasWorkspacePreferences {
 
 export function canvasObjectKey(ref: CanvasObjectRef): string {
   return `${ref.kind}:${ref.id}`;
+}
+
+/** Expand presentation-group selections before constructing a core position-lock command. */
+export function expandCanvasLockKeys(keys: readonly string[], groups: readonly CanvasVisualGroup[]): string[] {
+  const groupsById = new Map(groups.map((group) => [group.id, group]));
+  const expanded = keys.flatMap((key) => key.startsWith("group:")
+    ? (groupsById.get(key.slice("group:".length))?.memberKeys ?? [])
+    : [key]);
+  return [...new Set(expanded.filter((key) => key.startsWith("architectureElement:") || key.startsWith("trustBoundary:")))].sort();
 }
 
 export function canvasPreferenceKey(projectId: string): string {

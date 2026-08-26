@@ -14,9 +14,14 @@ import {
   type CanvasRemovalImpact,
 } from "./tara-canvas-impact";
 import {
+  ensureCanvasWorkspace,
+  readCanvasWorkspace,
+  systemCanvasArchitecture,
+  systemGeometryKeys,
   synchronizeSystemTrustMembership,
   writeSystemLayout,
 } from "./tara-canvas-workspace";
+import { lockedSystemKeys } from "./tara-canvas-groups";
 
 export type SystemCanvasCommand =
   | { kind: "element.upsert"; element: ArchElement }
@@ -150,16 +155,29 @@ function normalizeCommand(command: SystemCanvasCommand): { command: SystemCanvas
         },
         warnings: [],
       };
-    case "group.create":
-      return { command: { kind: command.kind, group: { ...command.group, memberKeys: [...command.group.memberKeys] } }, warnings: [] };
-    case "group.rename":
-      return { command: { ...command }, warnings: [] };
+    case "group.create": {
+      const name = command.group.name.trim();
+      return {
+        command: {
+          kind: command.kind,
+          group: { ...command.group, name, memberKeys: [...new Set(command.group.memberKeys)].sort() },
+        },
+        warnings: name === command.group.name ? [] : ["Visual group name was trimmed."],
+      };
+    }
+    case "group.rename": {
+      const name = command.name.trim();
+      return {
+        command: { ...command, name },
+        warnings: name === command.name ? [] : ["Visual group name was trimmed."],
+      };
+    }
     case "group.remove":
       return { command: { ...command }, warnings: [] };
     case "group.collapse":
       return { command: { ...command }, warnings: [] };
     case "position.lock":
-      return { command: { ...command, keys: [...command.keys] }, warnings: [] };
+      return { command: { ...command, keys: [...new Set(command.keys)].sort() }, warnings: [] };
     default:
       return assertNever(command);
   }
@@ -198,10 +216,24 @@ function affectedRefs(project: Project, command: SystemCanvasCommand): CanvasObj
         ...command.payload.flows.map(({ id }) => ({ kind: "dataFlow" as const, id })),
       ]);
     case "group.create":
-    case "group.rename":
-    case "group.remove":
-    case "group.collapse":
+      return sortedRefs(command.group.memberKeys.flatMap((key) => key.startsWith("architectureElement:")
+        ? [{ kind: "architectureElement" as const, id: key.slice("architectureElement:".length) }]
+        : []));
+    case "group.remove": {
+      const group = readCanvasWorkspace(project).groups.find(({ id }) => id === command.id);
+      return sortedRefs((group?.memberKeys ?? []).map((key) => ({
+        kind: "architectureElement" as const,
+        id: key.slice("architectureElement:".length),
+      })));
+    }
     case "position.lock":
+      return sortedRefs(command.keys.reduce<CanvasObjectRef[]>((refs, key) => {
+        if (key.startsWith("architectureElement:")) refs.push({ kind: "architectureElement", id: key.slice("architectureElement:".length) });
+        if (key.startsWith("trustBoundary:")) refs.push({ kind: "trustBoundary", id: key.slice("trustBoundary:".length) });
+        return refs;
+      }, []));
+    case "group.rename":
+    case "group.collapse":
       return [];
     default:
       return assertNever(command);
@@ -252,6 +284,15 @@ function impactAffectedRefs(impact: CanvasRemovalImpact): CanvasObjectRef[] {
   return sortedRefs(refs);
 }
 
+function lockCount(project: Project, keys: Iterable<string>): number {
+  const locked = lockedSystemKeys(project);
+  return [...new Set(keys)].filter((key) => locked.has(key)).length;
+}
+
+function unlockReason(count: number, action: string): string {
+  return `Unlock ${count} position${count === 1 ? "" : "s"} before ${action}.`;
+}
+
 export function prepareSystemCanvasCommand(project: Project, input: SystemCanvasCommand): CanvasCommandPlan {
   const normalized = normalizeCommand(input);
   const command = normalized.command;
@@ -269,6 +310,16 @@ export function prepareSystemCanvasCommand(project: Project, input: SystemCanvas
         return rejected(fields, "Architecture element position must use finite coordinates.");
       }
       const exists = architecture?.elements.some(({ id }) => id === command.element.id) ?? false;
+      const preferredCurrent = exists
+        ? systemCanvasArchitecture(project).elements.find(({ id }) => id === command.element.id)
+        : undefined;
+      if (exists && command.element.position
+        && (!preferredCurrent?.position
+          || command.element.position.x !== preferredCurrent.position.x
+          || command.element.position.y !== preferredCurrent.position.y)
+        && lockCount(project, [`architectureElement:${command.element.id}`]) > 0) {
+        return rejected(fields, unlockReason(1, "changing architecture-element geometry"));
+      }
       return ready(fields, exists ? "Edit architecture element" : "Add architecture element", { kind: "element", id: command.element.id });
     }
     case "flow.upsert": {
@@ -303,6 +354,11 @@ export function prepareSystemCanvasCommand(project: Project, input: SystemCanvas
       if (new Set(command.boundaries.map(({ id }) => id)).size !== command.boundaries.length) {
         return rejected(fields, "Trust boundary ids must be unique.");
       }
+      const lockedCount = lockCount(project, [
+        ...(architecture?.boundaries ?? []).map(({ id }) => `trustBoundary:${id}`),
+        ...command.boundaries.map(({ id }) => `trustBoundary:${id}`),
+      ]);
+      if (lockedCount > 0) return rejected(fields, unlockReason(lockedCount, "replacing trust boundaries"));
       return ready(fields, "Edit trust boundary", null);
     }
     case "elements.move": {
@@ -314,6 +370,8 @@ export function prepareSystemCanvasCommand(project: Project, input: SystemCanvas
       if (Object.values(command.positions).some((position) => !isFinitePosition(position))) {
         return rejected(fields, "Architecture element position must use finite coordinates.");
       }
+      const lockedCount = lockCount(project, ids.map((id) => `architectureElement:${id}`));
+      if (lockedCount > 0) return rejected(fields, unlockReason(lockedCount, "moving this selection"));
       return ready(
         fields,
         ids.length === 1 ? "Move architecture element" : "Move architecture elements",
@@ -353,6 +411,12 @@ export function prepareSystemCanvasCommand(project: Project, input: SystemCanvas
         ...(architecture?.flows ?? []).map(({ id }) => id),
         ...(architecture?.boundaries ?? []).map(({ id }) => id),
       ]);
+      const lockedOverwriteCount = lockCount(project, elements
+        .filter(({ id }) => existingIds.has(id))
+        .map(({ id }) => `architectureElement:${id}`));
+      if (lockedOverwriteCount > 0) {
+        return rejected(fields, unlockReason(lockedOverwriteCount, "overwriting pasted geometry"));
+      }
       if (incomingIds.some((id) => existingIds.has(id))) {
         return rejected(fields, "Pasted canvas object id already exists.");
       }
@@ -380,13 +444,53 @@ export function prepareSystemCanvasCommand(project: Project, input: SystemCanvas
       }
       return ready(fields, "Paste canvas objects", { kind: "elements", ids: elements.map(({ id }) => id) });
     }
-    case "group.create":
+    case "group.create": {
+      const { group } = command;
+      if (!group.id) return rejected(fields, "Visual group id is required.");
+      if (group.lens !== "system") return rejected(fields, "System canvas groups must use the System lens.");
+      if (!group.name) return rejected(fields, "Visual group name is required.");
+      if (readCanvasWorkspace(project).groups.some(({ id }) => id === group.id)) {
+        return rejected(fields, "Visual group already exists.");
+      }
+      if (group.memberKeys.some((key) => !key.startsWith("architectureElement:"))) {
+        return rejected(fields, "Visual groups can contain architecture elements only.");
+      }
+      if (group.memberKeys.length < 2) {
+        return rejected(fields, "Select at least two architecture elements to create a group.");
+      }
+      const memberIds = group.memberKeys.map((key) => key.slice("architectureElement:".length));
+      if (memberIds.some((id) => !architecture?.elements.some((element) => element.id === id))) {
+        return rejected(fields, "Architecture element no longer exists.");
+      }
+      const assigned = new Set(readCanvasWorkspace(project).groups.flatMap(({ memberKeys }) => memberKeys));
+      const assignedCount = group.memberKeys.filter((key) => assigned.has(key)).length;
+      if (assignedCount > 0) {
+        return rejected(fields, `${assignedCount} architecture element${assignedCount === 1 ? "" : "s"} already belong${assignedCount === 1 ? "s" : ""} to another visual group.`);
+      }
+      const lockedCount = lockCount(project, group.memberKeys);
+      if (lockedCount > 0) return rejected(fields, unlockReason(lockedCount, "changing visual-group membership"));
+      return ready(fields, "Create visual group", { kind: "group", id: group.id });
+    }
     case "group.rename":
-    case "group.remove":
+      if (!readCanvasWorkspace(project).groups.some(({ id }) => id === command.id)) return rejected(fields, "Visual group no longer exists.");
+      if (!command.name) return rejected(fields, "Visual group name is required.");
+      return ready(fields, "Rename visual group", { kind: "group", id: command.id });
+    case "group.remove": {
+      const group = readCanvasWorkspace(project).groups.find(({ id }) => id === command.id);
+      if (!group) return rejected(fields, "Visual group no longer exists.");
+      const lockedCount = lockCount(project, group.memberKeys);
+      if (lockedCount > 0) return rejected(fields, unlockReason(lockedCount, "changing visual-group membership"));
+      return ready(fields, "Remove visual group", null);
+    }
     case "group.collapse":
-      return rejected(fields, "Canvas groups are not available yet.");
-    case "position.lock":
-      return rejected(fields, "Position locks are not available yet.");
+      if (!readCanvasWorkspace(project).groups.some(({ id }) => id === command.id)) return rejected(fields, "Visual group no longer exists.");
+      return ready(fields, command.collapsed ? "Collapse visual group" : "Expand visual group", { kind: "group", id: command.id });
+    case "position.lock": {
+      if (command.keys.length === 0) return rejected(fields, "Select at least one canvas object to change position locks.");
+      const existingKeys = systemGeometryKeys(project);
+      if (command.keys.some((key) => !existingKeys.has(key))) return rejected(fields, "Lock target no longer exists or has no System geometry.");
+      return ready(fields, command.locked ? "Lock positions" : "Unlock positions", null);
+    }
     default:
       return assertNever(command);
   }
@@ -430,12 +534,17 @@ function announcement(command: SystemCanvasCommand, label: string): string {
       return Object.keys(command.positions).length === 1 ? "Architecture element moved" : "Architecture elements moved";
     case "selection.remove":
     case "selection.paste":
-    case "group.create":
-    case "group.rename":
-    case "group.remove":
-    case "group.collapse":
-    case "position.lock":
       throw new Error(`Staged System canvas command was prepared: ${command.kind}`);
+    case "group.create":
+      return "Visual group created";
+    case "group.rename":
+      return "Visual group renamed";
+    case "group.remove":
+      return "Visual group removed";
+    case "group.collapse":
+      return command.collapsed ? "Visual group collapsed" : "Visual group expanded";
+    case "position.lock":
+      return command.locked ? "Positions locked" : "Positions unlocked";
     default:
       return assertNever(command);
   }
@@ -517,16 +626,41 @@ export function executeSystemCanvasCommand(
         announcement: `${command.payload.elements.length} canvas objects pasted`,
       };
     case "group.create":
-    case "group.rename":
-    case "group.remove":
-    case "group.collapse":
-    case "position.lock":
-      throw new Error(`Staged System canvas command was prepared: ${command.kind}`);
+      ensureCanvasWorkspace(next).groups.push({ ...command.group, memberKeys: [...command.group.memberKeys] });
+      break;
+    case "group.rename": {
+      const group = ensureCanvasWorkspace(next).groups.find(({ id }) => id === command.id);
+      if (group) group.name = command.name;
+      break;
+    }
+    case "group.remove": {
+      const workspace = ensureCanvasWorkspace(next);
+      workspace.groups = workspace.groups.filter(({ id }) => id !== command.id);
+      workspace.collapsedGroupIds = workspace.collapsedGroupIds.filter((id) => id !== command.id);
+      break;
+    }
+    case "group.collapse": {
+      const workspace = ensureCanvasWorkspace(next);
+      workspace.collapsedGroupIds = command.collapsed
+        ? [...new Set([...workspace.collapsedGroupIds, command.id])]
+        : workspace.collapsedGroupIds.filter((id) => id !== command.id);
+      break;
+    }
+    case "position.lock": {
+      const workspace = ensureCanvasWorkspace(next);
+      const keys = new Set(workspace.lockedObjectKeys);
+      command.keys.forEach((key) => command.locked ? keys.add(key) : keys.delete(key));
+      workspace.lockedObjectKeys = [...keys].sort();
+      break;
+    }
     default:
       return assertNever(command);
   }
 
-  synchronizeSystemTrustMembership(next);
+  if (command.kind !== "group.create" && command.kind !== "group.rename" && command.kind !== "group.remove"
+    && command.kind !== "group.collapse" && command.kind !== "position.lock") {
+    synchronizeSystemTrustMembership(next);
+  }
   return {
     status: "applied",
     project: next,

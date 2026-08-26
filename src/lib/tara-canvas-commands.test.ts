@@ -10,6 +10,7 @@ import {
   prepareSystemCanvasCommand,
   type SystemCanvasCommand,
 } from "./tara-canvas-commands";
+import { expandCanvasLockKeys } from "./tara-canvas";
 
 function elementFixture(over: Partial<ArchElement> = {}): ArchElement {
   return {
@@ -563,16 +564,214 @@ describe("System canvas command lifecycle", () => {
     }));
   });
 
+  it("creates an exclusive visual group atomically with normalized members", () => {
+    const project = commandProject();
+    const result = executeSystemCanvasCommand(project, {
+      kind: "group.create",
+      group: {
+        id: "connectivity",
+        lens: "system",
+        name: "Connectivity",
+        memberKeys: ["architectureElement:cloud", "architectureElement:gateway", "architectureElement:cloud"],
+      },
+    });
+
+    expect(result.status).toBe("applied");
+    if (result.status !== "applied") return;
+    expect(result.project.canvasWorkspace?.groups).toEqual([{
+      id: "connectivity",
+      lens: "system",
+      name: "Connectivity",
+      memberKeys: ["architectureElement:cloud", "architectureElement:gateway"],
+    }]);
+    expect(result.nextSelection).toEqual({ kind: "group", id: "connectivity" });
+    expect(project.canvasWorkspace).toBeUndefined();
+  });
+
   it.each([
-    [{ kind: "group.create", group: { id: "g", lens: "system", name: "Group", memberKeys: [] } }, "Canvas groups are not available yet."],
-    [{ kind: "group.rename", id: "g", name: "Group" }, "Canvas groups are not available yet."],
-    [{ kind: "group.remove", id: "g" }, "Canvas groups are not available yet."],
-    [{ kind: "group.collapse", id: "g", collapsed: true }, "Canvas groups are not available yet."],
-    [{ kind: "position.lock", keys: ["architectureElement:gateway"], locked: true }, "Position locks are not available yet."],
-  ] as const)("returns a targeted rejection for staged command %#", (command, reason) => {
-    const result = prepareSystemCanvasCommand(commandProject(), command as SystemCanvasCommand);
-    expect(result).toEqual(expect.objectContaining({ status: "rejected", reason, warnings: [] }));
-    expect(result).not.toHaveProperty("project");
+    [[], "Select at least two architecture elements to create a group."],
+    [["architectureElement:gateway", "group:nested"], "Visual groups can contain architecture elements only."],
+    [["architectureElement:gateway", "architectureElement:missing"], "Architecture element no longer exists."],
+  ] as const)("rejects invalid visual-group members %#", (memberKeys, reason) => {
+    expect(prepareSystemCanvasCommand(commandProject(), {
+      kind: "group.create",
+      group: { id: "invalid", lens: "system", name: "Invalid", memberKeys: [...memberKeys] },
+    })).toEqual(expect.objectContaining({ status: "rejected", reason }));
+  });
+
+  it("rejects members already assigned to another visual group", () => {
+    const project = commandProject();
+    project.canvasWorkspace = {
+      schemaVersion: 1,
+      layouts: {},
+      groups: [{ id: "first", lens: "system", name: "First", memberKeys: ["architectureElement:gateway", "architectureElement:cloud"] }],
+      collapsedGroupIds: [],
+      lockedObjectKeys: [],
+      savedViews: [],
+    };
+
+    expect(prepareSystemCanvasCommand(project, {
+      kind: "group.create",
+      group: { id: "second", lens: "system", name: "Second", memberKeys: ["architectureElement:gateway", "architectureElement:legacy-boundary"] },
+    })).toEqual(expect.objectContaining({
+      status: "rejected",
+      reason: "1 architecture element already belongs to another visual group.",
+    }));
+  });
+
+  it("rejects visual-group creation when a requested member is position locked", () => {
+    const project = commandProject();
+    project.canvasWorkspace = {
+      schemaVersion: 1, layouts: {}, groups: [], collapsedGroupIds: [],
+      lockedObjectKeys: ["architectureElement:gateway"], savedViews: [],
+    };
+
+    expect(prepareSystemCanvasCommand(project, {
+      kind: "group.create",
+      group: {
+        id: "connectivity",
+        lens: "system",
+        name: "Connectivity",
+        memberKeys: ["architectureElement:gateway", "architectureElement:cloud"],
+      },
+    })).toEqual(expect.objectContaining({
+      status: "rejected",
+      reason: "Unlock 1 position before changing visual-group membership.",
+    }));
+  });
+
+  it("renames with trimming, collapses while locked, and removes presentation grouping only", () => {
+    const project = commandProject();
+    project.canvasWorkspace = {
+      schemaVersion: 1,
+      layouts: {},
+      groups: [{ id: "connectivity", lens: "system", name: "Connectivity", memberKeys: ["architectureElement:gateway", "architectureElement:cloud"] }],
+      collapsedGroupIds: [],
+      lockedObjectKeys: ["architectureElement:gateway"],
+      savedViews: [],
+    };
+    const renamed = executeSystemCanvasCommand(project, { kind: "group.rename", id: "connectivity", name: "  Network  " });
+    expect(renamed.status).toBe("applied");
+    if (renamed.status !== "applied") return;
+    expect(renamed.project.canvasWorkspace?.groups[0].name).toBe("Network");
+
+    const collapsed = executeSystemCanvasCommand(renamed.project, { kind: "group.collapse", id: "connectivity", collapsed: true });
+    expect(collapsed.status).toBe("applied");
+    if (collapsed.status !== "applied") return;
+    expect(collapsed.project.canvasWorkspace?.collapsedGroupIds).toEqual(["connectivity"]);
+    expect(collapsed.project.architecture).toEqual(project.architecture);
+
+    const removalWhileLocked = prepareSystemCanvasCommand(collapsed.project, { kind: "group.remove", id: "connectivity" });
+    expect(removalWhileLocked).toEqual(expect.objectContaining({
+      status: "rejected",
+      reason: "Unlock 1 position before changing visual-group membership.",
+    }));
+    const unlocked = structuredClone(collapsed.project);
+    unlocked.canvasWorkspace!.lockedObjectKeys = [];
+    const removed = executeSystemCanvasCommand(unlocked, { kind: "group.remove", id: "connectivity" });
+    expect(removed.status).toBe("applied");
+    if (removed.status !== "applied") return;
+    expect(removed.project.canvasWorkspace?.groups).toEqual([]);
+    expect(removed.project.canvasWorkspace?.collapsedGroupIds).toEqual([]);
+    expect(removed.project.architecture).toEqual(project.architecture);
+  });
+
+  it("rejects empty group names after trimming", () => {
+    const project = commandProject();
+    project.canvasWorkspace = {
+      schemaVersion: 1, layouts: {},
+      groups: [{ id: "connectivity", lens: "system", name: "Connectivity", memberKeys: ["architectureElement:gateway", "architectureElement:cloud"] }],
+      collapsedGroupIds: [], lockedObjectKeys: [], savedViews: [],
+    };
+    expect(prepareSystemCanvasCommand(project, { kind: "group.rename", id: "connectivity", name: "   " })).toEqual(expect.objectContaining({
+      status: "rejected",
+      reason: "Visual group name is required.",
+    }));
+  });
+
+  it("rejects movement when any requested element is position locked", () => {
+    const project = commandProject();
+    project.canvasWorkspace = {
+      schemaVersion: 1, layouts: {}, groups: [], collapsedGroupIds: [],
+      lockedObjectKeys: ["architectureElement:gateway"], savedViews: [],
+    };
+    const plan = prepareSystemCanvasCommand(project, {
+      kind: "elements.move",
+      positions: { gateway: { x: 10, y: 20 }, cloud: { x: 30, y: 40 } },
+    });
+    expect(plan).toEqual(expect.objectContaining({
+      status: "rejected",
+      reason: "Unlock 1 position before moving this selection.",
+    }));
+  });
+
+  it("expands group lock UI keys and applies sorted unique element locks", () => {
+    const groups = [{ id: "connectivity", lens: "system" as const, name: "Connectivity", memberKeys: ["architectureElement:gateway", "architectureElement:cloud"] }];
+    expect(expandCanvasLockKeys(["group:connectivity", "architectureElement:gateway"], groups)).toEqual([
+      "architectureElement:cloud",
+      "architectureElement:gateway",
+    ]);
+
+    const result = executeSystemCanvasCommand(commandProject(), {
+      kind: "position.lock",
+      keys: ["architectureElement:gateway", "architectureElement:cloud", "architectureElement:gateway"],
+      locked: true,
+    });
+    expect(result.status).toBe("applied");
+    if (result.status !== "applied") return;
+    expect(result.project.canvasWorkspace?.lockedObjectKeys).toEqual([
+      "architectureElement:cloud",
+      "architectureElement:gateway",
+    ]);
+  });
+
+  it("keeps property and relationship upserts available for locked elements", () => {
+    const project = commandProject();
+    project.canvasWorkspace = {
+      schemaVersion: 1, layouts: {}, groups: [], collapsedGroupIds: [],
+      lockedObjectKeys: ["architectureElement:gateway"], savedViews: [],
+    };
+    expect(prepareSystemCanvasCommand(project, {
+      kind: "element.upsert",
+      element: elementFixture({ name: "Renamed gateway" }),
+    }).status).toBe("ready");
+    expect(prepareSystemCanvasCommand(project, {
+      kind: "flow.upsert",
+      flow: flowFixture({ protocol: "mTLS" }),
+    }).status).toBe("ready");
+  });
+
+  it("rejects adding geometry to an unpositioned locked element", () => {
+    const project = commandProject();
+    delete project.architecture!.elements[0].position;
+    project.canvasWorkspace = {
+      schemaVersion: 1, layouts: {}, groups: [], collapsedGroupIds: [],
+      lockedObjectKeys: ["architectureElement:gateway"], savedViews: [],
+    };
+
+    expect(prepareSystemCanvasCommand(project, {
+      kind: "element.upsert",
+      element: elementFixture({ position: { x: 640, y: 320 } }),
+    })).toEqual(expect.objectContaining({
+      status: "rejected",
+      reason: "Unlock 1 position before changing architecture-element geometry.",
+    }));
+  });
+
+  it("rejects locked boundary replacement and paste overwrite with actionable counts", () => {
+    const project = commandProject();
+    project.canvasWorkspace = {
+      schemaVersion: 1, layouts: {}, groups: [], collapsedGroupIds: [],
+      lockedObjectKeys: ["trustBoundary:vehicle", "architectureElement:gateway"], savedViews: [],
+    };
+    expect(prepareSystemCanvasCommand(project, {
+      kind: "boundary.replace-all",
+      boundaries: [boundaryFixture({ width: 700 })],
+    })).toEqual(expect.objectContaining({ status: "rejected", reason: "Unlock 1 position before replacing trust boundaries." }));
+    expect(prepareSystemCanvasCommand(project, {
+      kind: "selection.paste",
+      payload: { elements: [elementFixture()], flows: [], positions: { gateway: { x: 20, y: 20 } } },
+    })).toEqual(expect.objectContaining({ status: "rejected", reason: "Unlock 1 position before overwriting pasted geometry." }));
   });
 
   it("rejects an empty paste before cloning", () => {

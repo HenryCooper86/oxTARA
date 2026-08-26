@@ -209,6 +209,14 @@ export function systemCanvasArchitecture(project: Project): Architecture {
   return architecture;
 }
 
+/** Object keys whose geometry can be positioned or locked on the System canvas. */
+export function systemGeometryKeys(project: Project): Set<string> {
+  return new Set([
+    ...(project.architecture?.elements ?? []).map(({ id }) => `architectureElement:${id}`),
+    ...(project.architecture?.boundaries ?? []).map(({ id }) => `trustBoundary:${id}`),
+  ]);
+}
+
 function legacySystemLayout(project: Project): Record<string, CanvasLayoutRect> {
   const layout: Record<string, CanvasLayoutRect> = {};
   for (const element of project.architecture?.elements ?? []) {
