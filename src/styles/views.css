@@ -570,6 +570,10 @@
 .architecture-boundary-2 .architecture-boundary-label { color: var(--status-warning-fg); }
 .architecture-boundary-3 { border-color: var(--diagram-violet-border); background: var(--diagram-violet-bg); }
 .architecture-boundary-3 .architecture-boundary-label { color: var(--diagram-violet-fg); }
+/* Analyst groups are presentation-only: their quiet neutral boundary sits
+   above semantic trust-zone fills but below every flow and node. */
+.architecture-analyst-group { position: absolute; z-index: -1; pointer-events: none; background: var(--surface-overlay); border: 1px dashed var(--border-strong); border-radius: var(--radius-lg); }
+.architecture-analyst-group > span { position: absolute; left: 9px; top: 7px; padding: 1px 5px; color: var(--text-secondary); background: var(--surface-canvas); border-radius: var(--radius-sm); font-size: var(--text-2xs-size); font-weight: 650; letter-spacing: .55px; text-transform: uppercase; }
 .architecture-flow-layer { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; overflow: visible; pointer-events: none; color: var(--text-tertiary); }
 .architecture-flow-path { fill: none; color: var(--text-tertiary); stroke: currentColor; stroke-width: 2.2; vector-effect: non-scaling-stroke; transition: opacity .18s, color .18s, stroke-width .18s; }
 .architecture-flow-path.is-selected { color: var(--accent-text); stroke-width: 3; }
@@ -590,12 +594,19 @@
 .architecture-flow-label.is-highlighted { color: var(--accent); border-color: var(--accent); background: var(--accent-subtle); box-shadow: 0 0 0 3px var(--accent-border), var(--elev-2); }
 .architecture-flow-label.is-dimmed { opacity: .22; }
 .architecture-node { position: absolute; z-index: 3; display: grid; grid-template-columns: 32px minmax(0,1fr) auto; align-items: center; gap: 8px; padding: 9px 10px; color: var(--text-primary); text-align: left; touch-action: none; background: var(--surface-raised); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--elev-2); transition: opacity .18s, border-color .18s, box-shadow .18s, transform .12s; }
+.architecture-group-proxy { position: absolute; z-index: 3; display: grid; grid-template-columns: 32px minmax(0,1fr) auto; align-items: center; gap: 8px; padding: 9px 10px; color: var(--text-primary); text-align: left; background: var(--surface-raised); border: 1px dashed var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--elev-2); }
+.architecture-group-proxy:hover { border-color: var(--text-tertiary); }
+.architecture-group-proxy.is-selected { border-color: var(--accent-text); border-style: solid; box-shadow: 0 0 0 3px var(--accent-border), var(--elev-2); }
+.architecture-group-proxy:focus-visible { z-index: 5; outline: 2px solid var(--border-focus); outline-offset: -2px; }
 .architecture-node:hover { border-color: var(--text-tertiary); transform: translateY(-1px); }
 .architecture-node:active { cursor: grabbing; }
 .architecture-node.is-selected { border-color: var(--accent-text); box-shadow: 0 0 0 3px var(--accent-border), var(--elev-2); }
 .architecture-node.is-highlighted { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-border), 0 0 23px var(--accent-border); }
 .architecture-node.is-dimmed { opacity: .22; }
 .architecture-node.is-out-of-scope { opacity: .5; filter: grayscale(.65); }
+.architecture-node.is-locked,
+.architecture-group-proxy.is-locked { cursor: default; }
+.architecture-lock-icon { color: var(--text-tertiary); }
 /* Focused (roving tab stop) is a distinct state from selected (Spec §4.5):
    selection is the outset box-shadow glow above -- in --accent-border, on
    both .architecture-node.is-selected and (Task 9 review, I4 --

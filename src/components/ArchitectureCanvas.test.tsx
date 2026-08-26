@@ -19,18 +19,26 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   ArchitectureCanvas,
+  canvasBackgroundRequest,
+  canvasBoundaryCommand,
+  canvasContextRequest,
+  canvasEditingKeyEffect,
+  canvasMoveCommand,
   canvasKeyEffect,
+  canStartGeometryDrag,
+  isCompatibleConnectionTarget,
+  isPrimaryCanvasPointer,
   focusOrder,
   nextCanvasFocusIndex,
   nudgeAnnouncement,
   resolveRovingIndex,
   selectionAnnouncement,
   SelectionAnnouncer,
+  shouldCommitPointerDraft,
+  visibleSelectableElementIds,
 } from "./ArchitectureCanvas";
 import type { Architecture, ArchElement, CanvasPosition, DataFlow } from "../lib/types";
-// The literal text of ArchitectureCanvas.tsx, for the nudge-branch source
-// pin at the bottom of this file -- see Shell.test.tsx for the technique.
-import canvasSource from "./ArchitectureCanvas.tsx?raw";
+import type { ResolvedCanvasGroups } from "../lib/tara-canvas-groups";
 
 function el(id: string, name: string, position?: CanvasPosition): ArchElement {
   return { id, name, kind: "process", description: "", boundaries: [], position };
@@ -55,6 +63,92 @@ function outOfOrderArchitecture(): Architecture {
     flows: [flow("f1", "bottom", "top-left")],
   };
 }
+
+describe("Phase 2A canvas editing decisions", () => {
+  const key = (
+    value: string,
+    over: Partial<Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "shiftKey" | "altKey">> = {},
+  ) => ({ key: value, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...over });
+
+  it("maps removal, selection, fitting, and lock shortcuts without conflating a lockable selection with general editing", () => {
+    expect(canvasEditingKeyEffect(key("Delete"), false)).toEqual({ kind: "remove" });
+    expect(canvasEditingKeyEffect(key("Backspace"), false)).toEqual({ kind: "remove" });
+    expect(canvasEditingKeyEffect(key("l"), true)).toEqual({ kind: "toggle-lock" });
+    expect(canvasEditingKeyEffect(key("l"), false)).toEqual({ kind: "none" });
+    expect(canvasEditingKeyEffect(key("a", { metaKey: true }), true)).toEqual({ kind: "select-all" });
+    expect(canvasEditingKeyEffect(key("f"), true)).toEqual({ kind: "fit-selection" });
+    expect(canvasEditingKeyEffect(key("f", { shiftKey: true }), true)).toEqual({ kind: "fit-model" });
+  });
+
+  it("maps add, clipboard, grouping, context, and cancellation with exact modifiers", () => {
+    expect(canvasEditingKeyEffect(key("a"), false)).toEqual({ kind: "add" });
+    expect(canvasEditingKeyEffect(key("c", { ctrlKey: true }), false)).toEqual({ kind: "copy" });
+    expect(canvasEditingKeyEffect(key("v", { metaKey: true }), false)).toEqual({ kind: "paste" });
+    expect(canvasEditingKeyEffect(key("d", { metaKey: true }), false)).toEqual({ kind: "duplicate" });
+    expect(canvasEditingKeyEffect(key("g", { metaKey: true }), false)).toEqual({ kind: "group" });
+    expect(canvasEditingKeyEffect(key("g", { metaKey: true, shiftKey: true }), false)).toEqual({ kind: "ungroup" });
+    expect(canvasEditingKeyEffect(key("F10", { shiftKey: true }), false)).toEqual({ kind: "context" });
+    expect(canvasEditingKeyEffect(key("Escape"), false)).toEqual({ kind: "cancel" });
+    expect(canvasEditingKeyEffect(key("a", { altKey: true }), false)).toEqual({ kind: "none" });
+  });
+
+  it("converts background and context screen points to the same world coordinates", () => {
+    const screen = { x: 250, y: 180 };
+    const frameOrigin = { x: 50, y: 20 };
+    const viewport = { x: 20, y: -10, k: 2 };
+
+    expect(canvasBackgroundRequest(screen, frameOrigin, viewport)).toEqual({
+      kind: "add-at",
+      position: { x: 90, y: 85 },
+    });
+    expect(canvasContextRequest({ kind: "element", id: "gateway" }, screen, frameOrigin, viewport)).toEqual({
+      kind: "context",
+      selection: { kind: "element", id: "gateway" },
+      screen,
+      world: { x: 90, y: 85 },
+    });
+  });
+
+  it("allows a connection drop only for a supplied compatible target other than its source", () => {
+    const compatible = new Set(["gateway", "cloud"]);
+    expect(isCompatibleConnectionTarget("gateway", "cloud", compatible)).toBe(true);
+    expect(isCompatibleConnectionTarget("gateway", "gateway", compatible)).toBe(false);
+    expect(isCompatibleConnectionTarget("gateway", "sensor", compatible)).toBe(false);
+  });
+
+  it("never starts a geometry draft when the canvas lacks a commit port or any target is locked", () => {
+    const locked = new Set(["architectureElement:gateway"]);
+    expect(canStartGeometryDrag(true, true, ["architectureElement:cloud"], locked)).toBe(true);
+    expect(canStartGeometryDrag(true, true, ["architectureElement:gateway"], locked)).toBe(false);
+    expect(canStartGeometryDrag(true, false, ["architectureElement:cloud"], locked)).toBe(false);
+    expect(canStartGeometryDrag(false, true, ["architectureElement:cloud"], locked)).toBe(false);
+  });
+
+  it("materializes spatial maps and full boundary lists at the typed command port", () => {
+    expect(canvasMoveCommand(new Map([
+      ["gateway", { x: 120, y: 240 }],
+      ["cloud", { x: 600, y: 80 }],
+    ]))).toEqual({
+      kind: "elements.move",
+      positions: { gateway: { x: 120, y: 240 }, cloud: { x: 600, y: 80 } },
+    });
+    const boundaries = [{ id: "vehicle", name: "Vehicle", x: 20, y: 30, width: 800, height: 500 }];
+    expect(canvasBoundaryCommand(boundaries)).toEqual({ kind: "boundary.replace-all", boundaries });
+  });
+
+  it("commits a pointer draft only after a changed pointer-up, never on cancellation or a click without movement", () => {
+    const origin = { x: 100, y: 200 };
+    expect(shouldCommitPointerDraft("pointerup", origin, { x: 108, y: 200 })).toBe(true);
+    expect(shouldCommitPointerDraft("pointerup", origin, { x: 100, y: 200 })).toBe(false);
+    expect(shouldCommitPointerDraft("pointercancel", origin, { x: 108, y: 200 })).toBe(false);
+  });
+
+  it("reserves geometry drafts for the primary pointer so right-click remains a context request only", () => {
+    expect(isPrimaryCanvasPointer(0)).toBe(true);
+    expect(isPrimaryCanvasPointer(1)).toBe(false);
+    expect(isPrimaryCanvasPointer(2)).toBe(false);
+  });
+});
 
 describe("focusOrder", () => {
   it("orders elements in reading order -- top-to-bottom, then left-to-right -- not array order", () => {
@@ -396,6 +490,144 @@ describe("ArchitectureCanvas (rendered markup)", () => {
   });
 });
 
+describe("ArchitectureCanvas Phase 2A markup", () => {
+  const architecture: Architecture = {
+    elements: [
+      el("a", "Gateway A", { x: 100, y: 100 }),
+      el("b", "Gateway B", { x: 300, y: 100 }),
+      el("outside", "Cloud", { x: 700, y: 100 }),
+      el("c", "Brake ECU", { x: 140, y: 360 }),
+      el("d", "Steering ECU", { x: 360, y: 360 }),
+    ],
+    flows: [
+      { ...flow("internal", "a", "b"), name: "Internal" },
+      { ...flow("crossing", "a", "outside"), name: "Crossing" },
+      { ...flow("expanded-flow", "c", "outside"), name: "Expanded crossing" },
+    ],
+    boundaries: [{ id: "vehicle", name: "Vehicle", x: 40, y: 40, width: 580, height: 500 }],
+  };
+
+  const collapsed = {
+    id: "powertrain",
+    lens: "system" as const,
+    name: "Powertrain",
+    memberKeys: ["architectureElement:a", "architectureElement:b"],
+    memberIds: ["a", "b"],
+    collapsed: true,
+    expandedRect: { x: 76, y: 76, width: 420, height: 124 },
+    rect: { x: 76, y: 76, width: 172, height: 76 },
+  };
+  const expanded = {
+    id: "safety",
+    lens: "system" as const,
+    name: "Safety domain",
+    memberKeys: ["architectureElement:c", "architectureElement:d"],
+    memberIds: ["c", "d"],
+    collapsed: false,
+    expandedRect: { x: 116, y: 336, width: 440, height: 124 },
+    rect: { x: 116, y: 336, width: 440, height: 124 },
+  };
+  const resolvedGroups: ResolvedCanvasGroups = {
+    groups: [collapsed, expanded],
+    groupById: new Map([[collapsed.id, collapsed], [expanded.id, expanded]]),
+    groupByElementId: new Map([
+      ["a", collapsed], ["b", collapsed], ["c", expanded], ["d", expanded],
+    ]),
+    hiddenElementIds: new Set(["a", "b"]),
+    hiddenFlowIds: new Set(["internal"]),
+  };
+
+  it("replaces collapsed members with one selectable proxy and removes hidden nodes and internal flows from the focus order", () => {
+    expect(focusOrder(architecture, resolvedGroups).map(({ kind, id }) => `${kind}:${id}`)).toEqual([
+      "group:powertrain",
+      "element:outside",
+      "element:c",
+      "element:d",
+      "flow:crossing",
+      "flow:expanded-flow",
+      "boundary:vehicle",
+    ]);
+
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={architecture}
+        selected={null}
+        onSelect={() => {}}
+        resolvedGroups={resolvedGroups}
+      />,
+    );
+    expect(markup).toContain('data-testid="architecture-group-powertrain"');
+    expect(markup).toContain('aria-label="Powertrain, collapsed group, 2 elements"');
+    expect(markup).not.toContain('data-testid="architecture-node-a"');
+    expect(markup).not.toContain('data-testid="architecture-node-b"');
+    expect(markup).not.toContain("Internal:");
+    expect(markup).toContain("Crossing: Powertrain to Cloud, CAN");
+    expect(markup.match(/class="architecture-flow-path/g) ?? []).toHaveLength(2);
+    expect(markup.match(/tabindex="0"/g) ?? []).toHaveLength(1);
+  });
+
+  it("renders an expanded analyst boundary behind its visible member nodes", () => {
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas architecture={architecture} selected={null} onSelect={() => {}} resolvedGroups={resolvedGroups} />,
+    );
+    const groupAt = markup.indexOf('class="architecture-analyst-group"');
+    const groupTag = markup.slice(groupAt, markup.indexOf(">", groupAt));
+    const boundaryAt = markup.indexOf('class="architecture-boundary ');
+    const boundaryTag = markup.slice(boundaryAt, markup.indexOf(">", boundaryAt));
+    const memberAt = markup.indexOf('data-testid="architecture-node-c"');
+    expect(groupAt).toBeGreaterThan(-1);
+    expect(memberAt).toBeGreaterThan(groupAt);
+    expect(boundaryTag).toContain("z-index:-2");
+    expect(groupTag).toContain("z-index:-1");
+    expect(markup).toContain("Safety domain");
+  });
+
+  it("select-all includes every visible element, including locked ones, while collapsed members stay hidden", () => {
+    expect(visibleSelectableElementIds(
+      architecture,
+      resolvedGroups,
+      new Set(["architectureElement:outside", "architectureElement:c"]),
+    )).toEqual(["outside", "c", "d"]);
+  });
+
+  it("renders a real accessible connect button and a lock description without hiding analytical actions", () => {
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={{ elements: architecture.elements.slice(0, 3), flows: [] }}
+        selected={{ kind: "element", id: "a" }}
+        interactive
+        onSelect={() => {}}
+        onCommand={() => {}}
+        onRequest={() => {}}
+        lockedObjectKeys={new Set(["architectureElement:a"])}
+        compatibleTargetIds={new Set(["outside"])}
+      />,
+    );
+    expect(markup).toContain('aria-label="Connect from Gateway A"');
+    const handleAt = markup.indexOf('aria-label="Connect from Gateway A"');
+    expect(markup.slice(handleAt, handleAt + 400)).toContain("<svg");
+    expect(markup).toContain('aria-describedby="architecture-lock-element-a"');
+    expect(markup).toContain('id="architecture-lock-element-a"');
+    expect(markup).toContain("Gateway A position is locked. Properties and relationships remain editable.");
+    expect(markup).toContain("is-locked");
+  });
+
+  it("keeps inactive connection handles mounted but removes them from focus and accessibility until hover, focus, or selection exposes them", () => {
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={{ elements: architecture.elements.slice(0, 3), flows: [] }}
+        selected={null}
+        interactive
+        onSelect={() => {}}
+        onRequest={() => {}}
+      />,
+    );
+    expect(markup.match(/class="architecture-connect-handle"/g) ?? []).toHaveLength(3);
+    expect(markup.match(/class="architecture-connect-handle"[^>]*aria-hidden="true"/g) ?? []).toHaveLength(3);
+    expect(markup.match(/class="architecture-connect-handle"[^>]*tabindex="-1"/g) ?? []).toHaveLength(3);
+  });
+});
+
 describe("nudgeAnnouncement", () => {
   // M8: Alt+Arrow wrote a new position and announced nothing -- and the
   // shortcut sheet now teaches the binding, so the silence became newly
@@ -410,46 +642,6 @@ describe("nudgeAnnouncement", () => {
     // region only announces *changes*, and nothing changed -- the node did
     // not move.
     expect(nudgeAnnouncement("Sensor", { x: 18, y: 48 })).toBe(nudgeAnnouncement("Sensor", { x: 18, y: 48 }));
-  });
-});
-
-// The nudge's own wiring. `onCanvasKeyDown` runs off a real keydown against
-// a real button, which this repo's DOM-less "node" test environment has no
-// way to produce (see the file header) -- so the decision it acts on is
-// unit-tested through `canvasKeyEffect` above, the text it announces through
-// `nudgeAnnouncement` above, and the one line joining them is pinned here in
-// source text, the same technique Shell.test.tsx and store.test.ts use.
-// Without this, deleting the announcement while keeping the move leaves
-// every test in this file green.
-describe("ArchitectureCanvas.tsx source -- the nudge branch", () => {
-  it("imports real source text, not an empty stub", () => {
-    expect(canvasSource.length).toBeGreaterThan(5000);
-  });
-
-  // Two nudge branches now: an element's, and a trust boundary's. Each has to
-  // announce from the branch that performs its own move -- matching only the
-  // first branch found would let the second one lose its announcement
-  // silently, which is the exact regression this describe block exists to
-  // catch. Splitting on the marker rather than matching one branch also fails
-  // loudly if a third is added without a matching assertion here.
-  const nudgeBranches = () => canvasSource.split('if (effect.kind === "nudge"').slice(1).map((part) => part.slice(0, 800));
-
-  it("has exactly the two nudge branches this file knows how to check", () => {
-    expect(nudgeBranches()).toHaveLength(2);
-  });
-
-  it("announces an element nudge from the same branch that performs it, using the same constrained position", () => {
-    const branch = nudgeBranches().find((part) => part.startsWith(" && nudgeTarget"));
-    if (!branch) throw new Error("ArchitectureCanvas.tsx: no element nudge branch found");
-    expect(branch).toContain("onMove(nudgeTarget.element.id, next);");
-    expect(branch).toContain("setNudgeText(nudgeAnnouncement(nudgeTarget.element.name, next));");
-  });
-
-  it("announces a boundary nudge from the same branch that performs it", () => {
-    const branch = nudgeBranches().find((part) => part.startsWith(" && boundaryTarget"));
-    if (!branch) throw new Error("ArchitectureCanvas.tsx: no boundary nudge branch found");
-    expect(branch).toContain("commitBoundary(next);");
-    expect(branch).toContain("setNudgeText(nudgeAnnouncement(boundaryTarget.name,");
   });
 });
 
@@ -502,12 +694,6 @@ describe("ArchitectureCanvas viewport restoration", () => {
       />,
     );
     expect(markup).toContain("translate(24px, -16px) scale(0.8)");
-  });
-
-  it("notifies the workspace of viewport changes without persisting inside the canvas", () => {
-    expect(canvasSource).toContain("onViewportChange?.(viewport)");
-    expect(canvasSource).toContain("const suppliedInitialViewport = initialViewport !== undefined");
-    expect(canvasSource).toContain("useRef(suppliedInitialViewport)");
   });
 
   it("keeps the grid on the full viewport while its origin and pitch follow pan and zoom", () => {

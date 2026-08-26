@@ -22,6 +22,7 @@ import {
   FlowArrowIcon,
   GearSixIcon,
   ListIcon,
+  LockKeyIcon,
   MagnifyingGlassIcon,
   MagnifyingGlassMinusIcon,
   MagnifyingGlassPlusIcon,
@@ -29,6 +30,7 @@ import {
   PaperPlaneTiltIcon,
   PencilSimpleIcon,
   PlusIcon,
+  PlugsConnectedIcon,
   SealCheckIcon,
   ShareNetworkIcon,
   ShieldCheckIcon,
@@ -72,6 +74,8 @@ export const IconBrain = BrainIcon;
 export const IconMenu = ListIcon;
 export const IconRefresh = ArrowClockwiseIcon;
 export const IconFlow = FlowArrowIcon;
+export const IconConnect = PlugsConnectedIcon;
+export const IconLock = LockKeyIcon;
 export const IconBadgeCheck = SealCheckIcon;
 
 export const IconSidebar = SidebarSimpleIcon;

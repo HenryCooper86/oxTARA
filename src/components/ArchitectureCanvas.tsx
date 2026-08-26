@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import type { Architecture, ArchElement, CanvasPosition, ElementKind, TrustBoundaryRegion } from "../lib/types";
 import type { GeneratedThreat } from "../lib/dfd";
 import {
-  IconCar, IconFile, IconFit, IconFlow, IconLayout, IconShield, IconZoomIn, IconZoomOut,
+  IconCar, IconConnect, IconFile, IconFit, IconFlow, IconLayout, IconLock, IconNetwork, IconShield, IconZoomIn, IconZoomOut,
 } from "./icons";
 import {
   defaultPosition,
@@ -50,17 +50,37 @@ import {
   panBy,
   rectFromCorners,
   screenToWorld,
+  worldToScreen,
   snapTo,
   zoomAround,
   type Rect,
   type Viewport,
 } from "../lib/canvas-viewport";
+import type { SystemCanvasCommand } from "../lib/tara-canvas-commands";
+import { projectFlowThroughGroups, type ProjectedGroupFlow, type ResolvedCanvasGroups } from "../lib/tara-canvas-groups";
+import { isTextEntryTarget } from "../lib/shortcuts";
 
-export type ArchitectureSelection = { kind: "element" | "flow" | "boundary"; id: string } | null;
+export type ArchitectureSelection = { kind: "element" | "flow" | "boundary" | "group"; id: string } | null;
+
+export type CanvasUiRequest =
+  | { kind: "add-at"; position: CanvasPosition }
+  | { kind: "edit"; selection: Exclude<ArchitectureSelection, null> }
+  | { kind: "connect-from"; sourceId: string }
+  | { kind: "connect-pair"; sourceId: string; targetId: string }
+  | { kind: "context"; selection: ArchitectureSelection; screen: CanvasPosition; world: CanvasPosition }
+  | { kind: "paste-at"; position: CanvasPosition };
+
+/** UI-owned editing work that cannot be materialized into a System command
+ * without clipboard state, id generation, or a group-name decision. */
+export type CanvasShortcutAction =
+  | { kind: "copy"; selection: ArchitectureSelection; elementIds: string[] }
+  | { kind: "duplicate"; selection: ArchitectureSelection; elementIds: string[] }
+  | { kind: "group"; elementIds: string[] }
+  | { kind: "ungroup"; groupId: string };
 
 // One entry in the canvas's documented keyboard order (Spec §4.5).
 export interface FocusableRef {
-  kind: "element" | "flow" | "boundary";
+  kind: "element" | "flow" | "boundary" | "group";
   id: string;
 }
 
@@ -70,7 +90,7 @@ export interface FocusableRef {
 // key off this same string so a re-sort of `focusOrder`'s output can move an
 // item's numeric position without ever invalidating the key that still
 // names it.
-function focusKey(ref: { kind: "element" | "flow" | "boundary"; id: string }): string {
+function focusKey(ref: { kind: "element" | "flow" | "boundary" | "group"; id: string }): string {
   return `${ref.kind}:${ref.id}`;
 }
 
@@ -115,6 +135,15 @@ interface ArchitectureCanvasProps {
   initialViewport?: Viewport;
   /** Reports pan/zoom changes to the workspace preference layer. */
   onViewportChange?: (viewport: Viewport) => void;
+  onCommand?: (command: SystemCanvasCommand) => void;
+  onRequest?: (request: CanvasUiRequest) => void;
+  onShortcutAction?: (action: CanvasShortcutAction) => void;
+  resolvedGroups?: ResolvedCanvasGroups;
+  lockedObjectKeys?: ReadonlySet<string>;
+  compatibleTargetIds?: ReadonlySet<string>;
+  /** Parent-owned dialogs and menus can suspend canvas editing shortcuts
+   * without changing the read-only rendering contract. */
+  shortcutsEnabled?: boolean;
 }
 
 // The area `defaultPosition` lays unpositioned elements out across. It is no
@@ -131,6 +160,96 @@ const CANVAS_HEIGHT = 500;
 const WORLD_MAX = 12000;
 // Slack kept beyond the content's own bounds so there is somewhere to drag to.
 const WORLD_MARGIN = 320;
+
+type CanvasEditingKeyInput = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">;
+
+export type CanvasEditingKeyEffect =
+  | { kind: "remove" | "copy" | "paste" | "duplicate" | "group" | "ungroup" | "select-all" }
+  | { kind: "fit-selection" | "fit-model" | "toggle-lock" | "add" | "context" | "cancel" | "none" };
+
+export function canvasEditingKeyEffect(event: CanvasEditingKeyInput, canToggleLock: boolean): CanvasEditingKeyEffect {
+  if (event.altKey) return { kind: "none" };
+  const key = event.key.toLowerCase();
+  const mod = event.metaKey !== event.ctrlKey && (event.metaKey || event.ctrlKey);
+  if ((event.key === "Delete" || event.key === "Backspace") && !mod && !event.shiftKey) return { kind: "remove" };
+  if (event.key === "Escape" && !mod && !event.shiftKey) return { kind: "cancel" };
+  if (event.key === "F10" && event.shiftKey && !mod) return { kind: "context" };
+  if (mod) {
+    if (key === "a" && !event.shiftKey) return { kind: "select-all" };
+    if (key === "c" && !event.shiftKey) return { kind: "copy" };
+    if (key === "v" && !event.shiftKey) return { kind: "paste" };
+    if (key === "d" && !event.shiftKey) return { kind: "duplicate" };
+    if (key === "g") return { kind: event.shiftKey ? "ungroup" : "group" };
+    return { kind: "none" };
+  }
+  if (event.metaKey || event.ctrlKey) return { kind: "none" };
+  if (key === "f") return { kind: event.shiftKey ? "fit-model" : "fit-selection" };
+  if (key === "l" && !event.shiftKey) return canToggleLock ? { kind: "toggle-lock" } : { kind: "none" };
+  if (key === "a" && !event.shiftKey) return { kind: "add" };
+  return { kind: "none" };
+}
+
+export function canvasWorldPosition(screen: CanvasPosition, frameOrigin: CanvasPosition, viewport: Viewport): CanvasPosition {
+  return screenToWorld(viewport, { x: screen.x - frameOrigin.x, y: screen.y - frameOrigin.y });
+}
+
+export function canvasBackgroundRequest(
+  screen: CanvasPosition,
+  frameOrigin: CanvasPosition,
+  viewport: Viewport,
+): Extract<CanvasUiRequest, { kind: "add-at" }> {
+  return { kind: "add-at", position: canvasWorldPosition(screen, frameOrigin, viewport) };
+}
+
+export function canvasContextRequest(
+  selection: ArchitectureSelection,
+  screen: CanvasPosition,
+  frameOrigin: CanvasPosition,
+  viewport: Viewport,
+): Extract<CanvasUiRequest, { kind: "context" }> {
+  return { kind: "context", selection, screen, world: canvasWorldPosition(screen, frameOrigin, viewport) };
+}
+
+export function isCompatibleConnectionTarget(
+  sourceId: string,
+  targetId: string,
+  compatibleTargetIds: ReadonlySet<string>,
+): boolean {
+  return sourceId !== targetId && compatibleTargetIds.has(targetId);
+}
+
+export function canStartGeometryDrag(
+  interactive: boolean,
+  hasCommitPort: boolean,
+  objectKeys: readonly string[],
+  lockedObjectKeys: ReadonlySet<string>,
+): boolean {
+  return interactive && hasCommitPort && objectKeys.every((key) => !lockedObjectKeys.has(key));
+}
+
+export function canvasMoveCommand(
+  moves: ReadonlyMap<string, CanvasPosition>,
+): Extract<SystemCanvasCommand, { kind: "elements.move" }> {
+  return { kind: "elements.move", positions: Object.fromEntries(moves) };
+}
+
+export function canvasBoundaryCommand(
+  boundaries: TrustBoundaryRegion[],
+): Extract<SystemCanvasCommand, { kind: "boundary.replace-all" }> {
+  return { kind: "boundary.replace-all", boundaries };
+}
+
+export function shouldCommitPointerDraft(
+  eventType: string,
+  origin: CanvasPosition,
+  draft: CanvasPosition,
+): boolean {
+  return eventType === "pointerup" && (origin.x !== draft.x || origin.y !== draft.y);
+}
+
+export function isPrimaryCanvasPointer(button: number): boolean {
+  return button === 0;
+}
 
 const ALIGN_TITLES: Record<AlignMode, string> = {
   left: "Align left edges", hcenter: "Align horizontal centres", right: "Align right edges",
@@ -174,6 +293,16 @@ function regionsFor(architecture: Architecture, positions: Map<string, CanvasPos
   return resolveRegions(architecture.boundaries, architecture.elements, positions, NODE_WIDTH, NODE_HEIGHT);
 }
 
+export function visibleSelectableElementIds(
+  architecture: Architecture,
+  resolvedGroups?: ResolvedCanvasGroups,
+  _lockedObjectKeys?: ReadonlySet<string>,
+): string[] {
+  return architecture.elements
+    .filter((element) => !resolvedGroups?.hiddenElementIds.has(element.id))
+    .map((element) => element.id);
+}
+
 // Spec §4.5's "documented order": reading order, top-to-bottom then
 // left-to-right, with every flow placed after every element. Elements sit
 // at x/y positions on a canvas -- following `architecture.elements`' own
@@ -208,19 +337,30 @@ function regionsFor(architecture: Architecture, positions: Map<string, CanvasPos
 // for every element in `architecture.elements` (defaultPosition never
 // fails), so `elementIds.has(id)` and the render's `positions.get(id)`
 // agree exactly on which flows are renderable.
-export function focusOrder(architecture: Architecture): FocusableRef[] {
+export function focusOrder(architecture: Architecture, resolvedGroups?: ResolvedCanvasGroups): FocusableRef[] {
   const total = architecture.elements.length;
-  const orderedElements: FocusableRef[] = architecture.elements
-    .map((element, index) => ({
-      id: element.id,
-      index,
-      position: element.position ?? defaultPosition(index, total),
-    }))
+  const orderedNodes: FocusableRef[] = [
+    ...architecture.elements
+      .map((element, index) => ({
+        kind: "element" as const,
+        id: element.id,
+        index,
+        position: element.position ?? defaultPosition(index, total),
+      }))
+      .filter((element) => !resolvedGroups?.hiddenElementIds.has(element.id)),
+    ...(resolvedGroups?.groups.flatMap((group, index) => group.collapsed ? [{
+      kind: "group" as const,
+      id: group.id,
+      index: total + index,
+      position: { x: group.rect.x, y: group.rect.y },
+    }] : []) ?? []),
+  ]
     .sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x || a.index - b.index)
-    .map((entry) => ({ kind: "element", id: entry.id }));
+    .map(({ kind, id }) => ({ kind, id }));
   const elementIds = new Set(architecture.elements.map((element) => element.id));
   const flowRefs: FocusableRef[] = architecture.flows
-    .filter((flow) => elementIds.has(flow.sourceId) && elementIds.has(flow.targetId))
+    .filter((flow) => !resolvedGroups?.hiddenFlowIds.has(flow.id)
+      && elementIds.has(flow.sourceId) && elementIds.has(flow.targetId))
     .map((flow) => ({ kind: "flow", id: flow.id }));
   // Boundaries come last, after every element and flow. They are the diagram's
   // containers rather than its contents: a keyboard user arrowing through the
@@ -229,7 +369,7 @@ export function focusOrder(architecture: Architecture): FocusableRef[] {
   // first ECU.
   const boundaryRefs: FocusableRef[] = regionsFor(architecture, positionsFor(architecture))
     .map((region) => ({ kind: "boundary", id: region.id }));
-  return [...orderedElements, ...flowRefs, ...boundaryRefs];
+  return [...orderedNodes, ...flowRefs, ...boundaryRefs];
 }
 
 // Roving-tabindex step for the canvas's single tab stop, mirroring
@@ -303,7 +443,11 @@ export function canvasKeyEffect(key: string, altKey: boolean, canMove: boolean):
 // is named by its endpoints -- source -> target -- rather than by its own
 // id or internal name, since "flow selected" alone tells a keyboard user
 // nothing they didn't already know.
-export function selectionAnnouncement(architecture: Architecture, selected: ArchitectureSelection): string {
+export function selectionAnnouncement(
+  architecture: Architecture,
+  selected: ArchitectureSelection,
+  resolvedGroups?: ResolvedCanvasGroups,
+): string {
   if (!selected) return "";
   if (selected.kind === "element") {
     const element = architecture.elements.find((entry) => entry.id === selected.id);
@@ -312,6 +456,10 @@ export function selectionAnnouncement(architecture: Architecture, selected: Arch
   if (selected.kind === "boundary") {
     const region = regionsFor(architecture, positionsFor(architecture)).find((entry) => entry.id === selected.id);
     return region ? `Selected trust boundary: ${region.name}` : "";
+  }
+  if (selected.kind === "group") {
+    const group = resolvedGroups?.groupById.get(selected.id);
+    return group ? `Selected group: ${group.name}` : "";
   }
   const flow = architecture.flows.find((entry) => entry.id === selected.id);
   if (!flow) return "";
@@ -341,8 +489,16 @@ export function nudgeAnnouncement(name: string, position: CanvasPosition): strin
 // silently swallow the first announcement. Exported (like SidebarNav /
 // SaveIndicator) so it is directly testable with `toBe()` on its exact
 // empty-state markup, independent of the rest of the canvas.
-export function SelectionAnnouncer({ architecture, selected }: { architecture: Architecture; selected: ArchitectureSelection }) {
-  return <span className="sr-only" aria-live="polite" aria-atomic="true">{selectionAnnouncement(architecture, selected)}</span>;
+export function SelectionAnnouncer({
+  architecture,
+  selected,
+  resolvedGroups,
+}: {
+  architecture: Architecture;
+  selected: ArchitectureSelection;
+  resolvedGroups?: ResolvedCanvasGroups;
+}) {
+  return <span className="sr-only" aria-live="polite" aria-atomic="true">{selectionAnnouncement(architecture, selected, resolvedGroups)}</span>;
 }
 
 export function ArchitectureCanvas({
@@ -364,6 +520,13 @@ export function ArchitectureCanvas({
   describedById,
   initialViewport,
   onViewportChange,
+  onCommand,
+  onRequest,
+  onShortcutAction,
+  resolvedGroups,
+  lockedObjectKeys = new Set<string>(),
+  compatibleTargetIds = new Set<string>(),
+  shortcutsEnabled = true,
 }: ArchitectureCanvasProps) {
   const [drag, setDrag] = useState<{ id: string; startX: number; startY: number; origin: CanvasPosition } | null>(null);
   const [draftPosition, setDraftPosition] = useState<CanvasPosition | null>(null);
@@ -388,6 +551,9 @@ export function ArchitectureCanvas({
   // text already there (re-selecting the same item, say) silently announces
   // nothing. Mounts empty, like every other live region in this app.
   const [nudgeText, setNudgeText] = useState("");
+  const [focusedElementId, setFocusedElementId] = useState<string | null>(null);
+  const [hoveredElementId, setHoveredElementId] = useState<string | null>(null);
+  const [connectionDraft, setConnectionDraft] = useState<{ sourceId: string; targetId: string | null } | null>(null);
 
   // The canvas's roving tab stop (Spec §4.5): elements and flows are one
   // stop, not dozens. Deliberately keyed to whichever item last *received
@@ -400,7 +566,7 @@ export function ArchitectureCanvas({
   // see `resolveRovingIndex` above for why a numeric position drifts out of
   // sync with the button that's actually DOM-focused the moment a nudge or
   // deletion re-sorts `order` out from under it.
-  const order = useMemo(() => focusOrder(architecture), [architecture]);
+  const order = useMemo(() => focusOrder(architecture, resolvedGroups), [architecture, resolvedGroups]);
   const orderIndexById = useMemo(() => {
     const map = new Map<string, number>();
     order.forEach((item, index) => map.set(focusKey(item), index));
@@ -426,8 +592,9 @@ export function ArchitectureCanvas({
   // the same call -- see canvas-boundaries.ts on why the first edit freezes
   // every region rather than only the one touched.
   const commitBoundary = (next: TrustBoundaryRegion) => {
-    if (!onBoundaries) return;
-    onBoundaries(materializeRegions(boundaries).map((region) => (region.id === next.id ? { ...region, ...next } : region)));
+    const materialized = materializeRegions(boundaries).map((region) => (region.id === next.id ? { ...region, ...next } : region));
+    if (onCommand) onCommand(canvasBoundaryCommand(materialized));
+    else onBoundaries?.(materialized);
   };
 
   const onCanvasKeyDown = (
@@ -440,9 +607,15 @@ export function ArchitectureCanvas({
     // A boundary is nudgeable on exactly the same terms an element is, so the
     // whole Alt+Arrow contract (including "blocked" when it cannot move)
     // applies to it unchanged rather than growing a second code path.
-    const canMove = Boolean(
-      (nudgeTarget && interactive && onMove) || (boundaryTarget && interactive && onBoundaries),
-    );
+    const targetKey = nudgeTarget
+      ? `architectureElement:${nudgeTarget.element.id}`
+      : boundaryTarget ? `trustBoundary:${boundaryTarget.id}` : "";
+    const canMove = Boolean((nudgeTarget || boundaryTarget) && canStartGeometryDrag(
+      interactive,
+      Boolean(onCommand || (nudgeTarget ? onMove : onBoundaries)),
+      [targetKey],
+      lockedObjectKeys,
+    ));
     const effect = canvasKeyEffect(event.key, event.altKey, canMove);
     if (effect.kind === "none") return;
     // Every other case -- move, nudge, or an Alt+Arrow this item can't act
@@ -456,24 +629,28 @@ export function ArchitectureCanvas({
       itemRefs.current[next]?.focus();
       return;
     }
-    if (effect.kind === "nudge" && boundaryTarget && onBoundaries) {
+    if (effect.kind === "nudge" && boundaryTarget) {
       const step = event.shiftKey ? 20 : 8;
       const next = {
         ...boundaryTarget,
         x: Math.max(0, boundaryTarget.x + effect.dx * step),
         y: Math.max(0, boundaryTarget.y + effect.dy * step),
       };
+      if (!shouldCommitPointerDraft("pointerup", boundaryTarget, next)) return;
       commitBoundary(next);
       setNudgeText(nudgeAnnouncement(boundaryTarget.name, { x: next.x, y: next.y }));
       return;
     }
-    if (effect.kind === "nudge" && nudgeTarget && onMove) {
+    if (effect.kind === "nudge" && nudgeTarget) {
       const step = event.shiftKey ? 20 : 8;
       const next = constrain({
         x: nudgeTarget.position.x + effect.dx * step,
         y: nudgeTarget.position.y + effect.dy * step,
       });
-      onMove(nudgeTarget.element.id, next);
+      if (!shouldCommitPointerDraft("pointerup", nudgeTarget.position, next)) return;
+      const moves = new Map([[nudgeTarget.element.id, next]]);
+      if (onCommand) onCommand(canvasMoveCommand(moves));
+      else onMove?.(nudgeTarget.element.id, next);
       // M8: announce the move. A state write from an event handler, never
       // from the render path.
       setNudgeText(nudgeAnnouncement(nudgeTarget.element.name, next));
@@ -505,6 +682,18 @@ export function ArchitectureCanvas({
   }, [architecture.elements, drag, draftPosition, groupOrigins]);
 
   const byId = useMemo(() => new Map(architecture.elements.map((element) => [element.id, element])), [architecture.elements]);
+  const visibleElements = useMemo(
+    () => architecture.elements.filter((element) => !resolvedGroups?.hiddenElementIds.has(element.id)),
+    [architecture.elements, resolvedGroups],
+  );
+  const visibleFlows = useMemo(
+    () => architecture.flows.filter((flow) => !resolvedGroups?.hiddenFlowIds.has(flow.id)),
+    [architecture.flows, resolvedGroups],
+  );
+  const collapsedGroups = useMemo(
+    () => resolvedGroups?.groups.filter((group) => group.collapsed) ?? [],
+    [resolvedGroups],
+  );
   // Draft geometry while a boundary is being dragged or resized, so the box
   // tracks the pointer without a model write per frame.
   const boundaries = useMemo(() => {
@@ -563,34 +752,64 @@ export function ArchitectureCanvas({
   // once the pointer either moves or doesn't, so `moved` decides on release.
   const [pan, setPan] = useState<{ startX: number; startY: number; origin: Viewport; moved: boolean } | null>(null);
 
-  const nodeRects = useMemo(
-    () => architecture.elements.map((element, index) => {
-      const position = positions.get(element.id) ?? defaultPosition(index, architecture.elements.length);
+  const nodeRects = useMemo(() => [
+    ...visibleElements.map((element) => {
+      const position = positions.get(element.id)!;
       return { id: element.id, x: position.x, y: position.y, width: NODE_WIDTH, height: NODE_HEIGHT };
     }),
-    [architecture.elements, positions],
-  );
+    ...collapsedGroups.map((group) => ({
+      id: `group:${group.id}`,
+      x: group.rect.x,
+      y: group.rect.y,
+      width: group.rect.width ?? NODE_WIDTH,
+      height: group.rect.height ?? NODE_HEIGHT,
+    })),
+  ], [visibleElements, positions, collapsedGroups]);
+
+  const visualFlows = useMemo(() => new Map(visibleFlows.flatMap((flow) => {
+    const projected: ProjectedGroupFlow = resolvedGroups ? projectFlowThroughGroups(flow, resolvedGroups) : flow;
+    const canonicalSource = positions.get(flow.sourceId);
+    const canonicalTarget = positions.get(flow.targetId);
+    if (!canonicalSource || !canonicalTarget) return [];
+    const source = projected.sourcePosition
+      ? { x: projected.sourcePosition.x - NODE_WIDTH / 2, y: projected.sourcePosition.y - NODE_HEIGHT / 2 }
+      : canonicalSource;
+    const target = projected.targetPosition
+      ? { x: projected.targetPosition.x - NODE_WIDTH / 2, y: projected.targetPosition.y - NODE_HEIGHT / 2 }
+      : canonicalTarget;
+    return [[flow.id, {
+      source,
+      target,
+      sourceVisualId: projected.sourceGroupId ? `group:${projected.sourceGroupId}` : flow.sourceId,
+      targetVisualId: projected.targetGroupId ? `group:${projected.targetGroupId}` : flow.targetId,
+      sourceName: projected.sourceGroupId
+        ? resolvedGroups?.groupById.get(projected.sourceGroupId)?.name ?? "Unknown"
+        : byId.get(flow.sourceId)?.name ?? "Unknown",
+      targetName: projected.targetGroupId
+        ? resolvedGroups?.groupById.get(projected.targetGroupId)?.name ?? "Unknown"
+        : byId.get(flow.targetId)?.name ?? "Unknown",
+    }] as const];
+  })), [visibleFlows, resolvedGroups, positions, byId]);
 
   // Flows are routed around the nodes they would otherwise cross, once, here.
   // The drawn path and the label anchor both read from this map, so a bowed
   // flow keeps its label on the line it actually takes.
   const flowCurves = useMemo(() => {
     const map = new Map<string, FlowCurve>();
-    for (const flow of architecture.flows) {
-      const source = positions.get(flow.sourceId);
-      const target = positions.get(flow.targetId);
-      if (!source || !target) continue;
-      const obstacles = obstaclesForFlow(nodeRects, flow.sourceId, flow.targetId);
-      map.set(flow.id, routeAround(flowCurve(source, target), obstacles).curve);
+    for (const flow of visibleFlows) {
+      const visual = visualFlows.get(flow.id);
+      if (!visual) continue;
+      const obstacles = obstaclesForFlow(nodeRects, visual.sourceVisualId, visual.targetVisualId);
+      map.set(flow.id, routeAround(flowCurve(visual.source, visual.target), obstacles).curve);
     }
     return map;
-  }, [architecture.flows, positions, nodeRects]);
+  }, [visibleFlows, visualFlows, nodeRects]);
 
   // Label anchors come off the same curve the flow draws, then move only far
   // enough to clear a node or another label. Flows are fed in their stable
   // array order so placement never reshuffles when a node moves.
   const labelPlacements = useMemo(() => {
-    const anchors = architecture.flows.flatMap((flow) => {
+    const anchors = visibleFlows.flatMap((flow) => {
       const curve = flowCurves.get(flow.id);
       return curve ? [{ id: flow.id, point: curveMidpoint(curve) }] : [];
     });
@@ -602,7 +821,7 @@ export function ArchitectureCanvas({
       x: region.x + 4, y: region.y + 2, width: 150, height: 24,
     }));
     return new Map(placeFlowLabels(anchors, [...nodeRects, ...zoneLabels]).map((placement) => [placement.id, placement]));
-  }, [architecture.flows, flowCurves, nodeRects, boundaries]);
+  }, [visibleFlows, flowCurves, nodeRects, boundaries]);
 
   // The world grows to hold its content plus slack to drag into, so the
   // diagram is never boxed in by a constant.
@@ -690,30 +909,49 @@ export function ArchitectureCanvas({
   };
 
   const runAutoLayout = () => {
-    if (!onLayout) return;
+    if (!onCommand && !onLayout) return;
     const next = layeredLayout(
       architecture.elements.map((element) => ({ id: element.id, kind: element.kind })),
       architecture.flows,
       { nodeWidth: NODE_WIDTH, nodeHeight: NODE_HEIGHT, originX: 60, originY: 60 },
     );
     const constrained = new Map<string, CanvasPosition>();
-    for (const [id, point] of next) constrained.set(id, constrain(point));
-    onLayout(constrained);
+    for (const [id, point] of next) {
+      if (!lockedObjectKeys.has(`architectureElement:${id}`)) constrained.set(id, constrain(point));
+    }
+    if (constrained.size === 0) return;
+    if (onCommand) onCommand(canvasMoveCommand(constrained));
+    else onLayout?.(constrained);
   };
 
   const selectedRects = () => nodeRects.filter((rect) => multi.includes(rect.id));
 
   const applyMoves = (moves: Map<string, CanvasPosition>) => {
-    if (moves.size === 0 || !onMoveMany) return;
+    if (moves.size === 0 || (!onCommand && !onMoveMany)) return;
+    if ([...moves.keys()].some((id) => lockedObjectKeys.has(`architectureElement:${id}`))) return;
     const constrained = new Map<string, CanvasPosition>();
     for (const [id, point] of moves) constrained.set(id, constrain(point));
-    onMoveMany(constrained);
+    if (onCommand) onCommand(canvasMoveCommand(constrained));
+    else onMoveMany?.(constrained);
   };
 
   const isBackground = (target: EventTarget | null) =>
     target instanceof HTMLElement && target.dataset.canvasBg === "true";
 
   const pointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (connectionDraft) {
+      const rect = frameRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const point = screenToWorld(viewport, { x: event.clientX - rect.left, y: event.clientY - rect.top });
+      const target = visibleElements.find((element) => {
+        const position = positions.get(element.id);
+        return position && point.x >= position.x && point.x <= position.x + NODE_WIDTH
+          && point.y >= position.y && point.y <= position.y + NODE_HEIGHT;
+      });
+      const targetId = target?.id ?? null;
+      if (targetId !== connectionDraft.targetId) setConnectionDraft({ ...connectionDraft, targetId });
+      return;
+    }
     if (marquee) {
       const rect = frameRef.current?.getBoundingClientRect();
       if (!rect) return;
@@ -776,32 +1014,67 @@ export function ArchitectureCanvas({
   };
 
   const finishDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (connectionDraft) {
+      if (event.type === "pointercancel") {
+        setNudgeText("Connection cancelled.");
+      } else if (connectionDraft.targetId && isCompatibleConnectionTarget(
+        connectionDraft.sourceId,
+        connectionDraft.targetId,
+        compatibleTargetIds,
+      )) {
+        onRequest?.({ kind: "connect-pair", sourceId: connectionDraft.sourceId, targetId: connectionDraft.targetId });
+      } else if (connectionDraft.targetId) {
+        setNudgeText("That target is not compatible. Connection cancelled.");
+      } else {
+        setNudgeText("Connection cancelled.");
+      }
+      setConnectionDraft(null);
+      return;
+    }
+    if (event.type === "pointercancel") {
+      setMarquee(null);
+      setBoundaryDrag(null);
+      setBoundaryDraft(null);
+      setDrag(null);
+      setDraftPosition(null);
+      setGroupOrigins(null);
+      setPan(null);
+      setGuides({ vertical: [], horizontal: [] });
+      return;
+    }
     if (marquee) {
       const box = rectFromCorners(marquee.start, marquee.current);
       // A stray click with Shift held makes a zero-area marquee; treat it as
       // "clear the selection" rather than selecting whatever it grazed.
-      onMulti?.(box.width < 4 && box.height < 4 ? [] : marqueeHits(box, nodeRects));
+      onMulti?.(box.width < 4 && box.height < 4
+        ? []
+        : marqueeHits(box, nodeRects.filter((rect) => !rect.id.startsWith("group:"))));
       setMarquee(null);
       return;
     }
     if (boundaryDrag && boundaryDraft) {
       const region = boundaries.find((entry) => entry.id === boundaryDrag.id);
-      if (region) commitBoundary({ ...region, ...boundaryDraft });
+      const changed = boundaryDrag.origin.x !== boundaryDraft.x || boundaryDrag.origin.y !== boundaryDraft.y
+        || boundaryDrag.origin.width !== boundaryDraft.width || boundaryDrag.origin.height !== boundaryDraft.height;
+      if (region && changed) commitBoundary({ ...region, ...boundaryDraft });
       setBoundaryDrag(null);
       setBoundaryDraft(null);
       return;
     }
-    if (drag && draftPosition) {
-      if (groupOrigins && groupOrigins.size > 1 && onMoveMany) {
+    if (drag && draftPosition && shouldCommitPointerDraft(event.type, drag.origin, draftPosition)) {
+      if (groupOrigins && groupOrigins.size > 1) {
         const moves = new Map<string, CanvasPosition>();
         const dx = draftPosition.x - (groupOrigins.get(drag.id)?.x ?? draftPosition.x);
         const dy = draftPosition.y - (groupOrigins.get(drag.id)?.y ?? draftPosition.y);
         for (const [id, origin] of groupOrigins) {
           moves.set(id, id === drag.id ? draftPosition : constrain({ x: origin.x + dx, y: origin.y + dy }));
         }
-        onMoveMany(moves);
-      } else if (onMove) {
-        onMove(drag.id, draftPosition);
+        if (onCommand) onCommand(canvasMoveCommand(moves));
+        else onMoveMany?.(moves);
+      } else {
+        const moves = new Map([[drag.id, draftPosition]]);
+        if (onCommand) onCommand(canvasMoveCommand(moves));
+        else onMove?.(drag.id, draftPosition);
       }
     }
     // A background press that never moved is a click on empty space, which
@@ -812,6 +1085,151 @@ export function ArchitectureCanvas({
     setGroupOrigins(null);
     setPan(null);
     setGuides({ vertical: [], horizontal: [] });
+  };
+
+  const selectionFromTarget = (target: EventTarget | null): ArchitectureSelection => {
+    if (!(target instanceof Element)) return null;
+    const item = target.closest<HTMLElement>("[data-canvas-selection-kind][data-canvas-selection-id]");
+    if (!item) return null;
+    const kind = item.dataset.canvasSelectionKind;
+    if (kind !== "element" && kind !== "flow" && kind !== "boundary" && kind !== "group") return null;
+    return { kind, id: item.dataset.canvasSelectionId! };
+  };
+
+  const frameOrigin = (): CanvasPosition => {
+    const rect = frameRef.current?.getBoundingClientRect();
+    return { x: rect?.left ?? 0, y: rect?.top ?? 0 };
+  };
+
+  const canvasCenterScreen = (): CanvasPosition => {
+    const origin = frameOrigin();
+    return { x: origin.x + frameSize.width / 2, y: origin.y + frameSize.height / 2 };
+  };
+
+  const selectionWorldPoint = (selection: ArchitectureSelection): CanvasPosition => {
+    if (!selection) return canvasWorldPosition(canvasCenterScreen(), frameOrigin(), viewport);
+    if (selection.kind === "element") {
+      const position = positions.get(selection.id);
+      if (position) return { x: position.x + NODE_WIDTH / 2, y: position.y + NODE_HEIGHT / 2 };
+    }
+    if (selection.kind === "group") {
+      const rect = resolvedGroups?.groupById.get(selection.id)?.rect;
+      if (rect) return { x: rect.x + (rect.width ?? NODE_WIDTH) / 2, y: rect.y + (rect.height ?? NODE_HEIGHT) / 2 };
+    }
+    if (selection.kind === "boundary") {
+      const rect = boundaries.find((boundary) => boundary.id === selection.id);
+      if (rect) return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    }
+    if (selection.kind === "flow") {
+      const point = labelPlacements.get(selection.id);
+      if (point) return { x: point.x, y: point.y };
+    }
+    return canvasWorldPosition(canvasCenterScreen(), frameOrigin(), viewport);
+  };
+
+  const screenPointForSelection = (selection: ArchitectureSelection): CanvasPosition => {
+    const origin = frameOrigin();
+    const local = worldToScreen(viewport, selectionWorldPoint(selection));
+    return { x: origin.x + local.x, y: origin.y + local.y };
+  };
+
+  const selectedElementIds = multi.length > 0
+    ? multi.filter((id) => visibleElements.some((element) => element.id === id))
+    : selected?.kind === "element" ? [selected.id] : [];
+
+  const lockKeysForSelection = (selection: ArchitectureSelection): string[] => {
+    if (selectedElementIds.length > 0) return selectedElementIds.map((id) => `architectureElement:${id}`);
+    if (selection?.kind === "boundary") return [`trustBoundary:${selection.id}`];
+    if (selection?.kind === "group") return [...(resolvedGroups?.groupById.get(selection.id)?.memberKeys ?? [])];
+    return [];
+  };
+
+  const removeCurrentSelection = (): boolean => {
+    if (!onCommand) return false;
+    if (selected?.kind === "group") {
+      onCommand({ kind: "group.remove", id: selected.id });
+      return true;
+    }
+    const refs = selectedElementIds.length > 0
+      ? selectedElementIds.map((id) => ({ kind: "architectureElement" as const, id }))
+      : selected ? [{
+        kind: selected.kind === "element" ? "architectureElement" as const
+          : selected.kind === "flow" ? "dataFlow" as const : "trustBoundary" as const,
+        id: selected.id,
+      }] : [];
+    if (refs.length === 0) return false;
+    onCommand({ kind: "selection.remove", refs });
+    return true;
+  };
+
+  const fitSelection = (): boolean => {
+    let rects: Rect[] = [];
+    if (selectedElementIds.length > 0) rects = nodeRects.filter((rect) => selectedElementIds.includes(rect.id));
+    else if (selected?.kind === "group") {
+      const rect = resolvedGroups?.groupById.get(selected.id)?.rect;
+      if (rect) rects = [{ x: rect.x, y: rect.y, width: rect.width ?? NODE_WIDTH, height: rect.height ?? NODE_HEIGHT }];
+    } else if (selected?.kind === "boundary") {
+      const rect = boundaries.find((boundary) => boundary.id === selected.id);
+      if (rect) rects = [rect];
+    } else if (selected?.kind === "flow") {
+      const flow = visibleFlows.find((entry) => entry.id === selected.id);
+      const visual = flow && visualFlows.get(flow.id);
+      if (visual) rects = [
+        { x: visual.source.x, y: visual.source.y, width: NODE_WIDTH, height: NODE_HEIGHT },
+        { x: visual.target.x, y: visual.target.y, width: NODE_WIDTH, height: NODE_HEIGHT },
+      ];
+    }
+    const bounds = contentBounds(rects);
+    if (!bounds || !frameSize.width) return false;
+    setViewport(fitViewport(bounds, frameSize.width, frameSize.height));
+    return true;
+  };
+
+  const onEditingKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!interactive || !shortcutsEnabled || isTextEntryTarget(event.target)) return;
+    const focusedSelection = selectionFromTarget(event.target) ?? selected;
+    const lockKeys = lockKeysForSelection(focusedSelection);
+    const effect = canvasEditingKeyEffect(event, lockKeys.length > 0);
+    let handled = false;
+    if (effect.kind === "cancel" && connectionDraft) {
+      setConnectionDraft(null);
+      setNudgeText("Connection cancelled.");
+      handled = true;
+    } else if (effect.kind === "remove") handled = removeCurrentSelection();
+    else if (effect.kind === "copy" && onShortcutAction && (focusedSelection || selectedElementIds.length > 0)) {
+      onShortcutAction({ kind: "copy", selection: focusedSelection, elementIds: selectedElementIds });
+      handled = true;
+    } else if (effect.kind === "duplicate" && onShortcutAction && (focusedSelection || selectedElementIds.length > 0)) {
+      onShortcutAction({ kind: "duplicate", selection: focusedSelection, elementIds: selectedElementIds });
+      handled = true;
+    } else if (effect.kind === "group" && onShortcutAction && selectedElementIds.length >= 2) {
+      onShortcutAction({ kind: "group", elementIds: selectedElementIds });
+      handled = true;
+    } else if (effect.kind === "ungroup" && onShortcutAction && focusedSelection?.kind === "group") {
+      onShortcutAction({ kind: "ungroup", groupId: focusedSelection.id });
+      handled = true;
+    } else if (effect.kind === "paste" && onRequest) {
+      onRequest({ kind: "paste-at", position: canvasWorldPosition(canvasCenterScreen(), frameOrigin(), viewport) });
+      handled = true;
+    } else if (effect.kind === "select-all" && onMulti) {
+      onMulti(visibleSelectableElementIds(architecture, resolvedGroups, lockedObjectKeys));
+      handled = true;
+    } else if (effect.kind === "fit-selection") handled = fitSelection();
+    else if (effect.kind === "fit-model") {
+      fitToContent();
+      handled = true;
+    } else if (effect.kind === "toggle-lock" && onCommand && lockKeys.length > 0) {
+      onCommand({ kind: "position.lock", keys: lockKeys, locked: !lockKeys.every((key) => lockedObjectKeys.has(key)) });
+      handled = true;
+    } else if (effect.kind === "add" && onRequest) {
+      onRequest(canvasBackgroundRequest(canvasCenterScreen(), frameOrigin(), viewport));
+      handled = true;
+    } else if (effect.kind === "context" && onRequest) {
+      const screen = screenPointForSelection(focusedSelection);
+      onRequest(canvasContextRequest(focusedSelection, screen, frameOrigin(), viewport));
+      handled = true;
+    }
+    if (handled) event.preventDefault();
   };
 
   return (
@@ -836,6 +1254,7 @@ export function ArchitectureCanvas({
       aria-describedby={describedById}
       ref={frameRef}
       onPointerDown={(event) => {
+        if (!isPrimaryCanvasPointer(event.button)) return;
         if (!isBackground(event.target)) return;
         // Shift keeps the marquee off the default gesture: background drag has
         // panned since the viewport landed, and silently repurposing it would
@@ -853,8 +1272,33 @@ export function ArchitectureCanvas({
       onPointerMove={pointerMove}
       onPointerUp={finishDrag}
       onPointerCancel={finishDrag}
+      onDoubleClick={(event) => {
+        if (!interactive || !onRequest || !isBackground(event.target)) return;
+        onRequest(canvasBackgroundRequest({ x: event.clientX, y: event.clientY }, frameOrigin(), viewport));
+      }}
+      onDragOver={(event) => {
+        if (interactive && onRequest) event.preventDefault();
+      }}
+      onDrop={(event) => {
+        if (!interactive || !onRequest) return;
+        event.preventDefault();
+        onRequest(canvasBackgroundRequest({ x: event.clientX, y: event.clientY }, frameOrigin(), viewport));
+      }}
+      onContextMenu={(event) => {
+        if (!interactive || !onRequest) return;
+        event.preventDefault();
+        const targetSelection = selectionFromTarget(event.target);
+        onSelect(targetSelection);
+        onRequest(canvasContextRequest(
+          targetSelection,
+          { x: event.clientX, y: event.clientY },
+          frameOrigin(),
+          viewport,
+        ));
+      }}
+      onKeyDown={onEditingKeyDown}
     >
-      <SelectionAnnouncer architecture={architecture} selected={selected} />
+      <SelectionAnnouncer architecture={architecture} selected={selected} resolvedGroups={resolvedGroups} />
       <span className="sr-only" aria-live="polite" aria-atomic="true">{nudgeText}</span>
 
       <div className="architecture-canvas-grid" data-canvas-bg="true" style={gridStyle} aria-hidden />
@@ -872,7 +1316,10 @@ export function ArchitectureCanvas({
         const depth = boundaryDepth.get(boundary.id) ?? 0;
         const active = selected?.kind === "boundary" && selected.id === boundary.id;
         const orderPos = orderIndexById.get(`boundary:${boundary.id}`) ?? -1;
-        const editable = interactive && Boolean(onBoundaries);
+        const lockKey = `trustBoundary:${boundary.id}`;
+        const locked = lockedObjectKeys.has(lockKey);
+        const editable = canStartGeometryDrag(interactive, Boolean(onCommand || onBoundaries), [lockKey], lockedObjectKeys);
+        const lockDescriptionId = `architecture-lock-boundary-${boundary.id}`;
         return (
           <div
             key={boundary.id}
@@ -880,15 +1327,27 @@ export function ArchitectureCanvas({
             // A nested region must paint above its parent or it is invisible
             // inside it; depth is derived from containment, so this needs no
             // maintenance when a boundary is dragged into another.
-            style={{ left: boundary.x, top: boundary.y, width: boundary.width, height: boundary.height, zIndex: -2 + depth }}
+            style={{
+              left: boundary.x,
+              top: boundary.y,
+              width: boundary.width,
+              height: boundary.height,
+              zIndex: -(boundaries.length + 1) + depth,
+            }}
           >
             <button
               type="button"
+              data-canvas-selection-kind="boundary"
+              data-canvas-selection-id={boundary.id}
               ref={(el) => { if (orderPos >= 0) itemRefs.current[orderPos] = el; }}
               className="architecture-boundary-label"
               onClick={(event) => { event.stopPropagation(); onSelect({ kind: "boundary", id: boundary.id }); }}
+              onDoubleClick={(event) => {
+                event.stopPropagation();
+                onRequest?.({ kind: "edit", selection: { kind: "boundary", id: boundary.id } });
+              }}
               onPointerDown={(event) => {
-                if (!editable) return;
+                if (!editable || !isPrimaryCanvasPointer(event.button)) return;
                 event.stopPropagation();
                 event.currentTarget.setPointerCapture(event.pointerId);
                 setBoundaryDrag({ id: boundary.id, handle: null, startX: event.clientX, startY: event.clientY, origin: boundary });
@@ -898,16 +1357,20 @@ export function ArchitectureCanvas({
               onKeyDown={(event) => onCanvasKeyDown(event, orderPos, undefined, editable ? boundary : undefined)}
               tabIndex={orderPos === effectiveRovingIndex ? 0 : -1}
               aria-pressed={active}
-              aria-label={`${boundary.name}, trust boundary`}
+              aria-label={`${boundary.name}, trust boundary${locked ? ", position locked" : ""}`}
+              aria-describedby={locked ? lockDescriptionId : undefined}
             >
               {boundary.name}
+              {locked ? <IconLock className="architecture-lock-icon" size={13} aria-hidden="true" /> : null}
             </button>
+            {locked ? <span className="sr-only" id={lockDescriptionId}>{boundary.name} position is locked. Properties and relationships remain editable.</span> : null}
             {editable && active
               ? RESIZE_HANDLES.map((handle) => (
                 <span
                   key={handle}
                   className={`architecture-boundary-grip architecture-boundary-grip-${handle}`}
                   onPointerDown={(event) => {
+                    if (!isPrimaryCanvasPointer(event.button)) return;
                     event.stopPropagation();
                     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
                     setBoundaryDrag({ id: boundary.id, handle, startX: event.clientX, startY: event.clientY, origin: boundary });
@@ -918,6 +1381,64 @@ export function ArchitectureCanvas({
               ))
               : null}
           </div>
+        );
+      })}
+
+      {resolvedGroups?.groups.map((group) => {
+        if (!group.collapsed) {
+          return (
+            <div
+              key={group.id}
+              className="architecture-analyst-group"
+              style={{
+                left: group.rect.x,
+                top: group.rect.y,
+                width: group.rect.width ?? NODE_WIDTH,
+                height: group.rect.height ?? NODE_HEIGHT,
+                zIndex: -1,
+              }}
+              aria-hidden="true"
+            >
+              <span>{group.name}</span>
+            </div>
+          );
+        }
+        const active = selected?.kind === "group" && selected.id === group.id;
+        const locked = group.memberKeys.some((key) => lockedObjectKeys.has(key));
+        const orderPos = orderIndexById.get(`group:${group.id}`) ?? -1;
+        const lockDescriptionId = `architecture-lock-group-${group.id}`;
+        return (
+          <button
+            key={group.id}
+            ref={(element) => { if (orderPos >= 0) itemRefs.current[orderPos] = element; }}
+            type="button"
+            data-testid={`architecture-group-${group.id}`}
+            data-canvas-selection-kind="group"
+            data-canvas-selection-id={group.id}
+            className={`architecture-group-proxy${active ? " is-selected" : ""}${locked ? " is-locked" : ""}`}
+            style={{
+              left: group.rect.x,
+              top: group.rect.y,
+              width: group.rect.width ?? NODE_WIDTH,
+              height: group.rect.height ?? NODE_HEIGHT,
+            }}
+            onClick={(event) => { event.stopPropagation(); onSelect({ kind: "group", id: group.id }); }}
+            onDoubleClick={(event) => {
+              event.stopPropagation();
+              onRequest?.({ kind: "edit", selection: { kind: "group", id: group.id } });
+            }}
+            onFocus={() => setRovingKey(`group:${group.id}`)}
+            onKeyDown={(event) => onCanvasKeyDown(event, orderPos)}
+            tabIndex={orderPos === effectiveRovingIndex ? 0 : -1}
+            aria-pressed={active}
+            aria-label={`${group.name}, collapsed group, ${group.memberIds.length} elements${locked ? ", position locked" : ""}`}
+            aria-describedby={locked ? lockDescriptionId : undefined}
+          >
+            <span className="architecture-node-icon"><IconNetwork size={17} /></span>
+            <span className="architecture-node-copy"><b>{group.name}</b><small>{group.memberIds.length} elements</small></span>
+            {locked ? <IconLock className="architecture-lock-icon" size={14} aria-hidden="true" /> : null}
+            {locked ? <span className="sr-only" id={lockDescriptionId}>{group.name} position is locked. Properties and relationships remain editable.</span> : null}
+          </button>
         );
       })}
 
@@ -935,10 +1456,9 @@ export function ArchitectureCanvas({
             <path d="M 0 0 L 8 4 L 0 8 z" fill="currentColor" />
           </marker>
         </defs>
-        {architecture.flows.map((flow) => {
-          const source = positions.get(flow.sourceId);
-          const target = positions.get(flow.targetId);
-          if (!source || !target) return null;
+        {visibleFlows.map((flow) => {
+          const visual = visualFlows.get(flow.id);
+          if (!visual) return null;
           const active = selected?.kind === "flow" && selected.id === flow.id;
           const highlighted = highlightedThreat?.interaction.flowId === flow.id;
           const dimmed = Boolean(highlightedThreat && !highlighted);
@@ -946,17 +1466,16 @@ export function ArchitectureCanvas({
             <path
               key={flow.id}
               className={`architecture-flow-path${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${overlayClass("flow", flow.id)}${traceClass("flow", flow.id)}`}
-              d={curvePath(flowCurves.get(flow.id) ?? flowCurve(source, target))}
+              d={curvePath(flowCurves.get(flow.id) ?? flowCurve(visual.source, visual.target))}
               markerEnd="url(#tara-flow-arrow)"
             />
           );
         })}
       </svg>
 
-      {architecture.flows.map((flow, index) => {
-        const source = positions.get(flow.sourceId);
-        const target = positions.get(flow.targetId);
-        if (!source || !target) return null;
+      {visibleFlows.map((flow) => {
+        const visual = visualFlows.get(flow.id);
+        if (!visual) return null;
         const active = selected?.kind === "flow" && selected.id === flow.id;
         const highlighted = highlightedThreat?.interaction.flowId === flow.id;
         const dimmed = Boolean(highlightedThreat && !highlighted);
@@ -966,16 +1485,22 @@ export function ArchitectureCanvas({
         // The endpoints, built once and used for both the `title` tooltip
         // and the accessible name below (I3, Phase 4 review) -- the same two
         // strings, not two independently-assembled copies of them.
-        const sourceName = byId.get(flow.sourceId)?.name ?? "Unknown";
-        const targetName = byId.get(flow.targetId)?.name ?? "Unknown";
+        const sourceName = visual.sourceName;
+        const targetName = visual.targetName;
         return (
           <button
             key={flow.id}
             ref={(el) => { if (orderPos >= 0) itemRefs.current[orderPos] = el; }}
             type="button"
+            data-canvas-selection-kind="flow"
+            data-canvas-selection-id={flow.id}
             className={`architecture-flow-label${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${traceClass("flow", flow.id)}`}
             style={{ left: placement.x, top: placement.y }}
             onClick={(event) => { event.stopPropagation(); onSelect({ kind: "flow", id: flow.id }); }}
+            onDoubleClick={(event) => {
+              event.stopPropagation();
+              onRequest?.({ kind: "edit", selection: { kind: "flow", id: flow.id } });
+            }}
             onFocus={() => setRovingKey(`flow:${flow.id}`)}
             onKeyDown={(event) => onCanvasKeyDown(event, orderPos)}
             tabIndex={orderPos === effectiveRovingIndex ? 0 : -1}
@@ -1001,63 +1526,133 @@ export function ArchitectureCanvas({
         );
       })}
 
-      {architecture.elements.map((element, index) => {
-        const position = positions.get(element.id) ?? defaultPosition(index, architecture.elements.length);
+      {visibleElements.map((element) => {
+        const position = positions.get(element.id)!;
         const active = selected?.kind === "element" && selected.id === element.id;
         const highlighted = threatElementIds?.has(element.id) ?? false;
         const dimmed = Boolean(threatElementIds && !highlighted);
         const orderPos = orderIndexById.get(`element:${element.id}`) ?? -1;
+        const lockKey = `architectureElement:${element.id}`;
+        const locked = lockedObjectKeys.has(lockKey);
+        const dragIds = multi.includes(element.id) && multi.length > 1 ? multi : [element.id];
+        const dragKeys = dragIds.map((id) => `architectureElement:${id}`);
+        const canDrag = canStartGeometryDrag(
+          interactive,
+          Boolean(onCommand || (dragIds.length > 1 ? onMoveMany : onMove)),
+          dragKeys,
+          lockedObjectKeys,
+        );
+        const showConnect = interactive && Boolean(onRequest)
+          && (active || focusedElementId === element.id || hoveredElementId === element.id);
+        const compatible = connectionDraft
+          ? isCompatibleConnectionTarget(connectionDraft.sourceId, element.id, compatibleTargetIds)
+          : false;
+        const connectionTarget = connectionDraft?.targetId === element.id;
+        const lockDescriptionId = `architecture-lock-element-${element.id}`;
         return (
-          <button
-            key={element.id}
-            ref={(el) => { if (orderPos >= 0) itemRefs.current[orderPos] = el; }}
-            type="button"
-            data-testid={`architecture-node-${element.id}`}
-            className={`architecture-node architecture-node-${element.kind}${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${element.security?.outOfScope ? " is-out-of-scope" : ""}${overlayClass("element", element.id)}${traceClass("element", element.id)}${multi.includes(element.id) ? " is-multi" : ""}`}
-            style={{ left: position.x, top: position.y, width: NODE_WIDTH, height: NODE_HEIGHT }}
-            onClick={(event) => {
-              event.stopPropagation();
-              if (event.shiftKey && onMulti) {
-                onMulti(toggleSelected(multi, element.id));
-                return;
-              }
-              // A plain click on a node outside the group replaces the group:
-              // leaving a stale multi-selection lit while editing something
-              // else invites moving boxes you had forgotten were selected.
-              if (multi.length > 0 && !multi.includes(element.id)) onMulti?.([]);
-              onSelect({ kind: "element", id: element.id });
-            }}
-            onPointerDown={(event) => {
-              if (!interactive || !onMove) return;
-              if (event.shiftKey) return;
-              event.currentTarget.setPointerCapture(event.pointerId);
-              setDrag({ id: element.id, startX: event.clientX, startY: event.clientY, origin: position });
-              setDraftPosition(position);
-              // Dragging any member moves the whole group; dragging a
-              // non-member is an ordinary single move.
-              if (multi.includes(element.id) && multi.length > 1) {
-                const origins = new Map<string, CanvasPosition>();
-                for (const id of multi) {
-                  const start = positions.get(id);
-                  if (start) origins.set(id, start);
+          <React.Fragment key={element.id}>
+            <button
+              ref={(el) => { if (orderPos >= 0) itemRefs.current[orderPos] = el; }}
+              type="button"
+              data-testid={`architecture-node-${element.id}`}
+              data-canvas-selection-kind="element"
+              data-canvas-selection-id={element.id}
+              data-canvas-focus-element={element.id}
+              className={`architecture-node architecture-node-${element.kind}${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${element.security?.outOfScope ? " is-out-of-scope" : ""}${overlayClass("element", element.id)}${traceClass("element", element.id)}${multi.includes(element.id) ? " is-multi" : ""}${locked ? " is-locked" : ""}${compatible ? " is-connect-compatible" : ""}${connectionTarget ? compatible ? " is-connect-target" : " is-connect-incompatible" : ""}`}
+              style={{ left: position.x, top: position.y, width: NODE_WIDTH, height: NODE_HEIGHT }}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (event.shiftKey && onMulti) {
+                  onMulti(toggleSelected(multi, element.id));
+                  return;
                 }
-                setGroupOrigins(origins);
-              }
-            }}
-            onFocus={() => setRovingKey(`element:${element.id}`)}
-            onKeyDown={(event) => onCanvasKeyDown(event, orderPos, { element, position })}
-            tabIndex={orderPos === effectiveRovingIndex ? 0 : -1}
-            aria-pressed={active}
-            aria-label={`${element.name}, ${KIND_LABELS[element.kind]}`}
-          >
-            <span className="architecture-node-icon">{kindIcon(element.kind)}</span>
-            <span className="architecture-node-copy">
-              <b>{element.name}</b>
-              <small>{KIND_LABELS[element.kind]}</small>
-            </span>
-            {element.security?.safetyCritical ? <span className="architecture-node-safety">S</span> : null}
-            {traceStep.has(element.id) ? <span className="architecture-node-step" aria-hidden>{traceStep.get(element.id)}</span> : null}
-          </button>
+                // A plain click on a node outside the group replaces the group:
+                // leaving a stale multi-selection lit while editing something
+                // else invites moving boxes you had forgotten were selected.
+                if (multi.length > 0 && !multi.includes(element.id)) onMulti?.([]);
+                onSelect({ kind: "element", id: element.id });
+              }}
+              onDoubleClick={(event) => {
+                event.stopPropagation();
+                onRequest?.({ kind: "edit", selection: { kind: "element", id: element.id } });
+              }}
+              onPointerDown={(event) => {
+                if (!canDrag || event.shiftKey || !isPrimaryCanvasPointer(event.button)) return;
+                event.currentTarget.setPointerCapture(event.pointerId);
+                setDrag({ id: element.id, startX: event.clientX, startY: event.clientY, origin: position });
+                setDraftPosition(position);
+                // Dragging any member moves the whole group; dragging a
+                // non-member is an ordinary single move.
+                if (dragIds.length > 1) {
+                  const origins = new Map<string, CanvasPosition>();
+                  for (const id of dragIds) {
+                    const start = positions.get(id);
+                    if (start) origins.set(id, start);
+                  }
+                  setGroupOrigins(origins);
+                }
+              }}
+              onMouseEnter={() => setHoveredElementId(element.id)}
+              onMouseLeave={() => setHoveredElementId((current) => current === element.id ? null : current)}
+              onFocus={() => { setRovingKey(`element:${element.id}`); setFocusedElementId(element.id); }}
+              onBlur={(event) => {
+                const next = event.relatedTarget;
+                if (!(next instanceof HTMLElement) || next.dataset.canvasFocusElement !== element.id) {
+                  setFocusedElementId((current) => current === element.id ? null : current);
+                }
+              }}
+              onKeyDown={(event) => onCanvasKeyDown(event, orderPos, { element, position })}
+              tabIndex={orderPos === effectiveRovingIndex ? 0 : -1}
+              aria-pressed={active}
+              aria-label={`${element.name}, ${KIND_LABELS[element.kind]}${locked ? ", position locked" : ""}`}
+              aria-describedby={locked ? lockDescriptionId : undefined}
+            >
+              <span className="architecture-node-icon">{kindIcon(element.kind)}</span>
+              <span className="architecture-node-copy">
+                <b>{element.name}</b>
+                <small>{KIND_LABELS[element.kind]}</small>
+              </span>
+              {element.security?.safetyCritical ? <span className="architecture-node-safety">S</span> : null}
+              {locked ? <IconLock className="architecture-lock-icon" size={14} aria-hidden="true" /> : null}
+              {traceStep.has(element.id) ? <span className="architecture-node-step" aria-hidden>{traceStep.get(element.id)}</span> : null}
+            </button>
+            {locked ? <span className="sr-only" id={lockDescriptionId}>{element.name} position is locked. Properties and relationships remain editable.</span> : null}
+            {interactive && onRequest ? (
+              <button
+                type="button"
+                className={`architecture-connect-handle${showConnect ? " is-visible" : ""}`}
+                data-canvas-selection-kind="element"
+                data-canvas-selection-id={element.id}
+                data-canvas-focus-element={element.id}
+                style={{ left: position.x + NODE_WIDTH - 9, top: position.y + NODE_HEIGHT / 2 - 10 }}
+                aria-label={`Connect from ${element.name}`}
+                aria-hidden={!showConnect}
+                tabIndex={showConnect ? 0 : -1}
+                disabled={!showConnect}
+                onMouseEnter={() => setHoveredElementId(element.id)}
+                onMouseLeave={() => setHoveredElementId((current) => current === element.id ? null : current)}
+                onFocus={() => setFocusedElementId(element.id)}
+                onBlur={(event) => {
+                  const next = event.relatedTarget;
+                  if (!(next instanceof HTMLElement) || next.dataset.canvasFocusElement !== element.id) {
+                    setFocusedElementId((current) => current === element.id ? null : current);
+                  }
+                }}
+                onPointerDown={(event) => {
+                  if (!isPrimaryCanvasPointer(event.button)) return;
+                  event.stopPropagation();
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  setConnectionDraft({ sourceId: element.id, targetId: null });
+                }}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  if (event.detail === 0) onRequest({ kind: "connect-from", sourceId: element.id });
+                }}
+              >
+                <IconConnect size={13} aria-hidden="true" />
+              </button>
+            ) : null}
+          </React.Fragment>
         );
       })}
 
@@ -1071,7 +1666,7 @@ export function ArchitectureCanvas({
         </div>
       ) : null}
 
-      {interactive && onMoveMany && multi.length >= 2 ? (
+      {interactive && (onCommand || onMoveMany) && multi.length >= 2 ? (
         <div className="architecture-align-bar" role="group" aria-label="Align selected elements">
           <span>{multi.length} selected</span>
           {(["left", "hcenter", "right", "top", "vmiddle", "bottom"] as const).map((mode) => (
@@ -1126,7 +1721,7 @@ export function ArchitectureCanvas({
         <button type="button" title="Fit diagram" aria-label="Fit diagram to view" onClick={fitToContent} disabled={architecture.elements.length === 0}>
           <IconFit size={14} />
         </button>
-        {interactive && onLayout ? (
+        {interactive && (onCommand || onLayout) ? (
           <button type="button" title="Arrange automatically" aria-label="Arrange the diagram automatically" onClick={runAutoLayout} disabled={architecture.elements.length === 0}>
             <IconLayout size={14} />
           </button>
