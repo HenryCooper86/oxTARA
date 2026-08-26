@@ -187,7 +187,7 @@ describe("createCanvasCommandDispatcher", () => {
     expect(calls[0].project).toBe(result.status === "applied" ? result.project : undefined);
   });
 
-  it("rejects preview and execution without an open project and performs no update", () => {
+  it("returns a complete rejected preview without an open project", () => {
     const updateProject = vi.fn();
     const dispatch = createCanvasCommandDispatcher({
       currentRef: { current: null },
@@ -198,11 +198,26 @@ describe("createCanvasCommandDispatcher", () => {
     expect(dispatch.preview(command)).toEqual({
       status: "rejected",
       command,
+      affectedRefs: [],
+      warnings: [],
       reason: "No project is open.",
     });
+    expect(updateProject).not.toHaveBeenCalled();
+  });
+
+  it("returns a complete rejected execution without an open project", () => {
+    const updateProject = vi.fn();
+    const dispatch = createCanvasCommandDispatcher({
+      currentRef: { current: null },
+      updateProject,
+    });
+    const command = { kind: "elements.move" as const, positions: { gateway: { x: 9, y: 10 } } };
+
     expect(dispatch.execute(command)).toEqual({
       status: "rejected",
       command,
+      affectedRefs: [],
+      warnings: [],
       reason: "No project is open.",
     });
     expect(updateProject).not.toHaveBeenCalled();

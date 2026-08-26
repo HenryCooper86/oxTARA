@@ -206,12 +206,12 @@ export function createCanvasCommandDispatcher(ports: {
       const project = ports.currentRef.current;
       return project
         ? prepareSystemCanvasCommand(project, command)
-        : { status: "rejected", command, reason: "No project is open." } as CanvasCommandPlan;
+        : { status: "rejected", command, affectedRefs: [], warnings: [], reason: "No project is open." };
     },
     execute(command: SystemCanvasCommand, acceptedImpactKey?: string): CanvasCommandExecution {
       const project = ports.currentRef.current;
       if (!project) {
-        return { status: "rejected", command, reason: "No project is open." } as CanvasCommandExecution;
+        return { status: "rejected", command, affectedRefs: [], warnings: [], reason: "No project is open." };
       }
       const result = executeSystemCanvasCommand(project, command, acceptedImpactKey);
       if (result.status === "applied") ports.updateProject(() => result.project, result.label);
