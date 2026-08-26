@@ -1,0 +1,194 @@
+import { clampScale } from "./canvas-viewport";
+import type {
+  Architecture,
+  CanvasLayerVisibility,
+  CanvasLayoutRect,
+  CanvasObjectKind,
+  CanvasObjectRef,
+  CanvasSavedView,
+  CanvasVisualGroup,
+  CanvasWorkspaceState,
+  Project,
+  StrideCat,
+  TaraCanvasLens,
+} from "./types";
+
+const LENSES = new Set<TaraCanvasLens>(["system", "assetsHarm", "threats", "attackPaths", "riskTreatment"]);
+const OBJECT_KINDS = new Set<CanvasObjectKind>([
+  "architectureElement", "dataFlow", "trustBoundary", "item", "asset", "securityProperty", "damageScenario",
+  "hazardousEvent", "safetyGoal", "threatScenario", "attackPath", "attackStep", "riskDecision", "treatmentControl", "testEvidence",
+]);
+const STRIDE_CATEGORIES = new Set<StrideCat>([
+  "spoofing", "tampering", "repudiation", "informationDisclosure", "denialOfService", "elevationOfPrivilege",
+]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isLens(value: unknown): value is TaraCanvasLens {
+  return typeof value === "string" && LENSES.has(value as TaraCanvasLens);
+}
+
+function isObjectKey(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const separator = value.indexOf(":");
+  return separator > 0 && separator < value.length - 1 && OBJECT_KINDS.has(value.slice(0, separator) as CanvasObjectKind);
+}
+
+function uniqueStrings(values: unknown, predicate: (value: unknown) => value is string = (value): value is string => typeof value === "string" && value.length > 0): string[] {
+  if (!Array.isArray(values)) return [];
+  return [...new Set(values.filter(predicate))];
+}
+
+function sanitizeRect(value: unknown): CanvasLayoutRect | undefined {
+  if (!isRecord(value) || !isFiniteNumber(value.x) || !isFiniteNumber(value.y)) return undefined;
+  if ((value.width !== undefined && !isFiniteNumber(value.width)) || (value.height !== undefined && !isFiniteNumber(value.height))) return undefined;
+  return {
+    x: value.x,
+    y: value.y,
+    ...(value.width !== undefined ? { width: value.width } : {}),
+    ...(value.height !== undefined ? { height: value.height } : {}),
+  };
+}
+
+function sanitizeLayouts(value: unknown): CanvasWorkspaceState["layouts"] {
+  if (!isRecord(value)) return {};
+  const layouts: CanvasWorkspaceState["layouts"] = {};
+  for (const [lens, entries] of Object.entries(value)) {
+    if (!isLens(lens) || !isRecord(entries)) continue;
+    const sanitized = Object.fromEntries(Object.entries(entries)
+      .filter(([key]) => isObjectKey(key))
+      .flatMap(([key, rect]) => {
+        const sanitizedRect = sanitizeRect(rect);
+        return sanitizedRect ? [[key, sanitizedRect]] : [];
+      }));
+    if (Object.keys(sanitized).length > 0) layouts[lens] = sanitized;
+  }
+  return layouts;
+}
+
+function sanitizeGroups(value: unknown): CanvasVisualGroup[] {
+  if (!Array.isArray(value)) return [];
+  const ids = new Set<string>();
+  return value.flatMap((entry) => {
+    if (!isRecord(entry) || typeof entry.id !== "string" || !entry.id || ids.has(entry.id)
+      || !isLens(entry.lens) || typeof entry.name !== "string") return [];
+    ids.add(entry.id);
+    return [{
+      id: entry.id,
+      lens: entry.lens,
+      name: entry.name,
+      memberKeys: uniqueStrings(entry.memberKeys, (key): key is string => isObjectKey(key) && key.startsWith("architectureElement:")),
+    }];
+  });
+}
+
+function sanitizeLayers(value: unknown): CanvasLayerVisibility | undefined {
+  if (!isRecord(value)) return undefined;
+  const { elements, flows, trustBoundaries, analystGroups, labels, warnings } = value;
+  if (typeof elements !== "boolean" || typeof flows !== "boolean" || typeof trustBoundaries !== "boolean"
+    || typeof analystGroups !== "boolean" || typeof labels !== "boolean" || typeof warnings !== "boolean") return undefined;
+  return { elements, flows, trustBoundaries, analystGroups, labels, warnings };
+}
+
+function sanitizeRef(value: unknown): CanvasObjectRef | undefined {
+  if (!isRecord(value) || !OBJECT_KINDS.has(value.kind as CanvasObjectKind) || typeof value.id !== "string" || !value.id) return undefined;
+  const parentIds = uniqueStrings(value.parentIds);
+  return { kind: value.kind as CanvasObjectKind, id: value.id, ...(parentIds.length > 0 ? { parentIds } : {}) };
+}
+
+function sanitizeSavedViews(value: unknown): CanvasSavedView[] {
+  if (!Array.isArray(value)) return [];
+  const ids = new Set<string>();
+  return value.flatMap((entry) => {
+    if (!isRecord(entry) || typeof entry.id !== "string" || !entry.id || ids.has(entry.id)
+      || typeof entry.name !== "string" || !isLens(entry.lens) || !isRecord(entry.viewport)
+      || !isFiniteNumber(entry.viewport.x) || !isFiniteNumber(entry.viewport.y) || !isFiniteNumber(entry.viewport.k)
+      || !["none", "risk", "coverage"].includes(entry.overlay as string) || !isRecord(entry.overlayLens)
+      || !(entry.overlayLens.stride === "all" || STRIDE_CATEGORIES.has(entry.overlayLens.stride as StrideCat))
+      || !["all", "unacceptable", "unmitigated"].includes(entry.overlayLens.focus as string)) return [];
+    const layers = sanitizeLayers(entry.layers);
+    if (!layers) return [];
+    ids.add(entry.id);
+    const selected = entry.selected === undefined ? undefined : sanitizeRef(entry.selected);
+    if (entry.selected !== undefined && !selected) return [];
+    return [{
+      id: entry.id,
+      name: entry.name,
+      lens: entry.lens,
+      viewport: { x: entry.viewport.x, y: entry.viewport.y, k: clampScale(entry.viewport.k) },
+      layers,
+      overlay: entry.overlay as CanvasSavedView["overlay"],
+      overlayLens: entry.overlayLens as CanvasSavedView["overlayLens"],
+      collapsedGroupIds: uniqueStrings(entry.collapsedGroupIds),
+      ...(selected ? { selected } : {}),
+    }];
+  });
+}
+
+export function emptyCanvasWorkspace(): CanvasWorkspaceState {
+  return { schemaVersion: 1, layouts: {}, groups: [], collapsedGroupIds: [], lockedObjectKeys: [], savedViews: [] };
+}
+
+export function readCanvasWorkspace(project: Project): CanvasWorkspaceState {
+  const value: unknown = project.canvasWorkspace;
+  if (!isRecord(value) || value.schemaVersion !== 1) return emptyCanvasWorkspace();
+  return {
+    schemaVersion: 1,
+    layouts: sanitizeLayouts(value.layouts),
+    groups: sanitizeGroups(value.groups),
+    collapsedGroupIds: uniqueStrings(value.collapsedGroupIds),
+    lockedObjectKeys: uniqueStrings(value.lockedObjectKeys, isObjectKey),
+    savedViews: sanitizeSavedViews(value.savedViews),
+  };
+}
+
+export function ensureCanvasWorkspace(project: Project): CanvasWorkspaceState {
+  const workspace = readCanvasWorkspace(project);
+  project.canvasWorkspace = workspace;
+  return workspace;
+}
+
+export function systemCanvasArchitecture(project: Project): Architecture {
+  const architecture = structuredClone(project.architecture ?? { elements: [], flows: [] });
+  const entries = readCanvasWorkspace(project).layouts.system ?? {};
+  for (const [key, rect] of Object.entries(entries)) {
+    if (key.startsWith("architectureElement:")) {
+      const element = architecture.elements.find((entry) => entry.id === key.slice("architectureElement:".length));
+      if (element) element.position = { x: rect.x, y: rect.y };
+    }
+    if (key.startsWith("trustBoundary:") && rect.width !== undefined && rect.height !== undefined) {
+      const boundary = architecture.boundaries?.find((entry) => entry.id === key.slice("trustBoundary:".length));
+      if (boundary) Object.assign(boundary, { x: rect.x, y: rect.y, width: rect.width, height: rect.height });
+    }
+  }
+  return architecture;
+}
+
+export function writeSystemLayout(project: Project, entries: Record<string, CanvasLayoutRect>): void {
+  const workspace = ensureCanvasWorkspace(project);
+  workspace.layouts.system ??= {};
+  for (const [key, value] of Object.entries(entries)) {
+    if (!isObjectKey(key)) continue;
+    const rect = sanitizeRect(value);
+    if (!rect) continue;
+    workspace.layouts.system[key] = { ...rect };
+    if (key.startsWith("architectureElement:")) {
+      const id = key.slice("architectureElement:".length);
+      const element = project.architecture?.elements.find((entry) => entry.id === id);
+      if (element) element.position = { x: rect.x, y: rect.y };
+    }
+    if (key.startsWith("trustBoundary:")) {
+      const id = key.slice("trustBoundary:".length);
+      const boundary = project.architecture?.boundaries?.find((entry) => entry.id === id);
+      if (boundary && rect.width !== undefined && rect.height !== undefined) {
+        Object.assign(boundary, { x: rect.x, y: rect.y, width: rect.width, height: rect.height });
+      }
+    }
+  }
+}

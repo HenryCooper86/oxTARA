@@ -80,4 +80,24 @@ describe("projectSystemLens", () => {
       refs: [{ kind: "dataFlow", id: "broken" }],
     }]);
   });
+
+  it("uses persisted System workspace geometry without mutating the project", () => {
+    const project = makeProject({
+      architecture: {
+        elements: [{ id: "gateway", name: "Gateway", kind: "process", description: "", boundaries: [], position: { x: 120, y: 160 } }],
+        flows: [],
+      },
+      canvasWorkspace: {
+        schemaVersion: 1,
+        layouts: { system: { "architectureElement:gateway": { x: 640, y: 320 } } },
+        groups: [], collapsedGroupIds: [], lockedObjectKeys: [], savedViews: [],
+      },
+    });
+    const before = structuredClone(project);
+
+    const projection = projectSystemLens(project);
+
+    expect(projection.nodes[0].position).toEqual({ x: 640, y: 320 });
+    expect(project).toEqual(before);
+  });
 });

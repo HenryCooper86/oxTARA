@@ -6,6 +6,7 @@ import {
   type CanvasProjectionEdge,
   type CanvasProjectionIssue,
 } from "./tara-canvas";
+import { systemCanvasArchitecture } from "./tara-canvas-workspace";
 
 const ELEMENT_KIND_LABELS: Record<ElementKind, string> = {
   process: "Process / ECU",
@@ -15,7 +16,7 @@ const ELEMENT_KIND_LABELS: Record<ElementKind, string> = {
 };
 
 export function projectSystemLens(project: Project): CanvasProjection {
-  const architecture = project.architecture ?? { elements: [], flows: [] };
+  const architecture = systemCanvasArchitecture(project);
   const elementIds = new Set(architecture.elements.map(({ id }) => id));
   const issues: CanvasProjectionIssue[] = [];
 

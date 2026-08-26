@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest";
+import { makeProject } from "./__fixtures__/project";
+import {
+  emptyCanvasWorkspace,
+  readCanvasWorkspace,
+  systemCanvasArchitecture,
+  writeSystemLayout,
+} from "./tara-canvas-workspace";
+
+function architectureFixture() {
+  return {
+    elements: [{
+      id: "gateway",
+      name: "Central gateway",
+      kind: "process" as const,
+      description: "",
+      boundaries: ["Vehicle"],
+      position: { x: 120, y: 160 },
+    }],
+    flows: [],
+    boundaries: [{ id: "vehicle", name: "Vehicle", x: 40, y: 80, width: 600, height: 400 }],
+  };
+}
+
+describe("persisted TARA Canvas workspace", () => {
+  it("reads an absent workspace without mutating a legacy project", () => {
+    const project = makeProject({ architecture: architectureFixture() });
+    const before = structuredClone(project);
+
+    expect(readCanvasWorkspace(project)).toEqual(emptyCanvasWorkspace());
+    expect(project).toEqual(before);
+  });
+
+  it("removes malformed persisted entries while preserving valid workspace state", () => {
+    const project = makeProject({
+      architecture: architectureFixture(),
+      canvasWorkspace: {
+        schemaVersion: 1,
+        layouts: {
+          system: {
+            "architectureElement:gateway": { x: 640, y: 320 },
+            "architectureElement:bad": { x: Number.NaN, y: 10 },
+          },
+          threats: { "threatScenario:bad": { x: 1, y: Infinity } },
+        },
+        groups: [
+          { id: "vehicle-group", lens: "system", name: "Vehicle", memberKeys: ["architectureElement:gateway", "asset:engine", "architectureElement:gateway"] },
+          { id: "vehicle-group", lens: "unknown" as "system", name: "Bad", memberKeys: [] },
+        ],
+        collapsedGroupIds: ["vehicle-group", "vehicle-group", "missing"],
+        lockedObjectKeys: ["architectureElement:gateway", "architectureElement:gateway", "not-a-key"],
+        savedViews: [{
+          id: "overview",
+          name: "Overview",
+          lens: "system",
+          viewport: { x: 20, y: -10, k: 99 },
+          layers: { elements: true, flows: true, trustBoundaries: true, analystGroups: true, labels: true, warnings: true },
+          overlay: "risk",
+          overlayLens: { stride: "all", focus: "all" },
+          collapsedGroupIds: ["vehicle-group", "vehicle-group"],
+        }],
+      },
+    });
+
+    expect(readCanvasWorkspace(project)).toEqual({
+      schemaVersion: 1,
+      layouts: { system: { "architectureElement:gateway": { x: 640, y: 320 } } },
+      groups: [{ id: "vehicle-group", lens: "system", name: "Vehicle", memberKeys: ["architectureElement:gateway"] }],
+      collapsedGroupIds: ["vehicle-group", "missing"],
+      lockedObjectKeys: ["architectureElement:gateway"],
+      savedViews: [{
+        id: "overview",
+        name: "Overview",
+        lens: "system",
+        viewport: { x: 20, y: -10, k: 2.5 },
+        layers: { elements: true, flows: true, trustBoundaries: true, analystGroups: true, labels: true, warnings: true },
+        overlay: "risk",
+        overlayLens: { stride: "all", focus: "all" },
+        collapsedGroupIds: ["vehicle-group"],
+      }],
+    });
+  });
+
+  it("prefers valid System workspace geometry over legacy element positions", () => {
+    const project = makeProject({
+      architecture: architectureFixture(),
+      canvasWorkspace: {
+        schemaVersion: 1,
+        layouts: { system: { "architectureElement:gateway": { x: 640, y: 320 } } },
+        groups: [], collapsedGroupIds: [], lockedObjectKeys: [], savedViews: [],
+      },
+    });
+
+    expect(systemCanvasArchitecture(project).elements[0].position).toEqual({ x: 640, y: 320 });
+  });
+
+  it("dual-writes a System move to workspace and legacy geometry", () => {
+    const project = makeProject({ architecture: architectureFixture() });
+
+    writeSystemLayout(project, { "architectureElement:gateway": { x: 720, y: 400 } });
+
+    expect(project.canvasWorkspace?.layouts.system?.["architectureElement:gateway"]).toEqual({ x: 720, y: 400 });
+    expect(project.architecture?.elements[0].position).toEqual({ x: 720, y: 400 });
+  });
+
+  it("dual-writes trust-boundary rectangles by object key", () => {
+    const project = makeProject({ architecture: architectureFixture() });
+
+    writeSystemLayout(project, { "trustBoundary:vehicle": { x: 80, y: 120, width: 720, height: 480 } });
+
+    expect(project.canvasWorkspace?.layouts.system?.["trustBoundary:vehicle"]).toEqual({ x: 80, y: 120, width: 720, height: 480 });
+    expect(project.architecture?.boundaries?.[0]).toEqual({ id: "vehicle", name: "Vehicle", x: 80, y: 120, width: 720, height: 480 });
+  });
+});

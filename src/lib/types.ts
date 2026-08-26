@@ -104,6 +104,65 @@ export interface Architecture {
   };
 }
 
+export type TaraCanvasLens = "system" | "assetsHarm" | "threats" | "attackPaths" | "riskTreatment";
+
+export type CanvasObjectKind =
+  | "architectureElement" | "dataFlow" | "trustBoundary"
+  | "item" | "asset" | "securityProperty" | "damageScenario"
+  | "hazardousEvent" | "safetyGoal" | "threatScenario"
+  | "attackPath" | "attackStep" | "riskDecision"
+  | "treatmentControl" | "testEvidence";
+
+export interface CanvasObjectRef {
+  kind: CanvasObjectKind;
+  id: string;
+  parentIds?: string[];
+}
+
+export interface CanvasLayoutRect {
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+}
+
+export interface CanvasVisualGroup {
+  id: string;
+  lens: TaraCanvasLens;
+  name: string;
+  memberKeys: string[];
+}
+
+export interface CanvasLayerVisibility {
+  elements: boolean;
+  flows: boolean;
+  trustBoundaries: boolean;
+  analystGroups: boolean;
+  labels: boolean;
+  warnings: boolean;
+}
+
+export interface CanvasSavedView {
+  id: string;
+  name: string;
+  lens: TaraCanvasLens;
+  viewport: { x: number; y: number; k: number };
+  layers: CanvasLayerVisibility;
+  overlay: "none" | "risk" | "coverage";
+  overlayLens: { stride: StrideCat | "all"; focus: "all" | "unacceptable" | "unmitigated" };
+  collapsedGroupIds: string[];
+  selected?: CanvasObjectRef;
+}
+
+export interface CanvasWorkspaceState {
+  schemaVersion: 1;
+  layouts: Partial<Record<TaraCanvasLens, Record<string, CanvasLayoutRect>>>;
+  groups: CanvasVisualGroup[];
+  collapsedGroupIds: string[];
+  lockedObjectKeys: string[];
+  savedViews: CanvasSavedView[];
+}
+
 export type ThreatStatus = "notStarted" | "needsInvestigation" | "notApplicable" | "mitigated";
 
 /**
@@ -272,6 +331,7 @@ export interface Project {
   updatedAt: string;
   items: Item[];
   architecture?: Architecture;
+  canvasWorkspace?: CanvasWorkspaceState;
   aiEvidence?: AiEvidenceRecord[];
   reportStudio?: ReportStudioState;
   functionalSafety?: FunctionalSafetyState;

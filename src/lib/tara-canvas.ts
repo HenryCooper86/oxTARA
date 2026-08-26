@@ -1,29 +1,9 @@
 import { clampScale, IDENTITY, type Viewport } from "./canvas-viewport";
+import type { CanvasObjectKind, CanvasObjectRef, TaraCanvasLens } from "./types";
 
-export type TaraCanvasLens = "system" | "assetsHarm" | "threats" | "attackPaths" | "riskTreatment";
+export type { CanvasObjectKind, CanvasObjectRef, TaraCanvasLens } from "./types";
+
 export type CanvasRailTab = "add" | "outline" | "layers" | "savedViews";
-export type CanvasObjectKind =
-  | "architectureElement"
-  | "dataFlow"
-  | "trustBoundary"
-  | "item"
-  | "asset"
-  | "securityProperty"
-  | "damageScenario"
-  | "hazardousEvent"
-  | "safetyGoal"
-  | "threatScenario"
-  | "attackPath"
-  | "attackStep"
-  | "riskDecision"
-  | "treatmentControl"
-  | "testEvidence";
-
-export interface CanvasObjectRef {
-  kind: CanvasObjectKind;
-  id: string;
-  parentIds?: string[];
-}
 
 export interface CanvasProjectionNode {
   key: string;
