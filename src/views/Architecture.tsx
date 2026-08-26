@@ -1,6 +1,8 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ArchitectureCanvas, type ArchitectureSelection } from "../components/ArchitectureCanvas";
+import { CanvasCommandBar, CanvasRail, CanvasStatusBar, TaraCanvasWorkspace } from "../components/canvas";
 import { NODE_HEIGHT, NODE_WIDTH } from "../lib/canvas-geometry";
+import type { Viewport } from "../lib/canvas-viewport";
 import { buildThreatIndex, DEFAULT_LENS, type OverlayLens, type OverlayMode } from "../lib/canvas-overlays";
 import { traceSummary, traceToElement, type AttackTrace } from "../lib/attack-trace";
 import { materializeRegions, membershipFor, resolveRegions } from "../lib/canvas-boundaries";
@@ -64,8 +66,19 @@ import {
   IconTrash,
   IconWarning,
 } from "../components/icons";
+import {
+  DEFAULT_CANVAS_PREFERENCES,
+  loadCanvasPreferences,
+  saveCanvasPreferences,
+  type CanvasRailTab,
+  type CanvasWorkspacePreferences,
+  type TaraCanvasLens,
+} from "../lib/tara-canvas";
 
 type ArchitectureMode = "design" | "analyze";
+
+const SYSTEM_LENSES: ReadonlySet<TaraCanvasLens> = new Set(["system"]);
+const SYSTEM_RAIL_TABS: ReadonlySet<CanvasRailTab> = new Set(["add", "outline", "layers"]);
 
 const KIND_LABELS: Record<ElementKind, string> = {
   process: "Process / ECU",
@@ -103,6 +116,34 @@ function initialPosition(index: number): CanvasPosition {
   const column = index % 4;
   const row = Math.floor(index / 4) % 2;
   return { x: 54 + column * 236, y: 120 + row * 210 };
+}
+
+export function architectureSelectionCount(selection: ArchitectureSelection, multi: string[]): number {
+  const selected = new Set(multi.map((id) => `element:${id}`));
+  if (selection) selected.add(`${selection.kind}:${selection.id}`);
+  return selected.size;
+}
+
+export function canvasValidationLabel(errorCount: number, warningCount: number): string {
+  if (!errorCount && !warningCount) return "Model valid";
+  const labels: string[] = [];
+  if (errorCount) labels.push(`${errorCount} error${errorCount === 1 ? "" : "s"}`);
+  if (warningCount) labels.push(`${warningCount} warning${warningCount === 1 ? "" : "s"}`);
+  return labels.join(" · ");
+}
+
+function defaultCanvasPreferences(): CanvasWorkspacePreferences {
+  return { ...DEFAULT_CANVAS_PREFERENCES, viewport: { ...DEFAULT_CANVAS_PREFERENCES.viewport } };
+}
+
+function systemCanvasPreferences(projectId: string): CanvasWorkspacePreferences {
+  if (typeof window === "undefined") return defaultCanvasPreferences();
+  const stored = loadCanvasPreferences(window.localStorage, projectId);
+  return {
+    ...stored,
+    lens: "system",
+    railTab: stored.railTab === "savedViews" ? "add" : stored.railTab,
+  };
 }
 
 function StencilPalette({ architecture, onAdd }: {
@@ -409,6 +450,33 @@ export function Architecture() {
   const [targetAssetId, setTargetAssetId] = useState("");
   const [threatSearch, setThreatSearch] = useState("");
   const [strideFilter, setStrideFilter] = useState<"all" | StrideCat>("all");
+  const [focusMode, setFocusMode] = useState(false);
+  const [canvasPreferences, setCanvasPreferences] = useState<CanvasWorkspacePreferences>(() =>
+    project ? systemCanvasPreferences(project.id) : defaultCanvasPreferences(),
+  );
+
+  useEffect(() => {
+    if (!project) return;
+    setCanvasPreferences(systemCanvasPreferences(project.id));
+  }, [project?.id]);
+
+  useEffect(() => {
+    if (!project || typeof window === "undefined") return;
+    const timer = window.setTimeout(() => {
+      saveCanvasPreferences(window.localStorage, project.id, canvasPreferences);
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [project?.id, canvasPreferences]);
+
+  const handleViewportChange = useCallback((viewport: Viewport) => {
+    setCanvasPreferences((current) => (
+      current.viewport.x === viewport.x
+      && current.viewport.y === viewport.y
+      && current.viewport.k === viewport.k
+        ? current
+        : { ...current, viewport }
+    ));
+  }, []);
 
   // A search hit of kind "element" or "flow" maps 1:1 onto
   // ArchitectureSelection's own discriminant, so its `kind`/`id` carry
@@ -678,113 +746,186 @@ export function Architecture() {
     app.toast(`${pending.length} architecture threats added to the TARA analysis`, "success");
   };
 
-  return (
-    <div className="architecture-page">
-      <div className="architecture-titlebar">
-        <div>
-          <div className="eyebrow">System design analysis</div>
-          <h1>Architecture & data flows</h1>
-          <p>Build the vehicle interaction model, then review deterministic STRIDE findings in their exact diagram context.</p>
-        </div>
-        <div className="architecture-title-meta"><span>Rule pack</span><b>{AUTOMOTIVE_RULE_PACK.manifest.name}</b><code>v{AUTOMOTIVE_RULE_PACK.manifest.version}</code></div>
+  const validationErrors = messages.filter((message) => message.severity === "error").length;
+  const validationWarnings = messages.filter((message) => message.severity === "warning").length;
+  const validationLabel = canvasValidationLabel(validationErrors, validationWarnings);
+  const selectedCount = architectureSelectionCount(selection, multi);
+  const saveLabel = app.saveState === "saving"
+    ? "Saving…"
+    : app.saveState === "error"
+      ? "Save failed"
+      : app.saveState === "saved"
+        ? "All changes saved"
+        : "Ready";
+
+  const updateCanvasPreferences = (patch: Partial<CanvasWorkspacePreferences>) => {
+    setCanvasPreferences((current) => ({ ...current, ...patch }));
+  };
+
+  const undoCanvasChange = () => {
+    const label = app.undo();
+    if (label) app.toast(`Undid ${label}`, "info");
+  };
+
+  const redoCanvasChange = () => {
+    const label = app.redo();
+    if (label) app.toast(`Redid ${label}`, "info");
+  };
+
+  const railContent = canvasPreferences.railTab === "add" ? (
+    <div className="tara-canvas-add-panel">
+      <div className="tara-canvas-rail-actions">
+        <Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => setEditing({ mode: "flow" })}>Data flow</Button>
+        <Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => setEditing({ mode: "element" })}>Custom object</Button>
+        <Button variant="subtle" size="sm" icon={<IconShield size={14} />} onClick={addBoundary}>Trust zone</Button>
       </div>
+      <StencilPalette architecture={architecture} onAdd={addStencil} />
+    </div>
+  ) : canvasPreferences.railTab === "outline" ? (
+    <div className="tara-canvas-outline">
+      <section>
+        <span>Elements · {architecture.elements.length}</span>
+        {architecture.elements.map((element) => (
+          <button key={element.id} type="button" className={selection?.kind === "element" && selection.id === element.id ? "active" : ""} aria-pressed={selection?.kind === "element" && selection.id === element.id} onClick={() => setSelection({ kind: "element", id: element.id })}>
+            {kindIcon(element.kind)}<span><b>{element.name}</b><small>{KIND_LABELS[element.kind]}</small></span>
+          </button>
+        ))}
+      </section>
+      <section>
+        <span>Flows · {architecture.flows.length}</span>
+        {architecture.flows.map((flow) => (
+          <button key={flow.id} type="button" className={selection?.kind === "flow" && selection.id === flow.id ? "active" : ""} aria-pressed={selection?.kind === "flow" && selection.id === flow.id} onClick={() => setSelection({ kind: "flow", id: flow.id })}>
+            <IconFlow size={15} /><span><b>{flow.name || flow.protocol || "Data flow"}</b><small>{flow.protocol || "Data"}</small></span>
+          </button>
+        ))}
+      </section>
+    </div>
+  ) : (
+    <div className="tara-canvas-layers-panel">
+      <section><span>Diagram overlay</span><OverlayControls overlay={overlay} lens={lens} onOverlay={setOverlay} onLens={setLens} /></section>
+      <section><span>ISO/SAE 21434 completeness</span><ModelMessages messages={messages} onSelect={setSelection} /></section>
+    </div>
+  );
 
-      <div className="architecture-toolbar">
-        <div className="architecture-mode-tabs" role="tablist" aria-label="Architecture workspace mode">
-          <button type="button" role="tab" aria-selected={mode === "design"} className={mode === "design" ? "active" : ""} onClick={() => setMode("design")}><IconFlow size={15} /> Design <span>{architecture.elements.length}</span></button>
-          <button type="button" role="tab" aria-selected={mode === "analyze"} className={mode === "analyze" ? "active" : ""} onClick={() => setMode("analyze")}><IconSearch size={15} /> Analyze <span>{generated.length}</span></button>
-        </div>
-        <div className="architecture-toolbar-spacer" />
-        {mode === "design" ? (
-          <><Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => setEditing({ mode: "flow" })}>Add flow</Button><Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => setEditing({ mode: "element" })}>Custom element</Button><Button variant="subtle" size="sm" icon={<IconShield size={14} />} onClick={addBoundary}>Trust zone</Button><OverlayControls overlay={overlay} lens={lens} onOverlay={setOverlay} onLens={setLens} /><Button variant="accent" size="sm" icon={<IconSearch size={14} />} onClick={() => setMode("analyze")}>Analyze architecture</Button></>
-        ) : (
-          <><Pill tone={messages.some((message) => message.severity === "error") ? "danger" : messages.length ? "warn" : "success"}>{messages.length ? `${messages.length} model message${messages.length === 1 ? "" : "s"}` : "Model valid"}</Pill><Button variant="subtle" size="sm" icon={<IconRefresh size={14} />} onClick={() => setSelectedThreatId(null)}>Reset focus</Button></>
-        )}
+  const designContent = (
+    <section className="architecture-design-center tara-canvas-system-content">
+      <div className="architecture-panel-head architecture-canvas-panel-head">
+        <div><b>System model · {architecture.diagramName || "Vehicle architecture"}</b><span id="architecture-canvas-hint">Tab in, then Arrow keys move between elements and flows, Enter selects, and Alt+Arrow repositions the focused element (hold Shift for a larger step).</span></div>
       </div>
+      <ArchitectureCanvas
+        key={`${project.id}-system-design`}
+        architecture={architecture}
+        selected={selection}
+        interactive
+        onSelect={setSelection}
+        onMove={moveElement}
+        onLayout={applyLayout}
+        onBoundaries={applyBoundaries}
+        overlay={overlay}
+        threatIndex={threatIndex}
+        trace={trace}
+        multi={multi}
+        onMulti={setMulti}
+        onMoveMany={moveMany}
+        describedById="architecture-canvas-hint"
+        initialViewport={canvasPreferences.viewport}
+        onViewportChange={handleViewportChange}
+      />
+      <ModelMessages messages={messages} onSelect={setSelection} />
+    </section>
+  );
 
-      {mode === "design" ? (
-        <div className="architecture-design-workbench">
-          <StencilPalette architecture={architecture} onAdd={addStencil} />
-          <section className="architecture-design-center">
-            {/* The design canvas's keyboard path (Spec §4.5, Task 9 review C2)
-                was previously undocumented anywhere in the product -- Alt+Arrow
-                existed only in a source comment and a commit message, so a
-                keyboard-only user hitting a plain arrow's changed meaning had
-                no way to learn what actually moves a node now. This is the
-                visible half of the fix (see shortcuts.ts's own "Architecture
-                canvas" group for the shortcut-sheet half); `id` here is what
-                the canvas's `aria-describedby` points at below.
-
-                I4 (Phase 4 review) corrected what this comment used to claim.
-                It said "a screen reader hears it even if the sighted hint is
-                skipped over", which was false: the description landed on a
-                role-less <div> that never takes focus, where no AT surfaces
-                it. The canvas now carries `role="group"` with a name, which
-                is a container role AT does expose and which may carry a
-                description -- so the hint is reachable on entering the group
-                rather than announced nowhere. That is a weaker, true claim
-                than the one it replaces: a group's *name* is announced on
-                entry reliably, its *description* less uniformly across
-                engines, which is exactly why the same text also stays
-                visible on screen and in the shortcut sheet.
-
-                Alt+Arrow moves the FOCUSED element, not the selected one
-                (M7) -- `onCanvasKeyDown` nudges whichever button the keydown
-                fired on, and moving focus never selects. */}
-            <div className="architecture-panel-head architecture-canvas-panel-head">
-              <div><b>Data-flow diagram</b><span id="architecture-canvas-hint">Tab in, then Arrow keys move between elements and flows, Enter selects, and Alt+Arrow repositions the focused element (hold Shift for a larger step).</span></div>
-            </div>
-            <ArchitectureCanvas architecture={architecture} selected={selection} interactive onSelect={setSelection} onMove={moveElement} onLayout={applyLayout} onBoundaries={applyBoundaries} overlay={overlay} threatIndex={threatIndex} trace={trace} multi={multi} onMulti={setMulti} onMoveMany={moveMany} describedById="architecture-canvas-hint" />
-            <ModelMessages messages={messages} onSelect={setSelection} />
-          </section>
-          <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} onRenameBoundary={renameBoundary} onDeleteBoundary={removeBoundary} trace={trace} onTrace={setTraceTargetId} />
+  const analyzeContent = (
+    <div className="architecture-analysis-workbench tara-canvas-analysis-content">
+      <section className="architecture-analysis-canvas">
+        <div className="architecture-analysis-canvas-head"><div><b>Interaction focus</b><span>{selectedThreat?.interaction.label ?? "Select a threat below"}</span></div><div className="architecture-legend"><span><i className="legend-source" /> Involved</span><span><i className="legend-flow" /> Threatened flow</span></div></div>
+        <ArchitectureCanvas architecture={architecture} selected={selection} highlightedThreat={selectedThreat} compact onSelect={setSelection} overlay={overlay} threatIndex={threatIndex} trace={trace} />
+      </section>
+      <section className="threat-review-list">
+        <div className="threat-review-toolbar">
+          <div><b>Generated threat review</b><span>{filteredThreats.length} of {generated.length} findings · {newFindingCount} new{updateFindingCount ? ` · ${updateFindingCount} update${updateFindingCount === 1 ? "" : "s"}` : ""}</span></div>
+          <label className="architecture-search"><IconSearch size={14} /><input value={threatSearch} onChange={(event) => setThreatSearch(event.target.value)} placeholder="Search threats…" /></label>
+          <Select value={strideFilter} onChange={(event) => setStrideFilter(event.target.value as "all" | StrideCat)} options={STRIDE_OPTIONS} aria-label="Filter generated threats by STRIDE" />
         </div>
-      ) : (
-        <div className="architecture-analysis-workbench">
-          <section className="architecture-analysis-canvas">
-            <div className="architecture-analysis-canvas-head"><div><b>Interaction focus</b><span>{selectedThreat?.interaction.label ?? "Select a threat below"}</span></div><div className="architecture-legend"><span><i className="legend-source" /> Involved</span><span><i className="legend-flow" /> Threatened flow</span></div></div>
-            <ArchitectureCanvas architecture={architecture} selected={selection} highlightedThreat={selectedThreat} compact onSelect={setSelection} overlay={overlay} threatIndex={threatIndex} trace={trace} />
-          </section>
-
-          <div className="architecture-analysis-grid">
-            <section className="threat-review-list">
-              <div className="threat-review-toolbar">
-                <div><b>Generated threat review</b><span>{filteredThreats.length} of {generated.length} findings · {newFindingCount} new{updateFindingCount ? ` · ${updateFindingCount} update${updateFindingCount === 1 ? "" : "s"}` : ""}</span></div>
-                <label className="architecture-search"><IconSearch size={14} /><input value={threatSearch} onChange={(event) => setThreatSearch(event.target.value)} placeholder="Search threats…" /></label>
-                <Select value={strideFilter} onChange={(event) => setStrideFilter(event.target.value as "all" | StrideCat)} options={STRIDE_OPTIONS} aria-label="Filter generated threats by STRIDE" />
-              </div>
-              <div className="threat-review-target">
-                <Field label="Insert into item"><Select value={effectiveItemId} onChange={(event) => { setTargetItemId(event.target.value); setTargetAssetId(""); }} options={project.items.map((item) => ({ value: item.id, label: item.name }))} /></Field>
-                <Field label="Insert into asset"><Select value={effectiveTargetAsset} onChange={(event) => setTargetAssetId(event.target.value)} options={targetAssets.map((asset) => ({ value: asset.id, label: asset.name }))} /></Field>
-                <Button size="sm" variant="accent" icon={<IconPlus size={14} />} onClick={insertAll} disabled={!effectiveTargetAsset || newFindingCount === 0}>Add all new</Button>
-              </div>
-              {filteredThreats.length ? (
-                <div className="threat-review-table-wrap">
-                  <table className="threat-review-table">
-                    <thead><tr><th>Threat</th><th>Category</th><th>Interaction</th><th>Priority</th><th>Status</th></tr></thead>
-                    <tbody>
-                      {filteredThreats.map((threat) => {
-                        const active = selectedThreat?.id === threat.id;
-                        const importState = generatedStates.get(generatedThreatIdentity(threat)) ?? { kind: "candidate", count: 0, versions: [] } satisfies ThreatImportState;
-                        return (
-                          <tr key={threat.id} className={active ? "active" : ""}>
-                            <td><button type="button" onClick={() => chooseThreat(threat)}><b>{threat.title}</b><code>{threat.ruleId}</code></button></td>
-                            <td><StridePill stride={threat.stride} /></td>
-                            <td>{threat.interaction.label}</td>
-                            <td><RiskPill value={PRIORITY_RV[threat.priority]} /></td>
-                            <td>{importState.kind === "current" ? <Pill tone="success">In TARA</Pill> : importState.kind === "duplicate" ? <Pill tone="danger">{importState.count} copies</Pill> : importState.kind === "stale" ? <Pill tone="warn">Update v{importState.versions[0] ?? "?"}</Pill> : <Pill tone="warn">Candidate</Pill>}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              ) : <div className="threat-review-empty"><IconSearch size={22} /><b>No matching threats</b><span>Adjust the STRIDE or text filter.</span></div>}
-            </section>
-            <ThreatInspector threat={selectedThreat} importState={selectedImportState} canInsert={Boolean(effectiveTargetAsset)} onInsert={insertThreat} />
+        <div className="threat-review-target">
+          <Field label="Insert into item"><Select value={effectiveItemId} onChange={(event) => { setTargetItemId(event.target.value); setTargetAssetId(""); }} options={project.items.map((item) => ({ value: item.id, label: item.name }))} /></Field>
+          <Field label="Insert into asset"><Select value={effectiveTargetAsset} onChange={(event) => setTargetAssetId(event.target.value)} options={targetAssets.map((asset) => ({ value: asset.id, label: asset.name }))} /></Field>
+          <Button size="sm" variant="accent" icon={<IconPlus size={14} />} onClick={insertAll} disabled={!effectiveTargetAsset || newFindingCount === 0}>Add all new</Button>
+        </div>
+        {filteredThreats.length ? (
+          <div className="threat-review-table-wrap">
+            <table className="threat-review-table">
+              <thead><tr><th>Threat</th><th>Category</th><th>Interaction</th><th>Priority</th><th>Status</th></tr></thead>
+              <tbody>
+                {filteredThreats.map((threat) => {
+                  const active = selectedThreat?.id === threat.id;
+                  const importState = generatedStates.get(generatedThreatIdentity(threat)) ?? { kind: "candidate", count: 0, versions: [] } satisfies ThreatImportState;
+                  return (
+                    <tr key={threat.id} className={active ? "active" : ""}>
+                      <td><button type="button" onClick={() => chooseThreat(threat)}><b>{threat.title}</b><code>{threat.ruleId}</code></button></td>
+                      <td><StridePill stride={threat.stride} /></td>
+                      <td>{threat.interaction.label}</td>
+                      <td><RiskPill value={PRIORITY_RV[threat.priority]} /></td>
+                      <td>{importState.kind === "current" ? <Pill tone="success">In TARA</Pill> : importState.kind === "duplicate" ? <Pill tone="danger">{importState.count} copies</Pill> : importState.kind === "stale" ? <Pill tone="warn">Update v{importState.versions[0] ?? "?"}</Pill> : <Pill tone="warn">Candidate</Pill>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-        </div>
-      )}
+        ) : <div className="threat-review-empty"><IconSearch size={22} /><b>No matching threats</b><span>Adjust the STRIDE or text filter.</span></div>}
+      </section>
+    </div>
+  );
+
+  return (
+    <div className="architecture-page tara-canvas-page">
+      <TaraCanvasWorkspace
+        focusMode={focusMode}
+        inspectorOpen={canvasPreferences.inspectorOpen}
+        onExitFocus={() => setFocusMode(false)}
+        onToggleInspector={() => updateCanvasPreferences({ inspectorOpen: !canvasPreferences.inspectorOpen })}
+        commandBar={(
+          <CanvasCommandBar
+            lens={canvasPreferences.lens}
+            availableLenses={SYSTEM_LENSES}
+            canUndo={app.canUndo}
+            canRedo={app.canRedo}
+            validationCount={messages.length}
+            focusMode={focusMode}
+            inspectorOpen={canvasPreferences.inspectorOpen}
+            onLensChange={(nextLens) => updateCanvasPreferences({ lens: nextLens })}
+            onUndo={undoCanvasChange}
+            onRedo={redoCanvasChange}
+            onSearch={() => app.openOverlay("search")}
+            onToggleFocus={() => setFocusMode((current) => !current)}
+            onToggleInspector={() => updateCanvasPreferences({ inspectorOpen: !canvasPreferences.inspectorOpen })}
+            actions={(
+              <div className="tara-canvas-mode-tabs" role="tablist" aria-label="System lens mode">
+                <button type="button" role="tab" aria-selected={mode === "design"} className={mode === "design" ? "active" : ""} onClick={() => setMode("design")}><IconFlow size={14} /> Design <span>{architecture.elements.length}</span></button>
+                <button type="button" role="tab" aria-selected={mode === "analyze"} className={mode === "analyze" ? "active" : ""} onClick={() => setMode("analyze")}><IconSearch size={14} /> Analyze <span>{generated.length}</span></button>
+                {mode === "analyze" ? <button type="button" onClick={() => setSelectedThreatId(null)} title="Reset threat focus"><IconRefresh size={14} /></button> : null}
+              </div>
+            )}
+          />
+        )}
+        rail={(
+          <CanvasRail
+            activeTab={canvasPreferences.railTab}
+            open={canvasPreferences.railOpen}
+            availableTabs={SYSTEM_RAIL_TABS}
+            onTabChange={(railTab) => updateCanvasPreferences({ railTab, railOpen: true })}
+            onToggle={() => updateCanvasPreferences({ railOpen: !canvasPreferences.railOpen })}
+          >
+            {railContent}
+          </CanvasRail>
+        )}
+        canvas={mode === "design" ? designContent : analyzeContent}
+        inspector={mode === "design"
+          ? <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} onRenameBoundary={renameBoundary} onDeleteBoundary={removeBoundary} trace={trace} onTrace={setTraceTargetId} />
+          : <ThreatInspector threat={selectedThreat} importState={selectedImportState} canInsert={Boolean(effectiveTargetAsset)} onInsert={insertThreat} />}
+        statusBar={<CanvasStatusBar selectedCount={selectedCount} zoomPercent={Math.round(canvasPreferences.viewport.k * 100)} validationLabel={validationLabel} saveLabel={saveLabel} />}
+      />
 
       <ElementModal open={editing?.mode === "element"} initial={editing?.mode === "element" ? editing.initial as ArchElement | undefined : undefined} onClose={() => setEditing(null)} onSave={saveElement} allAssets={project.items.flatMap((item) => item.assets.map((asset) => ({ itemName: item.name, assetId: asset.id, assetName: asset.name })))} position={initialPosition(architecture.elements.length)} />
       <FlowModal open={editing?.mode === "flow"} initial={editing?.mode === "flow" ? editing.initial as DataFlow | undefined : undefined} onClose={() => setEditing(null)} onSave={saveFlow} elements={architecture.elements} />

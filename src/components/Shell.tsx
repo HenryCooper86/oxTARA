@@ -525,7 +525,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             id="main-content"
             ref={mainRef}
             tabIndex={-1}
-            className={`view-content ${app.view === "tara" ? "view-content-tara" : ""} ${app.view === "safety" ? "view-content-safety" : ""} ${app.view === "assurance" ? "view-content-assurance" : ""}`}
+            className={`view-content ${app.view === "tara" ? "view-content-tara" : ""} ${app.view === "safety" ? "view-content-safety" : ""} ${app.view === "assurance" ? "view-content-assurance" : ""} ${app.view === "architecture" ? "view-content-architecture" : ""}`}
           >
             {children}
           </main>
