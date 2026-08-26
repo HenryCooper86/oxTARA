@@ -49,6 +49,16 @@
 .next-action small { color: var(--accent); text-transform: uppercase; letter-spacing: .55px; font-size: var(--text-2xs-size); font-weight: 700; }
 .project-updated { margin-top: auto; padding-top: 11px; color: var(--text-tertiary); font-size: var(--text-2xs-size); }
 .modal-intro { color: var(--text-secondary); font-size: var(--text-xs-size); padding: 10px 12px; background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.analysis-setup-form { display: flex; flex-direction: column; gap: var(--space-4); }
+.analysis-setup-examples { min-width: 0; margin: 0; padding: 0; border: 0; }
+.analysis-setup-examples legend { margin-bottom: var(--space-2); color: var(--text-secondary); font-size: var(--text-xs-size); font-weight: 650; }
+.analysis-setup-example-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.analysis-setup-example {
+  min-height: 52px; padding: var(--space-2) var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-md);
+  background: var(--surface-raised); color: var(--text-secondary); font-size: var(--text-xs-size); font-weight: 600; text-align: left;
+}
+.analysis-setup-example:hover { border-color: var(--border-strong); color: var(--text-primary); background: var(--surface-overlay); }
+.analysis-setup-example.selected { border-color: var(--accent-text); color: var(--accent-text); background: var(--accent-subtle); box-shadow: 0 0 0 2px var(--accent-border); }
 
 /* ---------- TARA view ---------- */
 .tara-layout { display: flex; height: 100%; gap: 14px; }

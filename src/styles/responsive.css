@@ -104,6 +104,7 @@
   .hero-proof > div + div { border-top: 0; }
   .kickoff-panel { grid-template-columns: auto 1fr; }
   .kickoff-panel .row { grid-column: 1 / -1; }
+  .analysis-setup-example-grid { grid-template-columns: minmax(0,1fr); }
   .settings-heading { align-items: flex-start; flex-direction: column; }
   .settings-active-model { min-width: 0; width: 100%; }
   .provider-summary { grid-template-columns: 1fr 1fr; }

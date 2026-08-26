@@ -278,7 +278,7 @@ export function buildGuidedJourney(readiness: ProjectReadiness): GuidedJourney;
 
 `AnalysisSetupForm` is controlled: it receives `draft`, `selectedExampleId`, `onDraftChange`, `onSelectExample`, and `onSubmit`. Dashboard remains the only owner of modal visibility and the existing `app.createProject` call.
 
-- [ ] **Step 1: Add failing pure-model tests**
+- [x] **Step 1: Add failing pure-model tests**
 
 Create `src/lib/guided-experience.test.ts` with literal readiness fixtures and assertions for:
 
@@ -288,7 +288,7 @@ Create `src/lib/guided-experience.test.ts` with literal readiness fixtures and a
 - the first incomplete guided stage is current, earlier stages are complete, and later stages are upcoming;
 - when all seven readiness steps are complete, Treatment is the active displayed stage, `reviewReady` is true, and detail reads `Ready for review.`.
 
-- [ ] **Step 2: Observe pure-model RED**
+- [x] **Step 2: Observe pure-model RED**
 
 ```bash
 npx vitest run src/lib/guided-experience.test.ts
@@ -296,11 +296,11 @@ npx vitest run src/lib/guided-experience.test.ts
 
 Expected failure: `guided-experience.ts` does not exist.
 
-- [ ] **Step 3: Implement the pure model and examples**
+- [x] **Step 3: Implement the pure model and examples**
 
 Use one frozen stage-definition table. For each guided stage, select its existing readiness steps, compute arithmetic-mean progress, mark complete only when all mapped steps are complete, and use the first incomplete underlying detail. Do not calculate a second readiness score and do not import React or store code.
 
-- [ ] **Step 4: Observe pure-model GREEN**
+- [x] **Step 4: Observe pure-model GREEN**
 
 ```bash
 npx vitest run src/lib/guided-experience.test.ts src/lib/engine.test.ts
@@ -308,11 +308,11 @@ npx vitest run src/lib/guided-experience.test.ts src/lib/engine.test.ts
 
 Expected: the new projection tests and unchanged readiness-engine tests pass.
 
-- [ ] **Step 5: Add failing controlled-form tests**
+- [x] **Step 5: Add failing controlled-form tests**
 
 Create `src/components/AnalysisSetupForm.test.tsx` using `renderToStaticMarkup`. Assert all approved questions, helpers, and placeholders; three native example buttons; exactly one example with `aria-pressed="true"`; and the disabled primary button for a blank first answer. Call the exported pure draft-update helper used by the form to prove editing clears the selected example without changing unrelated fields.
 
-- [ ] **Step 6: Observe form RED**
+- [x] **Step 6: Observe form RED**
 
 ```bash
 npx vitest run src/components/AnalysisSetupForm.test.tsx
@@ -320,7 +320,7 @@ npx vitest run src/components/AnalysisSetupForm.test.tsx
 
 Expected failure: the component and helper do not exist.
 
-- [ ] **Step 7: Implement and integrate the controlled setup form**
+- [x] **Step 7: Implement and integrate the controlled setup form**
 
 1. Render the approved example buttons and question-based fields in `AnalysisSetupForm`.
 2. Give example choices `aria-pressed`; direct selection replaces all three draft values.
@@ -332,7 +332,7 @@ Expected failure: the component and helper do not exist.
 
 Add example-grid and field-flow styles to `views.css`; add only breakpoint rules to `responsive.css`.
 
-- [ ] **Step 8: Verify Phase 2**
+- [x] **Step 8: Verify Phase 2**
 
 ```bash
 npx vitest run src/lib/guided-experience.test.ts src/components/AnalysisSetupForm.test.tsx src/lib/engine.test.ts
@@ -342,7 +342,7 @@ npm run lint:styles
 
 Expected: targeted tests, build, and style lint pass.
 
-- [ ] **Step 9: Commit and push Phase 2**
+- [x] **Step 9: Commit and push Phase 2**
 
 ```bash
 git add src/lib/guided-experience.ts src/lib/guided-experience.test.ts src/components/AnalysisSetupForm.tsx src/components/AnalysisSetupForm.test.tsx src/views/Dashboard.tsx src/styles/views.css src/styles/responsive.css

@@ -3,7 +3,14 @@ import React, { useMemo, useState } from "react";
 import { useApp } from "../lib/store";
 import { newItem, projectMeta, uid } from "../lib/engine";
 import { draftAsset } from "../lib/catalog";
-import { Button, Card, Field, Modal, Pill, StatCard, TextArea, TextInput } from "../components/ui";
+import {
+  EMPTY_ANALYSIS_SETUP_DRAFT,
+  type AnalysisSetupDraft,
+  type AnalysisSetupExample,
+  type AnalysisSetupExampleId,
+} from "../lib/guided-experience";
+import { AnalysisSetupDialog } from "../components/AnalysisSetupForm";
+import { Button, Card, Pill, StatCard } from "../components/ui";
 import {
   IconCar, IconChevronRight, IconFlow, IconLibrary, IconPlus, IconShield,
   IconSparkle, IconTrash, IconWarning,
@@ -37,9 +44,8 @@ export function Dashboard() {
   const app = useApp();
   const [showNew, setShowNew] = useState(false);
   const [creatingSample, setCreatingSample] = useState(false);
-  const [name, setName] = useState("");
-  const [vehicleType, setVehicleType] = useState("");
-  const [description, setDescription] = useState("");
+  const [setupDraft, setSetupDraft] = useState<AnalysisSetupDraft>(EMPTY_ANALYSIS_SETUP_DRAFT);
+  const [selectedSetupExampleId, setSelectedSetupExampleId] = useState<AnalysisSetupExampleId | null>(null);
 
   const projects = useMemo(() => {
     const currentMeta = app.current ? projectMeta(app.current, app.feasibilityMethod) : null;
@@ -57,12 +63,26 @@ export function Dashboard() {
   }), { items: 0, assets: 0, threats: 0, priority: 0, treatment: 0 }), [projects]);
 
   const create = async () => {
-    if (!name.trim()) return;
-    const created = await app.createProject({ name: name.trim(), vehicleType: vehicleType.trim(), description: description.trim() });
+    if (!setupDraft.name.trim()) return;
+    const created = await app.createProject({
+      name: setupDraft.name.trim(),
+      vehicleType: setupDraft.vehicleType.trim(),
+      description: setupDraft.description.trim(),
+    });
     if (!created) return;
     setShowNew(false);
-    setName(""); setVehicleType(""); setDescription("");
-    app.toast("Project created — define the first item to begin", "success");
+    setSetupDraft(EMPTY_ANALYSIS_SETUP_DRAFT);
+    setSelectedSetupExampleId(null);
+    app.toast("Analysis created — define its system boundary", "success");
+  };
+
+  const selectSetupExample = (example: AnalysisSetupExample) => {
+    setSetupDraft({
+      name: example.name,
+      vehicleType: example.vehicleType,
+      description: example.description,
+    });
+    setSelectedSetupExampleId(example.id);
   };
 
   const createSample = async () => {
@@ -207,28 +227,16 @@ export function Dashboard() {
         </div>
       )}
 
-      <Modal
+      <AnalysisSetupDialog
         open={showNew}
-        title="Start a new TARA"
         onClose={() => setShowNew(false)}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setShowNew(false)}>Cancel</Button>
-            <Button variant="primary" onClick={create} disabled={!name.trim()}>Create analysis</Button>
-          </>
-        }
-      >
-        <div className="modal-intro">Begin with the vehicle or system boundary. oxTARA will guide the analysis from assets through risk treatment.</div>
-        <Field label="Analysis name">
-          <TextInput autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Central Gateway TARA" onKeyDown={(event) => event.key === "Enter" && name.trim() && create()} />
-        </Field>
-        <Field label="Vehicle or platform">
-          <TextInput value={vehicleType} onChange={(event) => setVehicleType(event.target.value)} placeholder="e.g. Connected passenger vehicle, L4 shuttle" />
-        </Field>
-        <Field label="Scope note" hint="A crisp boundary gives the copilot better analysis context.">
-          <TextArea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What system, interfaces and operating context are in scope?" />
-        </Field>
-      </Modal>
+        draft={setupDraft}
+        selectedExampleId={selectedSetupExampleId}
+        onDraftChange={setSetupDraft}
+        onSelectExample={selectSetupExample}
+        onClearExample={() => setSelectedSetupExampleId(null)}
+        onSubmit={() => void create()}
+      />
     </div>
   );
 }
