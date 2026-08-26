@@ -564,7 +564,6 @@ describe("System canvas command lifecycle", () => {
   });
 
   it.each([
-    [{ kind: "selection.paste", payload: { elements: [], flows: [], positions: {} } }, "Canvas paste is not available yet."],
     [{ kind: "group.create", group: { id: "g", lens: "system", name: "Group", memberKeys: [] } }, "Canvas groups are not available yet."],
     [{ kind: "group.rename", id: "g", name: "Group" }, "Canvas groups are not available yet."],
     [{ kind: "group.remove", id: "g" }, "Canvas groups are not available yet."],
@@ -574,5 +573,97 @@ describe("System canvas command lifecycle", () => {
     const result = prepareSystemCanvasCommand(commandProject(), command as SystemCanvasCommand);
     expect(result).toEqual(expect.objectContaining({ status: "rejected", reason, warnings: [] }));
     expect(result).not.toHaveProperty("project");
+  });
+
+  it("rejects an empty paste before cloning", () => {
+    const project = commandProject();
+    const clone = vi.spyOn(globalThis, "structuredClone");
+    try {
+      const result = executeSystemCanvasCommand(project, {
+        kind: "selection.paste",
+        payload: { elements: [], flows: [], positions: {} },
+      });
+
+      expect(result).toEqual(expect.objectContaining({
+        status: "rejected",
+        reason: "Paste contains no insertable canvas objects.",
+      }));
+      expect(result).not.toHaveProperty("project");
+      expect(clone).not.toHaveBeenCalled();
+    } finally {
+      clone.mockRestore();
+    }
+  });
+
+  it("inserts a normalized paste atomically with one label and multi-selection", () => {
+    const project = commandProject();
+    const pastedElements = [
+      elementFixture({ id: "copy-gateway", name: "Gateway copy", position: { x: 320, y: 360 } }),
+      elementFixture({ id: "copy-cloud", name: "Cloud copy", kind: "externalInteractor", boundaries: [], position: { x: 720, y: 360 } }),
+    ];
+    const pastedFlow = flowFixture({
+      id: "copy-diagnostics",
+      sourceId: "copy-gateway",
+      targetId: "copy-cloud",
+    });
+    const command = {
+      kind: "selection.paste" as const,
+      payload: {
+        elements: pastedElements,
+        flows: [pastedFlow],
+        positions: {
+          "copy-gateway": { x: 320, y: 360 },
+          "copy-cloud": { x: 720, y: 360 },
+        },
+      },
+    };
+    const clone = vi.spyOn(globalThis, "structuredClone");
+    try {
+      const result = executeSystemCanvasCommand(project, command);
+
+      expect(result.status).toBe("applied");
+      if (result.status !== "applied") return;
+      expect(result.label).toBe("Paste canvas objects");
+      expect(result.announcement).toBe("2 canvas objects pasted");
+      expect(result.nextSelection).toEqual({ kind: "elements", ids: ["copy-gateway", "copy-cloud"] });
+      expect(result.project.architecture?.elements.slice(-2)).toEqual(pastedElements);
+      expect(result.project.architecture?.flows.slice(-1)).toEqual([pastedFlow]);
+      expect(result.project.canvasWorkspace?.layouts.system).toEqual(expect.objectContaining({
+        "architectureElement:copy-gateway": { x: 320, y: 360 },
+        "architectureElement:copy-cloud": { x: 720, y: 360 },
+      }));
+      expect(project).toEqual(commandProject());
+      expect(command.payload).toEqual({
+        elements: pastedElements,
+        flows: [pastedFlow],
+        positions: {
+          "copy-gateway": { x: 320, y: 360 },
+          "copy-cloud": { x: 720, y: 360 },
+        },
+      });
+      expect(clone).toHaveBeenCalledTimes(1);
+    } finally {
+      clone.mockRestore();
+    }
+  });
+
+  it("rejects a paste with colliding ids or unresolved endpoints", () => {
+    expect(prepareSystemCanvasCommand(commandProject(), {
+      kind: "selection.paste",
+      payload: {
+        elements: [elementFixture({ id: "gateway" })],
+        flows: [],
+        positions: { gateway: { x: 20, y: 20 } },
+      },
+    })).toEqual(expect.objectContaining({ status: "rejected", reason: "Pasted canvas object id already exists." }));
+
+    expect(prepareSystemCanvasCommand(commandProject(), {
+      kind: "selection.paste",
+      payload: {
+        elements: [],
+        flows: [flowFixture({ id: "copy-flow", targetId: "missing" })],
+        positions: {},
+      },
+    })).toEqual(expect.objectContaining({ status: "rejected", reason: "Pasted data flow endpoint no longer exists." }));
   });
 });

@@ -339,8 +339,47 @@ export function prepareSystemCanvasCommand(project: Project, input: SystemCanvas
         ? ready(removalFields, label, null)
         : confirmation(removalFields, label, null, impact);
     }
-    case "selection.paste":
-      return rejected(fields, "Canvas paste is not available yet.");
+    case "selection.paste": {
+      const { elements, flows, positions } = command.payload;
+      if (elements.length === 0 && flows.length === 0) {
+        return rejected(fields, "Paste contains no insertable canvas objects.");
+      }
+      const incomingIds = [...elements, ...flows].map(({ id }) => id);
+      if (incomingIds.some((id) => !id) || new Set(incomingIds).size !== incomingIds.length) {
+        return rejected(fields, "Pasted canvas object ids must be unique.");
+      }
+      const existingIds = new Set([
+        ...(architecture?.elements ?? []).map(({ id }) => id),
+        ...(architecture?.flows ?? []).map(({ id }) => id),
+        ...(architecture?.boundaries ?? []).map(({ id }) => id),
+      ]);
+      if (incomingIds.some((id) => existingIds.has(id))) {
+        return rejected(fields, "Pasted canvas object id already exists.");
+      }
+      const elementIds = new Set(elements.map(({ id }) => id));
+      const positionIds = Object.keys(positions);
+      if (positionIds.length !== elementIds.size || positionIds.some((id) => !elementIds.has(id))) {
+        return rejected(fields, "Pasted element geometry is incomplete.");
+      }
+      if (Object.values(positions).some((position) => !isFinitePosition(position))) {
+        return rejected(fields, "Pasted element geometry must use finite coordinates.");
+      }
+      const endpointElements = new Map([
+        ...(architecture?.elements ?? []).map((element) => [element.id, element] as const),
+        ...elements.map((element) => [element.id, element] as const),
+      ]);
+      if (flows.some((flow) => !endpointElements.has(flow.sourceId) || !endpointElements.has(flow.targetId))) {
+        return rejected(fields, "Pasted data flow endpoint no longer exists.");
+      }
+      if (flows.some((flow) => flow.sourceId === flow.targetId)) {
+        return rejected(fields, "A pasted data flow cannot connect an architecture element to itself.");
+      }
+      if (flows.some((flow) => endpointElements.get(flow.sourceId)?.kind === "trustBoundary"
+        || endpointElements.get(flow.targetId)?.kind === "trustBoundary")) {
+        return rejected(fields, "Trust boundaries cannot be pasted data-flow endpoints.");
+      }
+      return ready(fields, "Paste canvas objects", { kind: "elements", ids: elements.map(({ id }) => id) });
+    }
     case "group.create":
     case "group.rename":
     case "group.remove":
@@ -466,6 +505,16 @@ export function executeSystemCanvasCommand(
         announcement: `${command.refs.length} canvas object${command.refs.length === 1 ? "" : "s"} removed`,
       };
     case "selection.paste":
+      next.architecture.elements.push(...command.payload.elements);
+      next.architecture.flows.push(...command.payload.flows);
+      writeSystemLayout(next, command.payload.positions);
+      return {
+        status: "applied",
+        project: next,
+        label: "Paste canvas objects",
+        nextSelection: { kind: "elements", ids: command.payload.elements.map(({ id }) => id) },
+        announcement: `${command.payload.elements.length} canvas objects pasted`,
+      };
     case "group.create":
     case "group.rename":
     case "group.remove":
