@@ -1,4 +1,6 @@
 import { clampScale } from "./canvas-viewport";
+import { membershipFor } from "./canvas-boundaries";
+import { defaultPosition, NODE_HEIGHT, NODE_WIDTH } from "./canvas-geometry";
 import type {
   Architecture,
   CanvasLayerVisibility,
@@ -206,4 +208,30 @@ export function writeSystemLayout(project: Project, entries: Record<string, Canv
       }
     }
   }
+}
+
+/** Keep the canonical boundary-name tags aligned with preferred System geometry. */
+export function synchronizeSystemTrustMembership(project: Project): void {
+  const architecture = project.architecture;
+  if (!architecture?.boundaries?.length) return;
+
+  const layout = readCanvasWorkspace(project).layouts.system ?? {};
+  const regions = architecture.boundaries.map((boundary) => {
+    const rect = layout[`trustBoundary:${boundary.id}`];
+    return rect?.width !== undefined && rect.height !== undefined
+      ? { ...boundary, x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+      : boundary;
+  });
+
+  architecture.elements.forEach((element, index) => {
+    if (element.kind === "trustBoundary") return;
+    const rect = layout[`architectureElement:${element.id}`];
+    const position = rect ?? element.position ?? defaultPosition(index, architecture.elements.length);
+    element.boundaries = membershipFor(regions, {
+      x: position.x,
+      y: position.y,
+      width: NODE_WIDTH,
+      height: NODE_HEIGHT,
+    });
+  });
 }
