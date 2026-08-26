@@ -1,7 +1,7 @@
 # Unified TARA Canvas Phase 2 — Power Editing Design
 
 **Date:** 2026-08-26  
-**Status:** Approved in conversation; awaiting written-spec review  
+**Status:** Approved for implementation
 **Parent specification:** `docs/superpowers/specs/2026-08-26-unified-tara-canvas-design.md`  
 **Visual target:** `docs/superpowers/specs/assets/2026-08-26-tara-canvas-analyst-command-deck.png`
 
