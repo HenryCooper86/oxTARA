@@ -283,6 +283,29 @@
   border-bottom: 1px solid var(--border-subtle);
 }
 
+.tara-canvas-placement {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-xs-size);
+  background: var(--surface-overlay);
+  border: 1px solid var(--border-focus);
+  border-radius: var(--radius-md);
+}
+
+.tara-canvas-placement b {
+  color: var(--text-primary);
+}
+
+.tara-canvas-group-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 .tara-canvas-rail-actions .btn {
   width: 100%;
   justify-content: flex-start;

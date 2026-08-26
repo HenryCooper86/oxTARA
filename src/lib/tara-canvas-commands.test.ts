@@ -8,6 +8,7 @@ import type {
 import {
   executeSystemCanvasCommand,
   prepareSystemCanvasCommand,
+  systemCommandSynchronizesTrust,
   type SystemCanvasCommand,
 } from "./tara-canvas-commands";
 import { expandCanvasLockKeys } from "./tara-canvas";
@@ -93,6 +94,40 @@ function presentationOnlyProject(lens: "system" | "assetsHarm" = "system"): Proj
 }
 
 describe("System canvas command lifecycle", () => {
+  it("classifies every presentation-only command away from trust-membership synchronization", () => {
+    const commands: SystemCanvasCommand[] = [
+      { kind: "element.upsert", element: elementFixture() },
+      { kind: "flow.upsert", flow: flowFixture() },
+      { kind: "boundary.add", boundary: boundaryFixture() },
+      { kind: "boundary.rename", id: "vehicle", name: "Vehicle" },
+      { kind: "boundary.replace-all", boundaries: [boundaryFixture()] },
+      { kind: "elements.move", positions: { gateway: { x: 1, y: 2 } } },
+      { kind: "selection.remove", refs: [{ kind: "architectureElement", id: "gateway" }] },
+      { kind: "selection.paste", payload: { elements: [], flows: [], positions: {} } },
+      { kind: "group.create", group: { id: "new", lens: "system", name: "New", memberKeys: [] } },
+      { kind: "group.rename", id: "new", name: "Renamed" },
+      { kind: "group.remove", id: "new" },
+      { kind: "group.collapse", id: "new", collapsed: true },
+      { kind: "position.lock", keys: ["architectureElement:gateway"], locked: true },
+    ];
+
+    expect(commands.map((command) => [command.kind, systemCommandSynchronizesTrust(command)])).toEqual([
+      ["element.upsert", true],
+      ["flow.upsert", true],
+      ["boundary.add", true],
+      ["boundary.rename", true],
+      ["boundary.replace-all", true],
+      ["elements.move", true],
+      ["selection.remove", false],
+      ["selection.paste", true],
+      ["group.create", false],
+      ["group.rename", false],
+      ["group.remove", false],
+      ["group.collapse", false],
+      ["position.lock", false],
+    ]);
+  });
+
   it("applies a move to a clone with one deterministic label", () => {
     const project = commandProject();
     const result = executeSystemCanvasCommand(project, {
@@ -760,6 +795,33 @@ describe("System canvas command lifecycle", () => {
     }));
   });
 
+  it("considers existing System groups only when checking exclusive membership", () => {
+    const project = commandProject();
+    project.canvasWorkspace = {
+      schemaVersion: 1,
+      layouts: {},
+      groups: [{
+        id: "asset-presentation",
+        lens: "assetsHarm",
+        name: "Asset presentation",
+        memberKeys: ["architectureElement:gateway", "architectureElement:cloud"],
+      }],
+      collapsedGroupIds: [],
+      lockedObjectKeys: [],
+      savedViews: [],
+    };
+
+    expect(prepareSystemCanvasCommand(project, {
+      kind: "group.create",
+      group: {
+        id: "system-group",
+        lens: "system",
+        name: "System group",
+        memberKeys: ["architectureElement:gateway", "architectureElement:cloud"],
+      },
+    })).toEqual(expect.objectContaining({ status: "ready", label: "Create visual group" }));
+  });
+
   it("rejects movement when any requested element is position locked", () => {
     const project = commandProject();
     project.canvasWorkspace = {
@@ -914,7 +976,7 @@ describe("System canvas command lifecycle", () => {
       expect(result.status).toBe("applied");
       if (result.status !== "applied") return;
       expect(result.label).toBe("Paste canvas objects");
-      expect(result.announcement).toBe("2 canvas objects pasted");
+      expect(result.announcement).toBe("3 canvas objects pasted");
       expect(result.nextSelection).toEqual({ kind: "elements", ids: ["copy-gateway", "copy-cloud"] });
       expect(result.project.architecture?.elements.slice(-2)).toEqual(pastedElements);
       expect(result.project.architecture?.flows.slice(-1)).toEqual([pastedFlow]);
@@ -935,6 +997,43 @@ describe("System canvas command lifecycle", () => {
     } finally {
       clone.mockRestore();
     }
+  });
+
+  it("selects and announces an atomically pasted flow when no elements are authored", () => {
+    const result = executeSystemCanvasCommand(commandProject(), {
+      kind: "selection.paste",
+      payload: {
+        elements: [],
+        flows: [flowFixture({ id: "diagnostics-copy" })],
+        positions: {},
+      },
+    });
+
+    expect(result).toEqual(expect.objectContaining({
+      status: "applied",
+      nextSelection: { kind: "flow", id: "diagnostics-copy" },
+      announcement: "1 canvas object pasted",
+    }));
+  });
+
+  it("synchronizes pasted element trust membership from its destination geometry", () => {
+    const pasted = elementFixture({
+      id: "outside-copy",
+      boundaries: ["Vehicle"],
+      position: { x: 900, y: 700 },
+    });
+    const result = executeSystemCanvasCommand(commandProject(), {
+      kind: "selection.paste",
+      payload: {
+        elements: [pasted],
+        flows: [],
+        positions: { "outside-copy": pasted.position! },
+      },
+    });
+
+    expect(result.status).toBe("applied");
+    if (result.status !== "applied") return;
+    expect(result.project.architecture?.elements.find(({ id }) => id === "outside-copy")?.boundaries).toEqual([]);
   });
 
   it("writes pasted geometry to canonical keys when the System layout already exists", () => {

@@ -109,8 +109,8 @@ const DEFS: ShortcutDef[] = [
 // can never fire" a structural fact instead of a flag every future DEFS
 // entry has to remember to check.
 const CANVAS_DISPLAY_ONLY: { id: string; keys: string; label: string; group: string }[] = [
-  { id: "canvas-focus", keys: "Arrow keys", label: "Move focus between elements and flows", group: "Architecture canvas" },
-  { id: "canvas-select", keys: "Enter", label: "Select the focused element or flow", group: "Architecture canvas" },
+  { id: "canvas-focus", keys: "Arrow keys", label: "Move focus between canvas objects", group: "Architecture canvas" },
+  { id: "canvas-select", keys: "Enter", label: "Select the focused canvas object", group: "Architecture canvas" },
   // "focused", not "selected" (Phase 4 review, M7): `onCanvasKeyDown` nudges
   // whichever button the keydown fired on (its `nudgeTarget`), and `onFocus`
   // moves the roving stop without ever selecting -- so arrowing to a node
@@ -119,7 +119,20 @@ const CANVAS_DISPLAY_ONLY: { id: string; keys: string; label: string; group: str
   // half of the same accuracy fix: `canMove` is false for the read-only
   // Analyze-mode canvas (Alt+Arrow there does nothing at all), and holding
   // Shift swaps the 8px step for 20px.
-  { id: "canvas-nudge", keys: "Alt+Arrow", label: "Move the focused element in Design mode (hold Shift for a larger step)", group: "Architecture canvas" },
+  { id: "canvas-nudge", keys: "Alt+Arrow", label: "Move the focused object in Design mode (hold Shift for a larger step)", group: "Architecture canvas" },
+  { id: "canvas-add", keys: "A", label: "Add an object", group: "Architecture canvas" },
+  { id: "canvas-remove", keys: "Delete / Backspace", label: "Remove the selection", group: "Architecture canvas" },
+  { id: "canvas-copy", keys: "⌘C", label: "Copy the selection", group: "Architecture canvas" },
+  { id: "canvas-paste", keys: "⌘V", label: "Paste canvas objects", group: "Architecture canvas" },
+  { id: "canvas-duplicate", keys: "⌘D", label: "Duplicate the selection", group: "Architecture canvas" },
+  { id: "canvas-select-all", keys: "⌘A", label: "Select all visible canvas objects", group: "Architecture canvas" },
+  { id: "canvas-fit-selection", keys: "F", label: "Fit the selection", group: "Architecture canvas" },
+  { id: "canvas-fit-model", keys: "Shift+F", label: "Fit the model", group: "Architecture canvas" },
+  { id: "canvas-group", keys: "⌘G", label: "Group selected elements", group: "Architecture canvas" },
+  { id: "canvas-ungroup", keys: "⌘⇧G", label: "Ungroup the selected group", group: "Architecture canvas" },
+  { id: "canvas-lock", keys: "L", label: "Toggle position lock", group: "Architecture canvas" },
+  { id: "canvas-context", keys: "Shift+F10", label: "Open context actions", group: "Architecture canvas" },
+  { id: "canvas-cancel", keys: "Escape", label: "Cancel the active operation", group: "Architecture canvas" },
 ];
 
 export const SHORTCUTS: { id: string; keys: string; label: string; group: string }[] = [

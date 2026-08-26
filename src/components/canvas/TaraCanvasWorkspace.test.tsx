@@ -54,6 +54,8 @@ function renderWorkspace() {
           zoomPercent={80}
           validationLabel="2 model messages"
           saveLabel="All changes saved"
+          groupCount={2}
+          lockedCount={3}
         />
       )}
     />,
@@ -96,6 +98,8 @@ describe("Analyst Command Deck components", () => {
     expect(markup).toContain('aria-label="Canvas inspector"');
     expect(markup).toContain('aria-label="Canvas status"');
     expect(markup).toContain("All changes saved");
+    expect(markup).toContain("2 groups");
+    expect(markup).toContain("3 positions locked");
   });
 
   it("keeps unavailable lenses visible with an accessible explanation", () => {

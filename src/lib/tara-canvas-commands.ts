@@ -80,6 +80,28 @@ function assertNever(value: never): never {
   throw new Error(`Unhandled System canvas command: ${JSON.stringify(value)}`);
 }
 
+export function systemCommandSynchronizesTrust(command: SystemCanvasCommand): boolean {
+  switch (command.kind) {
+    case "element.upsert":
+    case "flow.upsert":
+    case "boundary.add":
+    case "boundary.rename":
+    case "boundary.replace-all":
+    case "elements.move":
+    case "selection.paste":
+      return true;
+    case "selection.remove":
+    case "group.create":
+    case "group.rename":
+    case "group.remove":
+    case "group.collapse":
+    case "position.lock":
+      return false;
+    default:
+      return assertNever(command);
+  }
+}
+
 function isFinitePosition(position: CanvasPosition): boolean {
   return Number.isFinite(position.x) && Number.isFinite(position.y);
 }
@@ -466,7 +488,13 @@ export function prepareSystemCanvasCommand(project: Project, input: SystemCanvas
         || endpointElements.get(flow.targetId)?.kind === "trustBoundary")) {
         return rejected(fields, "Trust boundaries cannot be pasted data-flow endpoints.");
       }
-      return ready(fields, "Paste canvas objects", { kind: "elements", ids: elements.map(({ id }) => id) });
+      return ready(
+        fields,
+        "Paste canvas objects",
+        elements.length > 0
+          ? { kind: "elements", ids: elements.map(({ id }) => id) }
+          : { kind: "flow", id: flows[0].id },
+      );
     }
     case "group.create": {
       const { group } = command;
@@ -486,7 +514,9 @@ export function prepareSystemCanvasCommand(project: Project, input: SystemCanvas
       if (memberIds.some((id) => !architecture?.elements.some((element) => element.id === id))) {
         return rejected(fields, "Architecture element no longer exists.");
       }
-      const assigned = new Set(readCanvasWorkspace(project).groups.flatMap(({ memberKeys }) => memberKeys));
+      const assigned = new Set(readCanvasWorkspace(project).groups
+        .filter(({ lens }) => lens === "system")
+        .flatMap(({ memberKeys }) => memberKeys));
       const assignedCount = group.memberKeys.filter((key) => assigned.has(key)).length;
       if (assignedCount > 0) {
         return rejected(fields, `${assignedCount} architecture element${assignedCount === 1 ? "" : "s"} already belong${assignedCount === 1 ? "s" : ""} to another visual group.`);
@@ -653,12 +683,14 @@ export function executeSystemCanvasCommand(
       next.architecture.flows.push(...command.payload.flows);
       writeSystemLayout(next, Object.fromEntries(Object.entries(command.payload.positions)
         .map(([id, position]) => [`architectureElement:${id}`, position])));
+      synchronizeSystemTrustMembership(next);
+      const pastedCount = command.payload.elements.length + command.payload.flows.length;
       return {
         status: "applied",
         project: next,
         label: "Paste canvas objects",
-        nextSelection: { kind: "elements", ids: command.payload.elements.map(({ id }) => id) },
-        announcement: `${command.payload.elements.length} canvas objects pasted`,
+        nextSelection: plan.nextSelection,
+        announcement: `${pastedCount} canvas object${pastedCount === 1 ? "" : "s"} pasted`,
       };
     case "group.create":
       ensureCanvasWorkspace(next).groups.push({ ...command.group, memberKeys: [...command.group.memberKeys] });
@@ -692,8 +724,7 @@ export function executeSystemCanvasCommand(
       return assertNever(command);
   }
 
-  if (command.kind !== "group.create" && command.kind !== "group.rename" && command.kind !== "group.remove"
-    && command.kind !== "group.collapse" && command.kind !== "position.lock") {
+  if (systemCommandSynchronizesTrust(command)) {
     synchronizeSystemTrustMembership(next);
   }
   return {

@@ -4,6 +4,7 @@ import {
   CANVAS_CLIPBOARD_MIME,
   CANVAS_CLIPBOARD_VERSION,
   copySystemSelection,
+  createCanvasClipboardSession,
   encodeCanvasClipboard,
   materializeCanvasPaste,
   parseCanvasClipboard,
@@ -92,6 +93,41 @@ function payloadFixture(over: Partial<CanvasClipboardPayloadV1> = {}): CanvasCli
 }
 
 describe("System canvas clipboard", () => {
+  it("retains an in-memory canvas payload when native clipboard write and read are denied", async () => {
+    const access = {
+      write: async () => { throw new Error("denied"); },
+      read: async () => { throw new Error("denied"); },
+    };
+    const session = createCanvasClipboardSession(access);
+    const payload = payloadFixture();
+
+    await expect(session.copy(payload)).resolves.toEqual({ native: false });
+    await expect(session.read()).resolves.toEqual({ kind: "canvas", payload });
+  });
+
+  it("prefers a valid native canvas MIME payload and classifies external native JSON for preview", async () => {
+    const writes: Array<Record<string, string>> = [];
+    const payload = payloadFixture();
+    let read = { mime: CANVAS_CLIPBOARD_MIME, text: encodeCanvasClipboard(payload) };
+    const session = createCanvasClipboardSession({
+      write: async (entries) => { writes.push(entries); },
+      read: async () => read,
+    });
+
+    await expect(session.copy(payload)).resolves.toEqual({ native: true });
+    expect(writes).toEqual([{
+      [CANVAS_CLIPBOARD_MIME]: encodeCanvasClipboard(payload),
+      "text/plain": encodeCanvasClipboard(payload),
+    }]);
+    await expect(session.read()).resolves.toEqual({ kind: "canvas", payload });
+    read = { mime: "text/plain", text: '{"name":"external"}' };
+    await expect(session.read()).resolves.toEqual({
+      kind: "external",
+      format: "json",
+      text: '{"name":"external"}',
+    });
+  });
+
   it("copies only inferred flows whose two endpoints are copied", () => {
     const project = clipboardProject();
     const payload = copySystemSelection(project, [elementRef("a"), elementRef("b")]);

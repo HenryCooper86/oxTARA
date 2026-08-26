@@ -28,6 +28,17 @@ export type CanvasClipboardRead =
   | { kind: "external"; text: string; format: "json" | "text" }
   | { kind: "invalid"; reason: string };
 
+export interface CanvasClipboardAccess {
+  write: (entries: Record<string, string>) => Promise<void>;
+  read: () => Promise<{ mime: string; text: string } | null>;
+}
+
+export interface CanvasClipboardSession {
+  copy: (payload: CanvasClipboardPayloadV1) => Promise<{ native: boolean }>;
+  read: () => Promise<CanvasClipboardRead>;
+  current: () => CanvasClipboardPayloadV1 | undefined;
+}
+
 type PlainRecord = Record<string, unknown>;
 
 const ELEMENT_KINDS = new Set(["process", "dataStore", "externalInteractor", "trustBoundary"]);
@@ -172,6 +183,37 @@ export function parseCanvasClipboard(text: string): CanvasClipboardRead {
     return { kind: "invalid", reason: "Malformed canvas clipboard payload." };
   }
   return { kind: "canvas", payload: value };
+}
+
+export function createCanvasClipboardSession(access?: CanvasClipboardAccess): CanvasClipboardSession {
+  let memory: CanvasClipboardPayloadV1 | undefined;
+  return {
+    async copy(payload) {
+      memory = structuredClone(payload);
+      if (!access) return { native: false };
+      const encoded = encodeCanvasClipboard(payload);
+      try {
+        await access.write({ [CANVAS_CLIPBOARD_MIME]: encoded, "text/plain": encoded });
+        return { native: true };
+      } catch {
+        return { native: false };
+      }
+    },
+    async read() {
+      if (access) {
+        try {
+          const value = await access.read();
+          if (value) return parseCanvasClipboard(value.text);
+        } catch {
+          // Native clipboard access is optional; the session copy remains usable.
+        }
+      }
+      return memory
+        ? { kind: "canvas", payload: structuredClone(memory) }
+        : { kind: "invalid", reason: "Clipboard content is unavailable." };
+    },
+    current: () => memory ? structuredClone(memory) : undefined,
+  };
 }
 
 export function copySystemSelection(project: Project, refs: CanvasObjectRef[]): CanvasClipboardPayloadV1 {

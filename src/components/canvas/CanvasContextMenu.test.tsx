@@ -131,10 +131,29 @@ describe("CanvasContextMenu", () => {
     expect(closed).toBe(false);
   });
 
+  it("names the reason a context action is disabled", () => {
+    const markup = renderToStaticMarkup(
+      <CanvasContextMenu
+        open
+        point={{ x: 30, y: 40 }}
+        items={[{ id: "lock", label: "Lock position", disabled: true, disabledReason: "Data flows cannot be position locked.", onSelect: () => {} }]}
+        onClose={() => {}}
+      />,
+    );
+    expect(markup).toContain('aria-label="Lock position. Data flows cannot be position locked."');
+    expect(markup).toContain('title="Data flows cannot be position locked."');
+  });
+
   it("selects an enabled action once and then closes", () => {
     const calls: string[] = [];
     selectCanvasMenuItem({ id: "copy", label: "Copy", onSelect: () => { calls.push("select"); } }, () => { calls.push("close"); });
     expect(calls).toEqual(["select", "close"]);
+  });
+
+  it("keeps the menu open when an action reports a rejected outcome", () => {
+    const calls: string[] = [];
+    selectCanvasMenuItem({ id: "lock", label: "Lock", onSelect: () => { calls.push("select"); return false; } }, () => { calls.push("close"); });
+    expect(calls).toEqual(["select"]);
   });
 
   it("recognizes Shift+F10 as the keyboard peer of a context request", () => {

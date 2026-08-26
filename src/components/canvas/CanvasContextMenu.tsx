@@ -14,9 +14,10 @@ export interface CanvasContextMenuItem {
   label: string;
   icon?: ReactNode;
   disabled?: boolean;
+  disabledReason?: string;
   danger?: boolean;
   shortcut?: string;
-  onSelect: () => void;
+  onSelect: () => void | boolean;
 }
 
 export interface CanvasContextMenuProps {
@@ -99,8 +100,7 @@ export function canvasMenuKeyEffect(
 
 export function selectCanvasMenuItem(item: CanvasContextMenuItem, onClose: () => void): void {
   if (item.disabled) return;
-  item.onSelect();
-  onClose();
+  if (item.onSelect() !== false) onClose();
 }
 
 export function isCanvasContextMenuTrigger(event: Pick<KeyboardEvent, "key" | "shiftKey">): boolean {
@@ -211,6 +211,8 @@ export function CanvasContextMenu({
           role="menuitem"
           disabled={item.disabled}
           aria-disabled={item.disabled || undefined}
+          aria-label={item.disabled && item.disabledReason ? `${item.label}. ${item.disabledReason}` : undefined}
+          title={item.disabled ? item.disabledReason : undefined}
           tabIndex={item.id === activeId && !item.disabled ? 0 : -1}
           className={item.danger ? "is-danger" : undefined}
           onMouseEnter={() => { if (!item.disabled) setMenuState((state) => ({ ...state, activeId: item.id })); }}

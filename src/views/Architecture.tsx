@@ -1,13 +1,31 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArchitectureCanvas, type ArchitectureSelection } from "../components/ArchitectureCanvas";
-import { CanvasCommandBar, CanvasRail, CanvasStatusBar, TaraCanvasWorkspace } from "../components/canvas";
+import {
+  ArchitectureCanvas,
+  visibleSelectableRefs,
+  type ArchitectureObjectRef,
+  type ArchitectureSelection,
+  type CanvasShortcutAction,
+  type CanvasUiRequest,
+} from "../components/ArchitectureCanvas";
+import {
+  CanvasCommandBar,
+  CanvasContextMenu,
+  CanvasImpactPreview,
+  CanvasObjectPicker,
+  CanvasPastePreview,
+  CanvasRail,
+  CanvasStatusBar,
+  TaraCanvasWorkspace,
+  type CanvasContextMenuItem,
+  type CanvasObjectTarget,
+} from "../components/canvas";
 import { NODE_HEIGHT, NODE_WIDTH } from "../lib/canvas-geometry";
 import type { Viewport } from "../lib/canvas-viewport";
 import { buildThreatIndex, DEFAULT_LENS, type OverlayLens, type OverlayMode } from "../lib/canvas-overlays";
 import { traceSummary, traceToElement, type AttackTrace } from "../lib/attack-trace";
-import { materializeRegions, membershipFor, resolveRegions } from "../lib/canvas-boundaries";
+import { materializeRegions, resolveRegions } from "../lib/canvas-boundaries";
 import { useApp } from "../lib/store";
-import { getArchitecture, uid } from "../lib/engine";
+import { uid } from "../lib/engine";
 import {
   importedArchitectureThreatsByIdentity,
   syncArchitectureThreat,
@@ -56,9 +74,11 @@ import {
   IconBrain,
   IconCar,
   IconCheck,
+  IconCopy,
   IconEdit,
   IconFile,
   IconFlow,
+  IconLock,
   IconPlus,
   IconRefresh,
   IconSearch,
@@ -74,11 +94,36 @@ import {
   type CanvasWorkspacePreferences,
   type TaraCanvasLens,
 } from "../lib/tara-canvas";
+import { expandCanvasLockKeys } from "../lib/tara-canvas";
+import {
+  CANVAS_CLIPBOARD_MIME,
+  copySystemSelection,
+  createCanvasClipboardSession,
+  materializeCanvasPaste,
+  type CanvasClipboardAccess,
+  type CanvasClipboardRead,
+} from "../lib/tara-canvas-clipboard";
+import { resolveCanvasGroups, lockedSystemKeys, type ResolvedCanvasGroups } from "../lib/tara-canvas-groups";
+import { readCanvasWorkspace, systemCanvasArchitecture } from "../lib/tara-canvas-workspace";
+import type { CanvasCommandExecution, CanvasCommandPlan, SystemCanvasCommand } from "../lib/tara-canvas-commands";
+import {
+  canvasSelectionCapabilities,
+  canvasRouteShortcutsEnabled,
+  createCanvasCommandRunner,
+  deriveGroupWarningCounts,
+  routeObjectsToSystemRefs,
+  routeSelectionCommand,
+  selectedCanvasObjects,
+  shouldCancelCanvasPlacement,
+  type CanvasRouteObjectRef,
+  type CanvasRouteSelectionState,
+} from "../lib/tara-canvas-route";
 
 type ArchitectureMode = "design" | "analyze";
 
 const SYSTEM_LENSES: ReadonlySet<TaraCanvasLens> = new Set(["system"]);
 const SYSTEM_RAIL_TABS: ReadonlySet<CanvasRailTab> = new Set(["add", "outline", "layers"]);
+const STENCIL_DRAG_MIME = "application/x-oxtara-system-stencil+json";
 
 const KIND_LABELS: Record<ElementKind, string> = {
   process: "Process / ECU",
@@ -155,9 +200,57 @@ function systemCanvasPreferences(projectId: string): CanvasWorkspacePreferences 
   };
 }
 
-function StencilPalette({ architecture, onAdd }: {
+function nativeCanvasClipboardAccess(): CanvasClipboardAccess | undefined {
+  if (typeof navigator === "undefined" || !navigator.clipboard) return undefined;
+  const clipboard = navigator.clipboard as Clipboard & {
+    read?: () => Promise<ClipboardItems>;
+    write?: (data: ClipboardItems) => Promise<void>;
+  };
+  return {
+    async write(entries) {
+      if (clipboard.write && typeof ClipboardItem !== "undefined") {
+        const blobs = Object.fromEntries(Object.entries(entries).map(([mime, text]) => [mime, new Blob([text], { type: mime })]));
+        await clipboard.write([new ClipboardItem(blobs)]);
+        return;
+      }
+      if (!clipboard.writeText) throw new Error("Clipboard write is unavailable.");
+      await clipboard.writeText(entries["text/plain"] ?? Object.values(entries)[0] ?? "");
+    },
+    async read() {
+      if (clipboard.read) {
+        const items = await clipboard.read();
+        for (const mime of [CANVAS_CLIPBOARD_MIME, "text/plain"]) {
+          const item = items.find((candidate) => candidate.types.includes(mime));
+          if (item) return { mime, text: await (await item.getType(mime)).text() };
+        }
+        return null;
+      }
+      if (!clipboard.readText) throw new Error("Clipboard read is unavailable.");
+      return { mime: "text/plain", text: await clipboard.readText() };
+    },
+  };
+}
+
+function newFlowDraft(sourceId: string, targetId: string): DataFlow {
+  return {
+    id: uid("flw"),
+    name: "",
+    sourceId,
+    targetId,
+    protocol: "CAN",
+    crossesBoundary: false,
+    authenticated: false,
+    description: "",
+  };
+}
+
+function canvasObjectKey(ref: CanvasRouteObjectRef): string {
+  return `${ref.kind}:${ref.id}`;
+}
+
+function StencilPalette({ architecture, onChoose }: {
   architecture: ArchitectureModel;
-  onAdd: (name: string, kind: ElementKind) => void;
+  onChoose: (name: string, kind: ElementKind) => void;
 }) {
   const [query, setQuery] = useState("");
   const normalized = query.trim().toLowerCase();
@@ -180,7 +273,14 @@ function StencilPalette({ architecture, onAdd }: {
           <button
             type="button"
             key={`${suggestion.kind}-${suggestion.name}`}
-            onClick={() => onAdd(suggestion.name, suggestion.kind)}
+            onClick={() => onChoose(suggestion.name, suggestion.kind)}
+            draggable={!existingNames.has(suggestion.name.toLowerCase())}
+            onDragStart={(event) => {
+              const stencil = { name: suggestion.name, kind: suggestion.kind };
+              event.dataTransfer.setData(STENCIL_DRAG_MIME, JSON.stringify(stencil));
+              event.dataTransfer.effectAllowed = "copy";
+              onChoose(suggestion.name, suggestion.kind);
+            }}
             className="architecture-stencil"
             disabled={existingNames.has(suggestion.name.toLowerCase())}
             title={existingNames.has(suggestion.name.toLowerCase()) ? "Already on this diagram" : `Add ${suggestion.name}`}
@@ -248,7 +348,20 @@ function SecurityFact({ label, checked }: { label: string; checked: boolean }) {
   return <span className={checked ? "security-fact is-covered" : "security-fact"}>{checked ? <IconCheck size={12} /> : <IconWarning size={12} />}{label}</span>;
 }
 
-function SelectionInspector({ architecture, selection, onEdit, onDelete, onRenameBoundary, onDeleteBoundary, trace, onTrace }: {
+function SelectionInspector({
+  architecture,
+  selection,
+  onEdit,
+  onDelete,
+  onRenameBoundary,
+  onDeleteBoundary,
+  trace,
+  onTrace,
+  resolvedGroups,
+  groupWarningCounts,
+  lockedObjectKeys,
+  onGroupCommand,
+}: {
   architecture: ArchitectureModel;
   selection: ArchitectureSelection;
   onEdit: (selection: Exclude<ArchitectureSelection, null>) => void;
@@ -257,6 +370,10 @@ function SelectionInspector({ architecture, selection, onEdit, onDelete, onRenam
   onDeleteBoundary: (id: string) => void;
   trace: AttackTrace | null;
   onTrace: (elementId: string | null) => void;
+  resolvedGroups?: ResolvedCanvasGroups;
+  groupWarningCounts?: ReadonlyMap<string, number>;
+  lockedObjectKeys?: ReadonlySet<string>;
+  onGroupCommand?: (command: Extract<SystemCanvasCommand, { kind: "group.rename" | "group.collapse" | "group.remove" | "position.lock" }>) => void;
 }) {
   const element = selection?.kind === "element" ? architecture.elements.find((entry) => entry.id === selection.id) : undefined;
   const flow = selection?.kind === "flow" ? architecture.flows.find((entry) => entry.id === selection.id) : undefined;
@@ -367,6 +484,34 @@ function SelectionInspector({ architecture, selection, onEdit, onDelete, onRenam
     }
   }
 
+  if (selection?.kind === "group") {
+    const group = resolvedGroups?.groupById.get(selection.id);
+    if (group) {
+      const lockKeys = group.memberKeys;
+      const lockedCount = lockKeys.filter((key) => lockedObjectKeys?.has(key)).length;
+      return (
+        <aside className="architecture-inspector">
+          <div className="architecture-panel-head">
+            <div><span>Visual group</span><b>{group.name}</b></div>
+            <IconBtn danger icon={<IconTrash size={14} />} title="Ungroup elements" onClick={() => onGroupCommand?.({ kind: "group.remove", id: group.id })} />
+          </div>
+          <Field label="Group name">
+            <TextInput value={group.name} onChange={(event) => onGroupCommand?.({ kind: "group.rename", id: group.id, name: event.target.value })} />
+          </Field>
+          <div className="architecture-inspector-grid">
+            <div><span>Members</span><b>{group.memberIds.length}</b></div>
+            <div><span>Warnings</span><b>{groupWarningCounts?.get(group.id) ?? 0}</b></div>
+            <div><span>State</span><b>{group.collapsed ? "Collapsed" : "Expanded"}</b></div>
+          </div>
+          <div className="tara-canvas-group-actions">
+            <Button size="sm" variant="subtle" onClick={() => onGroupCommand?.({ kind: "group.collapse", id: group.id, collapsed: !group.collapsed })}>{group.collapsed ? "Expand group" : "Collapse group"}</Button>
+            <Button size="sm" variant="subtle" icon={<IconLock size={14} />} onClick={() => onGroupCommand?.({ kind: "position.lock", keys: lockKeys, locked: lockedCount !== lockKeys.length })}>{lockedCount === lockKeys.length ? "Unlock positions" : "Lock positions"}</Button>
+          </div>
+        </aside>
+      );
+    }
+  }
+
   return (
     <aside className="architecture-inspector architecture-inspector-empty">
       <div className="architecture-panel-head"><div><b>Diagram inspector</b><span>Select a node, flow or zone</span></div></div>
@@ -444,6 +589,61 @@ function ThreatInspector({ threat, importState, canInsert, onInsert }: {
   );
 }
 
+export function ArchitectureCommandSurfaces({
+  contextMenu,
+  contextMenuItems,
+  onCloseContext,
+  connectOpen,
+  compatibleTargets,
+  onConnectTarget,
+  onCloseConnect,
+  pendingImpact,
+  onCancelImpact,
+  onConfirmImpact,
+  externalPaste,
+  onCloseExternalPaste,
+}: {
+  contextMenu: Extract<CanvasUiRequest, { kind: "context" }> | null;
+  contextMenuItems: CanvasContextMenuItem[];
+  onCloseContext: () => void;
+  connectOpen: boolean;
+  compatibleTargets: CanvasObjectTarget[];
+  onConnectTarget: (ref: CanvasObjectTarget["ref"]) => void;
+  onCloseConnect: () => void;
+  pendingImpact: Extract<CanvasCommandPlan, { status: "confirmation" }> | null;
+  onCancelImpact: () => void;
+  onConfirmImpact: (impactKey: string) => void;
+  externalPaste: Extract<CanvasClipboardRead, { kind: "external" }> | null;
+  onCloseExternalPaste: () => void;
+}) {
+  return (
+    <>
+      <CanvasObjectPicker
+        open={connectOpen}
+        targets={compatibleTargets}
+        onSelect={onConnectTarget}
+        onClose={onCloseConnect}
+      />
+      <CanvasContextMenu
+        open={Boolean(contextMenu)}
+        point={contextMenu?.screen ?? { x: 0, y: 0 }}
+        items={contextMenuItems}
+        label={contextMenu?.selection ? "Selected canvas object actions" : "Empty canvas actions"}
+        onClose={onCloseContext}
+      />
+      {pendingImpact ? (
+        <CanvasImpactPreview
+          open
+          plan={pendingImpact}
+          onCancel={onCancelImpact}
+          onConfirm={onConfirmImpact}
+        />
+      ) : null}
+      {externalPaste ? <CanvasPastePreview open read={externalPaste} onClose={onCloseExternalPaste} /> : null}
+    </>
+  );
+}
+
 export function Architecture() {
   const app = useApp();
   const project = app.current;
@@ -451,9 +651,17 @@ export function Architecture() {
   const [overlay, setOverlay] = useState<OverlayMode>("none");
   const [lens, setLens] = useState<OverlayLens>(DEFAULT_LENS);
   const [traceTargetId, setTraceTargetId] = useState<string | null>(null);
-  const [multi, setMulti] = useState<string[]>([]);
-  const [editing, setEditing] = useState<{ mode: "element" | "flow"; initial?: ArchElement | DataFlow } | null>(null);
-  const [selection, setSelection] = useState<ArchitectureSelection>(null);
+  const [selectionState, setSelectionState] = useState<CanvasRouteSelectionState>({ selection: null, multi: [], refs: [] });
+  const [editing, setEditing] = useState<{
+    mode: "element" | "flow";
+    initial?: ArchElement | DataFlow;
+    position?: CanvasPosition;
+  } | null>(null);
+  const [placement, setPlacement] = useState<{ name: string; kind: ElementKind } | null>(null);
+  const [connectDraft, setConnectDraft] = useState<{ sourceId: string } | null>(null);
+  const [contextMenu, setContextMenu] = useState<Extract<CanvasUiRequest, { kind: "context" }> | null>(null);
+  const [pendingImpact, setPendingImpact] = useState<Extract<CanvasCommandPlan, { status: "confirmation" }> | null>(null);
+  const [externalPaste, setExternalPaste] = useState<Extract<CanvasClipboardRead, { kind: "external" }> | null>(null);
   const [selectedThreatId, setSelectedThreatId] = useState<string | null>(null);
   const [targetItemId, setTargetItemId] = useState("");
   const [targetAssetId, setTargetAssetId] = useState("");
@@ -463,6 +671,15 @@ export function Architecture() {
   const [canvasPreferences, setCanvasPreferences] = useState<CanvasWorkspacePreferences>(() =>
     project ? systemCanvasPreferences(project.id) : defaultCanvasPreferences(),
   );
+  const [clipboard] = useState(() => createCanvasClipboardSession(nativeCanvasClipboardAccess()));
+  const selection = selectionState.selection as ArchitectureSelection;
+  const multi = selectionState.multi;
+  const setSelection = (next: ArchitectureSelection) => {
+    setSelectionState((current) => ({ ...current, selection: next, refs: [] }));
+  };
+  const setMulti = (next: string[]) => {
+    setSelectionState((current) => ({ ...current, multi: [...new Set(next)], refs: [] }));
+  };
 
   useEffect(() => {
     if (!project) return;
@@ -476,6 +693,17 @@ export function Architecture() {
     }, 200);
     return () => window.clearTimeout(timer);
   }, [project?.id, canvasPreferences]);
+
+  useEffect(() => {
+    if (!placement || typeof document === "undefined") return;
+    const cancelPlacement = (event: KeyboardEvent) => {
+      if (!shouldCancelCanvasPlacement(event.key, true)) return;
+      event.preventDefault();
+      setPlacement(null);
+    };
+    document.addEventListener("keydown", cancelPlacement);
+    return () => document.removeEventListener("keydown", cancelPlacement);
+  }, [placement]);
 
   const handleViewportChange = useCallback((viewport: Viewport) => {
     setCanvasPreferences((current) => (
@@ -516,9 +744,15 @@ export function Architecture() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [app.pendingSelection]);
 
-  const architecture: ArchitectureModel = useMemo(() => project ? getArchitecture(project) : { elements: [], flows: [] }, [project]);
+  const architecture: ArchitectureModel = useMemo(() => project ? systemCanvasArchitecture(project) : { elements: [], flows: [] }, [project]);
   const generated = useMemo(() => generateThreatsFromArchitecture(architecture), [architecture]);
   const messages = useMemo(() => validateArchitecture(architecture), [architecture]);
+  const resolvedGroups = useMemo(() => project ? resolveCanvasGroups(project) : undefined, [project]);
+  const lockedObjectKeys = useMemo(() => project ? lockedSystemKeys(project) : new Set<string>(), [project]);
+  const groupWarningCounts = useMemo(
+    () => deriveGroupWarningCounts(resolvedGroups?.groups ?? [], architecture.flows, messages),
+    [architecture.flows, messages, resolvedGroups],
+  );
   const selectedThreat = generated.find((threat) => threat.id === selectedThreatId) ?? generated[0] ?? null;
   const normalizedSearch = threatSearch.trim().toLowerCase();
   const filteredThreats = generated.filter((threat) =>
@@ -555,78 +789,63 @@ export function Architecture() {
   const newFindingCount = generatedImportSummary.newCount;
   const updateFindingCount = generatedImportSummary.updateCount;
 
-  const mutateArchitecture = (mutate: (current: ArchitectureModel) => void, label: string) => {
-    app.mutateProject((currentProject) => {
-      const current = currentProject.architecture ?? { elements: [], flows: [] };
-      if (!current.template) current.template = { ...AUTOMOTIVE_RULE_PACK.manifest };
-      if (!current.diagramName) current.diagramName = "Vehicle architecture";
-      mutate(current);
-      currentProject.architecture = current;
-    }, label);
-  };
+  const runCanvasCommand = createCanvasCommandRunner({
+    executeCanvasCommand: app.executeCanvasCommand,
+    setPendingImpact,
+    setSelectionState,
+    toast: app.toast,
+  });
 
-  const saveElement = (element: ArchElement) => {
-    const isNew = !architecture.elements.some((entry) => entry.id === element.id);
-    mutateArchitecture((current) => {
-      const index = current.elements.findIndex((entry) => entry.id === element.id);
-      if (index >= 0) current.elements[index] = element;
-      else current.elements.push(element);
-    }, isNew ? "Add architecture element" : "Edit architecture element");
-  };
+  const saveElement = (element: ArchElement): boolean => runCanvasCommand({ kind: "element.upsert", element }).status === "applied";
 
-  const saveFlow = (flow: DataFlow) => {
-    const isNew = !architecture.flows.some((entry) => entry.id === flow.id);
-    mutateArchitecture((current) => {
-      const index = current.flows.findIndex((entry) => entry.id === flow.id);
-      if (index >= 0) current.flows[index] = flow;
-      else current.flows.push(flow);
-    }, isNew ? "Add data flow" : "Edit data flow");
-  };
+  const saveFlow = (flow: DataFlow): boolean => runCanvasCommand({ kind: "flow.upsert", flow }).status === "applied";
 
-  const addStencil = (name: string, kind: ElementKind) => {
+  const addStencilAt = (name: string, kind: ElementKind, position: CanvasPosition) => {
     const id = uid("elm");
-    saveElement({
-      id,
-      name,
-      kind,
-      description: "",
-      boundaries: [],
-      position: initialPosition(architecture.elements.length),
-      security: { safetyCritical: /brak|steer|adas|airbag|bms|powertrain/i.test(name) },
+    return runCanvasCommand({
+      kind: "element.upsert",
+      element: {
+        id,
+        name,
+        kind,
+        description: "",
+        boundaries: [],
+        position,
+        security: { safetyCritical: /brak|steer|adas|airbag|bms|powertrain/i.test(name) },
+      },
     });
-    setSelection({ kind: "element", id });
   };
 
-  const forgetFromMulti = (id: string) => setMulti((current) => current.filter((entry) => entry !== id));
+  const removeCanvasObjects = (objects: CanvasRouteObjectRef[]): CanvasCommandExecution | undefined => {
+    const capabilities = canvasSelectionCapabilities(objects);
+    if (!capabilities.remove) {
+      app.toast("Every selected object must support removal.", "error");
+      return undefined;
+    }
+    if (objects.length === 1 && objects[0].kind === "group") {
+      return runCanvasCommand({ kind: "group.remove", id: objects[0].id });
+    }
+    const result = runCanvasCommand({ kind: "selection.remove", refs: routeObjectsToSystemRefs(objects) });
+    if (result.status === "applied" && traceTargetId && objects.some((ref) => ref.kind === "element" && ref.id === traceTargetId)) {
+      setTraceTargetId(null);
+    }
+    return result;
+  };
 
   const removeSelection = (currentSelection: Exclude<ArchitectureSelection, null>) => {
-    mutateArchitecture((current) => {
-      if (currentSelection.kind === "element") {
-        current.elements = current.elements.filter((element) => element.id !== currentSelection.id);
-        current.flows = current.flows.filter((flow) => flow.sourceId !== currentSelection.id && flow.targetId !== currentSelection.id);
-      } else {
-        current.flows = current.flows.filter((flow) => flow.id !== currentSelection.id);
-      }
-    }, currentSelection.kind === "element" ? "Delete architecture element" : "Delete data flow");
-    setSelection(null);
-    // A deleted element left in the group would resurrect on the next align,
-    // writing a position for an id the model no longer has.
-    if (currentSelection.kind === "element") {
-      forgetFromMulti(currentSelection.id);
-      if (traceTargetId === currentSelection.id) setTraceTargetId(null);
-    }
+    removeCanvasObjects([{ kind: currentSelection.kind, id: currentSelection.id }]);
   };
 
   const editSelection = (currentSelection: Exclude<ArchitectureSelection, null>) => {
-    if (currentSelection.kind === "element") setEditing({ mode: "element", initial: architecture.elements.find((element) => element.id === currentSelection.id) });
-    else setEditing({ mode: "flow", initial: architecture.flows.find((flow) => flow.id === currentSelection.id) });
+    if (currentSelection.kind === "element") {
+      setEditing({ mode: "element", initial: architecture.elements.find((element) => element.id === currentSelection.id) });
+    } else if (currentSelection.kind === "flow") {
+      setEditing({ mode: "flow", initial: architecture.flows.find((flow) => flow.id === currentSelection.id) });
+    } else {
+      setSelection(currentSelection);
+      setCanvasPreferences((current) => ({ ...current, inspectorOpen: true }));
+    }
   };
-
-  const moveElement = (elementId: string, position: CanvasPosition) => mutateArchitecture((current) => {
-    const element = current.elements.find((entry) => entry.id === elementId);
-    if (element) element.position = position;
-    syncMembership(current);
-  }, "Move architecture element");
 
   // Built here rather than in the canvas: the canvas takes an architecture and
   // knows nothing about projects, assets or risk arithmetic, and giving it a
@@ -650,80 +869,21 @@ export function Architecture() {
     return map;
   };
 
-  // Rewrites every element's `boundaries` tags from what the geometry actually
-  // contains. Runs ONLY once a project has stored regions: while regions are
-  // still derived they are computed *from* these same tags, so recomputing the
-  // tags from them would be circular -- and would quietly erase a tag whose
-  // element sits outside the box its own tag produced.
-  //
-  // The tags stay the interchange value on purpose. dfd.ts's rule pack, the
-  // inspector and the report all read `element.boundaries`, so keeping them in
-  // sync means geometry became the source of truth without any consumer having
-  // to learn about geometry.
-  const syncMembership = (current: ArchitectureModel) => {
-    if (!current.boundaries || current.boundaries.length === 0) return;
-    const regions = current.boundaries;
-    current.elements.forEach((element, index) => {
-      if (element.kind === "trustBoundary") return;
-      const position = element.position ?? initialPosition(index);
-      element.boundaries = membershipFor(regions, {
-        x: position.x, y: position.y, width: NODE_WIDTH, height: NODE_HEIGHT,
-      });
-    });
-  };
-
-  const moveMany = (moves: Map<string, CanvasPosition>) => mutateArchitecture((current) => {
-    for (const element of current.elements) {
-      const next = moves.get(element.id);
-      if (next) element.position = next;
-    }
-    syncMembership(current);
-  }, "Move architecture elements");
-
-  const applyBoundaries = (regions: TrustBoundaryRegion[]) => mutateArchitecture((current) => {
-    current.boundaries = regions;
-    syncMembership(current);
-  }, "Edit trust boundary");
-
-  const addBoundary = () => mutateArchitecture((current) => {
-    // Materialize whatever is on screen before appending, so adding the first
-    // explicit zone does not make the existing derived ones disappear.
+  const addBoundary = () => {
     const existing = materializeRegions(
-      resolveRegions(current.boundaries, current.elements, positionsOf(current), NODE_WIDTH, NODE_HEIGHT),
+      resolveRegions(architecture.boundaries, architecture.elements, positionsOf(architecture), NODE_WIDTH, NODE_HEIGHT),
     );
     existing.push({
       id: uid("bnd"),
       name: `Trust zone ${existing.length + 1}`,
       x: 60, y: 60, width: 520, height: 340,
     });
-    current.boundaries = existing;
-    syncMembership(current);
-  }, "Add trust boundary");
+    runCanvasCommand({ kind: "boundary.replace-all", boundaries: existing });
+  };
 
-  const renameBoundary = (id: string, name: string) => mutateArchitecture((current) => {
-    const region = current.boundaries?.find((entry) => entry.id === id);
-    if (region) region.name = name;
-    syncMembership(current);
-  }, "Rename trust boundary");
+  const renameBoundary = (id: string, name: string) => runCanvasCommand({ kind: "boundary.rename", id, name });
 
-  const removeBoundary = (id: string) => mutateArchitecture((current) => {
-    const existing = materializeRegions(
-      resolveRegions(current.boundaries, current.elements, positionsOf(current), NODE_WIDTH, NODE_HEIGHT),
-    );
-    current.boundaries = existing.filter((region) => region.id !== id);
-    syncMembership(current);
-  }, "Delete trust boundary");
-
-  // One mutation for the whole arrangement, not one per node: auto-layout that
-  // recorded an undo entry per element would take one ⌘Z press per node in the
-  // diagram to take back, which on a 40-ECU architecture is not an undo at all.
-  const applyLayout = (positions: Map<string, CanvasPosition>) => mutateArchitecture((current) => {
-    for (const element of current.elements) {
-      const next = positions.get(element.id);
-      if (next) element.position = next;
-    }
-    syncMembership(current);
-  }, "Arrange architecture");
+  const removeBoundary = (id: string) => removeCanvasObjects([{ kind: "boundary", id }]);
 
   const chooseThreat = (threat: GeneratedThreat) => {
     setSelectedThreatId(threat.id);
@@ -761,10 +921,12 @@ export function Architecture() {
   const canvasSelectionExists = (candidate: Exclude<ArchitectureSelection, null>) => {
     if (candidate.kind === "element") return architecture.elements.some((element) => element.id === candidate.id);
     if (candidate.kind === "flow") return architecture.flows.some((flow) => flow.id === candidate.id);
+    if (candidate.kind === "group") return resolvedGroups?.groupById.has(candidate.id) ?? false;
     return resolveRegions(architecture.boundaries, architecture.elements, positionsOf(architecture), NODE_WIDTH, NODE_HEIGHT)
       .some((boundary) => boundary.id === candidate.id);
   };
-  const selectedCount = architectureSelectionCount(selection, multi, canvasSelectionExists);
+  const selectedObjects = selectedCanvasObjects(selectionState).filter(canvasSelectionExists);
+  const selectedCount = selectedObjects.length;
   const saveLabel = app.saveState === "saving"
     ? "Saving…"
     : app.saveState === "error"
@@ -772,6 +934,248 @@ export function Architecture() {
       : app.saveState === "saved"
         ? "All changes saved"
         : "Ready";
+
+  const selectCanvasObjects = (refs: ArchitectureObjectRef[]) => {
+    const typedRefs = refs.map((ref) => ({ kind: ref.kind, id: ref.id } satisfies CanvasRouteObjectRef));
+    setSelectionState({
+      selection: typedRefs[0] ?? null,
+      multi: typedRefs.filter((ref) => ref.kind === "element").map(({ id }) => id),
+      refs: typedRefs,
+    });
+  };
+
+  const clipboardObjects = (objects: readonly CanvasRouteObjectRef[]): CanvasRouteObjectRef[] => {
+    const expanded = objects.flatMap((object) => {
+      if (object.kind !== "group") return [object];
+      return (resolvedGroups?.groupById.get(object.id)?.memberIds ?? [])
+        .map((id) => ({ kind: "element" as const, id }));
+    });
+    return [...new Map(expanded.map((ref) => [canvasObjectKey(ref), ref])).values()];
+  };
+
+  const copyCanvasObjects = async (objects: CanvasRouteObjectRef[]) => {
+    if (!canvasSelectionCapabilities(objects).copy) {
+      app.toast("Every selected object must support copy.", "error");
+      return;
+    }
+    const refs = routeObjectsToSystemRefs(clipboardObjects(objects));
+    const payload = copySystemSelection(project, refs);
+    const result = await clipboard.copy(payload);
+    app.toast(
+      result.native ? "Canvas selection copied" : "Canvas selection copied in TARA Canvas; system clipboard unavailable",
+      "success",
+    );
+  };
+
+  const duplicateCanvasObjects = (objects: CanvasRouteObjectRef[], anchor?: CanvasPosition) => {
+    if (!canvasSelectionCapabilities(objects).copy) {
+      app.toast("Every selected object must support duplicate.", "error");
+      return undefined;
+    }
+    const payload = copySystemSelection(project, routeObjectsToSystemRefs(clipboardObjects(objects)));
+    const command = materializeCanvasPaste(project, payload, anchor ?? payload.origin, uid);
+    return runCanvasCommand(command);
+  };
+
+  const pasteCanvasObjects = async (position: CanvasPosition) => {
+    const read = await clipboard.read();
+    if (read.kind === "external") {
+      setExternalPaste(read);
+      return;
+    }
+    if (read.kind === "invalid") {
+      app.toast(read.reason, "error");
+      return;
+    }
+    const command = materializeCanvasPaste(project, read.payload, position, uid);
+    runCanvasCommand(command);
+  };
+
+  const routeLockKeys = (objects: readonly CanvasRouteObjectRef[]) => expandCanvasLockKeys(
+    objects.flatMap((object) => {
+      if (object.kind === "element") return [`architectureElement:${object.id}`];
+      if (object.kind === "boundary") return [`trustBoundary:${object.id}`];
+      if (object.kind === "group") return [`group:${object.id}`];
+      return [];
+    }),
+    readCanvasWorkspace(project).groups,
+  );
+
+  const handleCanvasCommand = (command: SystemCanvasCommand) => {
+    if (selectedObjects.length > 0 && (command.kind === "selection.remove" || command.kind === "position.lock")) {
+      const routed = routeSelectionCommand(command, selectedObjects, routeLockKeys(selectedObjects), lockedObjectKeys);
+      if (routed.status === "rejected") {
+        app.toast(routed.reason, "error");
+        return;
+      }
+      const result = runCanvasCommand(routed.command);
+      if (result.status === "applied" && command.kind === "selection.remove" && traceTargetId
+        && selectedObjects.some((ref) => ref.kind === "element" && ref.id === traceTargetId)) {
+        setTraceTargetId(null);
+      }
+      return;
+    }
+    runCanvasCommand(command);
+  };
+
+  const handleCanvasShortcut = (action: CanvasShortcutAction) => {
+    if (action.kind === "ungroup") {
+      runCanvasCommand({ kind: "group.remove", id: action.groupId });
+      return;
+    }
+    const actionSelection = action.kind === "copy" || action.kind === "duplicate" ? action.selection : null;
+    const objects = selectedObjects.length > 0 ? selectedObjects : [
+      ...(actionSelection ? [{ kind: actionSelection.kind, id: actionSelection.id } satisfies CanvasRouteObjectRef] : []),
+      ...action.elementIds.map((id) => ({ kind: "element" as const, id })),
+    ];
+    if (action.kind === "copy") { void copyCanvasObjects(objects); return; }
+    if (action.kind === "duplicate") { duplicateCanvasObjects(objects); return; }
+    if (action.kind === "group") {
+      if (!canvasSelectionCapabilities(objects).group) {
+        app.toast("Visual groups require element-only selection.", "error");
+        return;
+      }
+      runCanvasCommand({
+        kind: "group.create",
+        group: {
+          id: uid("grp"),
+          lens: "system",
+          name: `Visual group ${(resolvedGroups?.groups.length ?? 0) + 1}`,
+          memberKeys: objects.map(({ id }) => `architectureElement:${id}`),
+        },
+      });
+      return;
+    }
+  };
+
+  const handleCanvasRequest = (request: CanvasUiRequest) => {
+    switch (request.kind) {
+      case "add-at":
+        if (placement) {
+          const result = addStencilAt(placement.name, placement.kind, request.position);
+          if (result.status === "applied") setPlacement(null);
+        } else setEditing({ mode: "element", position: request.position });
+        return;
+      case "edit":
+        editSelection(request.selection);
+        return;
+      case "connect-from":
+        setConnectDraft({ sourceId: request.sourceId });
+        return;
+      case "connect-pair":
+        setEditing({ mode: "flow", initial: newFlowDraft(request.sourceId, request.targetId) });
+        return;
+      case "context":
+        setContextMenu(request);
+        return;
+      case "paste-at":
+        void pasteCanvasObjects(request.position);
+        return;
+      default: {
+        const exhaustive: never = request;
+        return exhaustive;
+      }
+    }
+  };
+
+  const compatibleConnectionTargets: CanvasObjectTarget[] = architecture.elements
+    .filter((element) => element.kind !== "trustBoundary" && element.id !== connectDraft?.sourceId)
+    .map((element) => ({
+      ref: { kind: "architectureElement", id: element.id },
+      label: element.name,
+      kindLabel: KIND_LABELS[element.kind],
+      description: element.description || undefined,
+    }));
+  const compatibleTargetIds = new Set(architecture.elements
+    .filter((element) => element.kind !== "trustBoundary")
+    .map(({ id }) => id));
+
+  const contextObjects = contextMenu?.selection
+    ? (selectedObjects.some((object) => canvasObjectKey(object) === canvasObjectKey(contextMenu.selection!))
+      ? selectedObjects
+      : [{ kind: contextMenu.selection.kind, id: contextMenu.selection.id }])
+    : [];
+  const contextCapabilities = canvasSelectionCapabilities(contextObjects);
+  const contextMenuItems: CanvasContextMenuItem[] = contextMenu?.selection ? [
+    {
+      id: "edit",
+      label: contextMenu.selection.kind === "boundary" ? "Rename" : "Edit",
+      icon: <IconEdit size={14} />,
+      disabled: contextObjects.length !== 1,
+      disabledReason: "Available for one object at a time.",
+      onSelect: () => editSelection(contextMenu.selection!),
+    },
+    ...(contextMenu.selection.kind === "element" ? [{
+      id: "connect",
+      label: "Connect to…",
+      icon: <IconFlow size={14} />,
+      onSelect: () => setConnectDraft({ sourceId: contextMenu.selection!.id }),
+    }] : []),
+    {
+      id: "copy",
+      label: "Copy",
+      icon: <IconCopy size={14} />,
+      shortcut: "⌘C",
+      disabled: !contextCapabilities.copy,
+      disabledReason: "Copy supports elements, flows, and visual groups only.",
+      onSelect: () => { void copyCanvasObjects(contextObjects); },
+    },
+    {
+      id: "duplicate",
+      label: "Duplicate",
+      icon: <IconCopy size={14} />,
+      shortcut: "⌘D",
+      disabled: !contextCapabilities.copy,
+      disabledReason: "Duplicate supports elements, flows, and visual groups only.",
+      onSelect: () => duplicateCanvasObjects(contextObjects, contextMenu.world)?.status !== "rejected",
+    },
+    {
+      id: "lock",
+      label: "Toggle position lock",
+      icon: <IconLock size={14} />,
+      shortcut: "L",
+      disabled: !contextCapabilities.lock,
+      disabledReason: "Data flows cannot be position locked.",
+      onSelect: () => {
+        const keys = routeLockKeys(contextObjects);
+        return runCanvasCommand({ kind: "position.lock", keys, locked: !keys.every((key) => lockedObjectKeys.has(key)) }).status !== "rejected";
+      },
+    },
+    ...(contextMenu.selection.kind === "group" ? [{
+      id: "collapse",
+      label: resolvedGroups?.groupById.get(contextMenu.selection.id)?.collapsed ? "Expand group" : "Collapse group",
+      onSelect: () => runCanvasCommand({
+        kind: "group.collapse",
+        id: contextMenu.selection!.id,
+        collapsed: !(resolvedGroups?.groupById.get(contextMenu.selection!.id)?.collapsed ?? false),
+      }).status !== "rejected",
+    }] : []),
+    {
+      id: "remove",
+      label: contextMenu.selection.kind === "group" ? "Ungroup" : "Remove",
+      icon: <IconTrash size={14} />,
+      shortcut: "Delete",
+      danger: true,
+      disabled: !contextCapabilities.remove,
+      disabledReason: "Every selected object must support removal.",
+      onSelect: () => removeCanvasObjects(contextObjects)?.status !== "rejected",
+    },
+  ] : [
+    { id: "add", label: "Add object", icon: <IconPlus size={14} />, shortcut: "A", onSelect: () => setEditing({ mode: "element", position: contextMenu?.world }) },
+    { id: "paste", label: "Paste", icon: <IconCopy size={14} />, shortcut: "⌘V", onSelect: () => { if (contextMenu) void pasteCanvasObjects(contextMenu.world); } },
+    { id: "select-all", label: "Select all", shortcut: "⌘A", onSelect: () => selectCanvasObjects(visibleSelectableRefs(architecture, resolvedGroups, lockedObjectKeys)) },
+    { id: "fit-model", label: "Fit model", shortcut: "Shift+F", onSelect: () => updateCanvasPreferences({ viewport: defaultCanvasPreferences().viewport }) },
+  ];
+
+  const shortcutsEnabled = canvasRouteShortcutsEnabled({
+    modal: Boolean(editing),
+    placement: Boolean(placement),
+    picker: Boolean(connectDraft),
+    menu: Boolean(contextMenu),
+    impact: Boolean(pendingImpact),
+    paste: Boolean(externalPaste),
+    appOverlay: Boolean(app.overlay),
+  });
 
   const updateCanvasPreferences = (patch: Partial<CanvasWorkspacePreferences>) => {
     setCanvasPreferences((current) => ({ ...current, ...patch }));
@@ -822,12 +1226,18 @@ export function Architecture() {
 
   const railContent = canvasPreferences.railTab === "add" ? (
     <div className="tara-canvas-add-panel">
+      {placement ? (
+        <div className="tara-canvas-placement" role="status">
+          <span>Place <b>{placement.name}</b> on the canvas</span>
+          <Button size="sm" variant="ghost" onClick={() => setPlacement(null)}>Cancel</Button>
+        </div>
+      ) : null}
       <div className="tara-canvas-rail-actions">
-        <Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => setEditing({ mode: "flow" })}>Data flow</Button>
-        <Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => setEditing({ mode: "element" })}>Custom object</Button>
-        <Button variant="subtle" size="sm" icon={<IconShield size={14} />} onClick={addBoundary}>Trust zone</Button>
+        <Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => { setPlacement(null); setEditing({ mode: "flow" }); }}>Data flow</Button>
+        <Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => { setPlacement(null); setEditing({ mode: "element" }); }}>Custom object</Button>
+        <Button variant="subtle" size="sm" icon={<IconShield size={14} />} onClick={() => { setPlacement(null); addBoundary(); }}>Trust zone</Button>
       </div>
-      <StencilPalette architecture={architecture} onAdd={addStencil} />
+      <StencilPalette architecture={architecture} onChoose={(name, kind) => setPlacement({ name, kind })} />
     </div>
   ) : canvasPreferences.railTab === "outline" ? (
     <div className="tara-canvas-outline">
@@ -844,6 +1254,14 @@ export function Architecture() {
         {architecture.flows.map((flow) => (
           <button key={flow.id} type="button" className={selection?.kind === "flow" && selection.id === flow.id ? "active" : ""} aria-pressed={selection?.kind === "flow" && selection.id === flow.id} onClick={() => setSelection({ kind: "flow", id: flow.id })}>
             <IconFlow size={15} /><span><b>{flow.name || flow.protocol || "Data flow"}</b><small>{flow.protocol || "Data"}</small></span>
+          </button>
+        ))}
+      </section>
+      <section>
+        <span>Visual groups · {resolvedGroups?.groups.length ?? 0}</span>
+        {(resolvedGroups?.groups ?? []).map((group) => (
+          <button key={group.id} type="button" className={selection?.kind === "group" && selection.id === group.id ? "active" : ""} aria-pressed={selection?.kind === "group" && selection.id === group.id} onClick={() => setSelection({ kind: "group", id: group.id })}>
+            <IconCopy size={15} /><span><b>{group.name}</b><small>{group.memberIds.length} elements · {group.collapsed ? "Collapsed" : "Expanded"}</small></span>
           </button>
         ))}
       </section>
@@ -866,15 +1284,20 @@ export function Architecture() {
         selected={selection}
         interactive
         onSelect={setSelection}
-        onMove={moveElement}
-        onLayout={applyLayout}
-        onBoundaries={applyBoundaries}
+        onCommand={handleCanvasCommand}
+        onRequest={handleCanvasRequest}
+        onShortcutAction={handleCanvasShortcut}
+        onSelectAll={selectCanvasObjects}
+        resolvedGroups={resolvedGroups}
+        lockedObjectKeys={lockedObjectKeys}
+        compatibleTargetIds={compatibleTargetIds}
+        groupWarningCounts={groupWarningCounts}
+        shortcutsEnabled={shortcutsEnabled}
         overlay={overlay}
         threatIndex={threatIndex}
         trace={trace}
         multi={multi}
         onMulti={setMulti}
-        onMoveMany={moveMany}
         describedById="architecture-canvas-hint"
         initialViewport={canvasPreferences.viewport}
         onViewportChange={handleViewportChange}
@@ -970,13 +1393,34 @@ export function Architecture() {
         )}
         canvas={mode === "design" ? designContent : analyzeContent}
         inspector={mode === "design"
-          ? <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} onRenameBoundary={renameBoundary} onDeleteBoundary={removeBoundary} trace={trace} onTrace={setTraceTargetId} />
+          ? <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} onRenameBoundary={renameBoundary} onDeleteBoundary={removeBoundary} trace={trace} onTrace={setTraceTargetId} resolvedGroups={resolvedGroups} groupWarningCounts={groupWarningCounts} lockedObjectKeys={lockedObjectKeys} onGroupCommand={runCanvasCommand} />
           : <ThreatInspector threat={selectedThreat} importState={selectedImportState} canInsert={Boolean(effectiveTargetAsset)} onInsert={insertThreat} />}
-        statusBar={<CanvasStatusBar selectedCount={selectedCount} zoomPercent={Math.round(canvasPreferences.viewport.k * 100)} validationLabel={validationLabel} saveLabel={saveLabel} />}
+        statusBar={<CanvasStatusBar selectedCount={selectedCount} zoomPercent={Math.round(canvasPreferences.viewport.k * 100)} validationLabel={validationLabel} saveLabel={saveLabel} groupCount={resolvedGroups?.groups.length ?? 0} lockedCount={lockedObjectKeys.size} />}
       />
 
-      <ElementModal open={editing?.mode === "element"} initial={editing?.mode === "element" ? editing.initial as ArchElement | undefined : undefined} onClose={() => setEditing(null)} onSave={saveElement} allAssets={project.items.flatMap((item) => item.assets.map((asset) => ({ itemName: item.name, assetId: asset.id, assetName: asset.name })))} position={initialPosition(architecture.elements.length)} />
+      <ElementModal open={editing?.mode === "element"} initial={editing?.mode === "element" ? editing.initial as ArchElement | undefined : undefined} onClose={() => setEditing(null)} onSave={saveElement} allAssets={project.items.flatMap((item) => item.assets.map((asset) => ({ itemName: item.name, assetId: asset.id, assetName: asset.name })))} position={editing?.position ?? initialPosition(architecture.elements.length)} />
       <FlowModal open={editing?.mode === "flow"} initial={editing?.mode === "flow" ? editing.initial as DataFlow | undefined : undefined} onClose={() => setEditing(null)} onSave={saveFlow} elements={architecture.elements} />
+      <ArchitectureCommandSurfaces
+        contextMenu={contextMenu}
+        contextMenuItems={contextMenuItems}
+        onCloseContext={() => setContextMenu(null)}
+        connectOpen={Boolean(connectDraft)}
+        compatibleTargets={compatibleConnectionTargets}
+        onConnectTarget={(ref) => {
+          if (connectDraft && ref.kind === "architectureElement") {
+            setEditing({ mode: "flow", initial: newFlowDraft(connectDraft.sourceId, ref.id) });
+          }
+          setConnectDraft(null);
+        }}
+        onCloseConnect={() => setConnectDraft(null)}
+        pendingImpact={pendingImpact}
+        onCancelImpact={() => setPendingImpact(null)}
+        onConfirmImpact={(impactKey) => {
+          if (pendingImpact) runCanvasCommand(pendingImpact.command, impactKey);
+        }}
+        externalPaste={externalPaste}
+        onCloseExternalPaste={() => setExternalPaste(null)}
+      />
     </div>
   );
 }
@@ -985,7 +1429,7 @@ function ElementModal({ open, initial, onClose, onSave, allAssets, position }: {
   open: boolean;
   initial?: ArchElement;
   onClose: () => void;
-  onSave: (element: ArchElement) => void;
+  onSave: (element: ArchElement) => boolean;
   allAssets: { itemName: string; assetId: string; assetName: string }[];
   position: CanvasPosition;
 }) {
@@ -1009,8 +1453,7 @@ function ElementModal({ open, initial, onClose, onSave, allAssets, position }: {
   const patchSecurity = (value: Partial<ElementSecurityProfile>) => setSecurity((current) => ({ ...current, ...value }));
   const save = () => {
     if (!name.trim()) return;
-    onSave({ id: initial?.id ?? uid("elm"), name: name.trim(), kind, description, boundaries, assetId: assetId || undefined, position: initial?.position ?? position, security });
-    onClose();
+    if (onSave({ id: initial?.id ?? uid("elm"), name: name.trim(), kind, description, boundaries, assetId: assetId || undefined, position: initial?.position ?? position, security })) onClose();
   };
 
   return (
@@ -1037,7 +1480,7 @@ function FlowModal({ open, initial, onClose, onSave, elements }: {
   open: boolean;
   initial?: DataFlow;
   onClose: () => void;
-  onSave: (flow: DataFlow) => void;
+  onSave: (flow: DataFlow) => boolean;
   elements: ArchElement[];
 }) {
   const [name, setName] = useState("");
@@ -1067,8 +1510,7 @@ function FlowModal({ open, initial, onClose, onSave, elements }: {
   const options = elements.filter((element) => element.kind !== "trustBoundary").map((element) => ({ value: element.id, label: `${element.name} · ${KIND_LABELS[element.kind]}` }));
   const save = () => {
     if (!sourceId || !targetId) return;
-    onSave({ id: initial?.id ?? uid("flw"), name: name.trim(), sourceId, targetId, protocol, crossesBoundary, authenticated: Boolean(security.sourceAuthenticated && security.destinationAuthenticated), description, security });
-    onClose();
+    if (onSave({ id: initial?.id ?? uid("flw"), name: name.trim(), sourceId, targetId, protocol, crossesBoundary, authenticated: Boolean(security.sourceAuthenticated && security.destinationAuthenticated), description, security })) onClose();
   };
 
   return (

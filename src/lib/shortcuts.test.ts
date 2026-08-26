@@ -58,11 +58,19 @@ describe("matchShortcut", () => {
   // or a bare arrow key matching something here would be a real regression:
   // every text field and button on every other view relies on those keys
   // doing nothing at the document level.
-  it("never matches a canvas display-only row's key -- Arrow keys, Enter and Alt+Arrow stay unreachable", () => {
+  it("never matches a canvas display-only row's bare key through the global dispatcher", () => {
     expect(matchShortcut(key({ key: "ArrowRight" }), "mac")).toBeUndefined();
     expect(matchShortcut(key({ key: "ArrowLeft" }), "mac")).toBeUndefined();
     expect(matchShortcut(key({ key: "Enter" }), "mac")).toBeUndefined();
     expect(matchShortcut(key({ key: "ArrowRight", altKey: true }), "mac")).toBeUndefined();
+    expect(matchShortcut(key({ key: "a" }), "mac")).toBeUndefined();
+    expect(matchShortcut(key({ key: "Backspace" }), "mac")).toBeUndefined();
+    expect(matchShortcut(key({ key: "Delete" }), "mac")).toBeUndefined();
+    expect(matchShortcut(key({ key: "f" }), "mac")).toBeUndefined();
+    expect(matchShortcut(key({ key: "f", shiftKey: true }), "mac")).toBeUndefined();
+    expect(matchShortcut(key({ key: "l" }), "mac")).toBeUndefined();
+    expect(matchShortcut(key({ key: "F10", shiftKey: true }), "mac")).toBeUndefined();
+    expect(matchShortcut(key({ key: "Escape" }), "mac")).toBeUndefined();
   });
 });
 
@@ -104,16 +112,27 @@ describe("SHORTCUTS", () => {
     });
   });
 
-  // C2 (Task 9 review): the Architecture canvas's own keyboard path had no
-  // discoverability surface anywhere in the product -- the sheet listed 15
-  // global bindings and none of the canvas's, and Alt+Arrow in particular
-  // existed only in a source comment and a commit message. This pins that
-  // the sheet now carries all three, grouped together and separately from
-  // every document-level binding above.
-  it("documents the Architecture canvas's own bindings in their own group", () => {
+  it("documents the complete Phase 2A canvas keyboard surface in its own group", () => {
     const canvasGroup = SHORTCUTS.filter((s) => s.group === "Architecture canvas");
-    expect(canvasGroup.map((s) => s.keys)).toEqual(["Arrow keys", "Enter", "Alt+Arrow"]);
-    expect(canvasGroup.some((s) => /Alt\+Arrow/.test(s.keys) && /focused element/.test(s.label))).toBe(true);
+    expect(canvasGroup).toEqual([
+      { id: "canvas-focus", keys: "Arrow keys", label: "Move focus between canvas objects", group: "Architecture canvas" },
+      { id: "canvas-select", keys: "Enter", label: "Select the focused canvas object", group: "Architecture canvas" },
+      { id: "canvas-nudge", keys: "Alt+Arrow", label: "Move the focused object in Design mode (hold Shift for a larger step)", group: "Architecture canvas" },
+      { id: "canvas-add", keys: "A", label: "Add an object", group: "Architecture canvas" },
+      { id: "canvas-remove", keys: "Delete / Backspace", label: "Remove the selection", group: "Architecture canvas" },
+      { id: "canvas-copy", keys: "⌘C", label: "Copy the selection", group: "Architecture canvas" },
+      { id: "canvas-paste", keys: "⌘V", label: "Paste canvas objects", group: "Architecture canvas" },
+      { id: "canvas-duplicate", keys: "⌘D", label: "Duplicate the selection", group: "Architecture canvas" },
+      { id: "canvas-select-all", keys: "⌘A", label: "Select all visible canvas objects", group: "Architecture canvas" },
+      { id: "canvas-fit-selection", keys: "F", label: "Fit the selection", group: "Architecture canvas" },
+      { id: "canvas-fit-model", keys: "Shift+F", label: "Fit the model", group: "Architecture canvas" },
+      { id: "canvas-group", keys: "⌘G", label: "Group selected elements", group: "Architecture canvas" },
+      { id: "canvas-ungroup", keys: "⌘⇧G", label: "Ungroup the selected group", group: "Architecture canvas" },
+      { id: "canvas-lock", keys: "L", label: "Toggle position lock", group: "Architecture canvas" },
+      { id: "canvas-context", keys: "Shift+F10", label: "Open context actions", group: "Architecture canvas" },
+      { id: "canvas-cancel", keys: "Escape", label: "Cancel the active operation", group: "Architecture canvas" },
+    ]);
+    expect(canvasGroup.some((s) => /Alt\+Arrow/.test(s.keys) && /focused object/.test(s.label))).toBe(true);
   });
 
   // M7 (Phase 4 review): this row used to read "Move the selected element",
@@ -127,10 +146,10 @@ describe("SHORTCUTS", () => {
   // the only place two further facts are documented at all: the nudge is
   // Design-mode-only (`canMove` is false for the read-only Analyze canvas,
   // where Alt+Arrow does nothing), and Shift swaps the 8px step for 20px.
-  it("describes Alt+Arrow as moving the FOCUSED element, and says it is Design-mode-only with a Shift step", () => {
+  it("describes Alt+Arrow as moving the focused object, and says it is Design-mode-only with a Shift step", () => {
     const nudge = SHORTCUTS.find((s) => s.keys === "Alt+Arrow");
     expect(nudge).toBeDefined();
-    expect(nudge?.label).toContain("focused element");
+    expect(nudge?.label).toContain("focused object");
     expect(nudge?.label).not.toContain("selected element");
     expect(nudge?.label).toContain("Design mode");
     expect(nudge?.label).toContain("Shift");
