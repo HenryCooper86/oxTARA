@@ -647,6 +647,38 @@ describe("System canvas command lifecycle", () => {
     }
   });
 
+  it("writes pasted geometry to canonical keys when the System layout already exists", () => {
+    const project = commandProject();
+    project.canvasWorkspace = {
+      schemaVersion: 1,
+      layouts: { system: { "architectureElement:gateway": { x: 120, y: 160 } } },
+      groups: [],
+      collapsedGroupIds: [],
+      lockedObjectKeys: [],
+      savedViews: [],
+    };
+    const before = structuredClone(project);
+
+    const result = executeSystemCanvasCommand(project, {
+      kind: "selection.paste",
+      payload: {
+        elements: [elementFixture({ id: "copy-gateway", position: { x: 320, y: 360 } })],
+        flows: [],
+        positions: { "copy-gateway": { x: 320, y: 360 } },
+      },
+    });
+
+    expect(result.status).toBe("applied");
+    if (result.status !== "applied") return;
+    expect(result.project.canvasWorkspace?.layouts.system).toEqual({
+      "architectureElement:gateway": { x: 120, y: 160 },
+      "architectureElement:copy-gateway": { x: 320, y: 360 },
+    });
+    expect(result.project.architecture?.elements.slice(-1)[0]?.position).toEqual({ x: 320, y: 360 });
+    expect(result.nextSelection).toEqual({ kind: "elements", ids: ["copy-gateway"] });
+    expect(project).toEqual(before);
+  });
+
   it("rejects a paste with colliding ids or unresolved endpoints", () => {
     expect(prepareSystemCanvasCommand(commandProject(), {
       kind: "selection.paste",

@@ -507,7 +507,8 @@ export function executeSystemCanvasCommand(
     case "selection.paste":
       next.architecture.elements.push(...command.payload.elements);
       next.architecture.flows.push(...command.payload.flows);
-      writeSystemLayout(next, command.payload.positions);
+      writeSystemLayout(next, Object.fromEntries(Object.entries(command.payload.positions)
+        .map(([id, position]) => [`architectureElement:${id}`, position])));
       return {
         status: "applied",
         project: next,
