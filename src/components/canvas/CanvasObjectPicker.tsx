@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { canvasObjectKey } from "../../lib/tara-canvas";
 import type { CanvasObjectRef } from "../../lib/types";
 import { OverlayListbox } from "../overlay/listbox";
 import { Modal } from "../ui/modal";
@@ -34,7 +33,13 @@ export function selectCanvasObjectTarget(
   onSelect(target.ref);
 }
 
-const idOfTarget = (target: CanvasObjectTarget) => `canvas-target-${canvasObjectKey(target.ref)}`;
+export function canvasObjectTargetId(target: CanvasObjectTarget): string {
+  const path = [...(target.ref.parentIds ?? []), target.ref.id]
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+  return `canvas-target-${target.ref.kind}:${path}`;
+}
+
 const groupOfTarget = (target: CanvasObjectTarget) => ({ key: target.ref.kind, label: target.kindLabel });
 const targetClassName = () => "cmdpal-option tara-canvas-target-option";
 const renderTarget = (target: CanvasObjectTarget) => (
@@ -64,7 +69,7 @@ export function CanvasObjectPicker({
           listboxId="canvas-compatible-targets"
           listboxLabel="Compatible connection targets"
           emptyMessage="No compatible targets"
-          idOf={idOfTarget}
+          idOf={canvasObjectTargetId}
           groupOf={groupOfTarget}
           onSelect={(target) => selectCanvasObjectTarget(target, onSelect)}
           onClose={onClose}

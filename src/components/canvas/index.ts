@@ -6,8 +6,10 @@ export {
   isCanvasContextMenuTrigger,
   nextCanvasMenuIndex,
   selectCanvasMenuItem,
+  transitionCanvasMenuOpenState,
   type CanvasContextMenuItem,
   type CanvasContextMenuProps,
+  type CanvasMenuOpenState,
 } from "./CanvasContextMenu";
 export {
   CanvasImpactPreview,
@@ -18,6 +20,7 @@ export {
 } from "./CanvasImpactPreview";
 export {
   CanvasObjectPicker,
+  canvasObjectTargetId,
   filterCanvasObjectTargets,
   selectCanvasObjectTarget,
   type CanvasObjectPickerProps,

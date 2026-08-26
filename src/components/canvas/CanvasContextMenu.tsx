@@ -34,8 +34,29 @@ export type CanvasMenuKeyEffect =
   | { type: "select"; index: number }
   | { type: "close" };
 
+export interface CanvasMenuOpenState {
+  open: boolean;
+  activeIndex: number;
+}
+
 function enabledIndexes(items: CanvasContextMenuItem[]): number[] {
   return items.flatMap((item, index) => item.disabled ? [] : [index]);
+}
+
+export function transitionCanvasMenuOpenState(
+  items: CanvasContextMenuItem[],
+  previous: CanvasMenuOpenState,
+  open: boolean,
+): CanvasMenuOpenState {
+  const firstEnabled = enabledIndexes(items)[0] ?? -1;
+  if (open !== previous.open) {
+    return { open, activeIndex: open ? firstEnabled : previous.activeIndex };
+  }
+  const activeItem = items[previous.activeIndex];
+  if (open && (!activeItem || activeItem.disabled) && previous.activeIndex !== firstEnabled) {
+    return { open, activeIndex: firstEnabled };
+  }
+  return previous;
 }
 
 export function nextCanvasMenuIndex(
@@ -101,23 +122,20 @@ export function CanvasContextMenu({
   restoreFocusRef,
 }: CanvasContextMenuProps) {
   const firstEnabled = enabledIndexes(items)[0] ?? -1;
-  const [activeIndex, setActiveIndex] = useState(firstEnabled);
+  const [menuState, setMenuState] = useState<CanvasMenuOpenState>({ open: false, activeIndex: firstEnabled });
+  const nextMenuState = transitionCanvasMenuOpenState(items, menuState, open);
+  if (nextMenuState !== menuState) setMenuState(nextMenuState);
+  const activeIndex = nextMenuState.activeIndex;
   const [position, setPosition] = useState(point);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const capturedFocusRef = useRef<HTMLElement | null>(null);
-  const wasOpenRef = useRef(false);
 
-  if (open && !wasOpenRef.current && typeof document !== "undefined") {
+  const opening = nextMenuState.open && !menuState.open;
+  if (opening && typeof document !== "undefined") {
     capturedFocusRef.current = restoreFocusRef?.current
       ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
   }
-  wasOpenRef.current = open;
-
-  useEffect(() => {
-    if (!open) return;
-    setActiveIndex(firstEnabled);
-  }, [firstEnabled, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -157,7 +175,7 @@ export function CanvasContextMenu({
     if (effect.type === "none") return;
     event.preventDefault();
     event.stopPropagation();
-    if (effect.type === "move") setActiveIndex(effect.index);
+    if (effect.type === "move") setMenuState((state) => ({ ...state, activeIndex: effect.index }));
     else if (effect.type === "select") selectCanvasMenuItem(items[effect.index], onClose);
     else onClose();
   };
@@ -183,10 +201,10 @@ export function CanvasContextMenu({
           aria-disabled={item.disabled || undefined}
           tabIndex={index === activeIndex && !item.disabled ? 0 : -1}
           className={item.danger ? "is-danger" : undefined}
-          onMouseEnter={() => { if (!item.disabled) setActiveIndex(index); }}
+          onMouseEnter={() => { if (!item.disabled) setMenuState((state) => ({ ...state, activeIndex: index })); }}
           onClick={() => selectCanvasMenuItem(item, onClose)}
         >
-          {item.icon && <span className="tara-canvas-context-icon" aria-hidden="true">{item.icon}</span>}
+          <span className="tara-canvas-context-icon" aria-hidden="true">{item.icon}</span>
           <span>{item.label}</span>
           {item.shortcut && <kbd>{item.shortcut}</kbd>}
         </button>

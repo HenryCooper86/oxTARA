@@ -1,5 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import taraCanvasCss from "../../styles/tara-canvas.css?raw";
+import * as ContextMenuModule from "./CanvasContextMenu";
 import {
   CanvasContextMenu,
   canvasMenuKeyEffect,
@@ -59,6 +61,32 @@ describe("CanvasContextMenu", () => {
       />,
     );
     expect(markup).toMatch(/role="menu"[^>]*tabindex="0"/);
+  });
+
+  it("gives the all-disabled menu surface a visible token-based keyboard focus indicator", () => {
+    const focusRule = taraCanvasCss.match(/\.tara-canvas-context-menu:focus-visible\s*\{([^}]*)\}/)?.[1];
+    expect(focusRule).toBeDefined();
+    expect(focusRule).toContain("outline: 2px solid var(--border-focus)");
+    expect(focusRule).toContain("box-shadow: var(--elev-1)");
+  });
+
+  it("resets a reopened menu to its first enabled item in one open-state transition", () => {
+    const transition = (ContextMenuModule as typeof ContextMenuModule & {
+      transitionCanvasMenuOpenState: (
+        menuItems: CanvasContextMenuItem[],
+        previous: { open: boolean; activeIndex: number },
+        open: boolean,
+      ) => { open: boolean; activeIndex: number };
+    }).transitionCanvasMenuOpenState;
+    const reopened = transition(items(), { open: false, activeIndex: 2 }, true);
+    expect(reopened).toEqual({ open: true, activeIndex: 0 });
+  });
+
+  it("keeps an aria-hidden icon column in iconless rows so the label uses the normal label track", () => {
+    const markup = renderToStaticMarkup(
+      <CanvasContextMenu open point={{ x: 30, y: 40 }} items={[{ id: "edit", label: "Edit", onSelect: () => {} }]} onClose={() => {}} />,
+    );
+    expect(markup).toMatch(/role="menuitem"[^>]*><span class="tara-canvas-context-icon" aria-hidden="true"><\/span><span>Edit<\/span>/);
   });
 
   it("maps Enter and Space to selection and Escape to close", () => {

@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import * as ObjectPickerModule from "./CanvasObjectPicker";
 import {
   CanvasObjectPicker,
   filterCanvasObjectTargets,
@@ -40,6 +41,35 @@ describe("CanvasObjectPicker", () => {
     let selected: unknown = null;
     selectCanvasObjectTarget(selectedTarget, (ref) => { selected = ref; });
     expect(selected).toBe(selectedTarget.ref);
+  });
+
+  it("keeps same-kind same-id targets under different parents independently addressable and selectable", () => {
+    const firstRef = { kind: "threatScenario" as const, id: "shared", parentIds: ["item-a", "asset-a"] };
+    const secondRef = { kind: "threatScenario" as const, id: "shared", parentIds: ["item-b", "asset-b"] };
+    const duplicateLeafTargets: CanvasObjectTarget[] = [
+      { ref: firstRef, label: "Gateway spoofing", kindLabel: "Threats" },
+      { ref: secondRef, label: "Brake spoofing", kindLabel: "Threats" },
+    ];
+    const targetId = (ObjectPickerModule as typeof ObjectPickerModule & {
+      canvasObjectTargetId: (target: CanvasObjectTarget) => string;
+    }).canvasObjectTargetId;
+
+    expect(targetId(duplicateLeafTargets[0])).toBe("canvas-target-threatScenario:item-a/asset-a/shared");
+    expect(targetId(duplicateLeafTargets[1])).toBe("canvas-target-threatScenario:item-b/asset-b/shared");
+
+    const markup = renderToStaticMarkup(
+      <CanvasObjectPicker open targets={duplicateLeafTargets} onSelect={() => {}} onClose={() => {}} />,
+    );
+    const optionIds = [...markup.matchAll(/id="(canvas-target-[^"]+)" role="option"/g)].map((match) => match[1]);
+    expect(optionIds).toEqual([
+      "canvas-target-threatScenario:item-a/asset-a/shared",
+      "canvas-target-threatScenario:item-b/asset-b/shared",
+    ]);
+    expect(markup).toContain('aria-activedescendant="canvas-target-threatScenario:item-a/asset-a/shared"');
+
+    let selected: unknown = null;
+    selectCanvasObjectTarget(duplicateLeafTargets[1], (ref) => { selected = ref; });
+    expect(selected).toBe(secondRef);
   });
 
   it("keeps the live result status mounted when there are no supplied targets", () => {

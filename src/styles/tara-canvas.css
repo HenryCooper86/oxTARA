@@ -693,6 +693,12 @@
   box-shadow: var(--elev-3);
 }
 
+.tara-canvas-context-menu:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  box-shadow: var(--elev-1);
+}
+
 .tara-canvas-context-menu > button {
   min-width: 0;
   display: grid;
