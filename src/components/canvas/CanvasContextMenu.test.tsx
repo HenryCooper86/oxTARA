@@ -1,14 +1,15 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import taraCanvasCss from "../../styles/tara-canvas.css?raw";
-import * as ContextMenuModule from "./CanvasContextMenu";
 import {
   CanvasContextMenu,
+  canvasMenuActiveIndex,
   canvasMenuKeyEffect,
   containCanvasMenuPoint,
   isCanvasContextMenuTrigger,
   nextCanvasMenuIndex,
   selectCanvasMenuItem,
+  transitionCanvasMenuOpenState,
   type CanvasContextMenuItem,
 } from "./CanvasContextMenu";
 
@@ -71,15 +72,35 @@ describe("CanvasContextMenu", () => {
   });
 
   it("resets a reopened menu to its first enabled item in one open-state transition", () => {
-    const transition = (ContextMenuModule as typeof ContextMenuModule & {
-      transitionCanvasMenuOpenState: (
-        menuItems: CanvasContextMenuItem[],
-        previous: { open: boolean; activeIndex: number },
-        open: boolean,
-      ) => { open: boolean; activeIndex: number };
-    }).transitionCanvasMenuOpenState;
-    const reopened = transition(items(), { open: false, activeIndex: 2 }, true);
-    expect(reopened).toEqual({ open: true, activeIndex: 0 });
+    const reopened = transitionCanvasMenuOpenState(items(), { open: false, activeId: "remove" }, true);
+    expect(reopened).toEqual({ open: true, activeId: "edit" });
+  });
+
+  it("keeps active identity and derives its new focus index when enabled actions reorder", () => {
+    const reordered = [items()[2], items()[0], items()[1]];
+    const next = transitionCanvasMenuOpenState(reordered, { open: true, activeId: "remove" }, true);
+    const activeIndex = canvasMenuActiveIndex(reordered, next.activeId);
+    expect(next).toEqual({ open: true, activeId: "remove" });
+    expect(activeIndex).toBe(0);
+  });
+
+  it("falls back to the first enabled ID when the active action is removed", () => {
+    const withoutRemove = items().slice(0, 2);
+    const next = transitionCanvasMenuOpenState(withoutRemove, { open: true, activeId: "remove" }, true);
+    expect(next).toEqual({ open: true, activeId: "edit" });
+  });
+
+  it("falls back to the first enabled ID when the active action becomes disabled", () => {
+    const disabledRemove = items().map((item) => item.id === "remove" ? { ...item, disabled: true } : item);
+    const next = transitionCanvasMenuOpenState(disabledRemove, { open: true, activeId: "remove" }, true);
+    expect(next).toEqual({ open: true, activeId: "edit" });
+  });
+
+  it("uses null active identity when all actions are disabled so focus falls back to the menu surface", () => {
+    const disabled = items().map((item) => ({ ...item, disabled: true }));
+    const next = transitionCanvasMenuOpenState(disabled, { open: true, activeId: "remove" }, true);
+    expect(next).toEqual({ open: true, activeId: null });
+    expect(canvasMenuActiveIndex(disabled, next.activeId)).toBe(-1);
   });
 
   it("keeps an aria-hidden icon column in iconless rows so the label uses the normal label track", () => {
@@ -91,9 +112,15 @@ describe("CanvasContextMenu", () => {
 
   it("maps Enter and Space to selection and Escape to close", () => {
     const menuItems = items();
-    expect(canvasMenuKeyEffect(menuItems, 0, "Enter")).toEqual({ type: "select", index: 0 });
-    expect(canvasMenuKeyEffect(menuItems, 2, " ")).toEqual({ type: "select", index: 2 });
-    expect(canvasMenuKeyEffect(menuItems, 0, "Escape")).toEqual({ type: "close" });
+    expect(canvasMenuKeyEffect(menuItems, "edit", "Enter")).toEqual({ type: "select", id: "edit" });
+    expect(canvasMenuKeyEffect(menuItems, "remove", " ")).toEqual({ type: "select", id: "remove" });
+    expect(canvasMenuKeyEffect(menuItems, "edit", "Escape")).toEqual({ type: "close" });
+  });
+
+  it("resolves Enter and Space by stable active ID after actions reorder", () => {
+    const reordered = [items()[2], items()[0], items()[1]];
+    expect(canvasMenuKeyEffect(reordered, "remove", "Enter")).toEqual({ type: "select", id: "remove" });
+    expect(canvasMenuKeyEffect(reordered, "edit", " ")).toEqual({ type: "select", id: "edit" });
   });
 
   it("does not select or close for a disabled menu item", () => {

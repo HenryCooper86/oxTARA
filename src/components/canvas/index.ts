@@ -1,6 +1,7 @@
 export { CanvasCommandBar, type CanvasCommandBarProps } from "./CanvasCommandBar";
 export {
   CanvasContextMenu,
+  canvasMenuActiveIndex,
   canvasMenuKeyEffect,
   containCanvasMenuPoint,
   isCanvasContextMenuTrigger,
