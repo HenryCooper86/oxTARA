@@ -111,6 +111,10 @@ interface ArchitectureCanvasProps {
    *  when given. Optional and omitted by the read-only Analyze-mode canvas
    *  (Architecture.tsx), which has no Alt+Arrow nudge to describe. */
   describedById?: string;
+  /** Restores the local workspace view without writing it into the analytical model. */
+  initialViewport?: Viewport;
+  /** Reports pan/zoom changes to the workspace preference layer. */
+  onViewportChange?: (viewport: Viewport) => void;
 }
 
 // The area `defaultPosition` lays unpositioned elements out across. It is no
@@ -358,6 +362,8 @@ export function ArchitectureCanvas({
   onMulti,
   onMoveMany,
   describedById,
+  initialViewport,
+  onViewportChange,
 }: ArchitectureCanvasProps) {
   const [drag, setDrag] = useState<{ id: string; startX: number; startY: number; origin: CanvasPosition } | null>(null);
   const [draftPosition, setDraftPosition] = useState<CanvasPosition | null>(null);
@@ -549,7 +555,8 @@ export function ArchitectureCanvas({
   // an angle that changed with the window. One uniform scale cannot do that,
   // and it is what makes zoom and pan possible at all.
   const frameRef = useRef<HTMLDivElement | null>(null);
-  const [viewport, setViewport] = useState<Viewport>(IDENTITY);
+  const suppliedInitialViewport = initialViewport !== undefined;
+  const [viewport, setViewport] = useState<Viewport>(() => initialViewport ?? IDENTITY);
   const [frameSize, setFrameSize] = useState({ width: 0, height: 0 });
   const [guides, setGuides] = useState<{ vertical: number[]; horizontal: number[] }>({ vertical: [], horizontal: [] });
   // A background press is a pan *or* a deselect -- which one is only known
@@ -629,12 +636,16 @@ export function ArchitectureCanvas({
   // show. Deliberately not on every change: re-fitting after each edit would
   // yank the viewport out from under someone who has zoomed in to work on one
   // corner of the diagram.
-  const hasFitted = useRef(false);
+  const hasFitted = useRef(suppliedInitialViewport);
   useEffect(() => {
     if (hasFitted.current || !frameSize.width || nodeRects.length === 0) return;
     hasFitted.current = true;
     fitToContent();
   }, [frameSize, nodeRects, fitToContent]);
+
+  useEffect(() => {
+    onViewportChange?.(viewport);
+  }, [viewport, onViewportChange]);
 
   // Wheel is attached by hand rather than via onWheel because React registers
   // its wheel listener as passive, where preventDefault() is a no-op that logs

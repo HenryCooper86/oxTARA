@@ -490,3 +490,23 @@ describe("ArchitectureCanvas (rendered markup) -- broken data flow", () => {
     expect(markup.match(/class="architecture-flow-label/g) ?? []).toHaveLength(1);
   });
 });
+
+describe("ArchitectureCanvas viewport restoration", () => {
+  it("uses a supplied initial viewport for the first rendered transform", () => {
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={outOfOrderArchitecture()}
+        selected={null}
+        onSelect={() => {}}
+        initialViewport={{ x: 24, y: -16, k: 0.8 }}
+      />,
+    );
+    expect(markup).toContain("translate(24px, -16px) scale(0.8)");
+  });
+
+  it("notifies the workspace of viewport changes without persisting inside the canvas", () => {
+    expect(canvasSource).toContain("onViewportChange?.(viewport)");
+    expect(canvasSource).toContain("const suppliedInitialViewport = initialViewport !== undefined");
+    expect(canvasSource).toContain("useRef(suppliedInitialViewport)");
+  });
+});
