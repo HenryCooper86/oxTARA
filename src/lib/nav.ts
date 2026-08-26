@@ -38,7 +38,7 @@ export interface NavDescriptor {
 export const NAV = [
   { id: "dashboard", label: "Home", searchTerms: "command center", projectRequired: false, group: "primary" },
   { id: "tara", label: "Analysis", searchTerms: "TARA workspace", projectRequired: true, group: "primary" },
-  { id: "architecture", label: "Architecture", searchTerms: "architecture data flows", projectRequired: true, group: "advanced" },
+  { id: "architecture", label: "TARA Canvas", searchTerms: "architecture data flows system design DFD", projectRequired: true, group: "advanced" },
   { id: "safety", label: "Functional safety", searchTerms: "functional safety HARA", projectRequired: true, group: "advanced" },
   { id: "assurance", label: "Assurance case", searchTerms: "cybersecurity assurance case", projectRequired: true, group: "advanced" },
   { id: "governance", label: "Governance", searchTerms: "enterprise governance", projectRequired: true, group: "advanced" },

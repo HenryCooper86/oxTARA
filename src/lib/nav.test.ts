@@ -22,6 +22,17 @@ describe("NAV", () => {
     for (const item of NAV) expect(item.label.trim().length).toBeGreaterThan(0);
   });
 
+  it("keeps the architecture route stable while presenting the approved TARA Canvas identity", () => {
+    const canvas = NAV.find((item) => item.id === "architecture");
+    expect(canvas).toMatchObject({
+      label: "TARA Canvas",
+      projectRequired: true,
+      group: "advanced",
+    });
+    expect(canvas?.searchTerms).toContain("architecture");
+    expect(canvas?.searchTerms).toContain("data flows");
+  });
+
   it("groups the approachable destinations in the approved sidebar order", () => {
     const descriptors = NAV as readonly (NavDescriptor & { group?: "primary" | "advanced" | "utility" })[];
     expect(descriptors.filter((item) => item.group === "primary").map(({ id, label }) => [id, label])).toEqual([

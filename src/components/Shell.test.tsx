@@ -68,7 +68,7 @@ describe("Shell (rendered inside AppProvider)", () => {
     expect(markup).toContain('aria-expanded="false"');
     expect(markup).toContain('aria-controls="advanced-workspaces"');
     expect(markup).toContain("Advanced");
-    expect(markup).not.toContain(">Architecture</span>");
+    expect(markup).not.toContain(">TARA Canvas</span>");
     expect(markup.indexOf(">Home</span>")).toBeLessThan(markup.indexOf(">Advanced</span>"));
     expect(markup.indexOf(">Advanced</span>")).toBeLessThan(markup.indexOf(">Settings</span>"));
   });
@@ -142,13 +142,13 @@ describe("SidebarNav", () => {
     expect(markup).toContain(">Guidance</span>");
     expect(markup).toContain(">Reports</span>");
     expect(markup).toContain(">Settings</span>");
-    expect(markup).not.toContain(">Architecture</span>");
+    expect(markup).not.toContain(">TARA Canvas</span>");
   });
 
   it("renders all Advanced destinations in professional workflow order when expanded", () => {
     const markup = renderToStaticMarkup(<SidebarNav {...baseProps} advancedExpanded activeView="dashboard" />);
     expect(markup).toContain('aria-expanded="true"');
-    const labels = ["Architecture", "Functional safety", "Assurance case", "Governance", "Product assurance"];
+    const labels = ["TARA Canvas", "Functional safety", "Assurance case", "Governance", "Product assurance"];
     const positions = labels.map((label) => markup.indexOf(`>${label}</span>`));
     expect(positions.every((position) => position >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
@@ -157,7 +157,7 @@ describe("SidebarNav", () => {
   it("forces the active Advanced destination visible even when the saved preference is collapsed", () => {
     const markup = renderToStaticMarkup(<SidebarNav {...baseProps} activeView="architecture" />);
     expect(markup).toContain('aria-expanded="true"');
-    expect(markup).toContain(">Architecture</span>");
+    expect(markup).toContain(">TARA Canvas</span>");
     expect(markup).toContain('class="nav-item active" aria-current="page"');
   });
 
@@ -177,7 +177,7 @@ describe("SidebarNav", () => {
     // Specifically on the *active* button, not merely somewhere in the nav.
     expect(markup).toContain('class="nav-item active" aria-current="page"');
     const currentAt = markup.indexOf('aria-current="page"');
-    expect(markup.slice(currentAt, markup.indexOf("</button>", currentAt))).toContain("Architecture");
+    expect(markup.slice(currentAt, markup.indexOf("</button>", currentAt))).toContain("TARA Canvas");
   });
 
   it("marks project-required items disabled, and non-disabled items enabled, when no project is open", () => {
@@ -205,8 +205,8 @@ describe("SidebarNav", () => {
 
   it("keeps collapsed navigation labels accessible and exposes hover titles", () => {
     const markup = renderToStaticMarkup(<SidebarNav {...baseProps} collapsed activeView="architecture" />);
-    expect(markup).toContain('title="Architecture"');
-    expect(markup).toContain('<span class="sr-only">Architecture</span>');
+    expect(markup).toContain('title="TARA Canvas"');
+    expect(markup).toContain('<span class="sr-only">TARA Canvas</span>');
     expect(markup).toContain('title="Advanced"');
     expect(markup).toContain('<span class="sr-only">Advanced</span>');
     expect(markup).toContain('title="Home"');
@@ -219,7 +219,7 @@ describe("SidebarNav", () => {
     const governanceAt = markup.indexOf(">Governance</span>");
     const governanceButton = markup.slice(markup.lastIndexOf("<button", governanceAt), governanceAt);
     expect(governanceButton).toContain('tabindex="0"');
-    expect(markup.indexOf(">Reports</span>")).toBeLessThan(markup.indexOf(">Architecture</span>"));
+    expect(markup.indexOf(">Reports</span>")).toBeLessThan(markup.indexOf(">TARA Canvas</span>"));
     expect(markup.indexOf(">Product assurance</span>")).toBeLessThan(markup.indexOf(">Settings</span>"));
   });
 });
@@ -412,5 +412,9 @@ describe("Shell.tsx source — global keydown listener", () => {
     expect(shellSource).toMatch(
       /useEffect\(\(\) => \{[\s\S]*?setRovingIndex\(activeIndex\);[\s\S]*?\}, \[items, activeView, effectiveAdvancedExpanded\]\);/,
     );
+  });
+
+  it("uses TARA Canvas as the professional architecture-route title", () => {
+    expect(shellSource).toContain('architecture: "TARA Canvas"');
   });
 });

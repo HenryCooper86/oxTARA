@@ -360,7 +360,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const viewTitle: Record<View, string> = {
     dashboard: "Command center",
     tara: "TARA workspace",
-    architecture: "Architecture & data flows",
+    architecture: "TARA Canvas",
     safety: "Functional safety & HARA",
     assurance: "Cybersecurity assurance case",
     governance: "Enterprise governance",
