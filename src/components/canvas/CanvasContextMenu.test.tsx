@@ -1,0 +1,103 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import {
+  CanvasContextMenu,
+  canvasMenuKeyEffect,
+  containCanvasMenuPoint,
+  isCanvasContextMenuTrigger,
+  nextCanvasMenuIndex,
+  selectCanvasMenuItem,
+  type CanvasContextMenuItem,
+} from "./CanvasContextMenu";
+
+function items(): CanvasContextMenuItem[] {
+  return [
+    { id: "edit", label: "Edit", onSelect: () => {} },
+    { id: "connect", label: "Connect to…", disabled: true, onSelect: () => {} },
+    { id: "remove", label: "Remove", danger: true, onSelect: () => {} },
+  ];
+}
+
+describe("CanvasContextMenu", () => {
+  it("uses menu semantics and makes only the first enabled item initially tabbable", () => {
+    const markup = renderToStaticMarkup(
+      <CanvasContextMenu open point={{ x: 30, y: 40 }} label="Gateway actions" items={items()} onClose={() => {}} />,
+    );
+    expect(markup).toContain('role="menu"');
+    expect(markup).toContain('aria-label="Gateway actions"');
+    expect(markup).toMatch(/role="menuitem"[^>]*tabindex="0"[^>]*>.*Edit/);
+    expect(markup).toMatch(/role="menuitem"[^>]*disabled=""[^>]*aria-disabled="true"[^>]*tabindex="-1"/);
+  });
+
+  it("skips disabled items and wraps ArrowDown and ArrowUp at both ends", () => {
+    const menuItems = items();
+    expect(nextCanvasMenuIndex(menuItems, 0, "ArrowDown")).toBe(2);
+    expect(nextCanvasMenuIndex(menuItems, 2, "ArrowDown")).toBe(0);
+    expect(nextCanvasMenuIndex(menuItems, 0, "ArrowUp")).toBe(2);
+  });
+
+  it("jumps Home and End to the first and last enabled items", () => {
+    const menuItems = items();
+    expect(nextCanvasMenuIndex(menuItems, 2, "Home")).toBe(0);
+    expect(nextCanvasMenuIndex(menuItems, 0, "End")).toBe(2);
+  });
+
+  it("returns no active index when every menu item is disabled", () => {
+    expect(nextCanvasMenuIndex([
+      { id: "a", label: "A", disabled: true, onSelect: () => {} },
+      { id: "b", label: "B", disabled: true, onSelect: () => {} },
+    ], 0, "ArrowDown")).toBe(-1);
+  });
+
+  it("makes the menu surface focusable when every action is disabled so Escape still reaches it", () => {
+    const markup = renderToStaticMarkup(
+      <CanvasContextMenu
+        open
+        point={{ x: 30, y: 40 }}
+        items={[{ id: "blocked", label: "Blocked", disabled: true, onSelect: () => {} }]}
+        onClose={() => {}}
+      />,
+    );
+    expect(markup).toMatch(/role="menu"[^>]*tabindex="0"/);
+  });
+
+  it("maps Enter and Space to selection and Escape to close", () => {
+    const menuItems = items();
+    expect(canvasMenuKeyEffect(menuItems, 0, "Enter")).toEqual({ type: "select", index: 0 });
+    expect(canvasMenuKeyEffect(menuItems, 2, " ")).toEqual({ type: "select", index: 2 });
+    expect(canvasMenuKeyEffect(menuItems, 0, "Escape")).toEqual({ type: "close" });
+  });
+
+  it("does not select or close for a disabled menu item", () => {
+    let selected = false;
+    let closed = false;
+    selectCanvasMenuItem({ id: "blocked", label: "Blocked", disabled: true, onSelect: () => { selected = true; } }, () => { closed = true; });
+    expect(selected).toBe(false);
+    expect(closed).toBe(false);
+  });
+
+  it("selects an enabled action once and then closes", () => {
+    const calls: string[] = [];
+    selectCanvasMenuItem({ id: "copy", label: "Copy", onSelect: () => { calls.push("select"); } }, () => { calls.push("close"); });
+    expect(calls).toEqual(["select", "close"]);
+  });
+
+  it("recognizes Shift+F10 as the keyboard peer of a context request", () => {
+    expect(isCanvasContextMenuTrigger({ key: "F10", shiftKey: true })).toBe(true);
+    expect(isCanvasContextMenuTrigger({ key: "F10", shiftKey: false })).toBe(false);
+    expect(isCanvasContextMenuTrigger({ key: "F9", shiftKey: true })).toBe(false);
+  });
+
+  it("moves an edge request inward so the measured menu remains inside the viewport", () => {
+    expect(containCanvasMenuPoint(
+      { x: 790, y: 590 },
+      { width: 220, height: 180 },
+      { width: 800, height: 600 },
+    )).toEqual({ x: 572, y: 412 });
+    expect(containCanvasMenuPoint(
+      { x: -20, y: -10 },
+      { width: 220, height: 180 },
+      { width: 800, height: 600 },
+    )).toEqual({ x: 8, y: 8 });
+  });
+});

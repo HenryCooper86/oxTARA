@@ -214,3 +214,16 @@
   .assurance-inspector { grid-column: auto; }
   .assurance-inspector-scroll { display: block; }
 }
+
+@media (max-width: 600px) {
+  .tara-canvas-context-menu {
+    min-inline-size: min(220px, calc(100vw - 16px));
+  }
+  .tara-canvas-impact-section li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+  .tara-canvas-target-option small {
+    display: none;
+  }
+}

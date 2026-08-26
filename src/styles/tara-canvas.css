@@ -533,3 +533,239 @@
   inset: 0;
   z-index: 200;
 }
+
+/* ---------- command surfaces ---------- */
+.tara-canvas-impact-intro,
+.tara-canvas-paste-intro {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  color: var(--text-secondary);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm-size);
+}
+
+.tara-canvas-impact-intro > svg {
+  flex: 0 0 auto;
+  color: var(--status-warning-fg);
+}
+
+.tara-canvas-impact-intro p,
+.tara-canvas-paste-intro p {
+  margin: 0;
+}
+
+.tara-canvas-impact-section {
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.tara-canvas-impact-section h3 {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-secondary);
+  background: var(--surface-sunken);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--text-xs-size);
+  letter-spacing: var(--text-xs-track);
+  text-transform: uppercase;
+}
+
+.tara-canvas-impact-counts {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.tara-canvas-impact-counts p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-xs-size);
+}
+
+.tara-canvas-impact-counts .is-remove {
+  color: var(--status-danger-fg);
+}
+
+.tara-canvas-impact-counts .is-unlink,
+.tara-canvas-impact-counts .is-prune-presentation {
+  color: var(--status-warning-fg);
+}
+
+.tara-canvas-impact-counts .is-retain-unresolved {
+  color: var(--status-info-fg);
+}
+
+.tara-canvas-impact-counts .is-retain-protected {
+  color: var(--status-success-fg);
+}
+
+.tara-canvas-impact-section ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-2);
+  list-style: none;
+}
+
+.tara-canvas-impact-section li {
+  display: grid;
+  grid-template-columns: minmax(120px, .35fr) minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-2);
+  color: var(--text-tertiary);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs-size);
+}
+
+.tara-canvas-impact-section li:nth-child(odd) {
+  background: var(--surface-inset);
+}
+
+.tara-canvas-impact-section strong {
+  overflow: hidden;
+  color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tara-canvas-impact-empty {
+  margin: 0;
+  padding: var(--space-5);
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.tara-canvas-paste-intro > svg {
+  flex: 0 0 auto;
+  color: var(--status-info-fg);
+}
+
+.tara-canvas-paste-intro > div {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.tara-canvas-paste-intro strong {
+  color: var(--text-primary);
+  font-size: var(--text-sm-size);
+}
+
+.tara-canvas-paste-content {
+  min-height: 112px;
+  max-height: 280px;
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  color: var(--text-secondary);
+  background: var(--surface-inset);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  font: var(--text-xs-size)/var(--text-xs-line) var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tara-canvas-paste-content:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.tara-canvas-context-menu {
+  position: fixed;
+  z-index: 220;
+  min-inline-size: 220px;
+  max-inline-size: min(320px, calc(100vw - 16px));
+  max-block-size: calc(100vh - 16px);
+  display: grid;
+  gap: var(--space-05);
+  padding: var(--space-1);
+  overflow: auto;
+  color: var(--text-primary);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--elev-3);
+}
+
+.tara-canvas-context-menu > button {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-secondary);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-size: var(--text-sm-size);
+  transition: color var(--motion-fast), background var(--motion-fast);
+}
+
+.tara-canvas-context-menu > button:hover:not(:disabled),
+.tara-canvas-context-menu > button:focus-visible {
+  color: var(--text-primary);
+  background: var(--surface-overlay);
+  outline: 0;
+}
+
+.tara-canvas-context-menu > button:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--border-focus);
+}
+
+.tara-canvas-context-menu > button:disabled {
+  color: var(--text-tertiary);
+  cursor: not-allowed;
+  opacity: .52;
+}
+
+.tara-canvas-context-menu > button.is-danger:not(:disabled) {
+  color: var(--status-danger-fg);
+}
+
+.tara-canvas-context-icon {
+  display: inline-grid;
+  place-items: center;
+}
+
+.tara-canvas-context-menu kbd {
+  color: var(--text-tertiary);
+  font: var(--text-2xs-size)/var(--text-2xs-line) var(--font-mono);
+}
+
+.tara-canvas-object-picker {
+  min-height: 280px;
+  max-height: min(520px, 62vh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.tara-canvas-object-picker > .cmdpal {
+  flex: 1;
+}
+
+.tara-canvas-target-option small {
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tara-canvas-target-option.active small {
+  color: inherit;
+  opacity: .76;
+}
