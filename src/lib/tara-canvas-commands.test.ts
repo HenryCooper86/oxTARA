@@ -343,6 +343,18 @@ describe("System canvas command lifecycle", () => {
     }));
   });
 
+  it("clears canonical element membership when all boundaries are replaced with none", () => {
+    const result = executeSystemCanvasCommand(commandProject(), {
+      kind: "boundary.replace-all",
+      boundaries: [],
+    });
+
+    expect(result.status).toBe("applied");
+    if (result.status !== "applied") return;
+    expect(result.project.architecture?.boundaries).toEqual([]);
+    expect(result.project.architecture?.elements[0].boundaries).toEqual([]);
+  });
+
   it("rejects duplicate ids and non-finite geometry in boundary replacement", () => {
     expect(prepareSystemCanvasCommand(commandProject(), {
       kind: "boundary.replace-all",

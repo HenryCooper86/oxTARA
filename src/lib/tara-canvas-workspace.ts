@@ -213,7 +213,11 @@ export function writeSystemLayout(project: Project, entries: Record<string, Canv
 /** Keep the canonical boundary-name tags aligned with preferred System geometry. */
 export function synchronizeSystemTrustMembership(project: Project): void {
   const architecture = project.architecture;
-  if (!architecture?.boundaries?.length) return;
+  if (!architecture || architecture.boundaries === undefined) return;
+  if (architecture.boundaries.length === 0) {
+    architecture.elements.forEach((element) => { element.boundaries = []; });
+    return;
+  }
 
   const layout = readCanvasWorkspace(project).layouts.system ?? {};
   const regions = architecture.boundaries.map((boundary) => {
