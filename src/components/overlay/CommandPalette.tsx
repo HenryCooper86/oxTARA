@@ -29,6 +29,8 @@ const isDisabled = (command: Command) => command.enabled ? !command.enabled() : 
 
 export interface Group { name: string; commands: Command[] }
 
+const commandSearchText = (command: Command) => `${command.label} ${command.searchTerms ?? ""}`;
+
 /** The palette's query -> visible-groups pipeline as a standalone,
  *  directly-testable composition: filter+rank by `query` via `fuzzyRank`,
  *  then bucket the survivors by group via listbox.tsx's `groupItems`. A
@@ -46,7 +48,7 @@ export interface Group { name: string; commands: Command[] }
  *  composition by its original name and shape; a later reader should not
  *  assume calling `rankedGroups` is what renders the palette. */
 export function rankedGroups(query: string, commands: Command[]): Group[] {
-  const ranked = fuzzyRank(query, commands, (c) => c.label);
+  const ranked = fuzzyRank(query, commands, commandSearchText);
   return groupItems(ranked, (c) => ({ key: c.group, label: c.group }))
     .map((group) => ({ name: group.label, commands: group.items }));
 }
@@ -77,7 +79,7 @@ export function runIfEnabled(command: Command, onClose: () => void): void {
 
 export function CommandPalette({ commands, onClose }: { commands: Command[]; onClose: () => void }) {
   const [query, setQuery] = useState("");
-  const ranked = useMemo(() => fuzzyRank(query, commands, (c) => c.label), [query, commands]);
+  const ranked = useMemo(() => fuzzyRank(query, commands, commandSearchText), [query, commands]);
 
   return (
     <OverlayListbox

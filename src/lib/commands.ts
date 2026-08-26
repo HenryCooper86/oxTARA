@@ -25,6 +25,7 @@ export interface Command {
   id: string;
   label: string;
   group: string;
+  searchTerms?: string;
   run(): void;
   enabled?(): boolean;
 }
@@ -37,6 +38,7 @@ function navCommand(app: AppContext, item: NavDescriptor): Command {
   const cmd: Command = {
     id: `nav:${item.id}`,
     label: `Go to ${item.label}`,
+    searchTerms: item.searchTerms,
     group: "Navigate",
     run: () => app.setView(item.id),
   };

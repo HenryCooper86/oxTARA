@@ -58,9 +58,19 @@ describe("Shell (rendered inside AppProvider)", () => {
   it("marks exactly one nav item as the current page for assistive tech", () => {
     const markup = renderShell();
     expect(markup.match(/aria-current="page"/g) ?? []).toHaveLength(1);
-    // A freshly-mounted AppProvider opens on "dashboard" -- Command center.
+    // A freshly-mounted AppProvider opens on "dashboard" -- Home in the sidebar.
     const currentAt = markup.indexOf('aria-current="page"');
-    expect(markup.slice(currentAt, markup.indexOf("</button>", currentAt))).toContain("Command center");
+    expect(markup.slice(currentAt, markup.indexOf("</button>", currentAt))).toContain("Home");
+  });
+
+  it("progressively discloses specialist workspaces between primary navigation and Settings", () => {
+    const markup = renderShell();
+    expect(markup).toContain('aria-expanded="false"');
+    expect(markup).toContain('aria-controls="advanced-workspaces"');
+    expect(markup).toContain("Advanced");
+    expect(markup).not.toContain(">Architecture</span>");
+    expect(markup.indexOf(">Home</span>")).toBeLessThan(markup.indexOf(">Advanced</span>"));
+    expect(markup.indexOf(">Advanced</span>")).toBeLessThan(markup.indexOf(">Settings</span>"));
   });
 
   // I2, part 2 of 3: a workspace switch announced nothing at all, while a
@@ -119,7 +129,37 @@ describe("SidebarNav", () => {
     pendingEvidence: 0,
     pendingSafety: 0,
     pendingAssurance: 0,
+    advancedExpanded: false,
+    onToggleAdvanced: () => {},
   };
+
+  it("collapses Advanced by default while keeping primary and utility destinations visible", () => {
+    const markup = renderToStaticMarkup(<SidebarNav {...baseProps} activeView="dashboard" />);
+    expect(markup).toContain('aria-expanded="false"');
+    expect(markup).toContain('aria-controls="advanced-workspaces"');
+    expect(markup).toContain(">Home</span>");
+    expect(markup).toContain(">Analysis</span>");
+    expect(markup).toContain(">Guidance</span>");
+    expect(markup).toContain(">Reports</span>");
+    expect(markup).toContain(">Settings</span>");
+    expect(markup).not.toContain(">Architecture</span>");
+  });
+
+  it("renders all Advanced destinations in professional workflow order when expanded", () => {
+    const markup = renderToStaticMarkup(<SidebarNav {...baseProps} advancedExpanded activeView="dashboard" />);
+    expect(markup).toContain('aria-expanded="true"');
+    const labels = ["Architecture", "Functional safety", "Assurance case", "Governance", "Product assurance"];
+    const positions = labels.map((label) => markup.indexOf(`>${label}</span>`));
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  });
+
+  it("forces the active Advanced destination visible even when the saved preference is collapsed", () => {
+    const markup = renderToStaticMarkup(<SidebarNav {...baseProps} activeView="architecture" />);
+    expect(markup).toContain('aria-expanded="true"');
+    expect(markup).toContain(">Architecture</span>");
+    expect(markup).toContain('class="nav-item active" aria-current="page"');
+  });
 
   it("renders exactly one tabIndex=0, on the active item, when nothing has been focused yet", () => {
     const markup = renderToStaticMarkup(<SidebarNav {...baseProps} activeView="architecture" />);
@@ -148,13 +188,13 @@ describe("SidebarNav", () => {
       return markup.slice(buttonStart, labelIdx);
     };
     // "dashboard" (projectRequired: false) stays enabled...
-    expect(buttonFor("Command center")).not.toContain("disabled");
+    expect(buttonFor("Home")).not.toContain("disabled");
     // ...while "tara" (projectRequired: true) is disabled.
-    expect(buttonFor("TARA workspace")).toContain("disabled");
+    expect(buttonFor("Analysis")).toContain("disabled");
   });
 
   it("surfaces unresolved monitor findings on Product Assurance", () => {
-    const markup = renderToStaticMarkup(<SidebarNav {...baseProps} pendingAssurance={3} activeView="dashboard" />);
+    const markup = renderToStaticMarkup(<SidebarNav {...baseProps} advancedExpanded pendingAssurance={3} activeView="dashboard" />);
     const assuranceLabel = markup.indexOf("Product assurance");
     const buttonStart = markup.lastIndexOf("<button", assuranceLabel);
     const buttonEnd = markup.indexOf("</button>", assuranceLabel);
@@ -167,6 +207,20 @@ describe("SidebarNav", () => {
     const markup = renderToStaticMarkup(<SidebarNav {...baseProps} collapsed activeView="architecture" />);
     expect(markup).toContain('title="Architecture"');
     expect(markup).toContain('<span class="sr-only">Architecture</span>');
+    expect(markup).toContain('title="Advanced"');
+    expect(markup).toContain('<span class="sr-only">Advanced</span>');
+    expect(markup).toContain('title="Home"');
+    expect(markup).toContain('<span class="sr-only">Home</span>');
+  });
+
+  it("keeps one roving tab stop across the visible primary, Advanced, and utility destinations", () => {
+    const markup = renderToStaticMarkup(<SidebarNav {...baseProps} advancedExpanded activeView="governance" />);
+    expect(markup.match(/tabindex="0"/g) ?? []).toHaveLength(1);
+    const governanceAt = markup.indexOf(">Governance</span>");
+    const governanceButton = markup.slice(markup.lastIndexOf("<button", governanceAt), governanceAt);
+    expect(governanceButton).toContain('tabindex="0"');
+    expect(markup.indexOf(">Reports</span>")).toBeLessThan(markup.indexOf(">Architecture</span>"));
+    expect(markup.indexOf(">Product assurance</span>")).toBeLessThan(markup.indexOf(">Settings</span>"));
   });
 });
 
@@ -356,7 +410,7 @@ describe("Shell.tsx source — global keydown listener", () => {
   // landed on Command center while Architecture was on screen.
   it("keeps that stop following the active workspace when the view changes from elsewhere", () => {
     expect(shellSource).toMatch(
-      /useEffect\(\(\) => \{[\s\S]*?setRovingIndex\(activeIndex\);[\s\S]*?\}, \[items, activeView\]\);/,
+      /useEffect\(\(\) => \{[\s\S]*?setRovingIndex\(activeIndex\);[\s\S]*?\}, \[items, activeView, effectiveAdvancedExpanded\]\);/,
     );
   });
 });

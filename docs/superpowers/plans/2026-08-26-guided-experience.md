@@ -36,7 +36,7 @@
 | `src/components/AnalysisSetupForm.test.tsx` | Accessible copy, pressed state, disabled state, and callback wiring |
 | `src/components/builder/GuidedJourney.tsx` | Zero-item checklist and non-empty stage banner |
 | `src/components/builder/GuidedJourney.test.tsx` | Checklist action hierarchy and stage semantics |
-| `src/views/TARAView.test.tsx` | Source-level integration contract for zero/non-empty workspace branches |
+| `src/views/TARAView.test.tsx` | Existing real-render harness extended for zero/non-empty workspace branches |
 
 **Modified:**
 
@@ -98,8 +98,11 @@ Expected: both the previously committed design spec and this plan are present on
 
 - Modify: `src/lib/nav.ts`
 - Modify: `src/lib/nav.test.ts`
+- Modify: `src/lib/commands.ts`
+- Modify: `src/lib/commands.test.ts`
 - Modify: `src/components/Shell.tsx`
 - Modify: `src/components/Shell.test.tsx`
+- Modify: `src/components/overlay/CommandPalette.tsx`
 - Modify: `src/styles/layout.css`
 - Test unchanged: `src/lib/commands.test.ts`
 
@@ -120,7 +123,7 @@ export function navItemsByGroup(group: NavGroup): readonly NavDescriptor[];
 
 `SidebarNavProps` gains `advancedExpanded: boolean` and `onToggleAdvanced: () => void`. `Shell` owns persisted disclosure state under `oxtara.advanced-nav-expanded` and coordinates it with the existing compact-sidebar state.
 
-- [ ] **Step 1: Add failing registry tests**
+- [x] **Step 1: Add failing registry tests**
 
 Extend `src/lib/nav.test.ts` with exact assertions:
 
@@ -140,7 +143,7 @@ expect(new Set(NAV.map((item) => item.group))).toEqual(new Set(["primary", "adva
 
 Keep the current one-to-one `NAV`/`VIEWS` and non-empty-label tests.
 
-- [ ] **Step 2: Observe RED**
+- [x] **Step 2: Observe RED**
 
 ```bash
 npx vitest run src/lib/nav.test.ts
@@ -148,11 +151,11 @@ npx vitest run src/lib/nav.test.ts
 
 Expected failure: `navItemsByGroup` is not exported and descriptors do not have `group`.
 
-- [ ] **Step 3: Implement group metadata without moving registry entries**
+- [x] **Step 3: Implement group metadata without moving registry entries**
 
 Add `group` to every `NAV` descriptor while keeping the array's existing id order. Add the pure filter helper. Update the labels exactly as specified: Home, Analysis, Guidance, Reports, Architecture, Functional safety, Assurance case, Governance, Product assurance, Settings.
 
-- [ ] **Step 4: Observe the registry GREEN and prove shortcut targets did not move**
+- [x] **Step 4: Observe the registry GREEN and prove shortcut targets did not move**
 
 ```bash
 npx vitest run src/lib/nav.test.ts src/lib/commands.test.ts
@@ -160,7 +163,7 @@ npx vitest run src/lib/nav.test.ts src/lib/commands.test.ts
 
 Expected: both files pass, including all current numeric shortcut mappings.
 
-- [ ] **Step 5: Add failing sidebar rendering tests**
+- [x] **Step 5: Add failing sidebar rendering tests**
 
 Extend `src/components/Shell.test.tsx` to render `SidebarNav` with the new disclosure props and assert:
 
@@ -180,7 +183,7 @@ Add separate cases proving:
 - one enabled destination retains `tabindex="0"`, disabled destinations are skipped, and visible Advanced destinations participate in DOM order;
 - Reports, Functional safety, and Product assurance badges still render with their existing accessible titles.
 
-- [ ] **Step 6: Observe the sidebar RED**
+- [x] **Step 6: Observe the sidebar RED**
 
 ```bash
 npx vitest run src/components/Shell.test.tsx
@@ -188,7 +191,7 @@ npx vitest run src/components/Shell.test.tsx
 
 Expected failures: no Advanced disclosure, no grouped visibility, and no new props/state.
 
-- [ ] **Step 7: Implement grouped rendering and defensive persistence**
+- [x] **Step 7: Implement grouped rendering and defensive persistence**
 
 In `Shell.tsx`:
 
@@ -200,10 +203,11 @@ In `Shell.tsx`:
 6. When compact Advanced is activated, expand the sidebar first and then open Advanced; use the existing icon system and a readable title/screen-reader label.
 7. Write storage from an effect inside `try/catch`; the in-memory state remains authoritative if storage is unavailable.
 8. Keep the professional `viewTitle` mapping unchanged.
+9. Keep the former professional destination names as command-palette search terms, while rendering only the approved short label in the result. This preserves searches such as `risk`, `TARA`, and `threat` without cluttering the sidebar.
 
 Add navigation styles using the existing sidebar, focus, border, surface, and text tokens.
 
-- [ ] **Step 8: Verify Phase 1**
+- [x] **Step 8: Verify Phase 1**
 
 ```bash
 npx vitest run src/lib/nav.test.ts src/lib/commands.test.ts src/components/Shell.test.tsx
@@ -213,10 +217,10 @@ npm run lint:styles
 
 Expected: all targeted tests pass; typecheck/build and style lint exit 0.
 
-- [ ] **Step 9: Commit and push Phase 1**
+- [x] **Step 9: Commit and push Phase 1**
 
 ```bash
-git add src/lib/nav.ts src/lib/nav.test.ts src/components/Shell.tsx src/components/Shell.test.tsx src/styles/layout.css
+git add src/lib/nav.ts src/lib/nav.test.ts src/lib/commands.ts src/lib/commands.test.ts src/components/Shell.tsx src/components/Shell.test.tsx src/components/overlay/CommandPalette.tsx src/styles/layout.css docs/superpowers/plans/2026-08-26-guided-experience.md
 git commit -m "feat: simplify workspace navigation"
 git push origin main
 ```
@@ -354,7 +358,7 @@ git push origin main
 
 - Create: `src/components/builder/GuidedJourney.tsx`
 - Create: `src/components/builder/GuidedJourney.test.tsx`
-- Create: `src/views/TARAView.test.tsx`
+- Modify: `src/views/TARAView.test.tsx`
 - Modify: `src/lib/guided-experience.ts`
 - Modify: `src/lib/guided-experience.test.ts`
 - Modify: `src/views/TARAView.tsx`
@@ -414,20 +418,22 @@ Keep both components context-free and mutation-free. Reuse existing Button, Card
 npx vitest run src/components/builder/GuidedJourney.test.tsx src/lib/guided-experience.test.ts
 ```
 
-- [ ] **Step 5: Add a failing TARA integration contract**
+- [ ] **Step 5: Add failing real-render TARA integration tests**
 
-Because Vitest runs in Node and `TARAView` consumes app context/effects, create a focused source contract in `src/views/TARAView.test.tsx` that reads `TARAView.tsx` and asserts the implementation contains these mutually exclusive branches and existing safe paths:
+Extend the existing `src/views/TARAView.test.tsx` mock harness so its hoisted holder owns both `pending` and `project`, and the real `TARAView` receives `holder.project` through `useApp`. Preserve the current selection-wiring tests against the existing non-empty fixture. Add a zero-item fixture and assert its server-rendered markup:
 
-```ts
-expect(source).toContain("project.items.length === 0");
-expect(source).toContain("<FirstRunChecklist");
-expect(source).toContain("<GuidedStageBanner");
-expect(source).toContain("project.items.length > 0 && summary && readiness");
-expect(source).toContain('app.mutateProject((p) => { p.items.push(it); }, "Add item")');
-expect(source).toContain('app.setView("library")');
-```
+- contains the real checklist heading, three questions, and `Define system boundary`;
+- contains `No system boundaries yet.` in the left tree;
+- contains no `analysis-pulse-card` and no generic `empty-state` center card;
+- contains no guided stage banner before a boundary exists.
 
-Also assert the old generic first-run copy and unconditional pulse guard are absent. This is intentionally a narrow wiring check; behavior and semantics live in the pure/model and render tests above, while browser QA covers actual state transitions.
+Render the existing non-empty fixture and assert the opposite branch:
+
+- contains `analysis-pulse-card` and the guided stage banner;
+- contains the unchanged ItemEditor or AssetEditor output selected by the real view state;
+- does not contain the zero-item checklist heading.
+
+These tests exercise the real TARAView render branches. Keep the file's existing narrow raw-source test only for the event-handler wire that static rendering genuinely cannot invoke; do not add source-text assertions for the new journey.
 
 - [ ] **Step 6: Observe integration RED**
 
@@ -435,7 +441,7 @@ Also assert the old generic first-run copy and unconditional pulse guard are abs
 npx vitest run src/views/TARAView.test.tsx
 ```
 
-Expected failures: checklist/banner imports and the zero/non-empty pulse branch are absent.
+Expected failures: zero-item rendering still uses the generic EmptyState and non-empty rendering has no stage banner.
 
 - [ ] **Step 7: Integrate the journey into TARAView**
 

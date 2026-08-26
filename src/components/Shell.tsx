@@ -1,5 +1,5 @@
 // App shell: product navigation, project pulse and contextual actions
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useApp, type SaveState, type View } from "../lib/store";
 import { NAV, type NavDescriptor } from "../lib/nav";
 import { projectReadiness, summarizeProject } from "../lib/engine";
@@ -11,7 +11,7 @@ import { AppearanceControls } from "./AppearanceControls";
 import {
   IconArrowLeft, IconBadgeCheck, IconBrain, IconCar, IconDashboard, IconFile, IconFlow,
   IconLibrary, IconSettings, IconShield, IconSparkle, IconOxTaraMark, IconWarning,
-  IconRefresh, IconSidebar,
+  IconChevronDown, IconChevronRight, IconRefresh, IconSidebar,
 } from "./icons";
 
 // Icons are a rendering concern, not nav data -- src/lib/nav.ts (which
@@ -31,11 +31,21 @@ const NAV_ICON: Record<View, React.ReactNode> = {
 };
 
 const SIDEBAR_COLLAPSED_KEY = "oxtara.sidebar-collapsed";
+const ADVANCED_NAV_EXPANDED_KEY = "oxtara.advanced-nav-expanded";
 
 function readSidebarCollapsed(): boolean {
   if (typeof window === "undefined") return false;
   try {
     return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function readAdvancedNavExpanded(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(ADVANCED_NAV_EXPANDED_KEY) === "true";
   } catch {
     return false;
   }
@@ -71,6 +81,8 @@ export interface SidebarNavProps {
   pendingEvidence: number;
   pendingSafety: number;
   pendingAssurance: number;
+  advancedExpanded: boolean;
+  onToggleAdvanced: () => void;
   collapsed?: boolean;
 }
 
@@ -81,9 +93,16 @@ export interface SidebarNavProps {
 // store.test.ts's harness() comment).
 export function SidebarNav({
   items, activeView, hasProject, onSelect, priorityRisks, pendingEvidence, pendingSafety, pendingAssurance,
-  collapsed = false,
+  advancedExpanded, onToggleAdvanced, collapsed = false,
 }: SidebarNavProps) {
-  const disabledFlags = items.map((item) => !!item.projectRequired && !hasProject);
+  const activeDescriptor = items.find((item) => item.id === activeView);
+  const effectiveAdvancedExpanded = advancedExpanded || activeDescriptor?.group === "advanced";
+  const visibleItems = useMemo(() => [
+    ...items.filter((item) => item.group === "primary"),
+    ...(effectiveAdvancedExpanded ? items.filter((item) => item.group === "advanced") : []),
+    ...items.filter((item) => item.group === "utility"),
+  ], [items, effectiveAdvancedExpanded]);
+  const disabledFlags = visibleItems.map((item) => !!item.projectRequired && !hasProject);
 
   // The roving tab stop: exactly one item is `tabIndex={0}` at a time, every
   // other is `tabIndex={-1}`, so Tab enters/exits the whole nav as a single
@@ -102,13 +121,13 @@ export function SidebarNav({
   // because a keyboard user's own arrow-key movement within the nav still
   // wins for as long as the workspace doesn't change under them.
   const [rovingIndex, setRovingIndex] = useState<number>(() => {
-    const activeIndex = items.findIndex((item) => item.id === activeView);
+    const activeIndex = visibleItems.findIndex((item) => item.id === activeView);
     return activeIndex === -1 ? 0 : activeIndex;
   });
   useEffect(() => {
-    const activeIndex = items.findIndex((item) => item.id === activeView);
+    const activeIndex = visibleItems.findIndex((item) => item.id === activeView);
     if (activeIndex !== -1) setRovingIndex(activeIndex);
-  }, [items, activeView]);
+  }, [items, activeView, effectiveAdvancedExpanded]);
   // If the item currently holding the roving stop has since become disabled
   // (its project closed while focus was elsewhere), fall back to the first
   // enabled item for render purposes -- a disabled button can never
@@ -121,60 +140,78 @@ export function SidebarNav({
 
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
+  const renderDestination = (item: NavDescriptor) => {
+    const index = visibleItems.findIndex((visible) => visible.id === item.id);
+    const disabled = disabledFlags[index];
+    return (
+      <button
+        key={item.id}
+        ref={(el) => { itemRefs.current[index] = el; }}
+        className={`nav-item ${activeView === item.id ? "active" : ""}`}
+        aria-current={activeView === item.id ? "page" : undefined}
+        onClick={() => onSelect(item.id)}
+        onFocus={() => setRovingIndex(index)}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+          event.preventDefault();
+          const next = nextNavIndex(disabledFlags, index, event.key === "ArrowDown" ? 1 : -1);
+          setRovingIndex(next);
+          itemRefs.current[next]?.focus();
+        }}
+        disabled={disabled}
+        tabIndex={index === effectiveRovingIndex ? 0 : -1}
+        title={disabled ? "Open a project to use this workspace" : collapsed ? item.label : undefined}
+      >
+        <span className="nav-item-icon">{NAV_ICON[item.id]}</span>
+        <span className={collapsed ? "sr-only" : "nav-item-label"}>{item.label}</span>
+        {item.id === "reports" && priorityRisks + pendingEvidence > 0 && (
+          <span
+            className={`nav-alert ${priorityRisks === 0 ? "nav-alert-review" : ""}`}
+            title={`${priorityRisks} priority risk${priorityRisks === 1 ? "" : "s"}; ${pendingEvidence} AI evidence record${pendingEvidence === 1 ? "" : "s"} awaiting review`}
+          >
+            {priorityRisks + pendingEvidence}
+          </span>
+        )}
+        {item.id === "safety" && pendingSafety > 0 && (
+          <span className="nav-alert nav-alert-review" title={`${pendingSafety} HARA classification${pendingSafety === 1 ? "" : "s"} awaiting review`}>
+            {pendingSafety}
+          </span>
+        )}
+        {item.id === "continuousAssurance" && pendingAssurance > 0 && (
+          <span className="nav-alert" title={`${pendingAssurance} continuous assurance finding${pendingAssurance === 1 ? "" : "s"} unresolved`}>
+            {pendingAssurance}
+          </span>
+        )}
+      </button>
+    );
+  };
+
+  const primaryItems = visibleItems.filter((item) => item.group === "primary");
+  const advancedItems = visibleItems.filter((item) => item.group === "advanced");
+  const utilityItems = visibleItems.filter((item) => item.group === "utility");
+
   return (
     <nav className="nav" aria-label="Workspace navigation">
-      {items.map((item, index) => {
-        const disabled = disabledFlags[index];
-        return (
-          <button
-            key={item.id}
-            ref={(el) => { itemRefs.current[index] = el; }}
-            className={`nav-item ${activeView === item.id ? "active" : ""}`}
-            // I2 (Phase 4 review): before this, `grep -rn "aria-current" src`
-            // returned zero hits app-wide -- which workspace is current was
-            // conveyed by the `.active` class and nothing else, so a screen
-            // reader tabbing the sidebar could not tell one of the nine from
-            // the other seven. "page" (not "true") is the value for a
-            // navigation link/button pointing at the view currently on
-            // screen. Kept `undefined` rather than "false" on the others so
-            // only one button in the nav carries the attribute at all.
-            aria-current={activeView === item.id ? "page" : undefined}
-            onClick={() => onSelect(item.id)}
-            onFocus={() => setRovingIndex(index)}
-            onKeyDown={(event) => {
-              if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-              event.preventDefault();
-              const next = nextNavIndex(disabledFlags, index, event.key === "ArrowDown" ? 1 : -1);
-              setRovingIndex(next);
-              itemRefs.current[next]?.focus();
-            }}
-            disabled={disabled}
-            tabIndex={index === effectiveRovingIndex ? 0 : -1}
-            title={disabled ? "Open a project to use this workspace" : collapsed ? item.label : undefined}
-          >
-            <span className="nav-item-icon">{NAV_ICON[item.id]}</span>
-            <span className={collapsed ? "sr-only" : "nav-item-label"}>{item.label}</span>
-            {item.id === "reports" && priorityRisks + pendingEvidence > 0 && (
-              <span
-                className={`nav-alert ${priorityRisks === 0 ? "nav-alert-review" : ""}`}
-                title={`${priorityRisks} priority risk${priorityRisks === 1 ? "" : "s"}; ${pendingEvidence} AI evidence record${pendingEvidence === 1 ? "" : "s"} awaiting review`}
-              >
-                {priorityRisks + pendingEvidence}
-              </span>
-            )}
-            {item.id === "safety" && pendingSafety > 0 && (
-              <span className="nav-alert nav-alert-review" title={`${pendingSafety} HARA classification${pendingSafety === 1 ? "" : "s"} awaiting review`}>
-                {pendingSafety}
-              </span>
-            )}
-            {item.id === "continuousAssurance" && pendingAssurance > 0 && (
-              <span className="nav-alert" title={`${pendingAssurance} continuous assurance finding${pendingAssurance === 1 ? "" : "s"} unresolved`}>
-                {pendingAssurance}
-              </span>
-            )}
-          </button>
-        );
-      })}
+      {primaryItems.map(renderDestination)}
+      <button
+        type="button"
+        className="nav-disclosure"
+        aria-expanded={effectiveAdvancedExpanded}
+        aria-controls="advanced-workspaces"
+        onClick={onToggleAdvanced}
+        title={collapsed ? "Advanced" : undefined}
+      >
+        <span className="nav-item-icon">
+          {effectiveAdvancedExpanded ? <IconChevronDown size={18} /> : <IconChevronRight size={18} />}
+        </span>
+        <span className={collapsed ? "sr-only" : "nav-item-label"}>Advanced</span>
+      </button>
+      <div id="advanced-workspaces" className="nav-advanced" hidden={!effectiveAdvancedExpanded}>
+        {advancedItems.map(renderDestination)}
+      </div>
+      <div className="nav-utility">
+        {utilityItems.map(renderDestination)}
+      </div>
     </nav>
   );
 }
@@ -208,6 +245,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const app = useApp();
   const mainRef = useRef<HTMLElement | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
+  const [advancedExpanded, setAdvancedExpanded] = useState(readAdvancedNavExpanded);
   // Armed by the shortcut listener below when a ⌘-digit resolves a workspace
   // other than the one on screen; consumed by the effect that follows it.
   const focusMainOnViewChangeRef = useRef(false);
@@ -298,6 +336,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
     mainRef.current?.focus();
   }, [app.view]);
 
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(ADVANCED_NAV_EXPANDED_KEY, String(advancedExpanded));
+    } catch {
+      // Hardened webviews can block storage. The disclosure still works for
+      // this session because React state remains the source of truth.
+    }
+  }, [advancedExpanded]);
+
   const hasProject = !!app.current;
   const readiness = app.current ? projectReadiness(app.current, app.feasibilityMethod) : null;
   const summary = app.current ? summarizeProject(app.current, app.feasibilityMethod) : null;
@@ -334,6 +381,20 @@ export function Shell({ children }: { children: React.ReactNode }) {
       }
       return next;
     });
+  };
+
+  const toggleAdvanced = () => {
+    if (sidebarCollapsed) {
+      setSidebarCollapsed(false);
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "false");
+      } catch {
+        // Keep the expanded state in memory when persistence is blocked.
+      }
+      setAdvancedExpanded(true);
+      return;
+    }
+    setAdvancedExpanded((current) => !current);
   };
 
   return (
@@ -380,6 +441,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
             pendingEvidence={pendingEvidence}
             pendingSafety={pendingSafety}
             pendingAssurance={pendingAssurance}
+            advancedExpanded={advancedExpanded}
+            onToggleAdvanced={toggleAdvanced}
             collapsed={sidebarCollapsed}
           />
 

@@ -15,7 +15,6 @@ import {
   type Command,
 } from "./commands";
 import { VIEWS } from "./store";
-import { fuzzyRank } from "./fuzzy";
 import { DEFAULT_AI_SETTINGS } from "./providers";
 import { makeProject, makeThreat } from "./__fixtures__/project";
 import type { ProjectMeta } from "./types";
@@ -141,8 +140,9 @@ describe("baseCommands", () => {
     // evidence & reports" at all. Typing the one word most likely to be
     // typed for this workspace found nothing.
     const commands = baseCommands(stubApp({ current: makeProject() }));
-    const matches = fuzzyRank("risk", commands, (c) => c.label);
+    const matches = rankedGroups("risk", commands).flatMap((group) => group.commands);
     expect(matches.some((c) => c.id === "nav:reports")).toBe(true);
+    expect(findCommand(commands, "nav:reports").label).toBe("Go to Reports");
   });
 
   it("PROJECT_SCOPED_IDS names at least one command per project-scoped concern this file cares about", () => {
