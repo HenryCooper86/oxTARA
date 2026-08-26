@@ -2,7 +2,7 @@
 
 **Date:** 2026-08-26
 
-**Status:** Approved direction; specification pending final review
+**Status:** Approved in conversation
 
 **Primary user:** TARA / automotive cybersecurity analyst
 
