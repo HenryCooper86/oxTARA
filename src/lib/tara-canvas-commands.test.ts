@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type {
   ArchElement,
   DataFlow,
@@ -367,8 +367,142 @@ describe("System canvas command lifecycle", () => {
     })).toEqual(expect.objectContaining({ status: "rejected", reason: "Trust boundary geometry must use finite values." }));
   });
 
+  it("removes an unreferenced leaf immediately from one clone", () => {
+    const project = commandProject();
+    const clone = vi.spyOn(globalThis, "structuredClone");
+    try {
+      const result = executeSystemCanvasCommand(project, {
+        kind: "selection.remove",
+        refs: [{ kind: "dataFlow", id: "diagnostics" }],
+      });
+
+      expect(result.status).toBe("applied");
+      if (result.status !== "applied") return;
+      expect(result.label).toBe("Remove canvas object");
+      expect(result.announcement).toBe("1 canvas object removed");
+      expect(result.nextSelection).toBeNull();
+      expect(result.project.architecture?.flows).toEqual([]);
+      expect(project.architecture?.flows).toHaveLength(1);
+      expect(clone).toHaveBeenCalledTimes(1);
+    } finally {
+      clone.mockRestore();
+    }
+  });
+
+  it("normalizes duplicate removal roots before labeling and announcing", () => {
+    const result = executeSystemCanvasCommand(commandProject(), {
+      kind: "selection.remove",
+      refs: [{ kind: "dataFlow", id: "diagnostics" }, { kind: "dataFlow", id: "diagnostics" }],
+    });
+
+    expect(result.status).toBe("applied");
+    if (result.status !== "applied") return;
+    expect(result.label).toBe("Remove canvas object");
+    expect(result.announcement).toBe("1 canvas object removed");
+  });
+
+  it("previews consequential removal with complete deterministic affected refs", () => {
+    const plan = prepareSystemCanvasCommand(commandProject(), {
+      kind: "selection.remove",
+      refs: [{ kind: "architectureElement", id: "gateway" }],
+    });
+
+    expect(plan).toEqual(expect.objectContaining({
+      status: "confirmation",
+      label: "Remove canvas object",
+      nextSelection: null,
+      affectedRefs: [
+        { kind: "architectureElement", id: "gateway" },
+        { kind: "dataFlow", id: "diagnostics" },
+      ],
+      warnings: [],
+    }));
+    expect(plan).toHaveProperty("impactKey");
+  });
+
+  it("does not clone or apply a consequential removal without accepted confirmation", () => {
+    const project = commandProject();
+    const clone = vi.spyOn(globalThis, "structuredClone");
+    try {
+      const result = executeSystemCanvasCommand(project, {
+        kind: "selection.remove",
+        refs: [{ kind: "architectureElement", id: "gateway" }],
+      });
+
+      expect(result.status).toBe("confirmation");
+      expect(result).not.toHaveProperty("project");
+      expect(project).toEqual(commandProject());
+      expect(clone).not.toHaveBeenCalled();
+    } finally {
+      clone.mockRestore();
+    }
+  });
+
+  it("applies an accepted consequential removal in one atomic clone", () => {
+    const project = commandProject();
+    const command = { kind: "selection.remove" as const, refs: [{ kind: "architectureElement" as const, id: "gateway" }] };
+    const preview = prepareSystemCanvasCommand(project, command);
+    expect(preview.status).toBe("confirmation");
+    if (preview.status !== "confirmation") return;
+    const clone = vi.spyOn(globalThis, "structuredClone");
+    try {
+      const result = executeSystemCanvasCommand(project, command, preview.impactKey);
+
+      expect(result.status).toBe("applied");
+      if (result.status !== "applied") return;
+      expect(result.project.architecture?.elements.map(({ id }) => id)).toEqual(["cloud", "legacy-boundary"]);
+      expect(result.project.architecture?.flows).toEqual([]);
+      expect(result.label).toBe("Remove canvas object");
+      expect(clone).toHaveBeenCalledTimes(1);
+    } finally {
+      clone.mockRestore();
+    }
+  });
+
+  it("returns a fresh confirmation when dependencies changed after preview", () => {
+    const project = commandProject();
+    const command = { kind: "selection.remove" as const, refs: [{ kind: "architectureElement" as const, id: "gateway" }] };
+    const preview = prepareSystemCanvasCommand(project, command);
+    expect(preview.status).toBe("confirmation");
+    if (preview.status !== "confirmation") return;
+    project.architecture!.flows.push(flowFixture({ id: "telemetry", name: "Telemetry" }));
+
+    const result = executeSystemCanvasCommand(project, command, preview.impactKey);
+
+    expect(result.status).toBe("confirmation");
+    if (result.status !== "confirmation") return;
+    expect(result.impactKey).not.toBe(preview.impactKey);
+    expect(result.affectedRefs).toEqual([
+      { kind: "architectureElement", id: "gateway" },
+      { kind: "dataFlow", id: "diagnostics" },
+      { kind: "dataFlow", id: "telemetry" },
+    ]);
+    expect(project.architecture?.elements.some(({ id }) => id === "gateway")).toBe(true);
+  });
+
+  it("requires confirmation for a multi-removal even when every root is a leaf", () => {
+    const project = commandProject();
+    project.architecture!.flows.push(flowFixture({ id: "telemetry", name: "Telemetry" }));
+
+    expect(prepareSystemCanvasCommand(project, {
+      kind: "selection.remove",
+      refs: [{ kind: "dataFlow", id: "telemetry" }, { kind: "dataFlow", id: "diagnostics" }],
+    })).toEqual(expect.objectContaining({ status: "confirmation", label: "Remove canvas objects" }));
+  });
+
   it.each([
-    [{ kind: "selection.remove", refs: [{ kind: "architectureElement", id: "gateway" }] }, "Selection removal is not available yet."],
+    [{ kind: "selection.remove", refs: [] }, "Select at least one canvas object to remove."],
+    [{ kind: "selection.remove", refs: [{ kind: "architectureElement", id: "missing" }] }, "Canvas object no longer exists."],
+    [{ kind: "selection.remove", refs: [{ kind: "asset", id: "asset" }] }, "Only System architecture objects can be removed."],
+  ] as const)("rejects invalid removal %#", (command, reason) => {
+    expect(prepareSystemCanvasCommand(commandProject(), command as unknown as SystemCanvasCommand)).toEqual(expect.objectContaining({
+      status: "rejected",
+      reason,
+      warnings: [],
+    }));
+  });
+
+  it.each([
     [{ kind: "selection.paste", payload: { elements: [], flows: [], positions: {} } }, "Canvas paste is not available yet."],
     [{ kind: "group.create", group: { id: "g", lens: "system", name: "Group", memberKeys: [] } }, "Canvas groups are not available yet."],
     [{ kind: "group.rename", id: "g", name: "Group" }, "Canvas groups are not available yet."],

@@ -156,6 +156,43 @@ export function ensureCanvasWorkspace(project: Project): CanvasWorkspaceState {
   return workspace;
 }
 
+function objectKey(ref: CanvasObjectRef): string {
+  return `${ref.kind}:${ref.id}`;
+}
+
+/** Remove presentation-only references to domain objects removed by one command. */
+export function pruneCanvasWorkspace(project: Project, removedRefs: CanvasObjectRef[]): void {
+  if (!project.canvasWorkspace) return;
+  const workspace = ensureCanvasWorkspace(project);
+  const removedKeys = new Set(removedRefs.map(objectKey));
+
+  for (const layout of Object.values(workspace.layouts)) {
+    if (!layout) continue;
+    for (const key of removedKeys) delete layout[key];
+  }
+
+  const removedGroupIds = new Set<string>();
+  workspace.groups = workspace.groups.flatMap((group) => {
+    const memberKeys = group.memberKeys.filter((key) => !removedKeys.has(key));
+    if (memberKeys.length === 0 && memberKeys.length !== group.memberKeys.length) {
+      removedGroupIds.add(group.id);
+      return [];
+    }
+    return [{ ...group, memberKeys }];
+  });
+  workspace.lockedObjectKeys = workspace.lockedObjectKeys.filter((key) => !removedKeys.has(key));
+  workspace.collapsedGroupIds = workspace.collapsedGroupIds.filter((id) => !removedGroupIds.has(id));
+  workspace.savedViews = workspace.savedViews.map((view) => {
+    const selectedKey = view.selected ? objectKey(view.selected) : undefined;
+    const { selected: _selected, ...withoutSelection } = view;
+    return {
+      ...withoutSelection,
+      collapsedGroupIds: view.collapsedGroupIds.filter((id) => !removedGroupIds.has(id)),
+      ...(selectedKey && !removedKeys.has(selectedKey) ? { selected: view.selected } : {}),
+    };
+  });
+}
+
 export function systemCanvasArchitecture(project: Project): Architecture {
   const architecture = structuredClone(project.architecture ?? { elements: [], flows: [] });
   const entries = readCanvasWorkspace(project).layouts.system ?? {};

@@ -7,7 +7,12 @@ import type {
   Project,
   TrustBoundaryRegion,
 } from "./types";
-import type { CanvasRemovalImpact } from "./tara-canvas-impact";
+import {
+  applySafeRemoval,
+  impactKey,
+  removalImpact,
+  type CanvasRemovalImpact,
+} from "./tara-canvas-impact";
 import {
   synchronizeSystemTrustMembership,
   writeSystemLayout,
@@ -123,7 +128,16 @@ function normalizeCommand(command: SystemCanvasCommand): { command: SystemCanvas
         warnings: [],
       };
     case "selection.remove":
-      return { command: { kind: command.kind, refs: command.refs.map((ref) => ({ ...ref, ...(ref.parentIds ? { parentIds: [...ref.parentIds] } : {}) })) }, warnings: [] };
+      return {
+        command: {
+          kind: command.kind,
+          refs: sortedRefs(command.refs.map((ref) => ({
+            ...ref,
+            ...(ref.parentIds ? { parentIds: [...ref.parentIds] } : {}),
+          }))),
+        },
+        warnings: [],
+      };
     case "selection.paste":
       return {
         command: {
@@ -204,6 +218,38 @@ function ready(
   return { status: "ready", ...fields, label, nextSelection };
 }
 
+function confirmation(
+  fields: PreparedFields,
+  label: string,
+  nextSelection: CanvasCommandSelection,
+  impact: CanvasRemovalImpact,
+): CanvasCommandPlan {
+  return { status: "confirmation", ...fields, label, nextSelection, impact, impactKey: impactKey(impact) };
+}
+
+function isSystemRemovalRef(ref: CanvasObjectRef): boolean {
+  return ref.kind === "architectureElement" || ref.kind === "dataFlow" || ref.kind === "trustBoundary";
+}
+
+function systemRemovalRefExists(project: Project, ref: CanvasObjectRef): boolean {
+  if (ref.kind === "architectureElement") return project.architecture?.elements.some(({ id }) => id === ref.id) ?? false;
+  if (ref.kind === "dataFlow") return project.architecture?.flows.some(({ id }) => id === ref.id) ?? false;
+  if (ref.kind === "trustBoundary") return project.architecture?.boundaries?.some(({ id }) => id === ref.id) ?? false;
+  return false;
+}
+
+function isCanvasObjectImpactRef(ref: CanvasRemovalImpact["items"][number]["ref"]): ref is CanvasObjectRef {
+  return ref.kind !== "savedView" && ref.kind !== "baseline";
+}
+
+function impactAffectedRefs(impact: CanvasRemovalImpact): CanvasObjectRef[] {
+  const refs: CanvasObjectRef[] = [];
+  for (const item of impact.items) {
+    if (isCanvasObjectImpactRef(item.ref)) refs.push(item.ref);
+  }
+  return sortedRefs(refs);
+}
+
 export function prepareSystemCanvasCommand(project: Project, input: SystemCanvasCommand): CanvasCommandPlan {
   const normalized = normalizeCommand(input);
   const command = normalized.command;
@@ -272,8 +318,25 @@ export function prepareSystemCanvasCommand(project: Project, input: SystemCanvas
         ids.length === 1 ? { kind: "element", id: ids[0] } : { kind: "elements", ids },
       );
     }
-    case "selection.remove":
-      return rejected(fields, "Selection removal is not available yet.");
+    case "selection.remove": {
+      if (command.refs.length === 0) return rejected(fields, "Select at least one canvas object to remove.");
+      if (command.refs.some((ref) => !isSystemRemovalRef(ref))) {
+        return rejected(fields, "Only System architecture objects can be removed.");
+      }
+      if (command.refs.some((ref) => !systemRemovalRefExists(project, ref))) {
+        return rejected(fields, "Canvas object no longer exists.");
+      }
+      const impact = removalImpact(project, command.refs);
+      const removalFields = { ...fields, affectedRefs: impactAffectedRefs(impact) };
+      const label = impact.roots.length === 1 ? "Remove canvas object" : "Remove canvas objects";
+      const onlyRoots = impact.items.length === impact.roots.length
+        && impact.items.every((item) => item.category === "architecture"
+          && item.consequence === "remove"
+          && impact.roots.some((root) => root.kind === item.ref.kind && root.id === item.ref.id));
+      return impact.roots.length === 1 && onlyRoots
+        ? ready(removalFields, label, null)
+        : confirmation(removalFields, label, null, impact);
+    }
     case "selection.paste":
       return rejected(fields, "Canvas paste is not available yet.");
     case "group.create":
@@ -340,10 +403,27 @@ function announcement(command: SystemCanvasCommand, label: string): string {
 export function executeSystemCanvasCommand(
   project: Project,
   input: SystemCanvasCommand,
-  _acceptedImpactKey?: string,
+  acceptedImpactKey?: string,
 ): CanvasCommandExecution {
   const plan = prepareSystemCanvasCommand(project, input);
-  if (plan.status !== "ready") return plan;
+  if (plan.status === "rejected") return plan;
+  if (plan.command.kind === "selection.remove") {
+    if (plan.status === "confirmation" && acceptedImpactKey !== plan.impactKey) return plan;
+    if (plan.status === "ready" && acceptedImpactKey !== undefined) {
+      const currentImpact = removalImpact(project, plan.command.refs);
+      const currentImpactKey = impactKey(currentImpact);
+      if (acceptedImpactKey !== currentImpactKey) {
+        return {
+          ...plan,
+          status: "confirmation",
+          impact: currentImpact,
+          impactKey: currentImpactKey,
+        };
+      }
+    }
+  } else if (plan.status !== "ready") {
+    return plan;
+  }
 
   const next = structuredClone(project);
   const command = plan.command;
@@ -375,6 +455,14 @@ export function executeSystemCanvasCommand(
       writeSystemLayout(next, geometryEntries(command));
       break;
     case "selection.remove":
+      applySafeRemoval(next, command.refs);
+      return {
+        status: "applied",
+        project: next,
+        label: plan.label,
+        nextSelection: plan.nextSelection,
+        announcement: `${command.refs.length} canvas object${command.refs.length === 1 ? "" : "s"} removed`,
+      };
     case "selection.paste":
     case "group.create":
     case "group.rename":
