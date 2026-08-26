@@ -1,0 +1,97 @@
+import type { ReactNode } from "react";
+import { ArrowClockwiseIcon, ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
+import type { TaraCanvasLens } from "../../lib/tara-canvas";
+import { TARA_CANVAS_LENSES } from "../../lib/tara-canvas";
+import { IconFit, IconSearch, IconShield, IconSidebar } from "../icons";
+
+export interface CanvasCommandBarProps {
+  lens: TaraCanvasLens;
+  availableLenses: ReadonlySet<TaraCanvasLens>;
+  canUndo: boolean;
+  canRedo: boolean;
+  validationCount: number;
+  focusMode: boolean;
+  inspectorOpen: boolean;
+  onLensChange: (lens: TaraCanvasLens) => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onSearch: () => void;
+  onToggleFocus: () => void;
+  onToggleInspector: () => void;
+  actions?: ReactNode;
+}
+
+export function CanvasCommandBar({
+  lens,
+  availableLenses,
+  canUndo,
+  canRedo,
+  validationCount,
+  focusMode,
+  inspectorOpen,
+  onLensChange,
+  onUndo,
+  onRedo,
+  onSearch,
+  onToggleFocus,
+  onToggleInspector,
+  actions,
+}: CanvasCommandBarProps) {
+  return (
+    <div className="tara-canvas-commandbar" aria-label="TARA Canvas commands">
+      <div className="tara-canvas-lenses" role="tablist" aria-label="TARA Canvas lenses">
+        {TARA_CANVAS_LENSES.map((entry) => {
+          const available = availableLenses.has(entry.id);
+          return (
+            <button
+              key={entry.id}
+              type="button"
+              role="tab"
+              aria-selected={lens === entry.id}
+              aria-disabled={!available}
+              disabled={!available}
+              className={lens === entry.id ? "active" : ""}
+              title={available ? entry.label : "Available in a later canvas phase"}
+              onClick={() => onLensChange(entry.id)}
+            >
+              {entry.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <button type="button" className="tara-canvas-search" aria-label="Search or jump in TARA Canvas" onClick={onSearch}>
+        <IconSearch size={15} />
+        <span>Search or jump…</span>
+        <kbd>⌘F</kbd>
+      </button>
+
+      <div className="tara-canvas-command-actions">
+        <button type="button" aria-label="Undo" title="Undo" disabled={!canUndo} onClick={onUndo}><ArrowCounterClockwiseIcon size={16} /></button>
+        <button type="button" aria-label="Redo" title="Redo" disabled={!canRedo} onClick={onRedo}><ArrowClockwiseIcon size={16} /></button>
+        <button type="button" className="tara-canvas-validation" aria-label={`${validationCount} canvas validation messages`} title="Canvas validation">
+          <IconShield size={16} /> <span>{validationCount ? `Validation ${validationCount}` : "Model valid"}</span>
+        </button>
+        {actions}
+        <button
+          type="button"
+          aria-label={inspectorOpen ? "Hide canvas inspector" : "Show canvas inspector"}
+          title={inspectorOpen ? "Hide inspector" : "Show inspector"}
+          aria-pressed={inspectorOpen}
+          onClick={onToggleInspector}
+        >
+          <IconSidebar size={16} mirrored />
+        </button>
+        <button
+          type="button"
+          aria-label={focusMode ? "Exit canvas focus mode" : "Enter canvas focus mode"}
+          title={focusMode ? "Exit focus mode" : "Focus mode"}
+          aria-pressed={focusMode}
+          onClick={onToggleFocus}
+        >
+          <IconFit size={16} />
+        </button>
+      </div>
+    </div>
+  );
+}
