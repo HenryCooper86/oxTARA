@@ -503,20 +503,14 @@ export function canvasEffectiveShortcutSelection(
   controlledSelection: ArchitectureSelection,
   controlledMulti: readonly string[],
 ): { selection: ArchitectureSelection; multi: string[]; activate: boolean } {
-  const selectionScoped = effect.kind === "remove" || effect.kind === "copy" || effect.kind === "duplicate"
-    || effect.kind === "group" || effect.kind === "ungroup" || effect.kind === "fit-selection"
-    || effect.kind === "toggle-lock" || effect.kind === "context";
-  if (!selectionScoped) {
-    return { selection: controlledSelection, multi: [...controlledMulti], activate: false };
-  }
-  const selection = focusedSelection ?? controlledSelection;
-  const activation = canvasSelectionActivation(selection, controlledMulti);
+  const controlled = canvasSelectionActivation(controlledSelection, controlledMulti);
+  if (effect.kind !== "context") return { ...controlled, activate: false };
+  const selection = focusedSelection ?? controlled.selection;
+  const activation = canvasSelectionActivation(selection, controlled.multi);
   return {
     ...activation,
-    activate: Boolean(focusedSelection && (
-      focusKey(focusedSelection) !== (controlledSelection ? focusKey(controlledSelection) : "")
-      || activation.multi.length !== controlledMulti.length
-    )),
+    activate: Boolean(focusedSelection
+      && focusKey(focusedSelection) !== (controlled.selection ? focusKey(controlled.selection) : "")),
   };
 }
 
@@ -1617,16 +1611,16 @@ export function ArchitectureCanvas({
     }
     if (rootDecision.kind === "none") return;
     const focusedSelection = selectionFromTarget(event.target) ?? selected;
-    const candidateLockKeys = lockKeysForSelection(focusedSelection);
+    const candidateLockKeys = lockKeysForSelection(selected);
     const effect = canvasEditingKeyEffect(event, candidateLockKeys.length > 0);
-    const effective = canvasEffectiveShortcutSelection(effect, focusedSelection, selected, multi);
+    const effective = canvasEffectiveShortcutSelection(effect, focusedSelection, selected, actionableMulti);
     const effectiveElementIds = effective.multi.length > 0
       ? effective.multi.filter((id) => visibleElements.some((element) => element.id === id))
       : effective.selection?.kind === "element" ? [effective.selection.id] : [];
     const lockKeys = canvasLockKeysForSelection(effective.selection, effectiveElementIds, resolvedGroups);
-    if (effective.activate) {
+    if (effect.kind === "context") {
       if (effective.multi.length !== multi.length) onMulti?.(effective.multi);
-      onSelect(effective.selection);
+      if (effective.activate) onSelect(effective.selection);
     }
     let handled = false;
     if (effect.kind === "remove") handled = removeCurrentSelection(effective.selection, effectiveElementIds);

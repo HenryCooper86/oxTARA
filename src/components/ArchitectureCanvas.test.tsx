@@ -539,7 +539,7 @@ describe("Phase 2A canvas editing decisions", () => {
     });
   });
 
-  it("routes every selection-scoped shortcut through focused expanded and collapsed group identity in the same key event", () => {
+  it("keeps ordinary selection-scoped shortcuts on controlled selection when roving focus differs", () => {
     const effectInputs = [
       key("Delete"),
       key("f"),
@@ -547,20 +547,110 @@ describe("Phase 2A canvas editing decisions", () => {
       key("d", { metaKey: true }),
       key("g", { metaKey: true }),
       key("g", { metaKey: true, shiftKey: true }),
-      key("F10", { shiftKey: true }),
       key("l"),
     ];
-    for (const collapsed of [false, true]) {
-      const focused = { kind: "group" as const, id: collapsed ? "collapsed" : "expanded" };
+    const controlled = { kind: "element" as const, id: "a" };
+    for (const input of effectInputs) {
+      const effect = canvasEditingKeyEffect(input, true);
+      expect(canvasEffectiveShortcutSelection(
+        effect,
+        { kind: "element", id: "b" },
+        controlled,
+        ["a", "c"],
+      )).toEqual({ selection: controlled, multi: ["a", "c"], activate: false });
+    }
+    expect(canvasLockKeysForSelection(controlled, ["a", "c"])).toEqual([
+      "architectureElement:a", "architectureElement:c",
+    ]);
+  });
+
+  it("keeps stale group-era element ids out of ordinary shortcut targets regardless of focused object", () => {
+    const groups: ResolvedCanvasGroups = {
+      groups: [movableGroup],
+      groupById: new Map([[movableGroup.id, movableGroup]]),
+      groupByElementId: new Map([["a", movableGroup], ["b", movableGroup]]),
+      hiddenElementIds: new Set(["a", "b"]),
+      hiddenFlowIds: new Set(),
+    };
+    const controlled = { kind: "group" as const, id: "network" };
+    const effectInputs = [
+      key("Delete"),
+      key("f"),
+      key("c", { ctrlKey: true }),
+      key("d", { metaKey: true }),
+      key("g", { metaKey: true }),
+      key("g", { metaKey: true, shiftKey: true }),
+      key("l"),
+    ];
+    for (const focused of [{ kind: "element" as const, id: "e" }, { kind: "flow" as const, id: "flow" }]) {
       for (const input of effectInputs) {
-        const effect = canvasEditingKeyEffect(input, true);
-        expect(canvasEffectiveShortcutSelection(
-          effect,
+        const target = canvasEffectiveShortcutSelection(
+          canvasEditingKeyEffect(input, true),
           focused,
-          { kind: "element", id: "old-a" },
+          controlled,
           ["old-a", "old-b"],
-        )).toEqual({ selection: focused, multi: [], activate: true });
+        );
+        expect(target).toEqual({ selection: controlled, multi: [], activate: false });
+        expect(target.multi).not.toContain("e");
       }
+    }
+    expect(canvasLockKeysForSelection(controlled, [], groups)).toEqual([
+      "architectureElement:a", "architectureElement:b",
+    ]);
+  });
+
+  it("lets only Shift+F10 context override controlled selection and sanitizes its target", () => {
+    const context = canvasEditingKeyEffect(key("F10", { shiftKey: true }), true);
+    expect(canvasEffectiveShortcutSelection(
+      context,
+      { kind: "element", id: "b" },
+      { kind: "element", id: "a" },
+      ["a", "c"],
+    )).toEqual({ selection: { kind: "element", id: "b" }, multi: ["a", "c"], activate: true });
+    expect(canvasEffectiveShortcutSelection(
+      context,
+      { kind: "group", id: "focused-group" },
+      { kind: "element", id: "a" },
+      ["a", "c"],
+    )).toEqual({ selection: { kind: "group", id: "focused-group" }, multi: [], activate: true });
+
+    for (const focused of [{ kind: "element" as const, id: "e" }, { kind: "flow" as const, id: "flow" }]) {
+      expect(canvasEffectiveShortcutSelection(
+        context,
+        focused,
+        { kind: "group", id: "network" },
+        ["old-a", "old-b"],
+      )).toEqual({ selection: focused, multi: [], activate: true });
+    }
+    const target = canvasEffectiveShortcutSelection(
+      context,
+      { kind: "element", id: "b" },
+      null,
+      [],
+    );
+    expect(canvasContextRequest(target.selection, { x: 120, y: 80 }, { x: 20, y: 20 }, { x: 0, y: 0, k: 1 })).toEqual({
+      kind: "context",
+      selection: { kind: "element", id: "b" },
+      screen: { x: 120, y: 80 },
+      world: { x: 100, y: 60 },
+    });
+  });
+
+  it("does not promote roving focus when ordinary shortcuts have no controlled selection", () => {
+    for (const input of [
+      key("Delete"),
+      key("f"),
+      key("c", { ctrlKey: true }),
+      key("d", { metaKey: true }),
+      key("g", { metaKey: true }),
+      key("l"),
+    ]) {
+      expect(canvasEffectiveShortcutSelection(
+        canvasEditingKeyEffect(input, true),
+        { kind: "element", id: "b" },
+        null,
+        [],
+      )).toEqual({ selection: null, multi: [], activate: false });
     }
   });
 
@@ -1163,7 +1253,7 @@ describe("ArchitectureCanvas Phase 2A markup", () => {
       { kind: "group", id: "safety" },
       { kind: "group", id: "safety" },
       ["c", "d"],
-    )).toEqual({ selection: { kind: "group", id: "safety" }, multi: [], activate: true });
+    )).toEqual({ selection: { kind: "group", id: "safety" }, multi: [], activate: false });
   });
 
   it("select-all returns every visible System ref including locks, crossings, boundaries, and the collapsed proxy", () => {
