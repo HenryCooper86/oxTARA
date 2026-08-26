@@ -282,6 +282,29 @@ export function canvasGroupTranslation(
   return { delta: sharedDelta, positions: moves };
 }
 
+export function canvasGroupKeyboardNudge(
+  group: ResolvedCanvasGroup,
+  positions: ReadonlyMap<string, CanvasPosition>,
+  effect: Extract<CanvasKeyEffect, { kind: "nudge" }>,
+  shiftKey: boolean,
+  lockedObjectKeys: ReadonlySet<string>,
+): { command: Extract<SystemCanvasCommand, { kind: "elements.move" }>; position: CanvasPosition } | undefined {
+  if (group.memberKeys.some((key) => lockedObjectKeys.has(key))) return undefined;
+  const step = shiftKey ? 20 : 8;
+  const translation = canvasGroupTranslation(group, positions, {
+    x: effect.dx * step,
+    y: effect.dy * step,
+  });
+  if (!translation || (translation.delta.x === 0 && translation.delta.y === 0)) return undefined;
+  return {
+    command: canvasMoveCommand(translation.positions),
+    position: {
+      x: group.rect.x + translation.delta.x,
+      y: group.rect.y + translation.delta.y,
+    },
+  };
+}
+
 export function canvasGroupPreviewRect(
   group: ResolvedCanvasGroup,
   activeGroupId: string | undefined,
@@ -314,7 +337,8 @@ export type CanvasDraftKind = "node" | "group" | "boundary" | "marquee" | "pan" 
 export type CanvasDraftOwner = { kind: CanvasDraftKind; pointerId: number };
 export type CanvasDraftRouteEvent =
   | { type: "start"; kind: CanvasDraftKind; pointerId: number; button: number; isPrimary: boolean }
-  | { type: "pointermove" | "pointerup" | "pointercancel"; pointerId: number };
+  | { type: "pointermove" | "pointerup" | "pointercancel" | "lostpointercapture"; pointerId: number }
+  | { type: "escape" };
 
 export function canvasDraftRoute(
   owner: CanvasDraftOwner | null,
@@ -324,9 +348,53 @@ export function canvasDraftRoute(
     if (owner || !isPrimaryCanvasPointer(event)) return { owner, effect: "ignore" };
     return { owner: { kind: event.kind, pointerId: event.pointerId }, effect: "start" };
   }
+  if (event.type === "escape") return owner ? { owner: null, effect: "cancel" } : { owner, effect: "ignore" };
   if (!owner || owner.pointerId !== event.pointerId) return { owner, effect: "ignore" };
   if (event.type === "pointermove") return { owner, effect: "preview" };
   return { owner: null, effect: event.type === "pointerup" ? "commit" : "cancel" };
+}
+
+export type CanvasDraftTarget =
+  | { kind: "node"; id: string; memberIds: readonly string[]; objectKeys: readonly string[] }
+  | { kind: "group"; id: string; memberIds: readonly string[]; objectKeys: readonly string[]; collapsed: boolean }
+  | { kind: "boundary"; id: string; objectKeys: readonly string[] }
+  | { kind: "marquee" }
+  | { kind: "pan" }
+  | { kind: "connect"; sourceId: string; targetId?: string | null };
+
+export interface CanvasDraftAvailability {
+  geometryEnabled: boolean;
+  multiEnabled: boolean;
+  connectionEnabled: boolean;
+  elementIds: ReadonlySet<string>;
+  visibleElementIds?: ReadonlySet<string>;
+  boundaryIds: ReadonlySet<string>;
+  groups: ReadonlyMap<string, { collapsed: boolean; memberIds: readonly string[] }>;
+  lockedObjectKeys: ReadonlySet<string>;
+}
+
+export function canvasDraftTargetIsValid(
+  target: CanvasDraftTarget,
+  availability: CanvasDraftAvailability,
+): boolean {
+  if (target.kind === "pan") return true;
+  if (target.kind === "marquee") return availability.multiEnabled;
+  if (target.kind === "connect") {
+    return availability.connectionEnabled
+      && (availability.visibleElementIds ?? availability.elementIds).has(target.sourceId)
+      && (!target.targetId || (availability.visibleElementIds ?? availability.elementIds).has(target.targetId));
+  }
+  if (!availability.geometryEnabled || target.objectKeys.some((key) => availability.lockedObjectKeys.has(key))) return false;
+  if (target.kind === "boundary") return availability.boundaryIds.has(target.id);
+  if (target.memberIds.some((id) => !availability.elementIds.has(id))) return false;
+  if (target.kind === "node") {
+    const visibleIds = availability.visibleElementIds ?? availability.elementIds;
+    return target.memberIds.every((id) => visibleIds.has(id));
+  }
+  const current = availability.groups.get(target.id);
+  if (!current || current.collapsed !== target.collapsed || current.memberIds.length !== target.memberIds.length) return false;
+  const capturedIds = new Set(target.memberIds);
+  return current.memberIds.every((id) => capturedIds.has(id));
 }
 
 export function canvasPointerDraftEffect(
@@ -397,6 +465,31 @@ export function visibleSelectableRefs(
   _lockedObjectKeys?: ReadonlySet<string>,
 ): ArchitectureObjectRef[] {
   return focusOrder(architecture, resolvedGroups);
+}
+
+export function canvasSelectionActivation(
+  selection: ArchitectureSelection,
+  multi: readonly string[],
+): { selection: ArchitectureSelection; multi: string[] } {
+  return {
+    selection,
+    multi: selection?.kind === "group" ? [] : [...multi],
+  };
+}
+
+export function canvasLockKeysForSelection(
+  selection: ArchitectureSelection,
+  selectedElementIds: readonly string[],
+  resolvedGroups?: ResolvedCanvasGroups,
+): string[] {
+  if (selection?.kind === "group") {
+    return [...(resolvedGroups?.groupById.get(selection.id)?.memberKeys ?? [])];
+  }
+  if (selection?.kind === "boundary") return [`trustBoundary:${selection.id}`];
+  if (selectedElementIds.length > 0) {
+    return selectedElementIds.map((id) => `architectureElement:${id}`);
+  }
+  return [];
 }
 
 // Spec §4.5's "documented order": reading order, top-to-bottom then
@@ -614,6 +707,7 @@ type CanvasActiveDraft =
   | {
     kind: "group"; pointerId: number; id: string; startX: number; startY: number;
     originRect: ResolvedCanvasGroup["rect"]; origins: Map<string, CanvasPosition>; delta: CanvasPosition;
+    objectKeys: readonly string[]; collapsed: boolean;
   }
   | {
     kind: "boundary"; pointerId: number; id: string; handle: ResizeHandle | null;
@@ -786,21 +880,16 @@ export function ArchitectureCanvas({
       return;
     }
     if (effect.kind === "nudge" && groupTarget) {
-      const step = event.shiftKey ? 20 : 8;
-      const next = constrain({
-        x: groupTarget.rect.x + effect.dx * step,
-        y: groupTarget.rect.y + effect.dy * step,
-      });
-      const command = canvasGroupMoveCommand(
+      const result = canvasGroupKeyboardNudge(
         groupTarget,
         positions,
-        { x: next.x - groupTarget.rect.x, y: next.y - groupTarget.rect.y },
+        effect,
+        event.shiftKey,
         lockedObjectKeys,
-        "keyboard",
       );
-      if (!command || !onCommand) return;
-      onCommand(command);
-      setNudgeText(nudgeAnnouncement(groupTarget.name, next));
+      if (!result || !onCommand) return;
+      onCommand(result.command);
+      setNudgeText(nudgeAnnouncement(groupTarget.name, result.position));
     }
     // "blocked": already prevented above; there is nothing left to do --
     // deliberately not falling through to roving navigation (I3).
@@ -912,6 +1001,69 @@ export function ArchitectureCanvas({
   const [viewport, setViewport] = useState<Viewport>(() => initialViewport ?? IDENTITY);
   const [frameSize, setFrameSize] = useState({ width: 0, height: 0 });
   const [guides, setGuides] = useState<{ vertical: number[]; horizontal: number[] }>({ vertical: [], horizontal: [] });
+
+  const cancelActiveDraft = (event: { type: "escape" } | { type: "lostpointercapture"; pointerId: number }): boolean => {
+    const draft = activeDraftRef.current;
+    const owner = draft ? { kind: draft.kind, pointerId: draft.pointerId } : null;
+    if (canvasDraftRoute(owner, event).effect !== "cancel") return false;
+    replaceActiveDraft(null);
+    setGuides({ vertical: [], horizontal: [] });
+    return true;
+  };
+
+  useLayoutEffect(() => {
+    const draft = activeDraftRef.current;
+    if (!draft) return;
+    let target: CanvasDraftTarget;
+    let geometryEnabled = false;
+    if (draft.kind === "node") {
+      const memberIds = draft.groupOrigins ? [...draft.groupOrigins.keys()] : [draft.id];
+      target = {
+        kind: "node",
+        id: draft.id,
+        memberIds,
+        objectKeys: memberIds.map((id) => `architectureElement:${id}`),
+      };
+      geometryEnabled = interactive && Boolean(onCommand || (memberIds.length > 1 ? onMoveMany : onMove));
+    } else if (draft.kind === "group") {
+      target = {
+        kind: "group",
+        id: draft.id,
+        memberIds: [...draft.origins.keys()],
+        objectKeys: draft.objectKeys,
+        collapsed: draft.collapsed,
+      };
+      geometryEnabled = interactive && Boolean(onCommand);
+    } else if (draft.kind === "boundary") {
+      target = { kind: "boundary", id: draft.id, objectKeys: [`trustBoundary:${draft.id}`] };
+      geometryEnabled = interactive && Boolean(onCommand || onBoundaries);
+    } else if (draft.kind === "connect") {
+      target = { kind: "connect", sourceId: draft.sourceId, targetId: draft.targetId };
+    } else {
+      target = { kind: draft.kind };
+    }
+    const valid = canvasDraftTargetIsValid(target, {
+      geometryEnabled,
+      multiEnabled: interactive && Boolean(onMulti),
+      connectionEnabled: interactive && Boolean(onRequest),
+      elementIds: new Set(architecture.elements.map(({ id }) => id)),
+      visibleElementIds: new Set(visibleElements.map(({ id }) => id)),
+      boundaryIds: new Set(boundaries.map(({ id }) => id)),
+      groups: new Map((resolvedGroups?.groups ?? []).map((group) => [group.id, {
+        collapsed: group.collapsed,
+        memberIds: group.memberIds,
+      }])),
+      lockedObjectKeys,
+    });
+    if (!valid) {
+      replaceActiveDraft(null);
+      setGuides({ vertical: [], horizontal: [] });
+    }
+  }, [
+    architecture.elements, boundaries, interactive, lockedObjectKeys, onBoundaries, onCommand,
+    onMove, onMoveMany, onMulti, onRequest, resolvedGroups, visibleElements,
+  ]);
+
   const nodeRects = useMemo(() => [
     ...visibleElements.map((element) => {
       const position = positions.get(element.id)!;
@@ -1345,15 +1497,18 @@ export function ArchitectureCanvas({
     return { x: origin.x + local.x, y: origin.y + local.y };
   };
 
-  const selectedElementIds = multi.length > 0
+  const activateCanvasSelection = (selection: ArchitectureSelection) => {
+    const activation = canvasSelectionActivation(selection, multi);
+    if (activation.multi.length !== multi.length) onMulti?.(activation.multi);
+    onSelect(activation.selection);
+  };
+
+  const selectedElementIds = selected?.kind === "group" ? [] : multi.length > 0
     ? multi.filter((id) => visibleElements.some((element) => element.id === id))
     : selected?.kind === "element" ? [selected.id] : [];
 
   const lockKeysForSelection = (selection: ArchitectureSelection): string[] => {
-    if (selectedElementIds.length > 0) return selectedElementIds.map((id) => `architectureElement:${id}`);
-    if (selection?.kind === "boundary") return [`trustBoundary:${selection.id}`];
-    if (selection?.kind === "group") return [...(resolvedGroups?.groupById.get(selection.id)?.memberKeys ?? [])];
-    return [];
+    return canvasLockKeysForSelection(selection, selectedElementIds, resolvedGroups);
   };
 
   const removeCurrentSelection = (): boolean => {
@@ -1402,10 +1557,15 @@ export function ArchitectureCanvas({
     const focusedSelection = selectionFromTarget(event.target) ?? selected;
     const lockKeys = lockKeysForSelection(focusedSelection);
     const effect = canvasEditingKeyEffect(event, lockKeys.length > 0);
+    if (effect.kind !== "none" && focusedSelection?.kind === "group"
+      && (multi.length > 0 || selected?.kind !== "group" || selected.id !== focusedSelection.id)) {
+      activateCanvasSelection(focusedSelection);
+    }
     let handled = false;
-    if (effect.kind === "cancel" && activeDraft?.kind === "connect") {
-      replaceActiveDraft(null);
-      setNudgeText("Connection cancelled.");
+    if (effect.kind === "cancel" && activeDraftRef.current) {
+      const draftKind = activeDraftRef.current.kind;
+      cancelActiveDraft({ type: "escape" });
+      setNudgeText(draftKind === "connect" ? "Connection cancelled." : "Canvas action cancelled.");
       handled = true;
     } else if (effect.kind === "remove") handled = removeCurrentSelection();
     else if (effect.kind === "copy" && onShortcutAction && (focusedSelection || selectedElementIds.length > 0)) {
@@ -1489,6 +1649,9 @@ export function ArchitectureCanvas({
       onPointerMove={pointerMove}
       onPointerUp={finishDrag}
       onPointerCancel={finishDrag}
+      onLostPointerCapture={(event) => {
+        cancelActiveDraft({ type: "lostpointercapture", pointerId: event.pointerId });
+      }}
       onDoubleClick={(event) => {
         if (!interactive || !onRequest || !isBackground(event.target)) return;
         onRequest(canvasBackgroundRequest({ x: event.clientX, y: event.clientY }, frameOrigin(), viewport));
@@ -1505,7 +1668,7 @@ export function ArchitectureCanvas({
         if (!interactive || !onRequest) return;
         event.preventDefault();
         const targetSelection = selectionFromTarget(event.target);
-        onSelect(targetSelection);
+        activateCanvasSelection(targetSelection);
         onRequest(canvasContextRequest(
           targetSelection,
           { x: event.clientX, y: event.clientY },
@@ -1635,9 +1798,10 @@ export function ArchitectureCanvas({
                 data-canvas-selection-id={group.id}
                 className={`architecture-analyst-group-label${active ? " is-selected" : ""}${locked ? " is-locked" : ""}${movable ? " is-movable" : ""}`}
                 style={{ left: groupRect.x + 9, top: groupRect.y + 7 }}
-                onClick={(event) => { event.stopPropagation(); onSelect({ kind: "group", id: group.id }); }}
+                onClick={(event) => { event.stopPropagation(); activateCanvasSelection({ kind: "group", id: group.id }); }}
                 onDoubleClick={(event) => {
                   event.stopPropagation();
+                  activateCanvasSelection({ kind: "group", id: group.id });
                   onRequest?.({ kind: "edit", selection: { kind: "group", id: group.id } });
                 }}
                 onPointerDown={(event) => {
@@ -1652,6 +1816,7 @@ export function ArchitectureCanvas({
                     kind: "group", pointerId: event.pointerId, id: group.id,
                     startX: event.clientX, startY: event.clientY,
                     originRect: group.rect, origins, delta: { x: 0, y: 0 },
+                    objectKeys: group.memberKeys, collapsed: group.collapsed,
                   })) event.currentTarget.setPointerCapture(event.pointerId);
                 }}
                 onFocus={() => setRovingKey(`group:${group.id}`)}
@@ -1683,9 +1848,10 @@ export function ArchitectureCanvas({
               width: groupRect.width ?? NODE_WIDTH,
               height: groupRect.height ?? NODE_HEIGHT,
             }}
-            onClick={(event) => { event.stopPropagation(); onSelect({ kind: "group", id: group.id }); }}
+            onClick={(event) => { event.stopPropagation(); activateCanvasSelection({ kind: "group", id: group.id }); }}
             onDoubleClick={(event) => {
               event.stopPropagation();
+              activateCanvasSelection({ kind: "group", id: group.id });
               onRequest?.({ kind: "edit", selection: { kind: "group", id: group.id } });
             }}
             onPointerDown={(event) => {
@@ -1700,6 +1866,7 @@ export function ArchitectureCanvas({
                 kind: "group", pointerId: event.pointerId, id: group.id,
                 startX: event.clientX, startY: event.clientY,
                 originRect: group.rect, origins, delta: { x: 0, y: 0 },
+                objectKeys: group.memberKeys, collapsed: group.collapsed,
               })) event.currentTarget.setPointerCapture(event.pointerId);
             }}
             onFocus={() => setRovingKey(`group:${group.id}`)}

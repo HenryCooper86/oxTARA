@@ -23,13 +23,17 @@ import {
   canvasBoundaryCommand,
   canvasContextRequest,
   canvasDraftRoute,
+  canvasDraftTargetIsValid,
   canvasEditingKeyEffect,
   canvasGroupMoveCommand,
+  canvasGroupKeyboardNudge,
   canvasGroupPreviewRect,
   canvasMoveCommand,
   canvasObjectKeyEffect,
   canvasPointerDraftEffect,
+  canvasSelectionActivation,
   canvasKeyEffect,
+  canvasLockKeysForSelection,
   canStartGeometryDrag,
   isCompatibleConnectionTarget,
   isPrimaryCanvasPointer,
@@ -227,6 +231,99 @@ describe("Phase 2A canvas editing decisions", () => {
     expect(canvasDraftRoute(owner, { type: "pointercancel", pointerId: 4 })).toEqual({ owner: null, effect: "cancel" });
   });
 
+  it("cancels every representative draft kind on Escape without producing a commit effect", () => {
+    for (const kind of ["node", "group", "boundary", "pan", "connect"] as const) {
+      expect(canvasDraftRoute({ kind, pointerId: 21 }, { type: "escape" }))
+        .toEqual({ owner: null, effect: "cancel" });
+    }
+  });
+
+  it("cancels only matching lost capture and permits a clean pointer-id reuse after stale terminals are ignored", () => {
+    const owner = { kind: "group" as const, pointerId: 31 };
+    expect(canvasDraftRoute(owner, { type: "lostpointercapture", pointerId: 32 }))
+      .toEqual({ owner, effect: "ignore" });
+    const lost = canvasDraftRoute(owner, { type: "lostpointercapture", pointerId: 31 });
+    expect(lost).toEqual({ owner: null, effect: "cancel" });
+    expect(canvasDraftRoute(lost.owner, { type: "pointerup", pointerId: 31 }))
+      .toEqual({ owner: null, effect: "ignore" });
+    expect(canvasDraftRoute(lost.owner, {
+      type: "start", kind: "node", pointerId: 31, button: 0, isPrimary: true,
+    })).toEqual({ owner: { kind: "node", pointerId: 31 }, effect: "start" });
+  });
+
+  it("invalidates geometry drafts when targets, projection identity, interaction, ports, or locks change", () => {
+    const available = {
+      geometryEnabled: true,
+      multiEnabled: true,
+      connectionEnabled: true,
+      elementIds: new Set(["a", "b"]),
+      boundaryIds: new Set(["vehicle"]),
+      groups: new Map([["network", { collapsed: false, memberIds: ["a", "b"] }]]),
+      lockedObjectKeys: new Set<string>(),
+    };
+    const nodeDraft = {
+      kind: "node" as const,
+      id: "a",
+      memberIds: ["a", "b"],
+      objectKeys: ["architectureElement:a", "architectureElement:b"],
+    };
+    const groupDraft = {
+      kind: "group" as const,
+      id: "network",
+      memberIds: ["a", "b"],
+      objectKeys: ["architectureElement:a", "architectureElement:b"],
+      collapsed: false,
+    };
+    const boundaryDraft = {
+      kind: "boundary" as const,
+      id: "vehicle",
+      objectKeys: ["trustBoundary:vehicle"],
+    };
+
+    expect(canvasDraftTargetIsValid(nodeDraft, available)).toBe(true);
+    expect(canvasDraftTargetIsValid(nodeDraft, { ...available, elementIds: new Set(["a"]) })).toBe(false);
+    expect(canvasDraftTargetIsValid(nodeDraft, {
+      ...available,
+      visibleElementIds: new Set(["a"]),
+    })).toBe(false);
+    expect(canvasDraftTargetIsValid(groupDraft, {
+      ...available,
+      groups: new Map([["network", { collapsed: true, memberIds: ["a", "b"] }]]),
+    })).toBe(false);
+    expect(canvasDraftTargetIsValid(groupDraft, {
+      ...available,
+      groups: new Map([["network", { collapsed: false, memberIds: ["a"] }]]),
+    })).toBe(false);
+    expect(canvasDraftTargetIsValid(boundaryDraft, { ...available, geometryEnabled: false })).toBe(false);
+    expect(canvasDraftTargetIsValid(boundaryDraft, {
+      ...available,
+      lockedObjectKeys: new Set(["trustBoundary:vehicle"]),
+    })).toBe(false);
+  });
+
+  it("invalidates connection and marquee ownership with their ports while pan remains locally valid", () => {
+    const unavailable = {
+      geometryEnabled: false,
+      multiEnabled: false,
+      connectionEnabled: false,
+      elementIds: new Set(["a"]),
+      boundaryIds: new Set<string>(),
+      groups: new Map(),
+      lockedObjectKeys: new Set<string>(),
+    };
+    expect(canvasDraftTargetIsValid({ kind: "connect", sourceId: "a" }, unavailable)).toBe(false);
+    expect(canvasDraftTargetIsValid({ kind: "marquee" }, unavailable)).toBe(false);
+    expect(canvasDraftTargetIsValid({ kind: "pan" }, unavailable)).toBe(true);
+    expect(canvasDraftTargetIsValid(
+      { kind: "connect", sourceId: "missing" },
+      { ...unavailable, connectionEnabled: true },
+    )).toBe(false);
+    expect(canvasDraftTargetIsValid(
+      { kind: "connect", sourceId: "a", targetId: "removed-target" },
+      { ...unavailable, connectionEnabled: true },
+    )).toBe(false);
+  });
+
   it("routes an expanded group pointer sequence to one command and none for mixed, cancelled, or no-op terminals", () => {
     const expandedGroup = { ...movableGroup, collapsed: false, rect: movableGroup.expandedRect };
     const commands: ReturnType<typeof canvasGroupMoveCommand>[] = [];
@@ -308,6 +405,113 @@ describe("Phase 2A canvas editing decisions", () => {
     )).toEqual({
       kind: "elements.move",
       positions: { a: { x: 100, y: 108 }, b: { x: 300, y: 108 } },
+    });
+  });
+
+  it("keeps outward expanded-group keyboard nudges pinned at every world edge instead of reversing direction", () => {
+    const minGroup = {
+      ...movableGroup,
+      collapsed: false,
+      rect: { x: -6, y: 0, width: 420, height: 124 },
+    };
+    const minPositions = new Map([
+      ["a", { x: 18, y: 24 }],
+      ["b", { x: 218, y: 124 }],
+    ]);
+    const maxGroup = {
+      ...movableGroup,
+      collapsed: false,
+      rect: { x: 11576, y: 11676, width: 420, height: 124 },
+    };
+    const maxPositions = new Map([
+      ["a", { x: 11600, y: 11700 }],
+      ["b", { x: 11828, y: 11924 }],
+    ]);
+
+    for (const [keyName, group, groupPositions] of [
+      ["ArrowLeft", minGroup, minPositions],
+      ["ArrowUp", minGroup, minPositions],
+      ["ArrowRight", maxGroup, maxPositions],
+      ["ArrowDown", maxGroup, maxPositions],
+    ] as const) {
+      const effect = canvasObjectKeyEffect(keyName, true, true, true);
+      expect(effect.kind).toBe("nudge");
+      if (effect.kind === "nudge") {
+        expect(canvasGroupKeyboardNudge(group, groupPositions, effect, false, new Set())).toBeUndefined();
+      }
+    }
+  });
+
+  it("moves an edge-pinned expanded group inward with one raw shared keyboard delta", () => {
+    const group = {
+      ...movableGroup,
+      collapsed: false,
+      rect: { x: -6, y: 0, width: 420, height: 124 },
+    };
+    const effect = canvasObjectKeyEffect("ArrowRight", true, true, true);
+    expect(effect.kind).toBe("nudge");
+    if (effect.kind !== "nudge") return;
+
+    expect(canvasGroupKeyboardNudge(
+      group,
+      new Map([["a", { x: 18, y: 24 }], ["b", { x: 218, y: 124 }]]),
+      effect,
+      false,
+      new Set(),
+    )).toEqual({
+      command: {
+        kind: "elements.move",
+        positions: { a: { x: 26, y: 24 }, b: { x: 226, y: 124 } },
+      },
+      position: { x: 2, y: 0 },
+    });
+  });
+
+  it("clears stale element multi-selection before an expanded group L shortcut targets its members", () => {
+    const expandedGroup = { ...movableGroup, collapsed: false, rect: movableGroup.expandedRect };
+    const groups: ResolvedCanvasGroups = {
+      groups: [expandedGroup],
+      groupById: new Map([[expandedGroup.id, expandedGroup]]),
+      groupByElementId: new Map([["a", expandedGroup], ["b", expandedGroup]]),
+      hiddenElementIds: new Set(),
+      hiddenFlowIds: new Set(),
+    };
+    const activated = canvasSelectionActivation({ kind: "group", id: "network" }, ["old-a", "old-b"]);
+    const lockKeys = canvasLockKeysForSelection(activated.selection, activated.multi, groups);
+
+    expect(activated).toEqual({ selection: { kind: "group", id: "network" }, multi: [] });
+    expect(canvasEditingKeyEffect(key("l"), lockKeys.length > 0)).toEqual({ kind: "toggle-lock" });
+    expect({ kind: "position.lock", keys: lockKeys, locked: true }).toEqual({
+      kind: "position.lock",
+      keys: ["architectureElement:a", "architectureElement:b"],
+      locked: true,
+    });
+    expect(lockKeys).not.toContain("architectureElement:old-a");
+  });
+
+  it("applies the same stale-multi clearing and group identity to collapsed selection and context", () => {
+    const groups: ResolvedCanvasGroups = {
+      groups: [movableGroup],
+      groupById: new Map([[movableGroup.id, movableGroup]]),
+      groupByElementId: new Map([["a", movableGroup], ["b", movableGroup]]),
+      hiddenElementIds: new Set(["a", "b"]),
+      hiddenFlowIds: new Set(),
+    };
+    const activated = canvasSelectionActivation({ kind: "group", id: "network" }, ["old-a"]);
+    expect(activated.multi).toEqual([]);
+    expect(canvasLockKeysForSelection(activated.selection, ["old-a"], groups)).toEqual([
+      "architectureElement:a", "architectureElement:b",
+    ]);
+    expect(canvasContextRequest(
+      activated.selection,
+      { x: 120, y: 80 },
+      { x: 20, y: 20 },
+      { x: 0, y: 0, k: 1 },
+    )).toEqual({
+      kind: "context",
+      selection: { kind: "group", id: "network" },
+      screen: { x: 120, y: 80 },
+      world: { x: 100, y: 60 },
     });
   });
 
