@@ -8,6 +8,13 @@ import { DEFAULT_AI_SETTINGS, normalizeAiSettings, settingsWithoutPersistedSecre
 import { applyAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference, type ThemePreference } from "./theme";
 import { assertGovernanceTransition, ensureProjectGovernance } from "./governance";
 import { assertContinuousAssuranceTransition, ensureProjectContinuousAssurance } from "./continuous-assurance";
+import {
+  executeSystemCanvasCommand,
+  prepareSystemCanvasCommand,
+  type CanvasCommandExecution,
+  type CanvasCommandPlan,
+  type SystemCanvasCommand,
+} from "./tara-canvas-commands";
 // Type-only -- search.ts imports `View` from here the same way, so neither
 // side of this pair pulls the other in at runtime (see pendingSelection below).
 import type { SearchHit } from "./search";
@@ -106,6 +113,8 @@ interface AppCtx {
   createProject: (data: { name: string; vehicleType: string; description: string }) => Promise<Project | null>;
   deleteProject: (id: string) => Promise<boolean>;
   updateProject: (fn: (p: Project) => Project, label?: string) => void;
+  previewCanvasCommand: (command: SystemCanvasCommand) => CanvasCommandPlan;
+  executeCanvasCommand: (command: SystemCanvasCommand, acceptedImpactKey?: string) => CanvasCommandExecution;
   // `label` is optional (defaults to updateProject's own "Edit") for every
   // pre-Task-7 call site, which still passes none -- see commands.ts's
   // add:asset/damage/threat/attack-path commands (Task 7) for the ones that
@@ -185,6 +194,29 @@ export function mergeAppearance<K extends "theme" | "density">(
   return {
     memory: { ...memory, [key]: value },
     disk: { ...persisted, [key]: value },
+  };
+}
+
+export function createCanvasCommandDispatcher(ports: {
+  currentRef: { current: Project | null };
+  updateProject: (fn: (project: Project) => Project, label?: string) => void;
+}) {
+  return {
+    preview(command: SystemCanvasCommand): CanvasCommandPlan {
+      const project = ports.currentRef.current;
+      return project
+        ? prepareSystemCanvasCommand(project, command)
+        : { status: "rejected", command, reason: "No project is open." } as CanvasCommandPlan;
+    },
+    execute(command: SystemCanvasCommand, acceptedImpactKey?: string): CanvasCommandExecution {
+      const project = ports.currentRef.current;
+      if (!project) {
+        return { status: "rejected", command, reason: "No project is open." } as CanvasCommandExecution;
+      }
+      const result = executeSystemCanvasCommand(project, command, acceptedImpactKey);
+      if (result.status === "applied") ports.updateProject(() => result.project, result.label);
+      return result;
+    },
   };
 }
 
@@ -1263,6 +1295,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [updateProject],
   );
 
+  const canvasCommandDispatcher = useMemo(
+    () => createCanvasCommandDispatcher({ currentRef, updateProject }),
+    [updateProject],
+  );
+  const previewCanvasCommand = useCallback(
+    (command: SystemCanvasCommand) => canvasCommandDispatcher.preview(command),
+    [canvasCommandDispatcher],
+  );
+  const executeCanvasCommand = useCallback(
+    (command: SystemCanvasCommand, acceptedImpactKey?: string) =>
+      canvasCommandDispatcher.execute(command, acceptedImpactKey),
+    [canvasCommandDispatcher],
+  );
+
   const commitGovernance = useCallback(
     (fn: (project: Project) => Project) => commitGovernanceVia({ currentRef, applyCurrent, scheduleSave }, fn),
     [applyCurrent, scheduleSave],
@@ -1393,7 +1439,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     view, setView,
     projects, refreshProjects,
     current, openProject, closeProject, createProject, deleteProject,
-    updateProject, mutateProject, commitGovernance, commitContinuousAssurance, undo, redo, canUndo, canRedo, saveNow, saveState,
+    updateProject, previewCanvasCommand, executeCanvasCommand, mutateProject, commitGovernance, commitContinuousAssurance, undo, redo, canUndo, canRedo, saveNow, saveState,
     settings, updateSettings, saveSettingsNow,
     feasibilityMethod, setFeasibilityMethod,
     theme, setTheme, density, setDensity,

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   assuranceTabForPendingSelection,
+  createCanvasCommandDispatcher,
   createOverlayMutators,
   createPendingSelectionMutators,
   createProjectMutators,
@@ -104,6 +105,110 @@ function project(name: string): Project {
   return { id: "p1", name } as Project;
 }
 
+function commandProject(): Project {
+  const next = newProject({ id: "command-project", name: "Command project" });
+  next.architecture = {
+    elements: [{
+      id: "gateway",
+      name: "Central gateway",
+      kind: "process",
+      description: "Vehicle gateway",
+      boundaries: [],
+      position: { x: 120, y: 160 },
+    }],
+    flows: [],
+  };
+  return next;
+}
+
+describe("createCanvasCommandDispatcher", () => {
+  it("reads the latest open project for every preview and execution", () => {
+    const currentRef: { current: Project | null } = { current: project("stale") };
+    const calls: Array<{ label?: string; project: Project }> = [];
+    const dispatch = createCanvasCommandDispatcher({
+      currentRef,
+      updateProject: (fn, label) => calls.push({ label, project: fn(project("ignored")) }),
+    });
+    currentRef.current = commandProject();
+
+    expect(dispatch.preview({
+      kind: "elements.move",
+      positions: { gateway: { x: 9, y: 10 } },
+    }).status).toBe("ready");
+    currentRef.current = null;
+    expect(dispatch.preview({
+      kind: "elements.move",
+      positions: { gateway: { x: 9, y: 10 } },
+    }).status).toBe("rejected");
+    expect(dispatch.execute({
+      kind: "elements.move",
+      positions: { gateway: { x: 9, y: 10 } },
+    }).status).toBe("rejected");
+    currentRef.current = commandProject();
+    expect(dispatch.execute({
+      kind: "elements.move",
+      positions: { gateway: { x: 9, y: 10 } },
+    }).status).toBe("applied");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("does not update the project when command execution is rejected", () => {
+    const updateProject = vi.fn();
+    const dispatch = createCanvasCommandDispatcher({
+      currentRef: { current: commandProject() },
+      updateProject,
+    });
+
+    const result = dispatch.execute({
+      kind: "elements.move",
+      positions: { missing: { x: 1, y: 2 } },
+    });
+
+    expect(result.status).toBe("rejected");
+    expect(updateProject).not.toHaveBeenCalled();
+  });
+
+  it("forwards one applied project and its exact deterministic label", () => {
+    const calls: Array<{ label?: string; project: Project }> = [];
+    const current = commandProject();
+    const dispatch = createCanvasCommandDispatcher({
+      currentRef: { current },
+      updateProject: (fn, label) => calls.push({ label, project: fn(project("unrelated")) }),
+    });
+
+    const result = dispatch.execute({
+      kind: "elements.move",
+      positions: { gateway: { x: 9, y: 10 } },
+    });
+
+    expect(result.status).toBe("applied");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].label).toBe("Move architecture element");
+    expect(calls[0].project).toBe(result.status === "applied" ? result.project : undefined);
+  });
+
+  it("rejects preview and execution without an open project and performs no update", () => {
+    const updateProject = vi.fn();
+    const dispatch = createCanvasCommandDispatcher({
+      currentRef: { current: null },
+      updateProject,
+    });
+    const command = { kind: "elements.move" as const, positions: { gateway: { x: 9, y: 10 } } };
+
+    expect(dispatch.preview(command)).toEqual({
+      status: "rejected",
+      command,
+      reason: "No project is open.",
+    });
+    expect(dispatch.execute(command)).toEqual({
+      status: "rejected",
+      command,
+      reason: "No project is open.",
+    });
+    expect(updateProject).not.toHaveBeenCalled();
+  });
+});
+
 // createProjectMutators is the wiring behind updateProject/mutateProject's
 // undo/redo, extracted out of AppProvider so it's callable directly in a
 // test -- there is no jsdom/happy-dom dependency in this project and
@@ -132,6 +237,25 @@ function harness() {
 }
 
 describe("createProjectMutators", () => {
+  it("keeps rejected canvas commands out of history and autosave", () => {
+    const h = harness();
+    const current = commandProject();
+    h.currentRef.current = current;
+    const dispatch = createCanvasCommandDispatcher({
+      currentRef: h.currentRef,
+      updateProject: h.mutators.updateProject,
+    });
+
+    expect(dispatch.execute({
+      kind: "elements.move",
+      positions: { missing: { x: 1, y: 2 } },
+    }).status).toBe("rejected");
+    expect(h.currentRef.current).toBe(current);
+    expect(h.historyRef.current.size()).toBe(0);
+    expect(h.historyRef.current.canUndo()).toBe(false);
+    expect(h.scheduleSave).not.toHaveBeenCalled();
+  });
+
   it("keeps governance and continuous assurance outside reversible analytical history", () => {
     const h = harness();
     let governed = ensureProjectGovernance(newProject({ id: "p1", name: "original" }), "2026-08-25T10:00:00.000Z", "audit-genesis");
