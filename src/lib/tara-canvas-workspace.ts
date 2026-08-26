@@ -170,9 +170,24 @@ export function systemCanvasArchitecture(project: Project): Architecture {
   return architecture;
 }
 
+function legacySystemLayout(project: Project): Record<string, CanvasLayoutRect> {
+  const layout: Record<string, CanvasLayoutRect> = {};
+  for (const element of project.architecture?.elements ?? []) {
+    const rect = sanitizeRect(element.position);
+    if (rect) layout[`architectureElement:${element.id}`] = rect;
+  }
+  for (const boundary of project.architecture?.boundaries ?? []) {
+    const rect = sanitizeRect(boundary);
+    if (rect && rect.width !== undefined && rect.height !== undefined) {
+      layout[`trustBoundary:${boundary.id}`] = rect;
+    }
+  }
+  return layout;
+}
+
 export function writeSystemLayout(project: Project, entries: Record<string, CanvasLayoutRect>): void {
   const workspace = ensureCanvasWorkspace(project);
-  workspace.layouts.system ??= {};
+  workspace.layouts.system ??= legacySystemLayout(project);
   for (const [key, value] of Object.entries(entries)) {
     if (!isObjectKey(key)) continue;
     const rect = sanitizeRect(value);

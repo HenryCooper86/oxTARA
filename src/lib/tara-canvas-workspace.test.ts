@@ -103,6 +103,31 @@ describe("persisted TARA Canvas workspace", () => {
     expect(project.architecture?.elements[0].position).toEqual({ x: 720, y: 400 });
   });
 
+  it("seeds all legacy System geometry before the first single-object spatial write", () => {
+    const project = makeProject({
+      architecture: {
+        elements: [
+          { id: "gateway", name: "Gateway", kind: "process", description: "", boundaries: ["Vehicle"], position: { x: 120, y: 160 } },
+          { id: "sensor", name: "Wheel sensor", kind: "externalInteractor", description: "", boundaries: ["Vehicle"], position: { x: 420, y: 280 } },
+        ],
+        flows: [],
+        boundaries: [
+          { id: "vehicle", name: "Vehicle", x: 40, y: 80, width: 600, height: 400 },
+          { id: "powertrain", name: "Powertrain", x: 120, y: 140, width: 300, height: 220 },
+        ],
+      },
+    });
+
+    writeSystemLayout(project, { "architectureElement:gateway": { x: 720, y: 400 } });
+
+    expect(project.canvasWorkspace?.layouts.system).toEqual({
+      "architectureElement:gateway": { x: 720, y: 400 },
+      "architectureElement:sensor": { x: 420, y: 280 },
+      "trustBoundary:vehicle": { x: 40, y: 80, width: 600, height: 400 },
+      "trustBoundary:powertrain": { x: 120, y: 140, width: 300, height: 220 },
+    });
+  });
+
   it("dual-writes trust-boundary rectangles by object key", () => {
     const project = makeProject({ architecture: architectureFixture() });
 
