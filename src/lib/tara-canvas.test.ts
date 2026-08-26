@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import {
+  DEFAULT_CANVAS_PREFERENCES,
+  TARA_CANVAS_LENSES,
+  canvasFocusKeyEffect,
+  canvasObjectKey,
+  canvasPreferenceKey,
+  loadCanvasPreferences,
+  parseCanvasPreferences,
+  saveCanvasPreferences,
+} from "./tara-canvas";
+
+describe("TARA Canvas contracts", () => {
+  it("exposes the five approved lenses in order", () => {
+    expect(TARA_CANVAS_LENSES.map(({ id, label }) => [id, label])).toEqual([
+      ["system", "System"],
+      ["assetsHarm", "Assets & Harm"],
+      ["threats", "Threats"],
+      ["attackPaths", "Attack Paths"],
+      ["riskTreatment", "Risk Treatment"],
+    ]);
+  });
+
+  it("falls back safely when stored preferences are corrupt or out of range", () => {
+    expect(parseCanvasPreferences("not json")).toEqual(DEFAULT_CANVAS_PREFERENCES);
+    expect(parseCanvasPreferences(JSON.stringify({
+      lens: "unknown",
+      railTab: "anything",
+      railOpen: "yes",
+      inspectorOpen: null,
+      viewport: { x: 1, y: 2, k: 99 },
+    }))).toEqual(DEFAULT_CANVAS_PREFERENCES);
+  });
+
+  it("round-trips valid local preferences without adding unknown fields", () => {
+    const memory = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => memory.get(key) ?? null,
+      setItem: (key: string, value: string) => { memory.set(key, value); },
+    };
+    const value = {
+      ...DEFAULT_CANVAS_PREFERENCES,
+      railTab: "outline" as const,
+      viewport: { x: 24, y: -16, k: 0.8 },
+    };
+
+    saveCanvasPreferences(storage, "project-1", { ...value, ignored: true } as typeof value);
+
+    expect(loadCanvasPreferences(storage, "project-1")).toEqual(value);
+    expect([...memory.keys()]).toEqual([canvasPreferenceKey("project-1")]);
+    expect(memory.get(canvasPreferenceKey("project-1"))).not.toContain("ignored");
+  });
+
+  it("survives storage implementations that reject access", () => {
+    const storage = {
+      getItem: () => { throw new Error("blocked"); },
+      setItem: () => { throw new Error("blocked"); },
+    };
+    expect(loadCanvasPreferences(storage, "project-1")).toEqual(DEFAULT_CANVAS_PREFERENCES);
+    expect(() => saveCanvasPreferences(storage, "project-1", DEFAULT_CANVAS_PREFERENCES)).not.toThrow();
+  });
+
+  it("creates stable explicit object keys", () => {
+    expect(canvasObjectKey({ kind: "architectureElement", id: "ecu-1" })).toBe("architectureElement:ecu-1");
+  });
+
+  it("exits focus only for an unmodified Escape key", () => {
+    expect(canvasFocusKeyEffect("Escape", false, false, false)).toBe("exit");
+    expect(canvasFocusKeyEffect("Escape", true, false, false)).toBe("none");
+    expect(canvasFocusKeyEffect("Escape", false, true, false)).toBe("none");
+    expect(canvasFocusKeyEffect("Escape", false, false, true)).toBe("none");
+    expect(canvasFocusKeyEffect("Enter", false, false, false)).toBe("none");
+  });
+});
