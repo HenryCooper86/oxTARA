@@ -41,7 +41,7 @@ describe("TARA Canvas contracts", () => {
     };
     const value = {
       ...DEFAULT_CANVAS_PREFERENCES,
-      railTab: "outline" as const,
+      railTab: "savedViews" as const,
       viewport: { x: 24, y: -16, k: 0.8 },
     };
 

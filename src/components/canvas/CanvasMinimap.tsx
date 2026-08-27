@@ -94,6 +94,13 @@ function viewportStatus(viewport: Rect): string {
   return `Current viewport: x ${Math.round(viewport.x)}, y ${Math.round(viewport.y)}, width ${Math.round(viewport.width)}, height ${Math.round(viewport.height)}.`;
 }
 
+function sameViewport(left: Viewport, right: Viewport): boolean {
+  const epsilon = 1e-6;
+  return Math.abs(left.x - right.x) <= epsilon
+    && Math.abs(left.y - right.y) <= epsilon
+    && Math.abs(left.k - right.k) <= epsilon;
+}
+
 /**
  * A data-only companion to the architecture canvas. It uses its own supplied
  * projection primitives and never reads or copies the canvas DOM.
@@ -104,7 +111,12 @@ export function CanvasMinimap({ input, onNavigate, onFit, onNavigationStart }: C
   const viewportId = useId();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [contentSize, setContentSize] = useState({ width: MINIMAP_WIDTH, height: MINIMAP_HEIGHT });
-  const drag = useRef<{ pointerId: number; offset: Point } | null>(null);
+  const drag = useRef<{
+    pointerId: number;
+    offset: Point;
+    viewport: Viewport;
+    historyStarted: boolean;
+  } | null>(null);
   const metrics = minimapSurfaceMetrics(contentSize);
   const toMapPoint = (event: { clientX: number; clientY: number; currentTarget: HTMLElement }): Point =>
     minimapPointFromClient({ x: event.clientX, y: event.clientY }, minimapContentBox(event.currentTarget));
@@ -141,33 +153,44 @@ export function CanvasMinimap({ input, onNavigate, onFit, onNavigationStart }: C
         if (effect.kind === "fit") {
           runMinimapFitNavigation(onFit, onNavigationStart, (next) => onNavigate(next, "minimap"));
         } else {
+          const next = panViewportFromMinimapKey(input, effect);
+          if (sameViewport(input.viewport, next)) return;
           onNavigationStart?.();
-          onNavigate(panViewportFromMinimapKey(input, effect), "minimap");
+          onNavigate(next, "minimap");
         }
       }}
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary) return;
         event.preventDefault();
         const point = toMapPoint(event);
-        onNavigationStart?.();
         if ((event.target as HTMLElement).dataset.minimapViewport === "true") {
           drag.current = {
             pointerId: event.pointerId,
             offset: { x: point.x - geometry.viewport.x, y: point.y - geometry.viewport.y },
+            viewport: input.viewport,
+            historyStarted: false,
           };
           event.currentTarget.setPointerCapture(event.pointerId);
           return;
         }
-        onNavigate(viewportFromMinimapPoint(input, point), "minimap");
+        const next = viewportFromMinimapPoint(input, point);
+        if (sameViewport(input.viewport, next)) return;
+        onNavigationStart?.();
+        onNavigate(next, "minimap");
       }}
       onPointerMove={(event) => {
         const active = drag.current;
         if (!active || active.pointerId !== event.pointerId) return;
         const point = toMapPoint(event);
-        onNavigate(viewportFromMinimapPoint(input, {
+        const next = viewportFromMinimapPoint(input, {
           x: point.x - active.offset.x + geometry.viewport.width / 2,
           y: point.y - active.offset.y + geometry.viewport.height / 2,
-        }), "minimap");
+        });
+        if (sameViewport(active.viewport, next)) return;
+        if (!active.historyStarted) onNavigationStart?.();
+        active.historyStarted = true;
+        active.viewport = next;
+        onNavigate(next, "minimap");
       }}
       onPointerUp={(event) => {
         if (drag.current?.pointerId === event.pointerId) drag.current = null;

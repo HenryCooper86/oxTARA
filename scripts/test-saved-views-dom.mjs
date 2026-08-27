@@ -79,13 +79,14 @@ function runBrowser(executable, args, timeoutMs) {
 // resolve through the existing node_modules without adding a test-only copy.
 const testDir = await mkdtemp(path.join(repoRoot, ".tara-saved-view-dom-"));
 try {
-  await writeFile(path.join(testDir, "index.html"), '<div id="root"></div><div id="empty-root"></div><div id="modal-root"></div><div id="route-root"></div><pre id="result">pending</pre><script type="module" src="/harness.tsx"></script>');
+  await writeFile(path.join(testDir, "index.html"), '<style>.architecture-canvas{width:640px;height:360px}</style><div id="root"></div><div id="empty-root"></div><div id="modal-root"></div><div id="route-root"></div><div id="frame-route-root"></div><div id="frame-fallback-root"></div><div id="pointer-root"></div><pre id="result">pending</pre><script type="module" src="/harness.tsx"></script>');
   await writeFile(path.join(testDir, "harness.tsx"), `
     import React, { StrictMode, useState } from "react";
     import { flushSync } from "react-dom";
     import { createRoot } from "react-dom/client";
     import { CanvasSavedViewsPanel } from ${JSON.stringify(path.join(repoRoot, "src/components/canvas/CanvasSavedViewsPanel.tsx"))};
     import { CanvasSavedViewSelector } from ${JSON.stringify(path.join(repoRoot, "src/components/canvas/CanvasSavedViewSelector.tsx"))};
+    import { ArchitectureCanvas } from ${JSON.stringify(path.join(repoRoot, "src/components/ArchitectureCanvas.tsx"))};
     import { Modal } from ${JSON.stringify(path.join(repoRoot, "src/components/ui/modal.tsx"))};
     import { ArchitectureRoute } from ${JSON.stringify(path.join(repoRoot, "src/views/Architecture.tsx"))};
     import { dispatchShellShortcut } from ${JSON.stringify(path.join(repoRoot, "src/components/Shell.tsx"))};
@@ -579,6 +580,168 @@ try {
     const unmountedRetainedFrameWasInert = routeApplied.length === beforeUnmountedFrame
       && routeNavigationHistory.size() === beforeUnmountedHistory;
 
+    // A route supplies a fresh inline frame callback on each render. The
+    // mounted canvas must keep one ResizeObserver subscription, suppress an
+    // equal callback notification/state write, and still propagate a real
+    // size change. Calling the captured route callback directly also proves
+    // the parent state write independently ignores an equal size.
+    const frameObservers = [];
+    let frameObserverSubscriptions = 0;
+    class FrameResizeObserver {
+      constructor(callback) {
+        this.callback = callback;
+      }
+      observe(target) {
+        if (target.classList.contains("architecture-canvas")) {
+          frameObserverSubscriptions += 1;
+          frameObservers.push(this);
+        }
+      }
+      disconnect() {}
+      emit(width, height) { this.callback([{ contentRect: { width, height } }]); }
+    }
+    window.ResizeObserver = FrameResizeObserver;
+    let frameWorkspaceRenders = 0;
+    let latestRouteFrameCallback;
+    const FrameWorkspace = (props) => {
+      frameWorkspaceRenders += 1;
+      latestRouteFrameCallback = props.canvas.props.onFrameSizeChange;
+      return props.canvas;
+    };
+    const frameRouteRoot = createRoot(document.getElementById("frame-route-root"));
+    const frameRouteProject = routeProject("frame-project");
+    window.localStorage.setItem("oxtara.tara-canvas." + frameRouteProject.id, JSON.stringify({
+      ...DEFAULT_CANVAS_PREFERENCES,
+      viewport: { x: 0, y: 0, k: 1 },
+      minimapOpen: false,
+    }));
+    flushSync(() => frameRouteRoot.render(
+      <ArchitectureRoute
+        app={routeApp(frameRouteProject)}
+        composition={{
+          Workspace: FrameWorkspace,
+          SearchDialog: () => null,
+          CommandSurfaces: () => null,
+          initialFrameSize: { width: 0, height: 0 },
+          initialCanvasPreferences: {
+            ...DEFAULT_CANVAS_PREFERENCES,
+            viewport: { x: 0, y: 0, k: 1 },
+            minimapOpen: false,
+          },
+        }}
+      />
+    ));
+    await tick();
+    const initialFrameSubscriptions = frameObserverSubscriptions;
+    const initialMeasurementProducedUpdate = frameWorkspaceRenders > 1;
+    const beforeInitialEqualRenders = frameWorkspaceRenders;
+    flushSync(() => frameObservers.at(-1).emit(640, 360));
+    await tick();
+    const observerInitialEqualWasGated = frameWorkspaceRenders === beforeInitialEqualRenders;
+    const subscriptionsAfterInitialMeasurement = frameObserverSubscriptions;
+
+    const beforeParentEqualSubscriptions = frameObserverSubscriptions;
+    flushSync(() => latestRouteFrameCallback({ width: 640, height: 360 }));
+    await tick();
+    const parentEqualFrameDidNotResubscribe = frameObserverSubscriptions === beforeParentEqualSubscriptions;
+
+    const beforeObserverEqualRenders = frameWorkspaceRenders;
+    flushSync(() => frameObservers.at(-1).emit(640, 360));
+    await tick();
+    const observerEqualFrameWasGated = frameWorkspaceRenders === beforeObserverEqualRenders
+      && frameObserverSubscriptions === subscriptionsAfterInitialMeasurement;
+
+    const beforeChangedFrameRenders = frameWorkspaceRenders;
+    flushSync(() => frameObservers.at(-1).emit(648, 360));
+    await tick();
+    const changedFrameProducedUpdate = frameWorkspaceRenders > beforeChangedFrameRenders
+      && frameObserverSubscriptions === subscriptionsAfterInitialMeasurement;
+    flushSync(() => frameRouteRoot.unmount());
+
+    // Initial measurement must not depend on ResizeObserver existing. This
+    // mounts the real canvas against the fixed 640x360 harness box.
+    window.ResizeObserver = undefined;
+    const fallbackFrameSizes = [];
+    const fallbackRoot = createRoot(document.getElementById("frame-fallback-root"));
+    flushSync(() => fallbackRoot.render(
+      <ArchitectureCanvas
+        architecture={frameRouteProject.architecture}
+        selected={null}
+        onSelect={() => {}}
+        initialViewport={{ x: 0, y: 0, k: 1 }}
+        onFrameSizeChange={(size) => fallbackFrameSizes.push(size)}
+      />
+    ));
+    await tick();
+    const observerAbsentInitialMeasurement = fallbackFrameSizes.some(
+      (size) => size.width === 640 && size.height === 360,
+    );
+    flushSync(() => fallbackRoot.unmount());
+
+    // Captured pointer-up is retargeted to the canvas root, not the painted
+    // background child that initiated the pan draft. Exercise the real React
+    // handlers across placement, inactive clear, moved pan, and non-pan draft.
+    const pointerSelections = [];
+    const pointerRequests = [];
+    const pointerRoot = createRoot(document.getElementById("pointer-root"));
+    const originalSetPointerCapture = HTMLElement.prototype.setPointerCapture;
+    HTMLElement.prototype.setPointerCapture = () => {};
+    function renderPointerCanvas(activePlacement) {
+      flushSync(() => pointerRoot.render(
+        <ArchitectureCanvas
+          architecture={frameRouteProject.architecture}
+          selected={{ kind: "element", id: "frame-project-one" }}
+          interactive
+          onSelect={(selection) => pointerSelections.push(selection)}
+          onCommand={() => {}}
+          onRequest={(request) => pointerRequests.push(request)}
+          activePlacement={activePlacement}
+          initialViewport={{ x: 0, y: 0, k: 1 }}
+        />
+      ));
+    }
+    function pointerEvent(type, target, pointerId, x, y) {
+      flushSync(() => target.dispatchEvent(new PointerEvent(type, {
+        bubbles: true,
+        button: 0,
+        buttons: type === "pointerup" ? 0 : 1,
+        pointerId,
+        isPrimary: true,
+        clientX: x,
+        clientY: y,
+      })));
+    }
+
+    renderPointerCanvas(true);
+    let capturedCanvas = document.querySelector("#pointer-root .architecture-canvas");
+    let capturedBackground = document.querySelector("#pointer-root .architecture-canvas-grid");
+    pointerEvent("pointerdown", capturedBackground, 101, 120, 100);
+    pointerEvent("pointerup", capturedCanvas, 101, 120, 100);
+    const activePlacementEmittedAdd = pointerRequests.at(-1)?.kind === "add-at";
+
+    renderPointerCanvas(false);
+    capturedCanvas = document.querySelector("#pointer-root .architecture-canvas");
+    capturedBackground = document.querySelector("#pointer-root .architecture-canvas-grid");
+    const beforeInactiveClear = pointerSelections.length;
+    pointerEvent("pointerdown", capturedBackground, 102, 140, 120);
+    pointerEvent("pointerup", capturedCanvas, 102, 140, 120);
+    const inactiveCapturedClickCleared = pointerSelections.length === beforeInactiveClear + 1
+      && pointerSelections.at(-1) === null;
+
+    const beforeMovedPan = pointerSelections.length;
+    pointerEvent("pointerdown", capturedBackground, 103, 160, 140);
+    pointerEvent("pointermove", capturedCanvas, 103, 180, 160);
+    pointerEvent("pointerup", capturedCanvas, 103, 180, 160);
+    const movedPanPreservedSelection = pointerSelections.length === beforeMovedPan;
+
+    const beforeNodeDraft = pointerSelections.length;
+    const node = document.querySelector('#pointer-root [data-testid="architecture-node-frame-project-one"]');
+    pointerEvent("pointerdown", node, 104, 200, 180);
+    pointerEvent("pointerup", capturedCanvas, 104, 200, 180);
+    const nonPanDraftPreservedSelection = pointerSelections.length === beforeNodeDraft;
+    flushSync(() => pointerRoot.unmount());
+    HTMLElement.prototype.setPointerCapture = originalSetPointerCapture;
+
     document.getElementById("result").textContent = JSON.stringify({
       removeCalls,
       focusAfterCancel,
@@ -588,6 +751,22 @@ try {
       resets: [firstReset, secondReset],
       emptyDisabled: selectors[1].disabled,
       modalRestoration,
+      frameMeasurement: {
+        initialFrameSubscriptions,
+        initialMeasurementProducedUpdate,
+        observerInitialEqualWasGated,
+        subscriptionsAfterInitialMeasurement,
+        parentEqualFrameDidNotResubscribe,
+        observerEqualFrameWasGated,
+        changedFrameProducedUpdate,
+        observerAbsentInitialMeasurement,
+      },
+      capturedPointerUp: {
+        activePlacementEmittedAdd,
+        inactiveCapturedClickCleared,
+        movedPanPreservedSelection,
+        nonPanDraftPreservedSelection,
+      },
       routeLifecycle: {
         projectTransitionCancelled,
         oldSameProjectFramePreservedReplacement,
@@ -694,6 +873,28 @@ try {
   };
   if (JSON.stringify(result.modalRestoration) !== JSON.stringify(expectedModalRestoration)) {
     throw new Error(`shared Modal focus restoration mismatch: ${JSON.stringify(result)}`);
+  }
+  const expectedFrameMeasurement = {
+    initialFrameSubscriptions: 1,
+    initialMeasurementProducedUpdate: true,
+    observerInitialEqualWasGated: true,
+    subscriptionsAfterInitialMeasurement: 1,
+    parentEqualFrameDidNotResubscribe: true,
+    observerEqualFrameWasGated: true,
+    changedFrameProducedUpdate: true,
+    observerAbsentInitialMeasurement: true,
+  };
+  if (JSON.stringify(result.frameMeasurement) !== JSON.stringify(expectedFrameMeasurement)) {
+    throw new Error(`Architecture frame measurement ownership mismatch: ${JSON.stringify(result)}`);
+  }
+  const expectedCapturedPointerUp = {
+    activePlacementEmittedAdd: true,
+    inactiveCapturedClickCleared: true,
+    movedPanPreservedSelection: true,
+    nonPanDraftPreservedSelection: true,
+  };
+  if (JSON.stringify(result.capturedPointerUp) !== JSON.stringify(expectedCapturedPointerUp)) {
+    throw new Error(`Architecture captured pointer-up mismatch: ${JSON.stringify(result)}`);
   }
   const expectedRouteLifecycle = {
     projectTransitionCancelled: true,

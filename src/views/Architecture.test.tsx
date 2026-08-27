@@ -35,7 +35,7 @@ import {
   CanvasStatusBar,
   TaraCanvasWorkspace,
 } from "../components/canvas";
-import { DEFAULT_CANVAS_PREFERENCES, type CanvasWorkspacePreferences } from "../lib/tara-canvas";
+import { DEFAULT_CANVAS_PREFERENCES, saveCanvasPreferences, type CanvasWorkspacePreferences } from "../lib/tara-canvas";
 import { fitViewportIfPossible } from "../lib/canvas-viewport";
 import { createCanvasNavigationHistory, type CanvasNavigationHistory, type CanvasPresentationState } from "../lib/tara-canvas-navigation";
 import { collectSystemCanvasHits } from "../lib/tara-canvas-search";
@@ -63,6 +63,7 @@ import {
   presentationFromCanvasSavedView,
   renameCommitValue,
   renameKeyEffect,
+  retainCanvasFrameSize,
   syncCanvasNavigationProject,
 } from "./Architecture";
 
@@ -469,7 +470,7 @@ describe("TARA Canvas route composition", () => {
     blocked = true;
     listener?.(event);
     if (!order.includes("stop", 3)) bubble();
-    expect(order).toEqual(["prevent", "stop", "open", "prevent", "stop"]);
+    expect(order).toEqual(["prevent", "stop", "open", "stop"]);
     expect(bubble).not.toHaveBeenCalled();
 
     blocked = false;
@@ -477,7 +478,8 @@ describe("TARA Canvas route composition", () => {
       ...event,
       target: { closest: (selector: string) => selector === '[role="dialog"]' ? {} : null },
     } as unknown as KeyboardEvent);
-    expect(order.slice(-2)).toEqual(["prevent", "stop"]);
+    expect(order.slice(-1)).toEqual(["stop"]);
+    expect(order.filter((entry) => entry === "prevent")).toHaveLength(1);
     expect(order.filter((entry) => entry === "open")).toHaveLength(1);
 
     for (const target of [
@@ -491,6 +493,8 @@ describe("TARA Canvas route composition", () => {
       if (order.length === before) bubble();
     }
     expect(bubble).toHaveBeenCalledTimes(4);
+    expect(order.filter((entry) => entry === "prevent")).toHaveLength(1);
+    expect(order.filter((entry) => entry === "stop")).toHaveLength(3);
     expect(order.filter((entry) => entry === "open")).toHaveLength(1);
     cleanup();
     expect(removeEventListener).toHaveBeenCalledWith("keydown", listener, true);
@@ -689,6 +693,33 @@ describe("TARA Canvas route composition", () => {
       onFitNavigationStart: expect.any(Function),
     }));
     expect(status.props.activeSavedViewName).toBe("Review");
+  });
+
+  it("restores a persisted Saved views rail tab while invalid persisted tabs still sanitize", () => {
+    const memory = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => memory.get(key) ?? null,
+      setItem: (key: string, value: string) => { memory.set(key, value); },
+    };
+    const project = routeFixture();
+    saveCanvasPreferences(storage, project.id, routePreferences({ railTab: "savedViews" }));
+    const preferenceKey = [...memory.keys()][0]!;
+    vi.stubGlobal("window", { localStorage: storage });
+    try {
+      const restored = renderArchitectureRouteBindings(routeApp(project));
+      const restoredRail = restored.workspaceProps.rail as React.ReactElement<Record<string, unknown>>;
+      expect(restoredRail.props.activeTab).toBe("savedViews");
+
+      memory.set(preferenceKey, JSON.stringify({
+        ...routePreferences(),
+        railTab: "invalid",
+      }));
+      const sanitized = renderArchitectureRouteBindings(routeApp(project));
+      const sanitizedRail = sanitized.workspaceProps.rail as React.ReactElement<Record<string, unknown>>;
+      expect(sanitizedRail.props.activeTab).toBe("add");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("records a validated route Fit model action once", () => {
@@ -986,6 +1017,11 @@ describe("TARA Canvas route composition", () => {
       initialMode: "analyze",
       initialCanvasPreferences: preferences,
       initialFrameSize: { width: 900, height: 600 },
+      initialSelectionState: routeSelectionStateFromRefs([
+        { kind: "element", id: "ecu-1" },
+        { kind: "flow", id: "flow-1" },
+        { kind: "boundary", id: "zone-1" },
+      ]),
     });
     const analyze = findElementByType(workspaceProps.canvas, ArchitectureAnalyzeCanvas);
 
@@ -995,6 +1031,11 @@ describe("TARA Canvas route composition", () => {
       layers: preferences.layers,
       showMinimap: false,
       resolvedGroups: expect.any(Object),
+      selectionRefs: [
+        { kind: "element", id: "ecu-1" },
+        { kind: "flow", id: "flow-1" },
+        { kind: "boundary", id: "zone-1" },
+      ],
       onViewportChange: expect.any(Function),
       onFrameSizeChange: expect.any(Function),
       onMinimapNavigationStart: expect.any(Function),
@@ -1337,6 +1378,15 @@ describe("TARA Canvas route composition", () => {
     expect(canvasValidationLabel(0, 2)).toBe("2 warnings");
     expect(canvasValidationLabel(1, 0)).toBe("1 error");
     expect(canvasValidationLabel(2, 3)).toBe("2 errors · 3 warnings");
+  });
+
+  it("retains the parent frame-size state object for an equal callback and replaces it for a real size change", () => {
+    const current = { width: 900, height: 600 };
+
+    expect(retainCanvasFrameSize(current, { width: 900, height: 600 })).toBe(current);
+    const changed = retainCanvasFrameSize(current, { width: 920, height: 600 });
+    expect(changed).toEqual({ width: 920, height: 600 });
+    expect(changed).not.toBe(current);
   });
 
   it("preserves legitimate mixed route selection from primary, element multi, and typed select-all refs", () => {

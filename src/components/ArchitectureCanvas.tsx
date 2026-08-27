@@ -809,21 +809,47 @@ export function selectionAnnouncement(
   architecture: Architecture,
   selected: ArchitectureSelection,
   resolvedGroups?: ResolvedCanvasGroups,
+  selectionRefs?: readonly ArchitectureObjectRef[],
+  layers?: CanvasLayerVisibility,
 ): string {
-  if (!selected) return "";
-  if (selected.kind === "element") {
-    const element = architecture.elements.find((entry) => entry.id === selected.id);
+  const boundaryIds = new Set(regionsFor(architecture, positionsFor(architecture)).map(({ id }) => id));
+  const refs = canvasEffectiveSelectionRefs(selected, [], selectionRefs).filter((ref) => {
+    if (ref.kind === "element") return architecture.elements.some(({ id }) => id === ref.id);
+    if (ref.kind === "flow") return architecture.flows.some(({ id }) => id === ref.id);
+    if (ref.kind === "boundary") return boundaryIds.has(ref.id);
+    return resolvedGroups?.groupById.has(ref.id) ?? false;
+  });
+  if (refs.length === 0) return "";
+  const hiddenCount = refs.filter((ref) => {
+    if (ref.kind === "element") {
+      return layers?.elements === false || Boolean(resolvedGroups?.hiddenElementIds.has(ref.id));
+    }
+    if (ref.kind === "flow") {
+      return layers?.flows === false || Boolean(resolvedGroups?.hiddenFlowIds.has(ref.id));
+    }
+    if (ref.kind === "boundary") return layers?.trustBoundaries === false;
+    return layers?.analystGroups === false;
+  }).length;
+  if (refs.length > 1 || hiddenCount > 0) {
+    const count = `${refs.length} object${refs.length === 1 ? "" : "s"} selected.`;
+    return hiddenCount > 0
+      ? `${count} ${hiddenCount} selected object${hiddenCount === 1 ? "" : "s"} hidden.`
+      : count;
+  }
+  const selectedRef = refs[0];
+  if (selectedRef.kind === "element") {
+    const element = architecture.elements.find((entry) => entry.id === selectedRef.id);
     return element ? `Selected element: ${element.name}` : "";
   }
-  if (selected.kind === "boundary") {
-    const region = regionsFor(architecture, positionsFor(architecture)).find((entry) => entry.id === selected.id);
+  if (selectedRef.kind === "boundary") {
+    const region = regionsFor(architecture, positionsFor(architecture)).find((entry) => entry.id === selectedRef.id);
     return region ? `Selected trust boundary: ${region.name}` : "";
   }
-  if (selected.kind === "group") {
-    const group = resolvedGroups?.groupById.get(selected.id);
+  if (selectedRef.kind === "group") {
+    const group = resolvedGroups?.groupById.get(selectedRef.id);
     return group ? `Selected group: ${group.name}` : "";
   }
-  const flow = architecture.flows.find((entry) => entry.id === selected.id);
+  const flow = architecture.flows.find((entry) => entry.id === selectedRef.id);
   if (!flow) return "";
   const source = architecture.elements.find((entry) => entry.id === flow.sourceId)?.name ?? "Unknown";
   const target = architecture.elements.find((entry) => entry.id === flow.targetId)?.name ?? "Unknown";
@@ -854,13 +880,20 @@ export function nudgeAnnouncement(name: string, position: CanvasPosition): strin
 export function SelectionAnnouncer({
   architecture,
   selected,
+  multi = [],
+  selectionRefs,
   resolvedGroups,
+  layers,
 }: {
   architecture: Architecture;
   selected: ArchitectureSelection;
+  multi?: readonly string[];
+  selectionRefs?: readonly ArchitectureObjectRef[];
   resolvedGroups?: ResolvedCanvasGroups;
+  layers?: CanvasLayerVisibility;
 }) {
-  return <span className="sr-only" aria-live="polite" aria-atomic="true">{selectionAnnouncement(architecture, selected, resolvedGroups)}</span>;
+  const refs = canvasEffectiveSelectionRefs(selected, multi, selectionRefs);
+  return <span className="sr-only" aria-live="polite" aria-atomic="true">{selectionAnnouncement(architecture, selected, resolvedGroups, refs, layers)}</span>;
 }
 
 type CanvasActiveDraft =
@@ -902,6 +935,13 @@ export function reportCanvasFrameSize(
   onFrameSizeChange?: (size: { width: number; height: number }) => void,
 ): void {
   onFrameSizeChange?.(size);
+}
+
+export function sameCanvasFrameSize(
+  left: { width: number; height: number },
+  right: { width: number; height: number },
+): boolean {
+  return left.width === right.width && left.height === right.height;
 }
 
 export function ArchitectureCanvas({
@@ -1220,6 +1260,8 @@ export function ArchitectureCanvas({
   const [internalViewport, setInternalViewport] = useState<Viewport>(() => initialViewport ?? IDENTITY);
   const viewport = controlledViewport ?? internalViewport;
   const [frameSize, setFrameSize] = useState({ width: 0, height: 0 });
+  const reportedFrameSizeRef = useRef(frameSize);
+  const onFrameSizeChangeRef = useRef(onFrameSizeChange);
   const [guides, setGuides] = useState<{ vertical: number[]; horizontal: number[] }>({ vertical: [], horizontal: [] });
   const commitViewport = useCallback((next: Viewport) => {
     commitCanvasViewport({ controlled, next, setInternalViewport, onViewportChange });
@@ -1436,16 +1478,27 @@ export function ArchitectureCanvas({
   }), [world, frameSize, viewport, visibleElements, positions, visibleFlows, visualFlows, visibleBoundaries, collapsedGroups, collapsedGroupRects]);
 
   useLayoutEffect(() => {
+    onFrameSizeChangeRef.current = onFrameSizeChange;
+  }, [onFrameSizeChange]);
+
+  useLayoutEffect(() => {
     const frame = frameRef.current;
-    if (!frame || typeof ResizeObserver === "undefined") return;
+    if (!frame) return;
+    const publish = (size: { width: number; height: number }) => {
+      if (sameCanvasFrameSize(reportedFrameSizeRef.current, size)) return;
+      reportedFrameSizeRef.current = size;
+      setFrameSize((current) => sameCanvasFrameSize(current, size) ? current : size);
+      reportCanvasFrameSize(size, onFrameSizeChangeRef.current);
+    };
+    publish({ width: frame.clientWidth, height: frame.clientHeight });
+    if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {
       const size = { width: entry.contentRect.width, height: entry.contentRect.height };
-      setFrameSize(size);
-      reportCanvasFrameSize(size, onFrameSizeChange);
+      publish(size);
     });
     observer.observe(frame);
     return () => observer.disconnect();
-  }, [onFrameSizeChange]);
+  }, []);
 
   const fittedContentViewport = useCallback(() => (
     fitViewportIfPossible(fitBounds, frameSize, 56, viewport)
@@ -1753,7 +1806,7 @@ export function ArchitectureCanvas({
     }
     // A background press that never moved is otherwise a click on empty space,
     // which clears the selection. One that moved was a pan, and must not.
-    if (draft.kind === "pan" && !draft.moved && isBackground(event.target)) onSelect(null);
+    if (draft.kind === "pan" && !draft.moved) onSelect(null);
   };
 
   const selectionFromTarget = (target: EventTarget | null): ArchitectureSelection => {
@@ -2006,7 +2059,14 @@ export function ArchitectureCanvas({
       }}
       onKeyDown={onEditingKeyDown}
     >
-      <SelectionAnnouncer architecture={architecture} selected={selected} resolvedGroups={resolvedGroups} />
+      <SelectionAnnouncer
+        architecture={architecture}
+        selected={selected}
+        multi={actionableMulti}
+        selectionRefs={selectionRefs}
+        resolvedGroups={resolvedGroups}
+        layers={layers}
+      />
       <span className="sr-only" aria-live="polite" aria-atomic="true">{nudgeText}</span>
 
       <div className="architecture-canvas-grid" data-canvas-bg="true" style={gridStyle} aria-hidden />

@@ -258,6 +258,13 @@ export function canvasValidationLabel(errorCount: number, warningCount: number):
   return labels.join(" · ");
 }
 
+export function retainCanvasFrameSize(
+  current: { width: number; height: number },
+  next: { width: number; height: number },
+): { width: number; height: number } {
+  return current.width === next.width && current.height === next.height ? current : next;
+}
+
 type CanvasSearchShortcutInput = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
 
 export function canvasSearchShortcut(event: CanvasSearchShortcutInput, platform: Platform): boolean {
@@ -289,9 +296,12 @@ export function installCanvasSearchShortcutListener(
   const listener: EventListener = (rawEvent) => {
     const event = rawEvent as KeyboardEvent;
     if (!canvasSearchShortcut(event, ports.platform) || isShortcutEditingTarget(event.target)) return;
+    if (ports.isBlocked() || canvasSearchTargetOwnsOverlay(event.target)) {
+      event.stopImmediatePropagation();
+      return;
+    }
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (ports.isBlocked() || canvasSearchTargetOwnsOverlay(event.target)) return;
     ports.onOpen();
   };
   target.addEventListener("keydown", listener, true);
@@ -551,7 +561,6 @@ function systemCanvasPreferences(projectId: string): CanvasWorkspacePreferences 
   return {
     ...stored,
     lens: "system",
-    railTab: stored.railTab === "savedViews" ? "add" : stored.railTab,
   };
 }
 
@@ -1170,6 +1179,7 @@ export function ArchitectureDesignCanvas(props: ArchitectureDesignCanvasProps) {
 export function ArchitectureAnalyzeCanvas({
   architecture,
   selection,
+  selectionRefs,
   selectedThreat,
   onSelect,
   overlay,
@@ -1187,6 +1197,7 @@ export function ArchitectureAnalyzeCanvas({
 }: {
   architecture: ArchitectureModel;
   selection: ArchitectureSelection;
+  selectionRefs?: readonly ArchitectureObjectRef[];
   selectedThreat: GeneratedThreat | null;
   onSelect: (selection: ArchitectureSelection) => void;
   overlay: OverlayMode;
@@ -1206,6 +1217,7 @@ export function ArchitectureAnalyzeCanvas({
     <ArchitectureCanvas
       architecture={architecture}
       selected={selection}
+      selectionRefs={selectionRefs}
       highlightedThreat={selectedThreat}
       compact
       onSelect={onSelect}
@@ -2097,7 +2109,7 @@ export function ArchitectureRoute({ app, composition }: {
       : undefined;
     if (measured && deferredCanvasFrameNavigation.peek()) return;
     if (pending) advanceCanvasFrameCallbackOwner();
-    setCanvasFrameSize(size);
+    setCanvasFrameSize((current) => retainCanvasFrameSize(current, size));
     if (!pending) return;
     setDeferredCanvasFrameToken((current) => (
       current?.projectId === pending.projectId && current.generation === pending.generation
@@ -2393,6 +2405,7 @@ export function ArchitectureRoute({ app, composition }: {
         <ArchitectureAnalyzeCanvas
           architecture={architecture}
           selection={selection}
+          selectionRefs={selectedObjects}
           selectedThreat={selectedThreat}
           onSelect={setSelection}
           overlay={overlay}

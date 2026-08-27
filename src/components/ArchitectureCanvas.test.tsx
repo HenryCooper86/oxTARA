@@ -19,6 +19,8 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   ArchitectureCanvas,
+  type ArchitectureObjectRef,
+  type ArchitectureSelection,
   canvasActivatedPlacementRequest,
   canvasArrangementValidity,
   canvasBackgroundRequest,
@@ -58,7 +60,7 @@ import {
   commitCanvasViewport,
   reportCanvasFrameSize,
 } from "./ArchitectureCanvas";
-import type { Architecture, ArchElement, CanvasPosition, DataFlow, Project } from "../lib/types";
+import type { Architecture, ArchElement, CanvasLayerVisibility, CanvasPosition, DataFlow, Project } from "../lib/types";
 import type { ResolvedCanvasGroups } from "../lib/tara-canvas-groups";
 import { prepareSystemCanvasCommand } from "../lib/tara-canvas-commands";
 
@@ -1289,6 +1291,75 @@ describe("ArchitectureCanvas Phase 2A markup", () => {
     hiddenElementIds: new Set(["a", "b"]),
     hiddenFlowIds: new Set(["internal"]),
   };
+
+  function renderedSelectionAnnouncement({
+    selected,
+    selectionRefs,
+    layers,
+  }: {
+    selected: Exclude<ArchitectureSelection, null>;
+    selectionRefs: ArchitectureObjectRef[];
+    layers?: Partial<CanvasLayerVisibility>;
+  }): string {
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={architecture}
+        selected={selected}
+        selectionRefs={selectionRefs}
+        onSelect={() => {}}
+        resolvedGroups={resolvedGroups}
+        layers={{
+          elements: true,
+          flows: true,
+          trustBoundaries: true,
+          analystGroups: true,
+          labels: true,
+          warnings: true,
+          ...layers,
+        }}
+      />,
+    );
+    return markup.match(/<span class="sr-only" aria-live="polite" aria-atomic="true">([^<]*)<\/span>/)?.[1] ?? "";
+  }
+
+  it.each([
+    [{ kind: "element", id: "outside" } as const, { elements: false }],
+    [{ kind: "flow", id: "crossing" } as const, { flows: false }],
+    [{ kind: "boundary", id: "vehicle" } as const, { trustBoundaries: false }],
+    [{ kind: "group", id: "safety" } as const, { analystGroups: false }],
+  ])("announces one hidden selected %s when its effective layer is off", (ref, layers) => {
+    expect(renderedSelectionAnnouncement({ selected: ref, selectionRefs: [ref], layers }))
+      .toBe("1 object selected. 1 selected object hidden.");
+  });
+
+  it("counts selected members and internal flows hidden by a collapsed group", () => {
+    expect(renderedSelectionAnnouncement({
+      selected: { kind: "element", id: "a" },
+      selectionRefs: [{ kind: "element", id: "a" }],
+    })).toBe("1 object selected. 1 selected object hidden.");
+    expect(renderedSelectionAnnouncement({
+      selected: { kind: "flow", id: "internal" },
+      selectionRefs: [{ kind: "flow", id: "internal" }],
+    })).toBe("1 object selected. 1 selected object hidden.");
+  });
+
+  it("deduplicates authoritative mixed refs and announces visibility transitions without a selection change", () => {
+    const selectionRefs: ArchitectureObjectRef[] = [
+      { kind: "element", id: "outside" },
+      { kind: "flow", id: "crossing" },
+      { kind: "flow", id: "crossing" },
+      { kind: "boundary", id: "vehicle" },
+    ];
+    const selected = { kind: "element", id: "outside" } as const;
+
+    expect(renderedSelectionAnnouncement({ selected, selectionRefs }))
+      .toBe("3 objects selected.");
+    expect(renderedSelectionAnnouncement({
+      selected,
+      selectionRefs,
+      layers: { flows: false, trustBoundaries: false },
+    })).toBe("3 objects selected. 2 selected objects hidden.");
+  });
 
   it("disables every Align and Distribute control with an actionable locked mixed-selection reason", () => {
     const markup = renderToStaticMarkup(

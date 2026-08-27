@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NODE_HEIGHT, NODE_WIDTH } from "./canvas-geometry";
-import { validateArchitecture } from "./dfd";
+import { validateArchitecture, type ModelMessage } from "./dfd";
 import {
   DEFAULT_CANVAS_LAYERS,
   collectSystemCanvasHits,
@@ -118,6 +118,39 @@ describe("rankSystemCanvasHits", () => {
   it("preserves projection order for an empty query", () => {
     const results = hits();
     expect(rankSystemCanvasHits(results, "")).toEqual(results);
+  });
+
+  it.each([
+    ["architecture element", "cloud"],
+    ["data flow", "remote-command"],
+    ["trust boundary", "vehicle"],
+  ])("finds the human object-kind term %s without replacing a named object's label", (query, id) => {
+    expect(rankSystemCanvasHits(hits(), query).map((hit) => hit.ref.id)).toContain(id);
+  });
+
+  it("finds info, warning, and error validation severities but does not index none as a positive state", () => {
+    const project = makeProject({
+      architecture: {
+        elements: [
+          { id: "a", name: "Alpha", kind: "process", description: "", boundaries: [], position: { x: 0, y: 0 } },
+          { id: "b", name: "Beta", kind: "process", description: "", boundaries: [], position: { x: 200, y: 0 } },
+          { id: "c", name: "Gamma", kind: "process", description: "", boundaries: [], position: { x: 400, y: 0 } },
+          { id: "d", name: "Delta", kind: "process", description: "", boundaries: [], position: { x: 600, y: 0 } },
+        ],
+        flows: [],
+      },
+    });
+    const messages: ModelMessage[] = [
+      { id: "info-a", severity: "info", title: "Info", detail: "", entity: { kind: "element", id: "a" } },
+      { id: "warning-b", severity: "warning", title: "Warning", detail: "", entity: { kind: "element", id: "b" } },
+      { id: "error-c", severity: "error", title: "Error", detail: "", entity: { kind: "element", id: "c" } },
+    ];
+    const results = collectSystemCanvasHits(project, messages);
+
+    expect(rankSystemCanvasHits(results, "info").map((hit) => hit.ref.id)).toEqual(["a"]);
+    expect(rankSystemCanvasHits(results, "warning").map((hit) => hit.ref.id)).toEqual(["b"]);
+    expect(rankSystemCanvasHits(results, "error").map((hit) => hit.ref.id)).toEqual(["c"]);
+    expect(rankSystemCanvasHits(results, "none")).toEqual([]);
   });
 });
 

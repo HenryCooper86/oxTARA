@@ -2,9 +2,21 @@
 
 Date: 2026-08-27 (Asia/Shanghai)
 
-Base commit: `fb49060922d1aa83fcce0ccc8355069aabb8fa8b`
+Final-review base commit: `db1ccb8ace7e9ceb8f1c3b01e7412b6361f03d36`
 
-Scope: Phase 2B Task 8 integrated verification plus failure-driven closure of the four ledgered minors. Native manual/accessibility and visual-comparison results are recorded in the companion evidence files.
+Scope: Phase 2B final whole-branch review fix round 1, covering all five Important and both Minor findings. Native manual/accessibility and visual-comparison results are recorded in the companion evidence files.
+
+## Final whole-branch review fix round 1
+
+- Frame measurement now owns one stable `ResizeObserver`, calls the latest parent callback, emits only changed dimensions, equality-gates child and route state, and retains initial/observer-absent measurement. Mounted route/canvas coverage and the browser harness prove equal notifications do not create effective updates or subscription loops while real changes do.
+- Search ranking now includes stable human kind terms and non-`none` validation severity while retaining label-first and empty-query order. Real tests cover `data flow`, `info`, `warning`, `error`, and the non-positive `none` case.
+- The live region derives single/multi and hidden counts from authoritative deduplicated selection refs plus effective layers and collapsed groups. Tests cover elements, flows, trust boundaries, analyst groups, collapsed members/internal flows, deduplication, and visibility-only transitions.
+- Canvas Mod+F still yields completely for editable targets; an owning modal/overlay stops Shell replacement without suppressing default behavior; the unblocked canvas prevents default, stops immediately, and opens local search.
+- Captured pointer-up now uses the authoritative unmoved background-pan draft for inactive empty-canvas clear as well as active placement. Browser behavior covers active add, inactive clear, moved pan, and non-pan drafts.
+- Minimap click, drag, and Arrow paths start history only after an effective viewport change. Focused tests cover current-viewport click, no-move drag, edge-clamped Arrow, and one-entry real drag.
+- Persisted `savedViews` remains the active valid System rail; truly invalid tabs continue to sanitize.
+
+Fresh focused verification passed 13 files and 289 tests. The expanded real-browser harness passed frame-observer stability/fallback, captured pointer behavior, saved-view lifecycle, route ownership, shortcut, and Modal interactions.
 
 ## Review-fix round 1 — click-to-place native pointer closure
 
@@ -52,20 +64,21 @@ All gates below ran after the final code/style change.
 
 | Gate | Result | Exact count or output |
 | --- | --- | --- |
-| `npm run test:run` | passed | 79 test files; 1,611 tests; 0 failed; 4.67s |
+| focused final-review suites | passed | 13 test files; 289 tests; 0 failed; 1.50s |
+| `npm run test:run` | passed | 79 test files; 1,626 tests; 0 failed; 4.30s |
 | `npm run test:saved-views-dom` | passed | `Saved-view and Architecture route browser DOM interactions passed.` |
 | `npm run lint:styles` | passed | `Styles OK.` |
 | `npm run build` | passed | Vite 7.3.6; 4,688 modules transformed; built in 1.35s |
 | `cargo test --manifest-path src-tauri/Cargo.toml` | passed | 13 Rust tests passed; 0 failed; main/doc targets contained 0 tests |
-| `npm run tauri -- build` | passed | Release bundle produced the macOS app and arm64 DMG |
+| `npm run tauri -- build --verbose` | passed after environmental retry | Release bundle produced the macOS app and arm64 DMG |
 | `codesign --verify --deep --strict --verbose=2 src-tauri/target/release/bundle/macos/oxTARA.app` | passed | `valid on disk`; `satisfies its Designated Requirement` |
 
 The frontend build emitted two existing non-blocking warnings:
 
 - `@tauri-apps/api/core` is both dynamically and statically imported, so the dynamic import does not move it to another chunk.
-- The main JavaScript chunk exceeds the 500 kB warning threshold (`index-CFAnXPR8.js`: 910.69 kB, gzip 259.29 kB).
+- The main JavaScript chunk exceeds the 500 kB warning threshold (`index-CZFBJXNn.js`: 912.46 kB, gzip 259.81 kB).
 
-The package build used the repository's existing ad-hoc signing setup. Notarization was skipped because Apple signing credentials are not configured; this is an accepted packaging-environment limitation, not a product defect.
+The first package command compiled and signed the app but exited 1 when the generated `bundle_dmg.sh` failed and left its read/write interstitial mounted at `/dev/disk4`. Detaching that exact stale interstitial and rerunning the identical generated package command succeeded. The unchanged command/configuration, mounted interstitial, and successful retry identify transient macOS `create-dmg`/Finder/`hdiutil` state rather than a branch defect; no tracked packaging configuration changed. The package build used the repository's existing ad-hoc signing setup. Notarization was skipped because Apple signing credentials are not configured; this is an accepted packaging-environment limitation, not a product defect.
 
 ## Native artifacts
 
@@ -80,16 +93,16 @@ The package build used the repository's existing ad-hoc signing setup. Notarizat
 - Minimum macOS: 10.13
 - High-resolution capable: true
 - Signature: ad hoc with hardened runtime
-- CDHash: `b0f7628e8e18cd96bfb85c870267aef5b2a76cfe`
-- Full SHA-256 code-directory hash: `b0f7628e8e18cd96bfb85c870267aef5b2a76cfe25a5fb89d43bd63968d39192`
-- Executable SHA-256: `c1815f4f255365adf49ef8105251fcc76f8b47e9f95e2f171cc045823f1f9545`
+- CDHash: `c7768c22da503657969cb4c859213e568a9f4dc3`
+- Full SHA-256 code-directory hash: `c7768c22da503657969cb4c859213e568a9f4dc3054b144c2ac616ed0dfc8504`
+- Executable SHA-256: `c6455fc711e07c24e4e514075c47fcbc5efded3ad3835337e4edc5e01499754a`
 - Executable size: 15,109,136 bytes
 
 ### Disk image
 
 - Path: `src-tauri/target/release/bundle/dmg/oxTARA_0.1.0_aarch64.dmg`
-- SHA-256: `5a7abbf2b6c7f260097228589b053f1c8c5dae4747cb7650cd1202981ab8814c`
-- File size: 5,536,742 bytes
+- SHA-256: `4a66bc88ce08b49a23935b21d106fccae355bf36de43ea82a478fc3762a2279a`
+- File size: 5,537,046 bytes
 - Image format: UDZO, read-only zlib-compressed HFS+
 
 ## Source references reserved for visual comparison
@@ -101,4 +114,4 @@ The package build used the repository's existing ad-hoc signing setup. Notarizat
 
 ## Integrated result
 
-Native manual/accessibility verification, real restart persistence, the Phase 2A regression matrix, wide and exact configured 1080-min responsive inspection, and the combined visual comparison all passed. After the final package rebuild, the exact app bundle was relaunched, the reference project reopened, and the accessibility tree reconfirmed Design 4, four elements, three flows, one warning, zero groups, zero locked positions, all changes saved, and persisted saved view `Task 8 Review`. See `manual-qa.md`, `evidence-manifest.md`, and the root `design-qa.md`.
+Native manual/accessibility verification, real restart persistence, the Phase 2A regression matrix, wide and exact configured 1080-min responsive inspection, and the unchanged combined visual comparison all passed. The exact rebuilt signed bundle returned three `data flow` results in diagram order and one `warning` result; proved unblocked local versus modal-owned Mod+F; announced one retained selected object as hidden while the Elements layer was off and restored its named announcement when visible; suppressed no-move/current-viewport and edge-clamped-Arrow history while a real drag produced exactly one Back/Forward step; cleared inactive selection on captured empty-canvas click; placed and undid `Steering ECU`; and retained the Saved views rail across route and real quit/relaunch round-trips. The reference project finished at Design 4, four elements, three flows, one warning, zero groups, zero locked positions, all changes saved, with `Task 8 Review` applied. See `manual-qa.md`, `evidence-manifest.md`, and the root `design-qa.md`.

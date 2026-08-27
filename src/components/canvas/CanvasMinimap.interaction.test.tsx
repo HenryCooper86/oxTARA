@@ -33,6 +33,7 @@ import {
   minimapPointFromClient,
   minimapSurfaceMetrics,
 } from "./CanvasMinimap";
+import { projectMinimap } from "../../lib/tara-canvas-minimap";
 
 const input = {
   world: { width: 1000, height: 500 },
@@ -65,6 +66,14 @@ const compactRoot = {
   clientTop: 1,
 };
 const compactContentBox = { left: 11, top: 21, width: 142, height: 90 };
+
+function clientPointForMap(point: { x: number; y: number }) {
+  const metrics = minimapSurfaceMetrics(compactContentBox);
+  return {
+    clientX: compactContentBox.left + metrics.offsetX + point.x * metrics.scale,
+    clientY: compactContentBox.top + metrics.offsetY + point.y * metrics.scale,
+  };
+}
 
 describe("CanvasMinimap interactions", () => {
   beforeEach(() => {
@@ -157,6 +166,48 @@ describe("CanvasMinimap interactions", () => {
     expect(onNavigate).toHaveBeenLastCalledWith({ x: -300, y: -130, k: 1 }, "minimap");
   });
 
+  it("does not start history or navigate when clicking the current viewport center", () => {
+    const onNavigate = vi.fn();
+    const onNavigationStart = vi.fn();
+    const root = rendered({ onNavigate, onNavigationStart });
+    const viewport = projectMinimap(input).viewport;
+    const point = clientPointForMap({
+      x: viewport.x + viewport.width / 2,
+      y: viewport.y + viewport.height / 2,
+    });
+
+    root.props.onPointerDown({
+      button: 0,
+      isPrimary: true,
+      pointerId: 2,
+      ...point,
+      target: { dataset: {} },
+      currentTarget: { ...compactRoot, setPointerCapture: vi.fn() },
+      preventDefault: vi.fn(),
+    });
+
+    expect(onNavigationStart).not.toHaveBeenCalled();
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it("captures a viewport drag without history when the pointer never moves", () => {
+    const onNavigate = vi.fn();
+    const onNavigationStart = vi.fn();
+    const root = rendered({ onNavigate, onNavigationStart });
+    const capture = vi.fn();
+    const currentTarget = { ...compactRoot, setPointerCapture: capture };
+
+    root.props.onPointerDown({
+      button: 0, isPrimary: true, pointerId: 4, clientX: 32, clientY: 40,
+      target: { dataset: { minimapViewport: "true" } }, currentTarget, preventDefault: vi.fn(),
+    });
+    root.props.onPointerUp({ pointerId: 4 });
+
+    expect(capture).toHaveBeenCalledWith(4);
+    expect(onNavigationStart).not.toHaveBeenCalled();
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
   it("captures and releases viewport drags while emitting one gesture start", () => {
     const onNavigate = vi.fn();
     const onNavigationStart = vi.fn();
@@ -168,6 +219,7 @@ describe("CanvasMinimap interactions", () => {
       button: 0, isPrimary: true, pointerId: 3, clientX: 32, clientY: 40,
       target: { dataset: { minimapViewport: "true" } }, currentTarget, preventDefault: vi.fn(),
     });
+    expect(onNavigationStart).not.toHaveBeenCalled();
     root.props.onPointerMove({ pointerId: 3, clientX: 54, clientY: 48, currentTarget });
     root.props.onPointerUp({ pointerId: 3 });
     root.props.onPointerMove({ pointerId: 3, clientX: 70, clientY: 54, currentTarget });
@@ -175,6 +227,24 @@ describe("CanvasMinimap interactions", () => {
     expect(capture).toHaveBeenCalledWith(3);
     expect(onNavigationStart).toHaveBeenCalledTimes(1);
     expect(onNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not start history for an edge-clamped Arrow that cannot move the viewport", () => {
+    const onNavigate = vi.fn();
+    const onNavigationStart = vi.fn();
+    const root = rendered({
+      input: { ...input, viewport: { x: 0, y: 0, k: 1 } },
+      onNavigate,
+      onNavigationStart,
+    });
+    const event = { key: "ArrowRight", shiftKey: false, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+
+    root.props.onKeyDown(event);
+
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expect(event.stopPropagation).toHaveBeenCalledOnce();
+    expect(onNavigationStart).not.toHaveBeenCalled();
+    expect(onNavigate).not.toHaveBeenCalled();
   });
 
   it("pans with Arrow and Shift+Arrow and fits on Home", () => {

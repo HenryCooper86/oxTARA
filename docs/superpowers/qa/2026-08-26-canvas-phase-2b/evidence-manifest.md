@@ -25,10 +25,12 @@ The 922-pixel capture width is the Mac display-scaled representation of the Taur
 
 | Artifact | Size | SHA-256 |
 | --- | ---: | --- |
-| `src-tauri/target/release/bundle/macos/oxTARA.app/Contents/MacOS/tara-agent` | 15,109,136 bytes | `c1815f4f255365adf49ef8105251fcc76f8b47e9f95e2f171cc045823f1f9545` |
-| `src-tauri/target/release/bundle/dmg/oxTARA_0.1.0_aarch64.dmg` | 5,536,742 bytes | `5a7abbf2b6c7f260097228589b053f1c8c5dae4747cb7650cd1202981ab8814c` |
+| `src-tauri/target/release/bundle/macos/oxTARA.app/Contents/MacOS/tara-agent` | 15,109,136 bytes | `c6455fc711e07c24e4e514075c47fcbc5efded3ad3835337e4edc5e01499754a` |
+| `src-tauri/target/release/bundle/dmg/oxTARA_0.1.0_aarch64.dmg` | 5,537,046 bytes | `4a66bc88ce08b49a23935b21d106fccae355bf36de43ea82a478fc3762a2279a` |
 
-Codesign verification: valid on disk; satisfies its Designated Requirement; identifier `com.oxtara.taraagent`; arm64; ad hoc hardened runtime; CDHash `b0f7628e8e18cd96bfb85c870267aef5b2a76cfe`.
+Codesign verification: valid on disk; satisfies its Designated Requirement; identifier `com.oxtara.taraagent`; arm64; ad hoc hardened runtime; CDHash `c7768c22da503657969cb4c859213e568a9f4dc3`.
+
+The visible matched-state evidence did not change in this behavior-only review wave, so the comparison assets and their hashes above remain authoritative and were not rebuilt.
 
 ## Records
 

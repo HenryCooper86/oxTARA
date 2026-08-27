@@ -21,6 +21,24 @@ export interface CanvasSearchHit {
   rect: Rect;
 }
 
+const SEARCH_KIND_TERMS: Record<CanvasSearchKind, string> = {
+  architectureElement: "Architecture element",
+  dataFlow: "Data flow",
+  trustBoundary: "Trust boundary",
+};
+
+function semanticSearchCandidates(hits: CanvasSearchHit[], query: string): CanvasSearchHit[] {
+  const normalized = query.trim().toLocaleLowerCase();
+  const kind = (Object.entries(SEARCH_KIND_TERMS) as Array<[CanvasSearchKind, string]>)
+    .find(([, term]) => term.toLocaleLowerCase() === normalized)?.[0];
+  if (kind) return hits.filter((hit) => hit.kind === kind);
+  if (normalized === "info" || normalized === "warning" || normalized === "error") {
+    return hits.filter((hit) => hit.validation === normalized);
+  }
+  if (normalized === "none") return [];
+  return hits;
+}
+
 export const DEFAULT_CANVAS_LAYERS: CanvasLayerVisibility = {
   elements: true,
   flows: true,
@@ -160,7 +178,13 @@ export function rankSystemCanvasHits(hits: CanvasSearchHit[], query: string): Ca
   const seen = new Set(byLabel);
   return [
     ...byLabel,
-    ...fuzzyRank(query, hits, (hit) => `${hit.label} ${hit.context} ${hit.searchText}`).filter((hit) => !seen.has(hit)),
+    ...fuzzyRank(query, semanticSearchCandidates(hits, query), (hit) => [
+      hit.label,
+      SEARCH_KIND_TERMS[hit.kind],
+      hit.context,
+      hit.searchText,
+      hit.validation === "none" ? "" : hit.validation,
+    ].filter(Boolean).join(" ")).filter((hit) => !seen.has(hit)),
   ];
 }
 
