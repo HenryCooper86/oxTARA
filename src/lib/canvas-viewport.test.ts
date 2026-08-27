@@ -215,6 +215,21 @@ describe("clampRectToWorld", () => {
     expect(clampRectToWorld({ x: 12_000, y: 12_000, width: 0, height: 0 }))
       .toEqual({ x: 11_999, y: 11_999, width: 1, height: 1 });
   });
+
+  it.each([
+    {
+      label: "negative dimensions and origins",
+      rect: { x: -80, y: -40, width: -156, height: -76 },
+      expected: { x: 0, y: 0, width: 1, height: 1 },
+    },
+    {
+      label: "non-finite dimensions and origins",
+      rect: { x: Number.NaN, y: Number.POSITIVE_INFINITY, width: Number.NEGATIVE_INFINITY, height: Number.NaN },
+      expected: { x: 0, y: 0, width: 1, height: 1 },
+    },
+  ])("normalizes $label to a finite positive in-world rectangle", ({ rect, expected }) => {
+    expect(clampRectToWorld(rect)).toEqual(expected);
+  });
 });
 
 describe("snapTo", () => {

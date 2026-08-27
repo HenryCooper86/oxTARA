@@ -162,7 +162,6 @@ import { isShortcutEditingTarget, type Platform } from "../lib/shortcuts";
 import {
   createCanvasFrameCallbackOwnership,
   createDeferredCanvasFrameNavigation,
-  type CanvasFrameCallbackOwner,
   type DeferredCanvasFrameAction,
   type DeferredCanvasFrameToken,
 } from "../lib/tara-canvas-deferred-navigation";
@@ -1395,10 +1394,10 @@ export function ArchitectureRoute({ app, composition }: {
   const [canvasFrameSize, setCanvasFrameSize] = useState(composition?.initialFrameSize ?? { width: 0, height: 0 });
   const [deferredCanvasFrameNavigation] = useState(() => createDeferredCanvasFrameNavigation<CanvasSearchHit>());
   const [deferredCanvasFrameToken, setDeferredCanvasFrameToken] = useState<DeferredCanvasFrameToken>();
-  const [canvasFrameCallbackOwnership] = useState(() => createCanvasFrameCallbackOwnership());
-  const [canvasFrameCallbackOwner, setCanvasFrameCallbackOwner] = useState<CanvasFrameCallbackOwner>(() => (
-    canvasFrameCallbackOwnership.next(project?.id ?? null)
-  ));
+  const [{ ownership: canvasFrameCallbackOwnership, owner: canvasFrameCallbackOwner }, setCanvasFrameCallbackState] = useState(() => {
+    const ownership = createCanvasFrameCallbackOwnership();
+    return { ownership, owner: ownership.next(project?.id ?? null) };
+  });
   const [collapsedGroupOverride, setCollapsedGroupOverride] = useState<string[] | null>(
     composition?.initialCollapsedGroupIds ?? null,
   );
@@ -1448,7 +1447,7 @@ export function ArchitectureRoute({ app, composition }: {
   ]);
   const advanceCanvasFrameCallbackOwner = useCallback(() => {
     const next = canvasFrameCallbackOwnership.next(latestProjectRef.current?.id ?? null);
-    setCanvasFrameCallbackOwner(next);
+    setCanvasFrameCallbackState((current) => ({ ...current, owner: next }));
   }, [canvasFrameCallbackOwnership]);
   const cancelDeferredCanvasFrameNavigation = useCallback(() => {
     advanceCanvasFrameCallbackOwner();
@@ -1712,11 +1711,7 @@ export function ArchitectureRoute({ app, composition }: {
     }
   };
 
-  const positionsOf = (current: ArchitectureModel) => {
-    const map = new Map<string, CanvasPosition>();
-    current.elements.forEach((element, index) => map.set(element.id, element.position ?? initialPosition(index)));
-    return map;
-  };
+  const positionsOf = (current: ArchitectureModel) => positionsFor(current);
 
   const addBoundary = () => {
     const existing = materializeRegions(

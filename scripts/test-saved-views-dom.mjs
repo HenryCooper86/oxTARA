@@ -1,6 +1,7 @@
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
+import { constants as fsConstants } from "node:fs";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
@@ -12,30 +13,80 @@ const chromeCandidates = [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
   "/usr/bin/google-chrome",
+  "/usr/bin/google-chrome-stable",
   "/usr/bin/chromium",
+  process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, "Google", "Chrome", "Application", "chrome.exe"),
+  process.env["PROGRAMFILES(X86)"] && path.join(process.env["PROGRAMFILES(X86)"], "Google", "Chrome", "Application", "chrome.exe"),
+  process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Google", "Chrome", "Application", "chrome.exe"),
 ].filter(Boolean);
-const chrome = chromeCandidates.find((candidate) => {
+let chrome;
+for (const candidate of chromeCandidates) {
   try {
-    execFileSync("test", ["-x", candidate]);
-    return true;
+    await access(candidate, fsConstants.X_OK);
+    chrome = candidate;
+    break;
   } catch {
-    return false;
+    // Try the next platform-specific executable candidate.
   }
-});
+}
 
 if (!chrome) throw new Error("Chrome/Chromium is required for the saved-view DOM interaction test");
+
+const browserTimeoutMs = Number.parseInt(process.env.TARA_BROWSER_TIMEOUT_MS ?? "", 10);
+const resolvedBrowserTimeoutMs = Number.isFinite(browserTimeoutMs) && browserTimeoutMs > 0 ? browserTimeoutMs : 30_000;
+
+function runBrowser(executable, args, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(executable, args);
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    let timedOut = false;
+    let forceKillTimer;
+
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutTimer);
+      clearTimeout(forceKillTimer);
+      if (error) reject(error);
+      else resolve(value);
+    };
+    const timeoutTimer = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+      forceKillTimer = setTimeout(() => child.kill("SIGKILL"), 1_000);
+    }, timeoutMs);
+
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => { stdout += chunk; });
+    child.stderr.on("data", (chunk) => { stderr += chunk; });
+    child.on("error", (error) => finish(error));
+    child.on("close", (code) => {
+      if (timedOut) {
+        finish(new Error(`Chrome timed out after ${timeoutMs}ms${stderr ? `: ${stderr}` : ""}`));
+      } else if (code === 0) {
+        finish(undefined, stdout);
+      } else {
+        finish(new Error(`Chrome exited ${code}: ${stderr}`));
+      }
+    });
+  });
+}
 
 // Keep the temporary Vite root beneath the repository so bare React imports
 // resolve through the existing node_modules without adding a test-only copy.
 const testDir = await mkdtemp(path.join(repoRoot, ".tara-saved-view-dom-"));
 try {
-  await writeFile(path.join(testDir, "index.html"), '<div id="root"></div><div id="empty-root"></div><div id="route-root"></div><pre id="result">pending</pre><script type="module" src="/harness.tsx"></script>');
+  await writeFile(path.join(testDir, "index.html"), '<div id="root"></div><div id="empty-root"></div><div id="modal-root"></div><div id="route-root"></div><pre id="result">pending</pre><script type="module" src="/harness.tsx"></script>');
   await writeFile(path.join(testDir, "harness.tsx"), `
-    import React, { useState } from "react";
+    import React, { StrictMode, useState } from "react";
     import { flushSync } from "react-dom";
     import { createRoot } from "react-dom/client";
     import { CanvasSavedViewsPanel } from ${JSON.stringify(path.join(repoRoot, "src/components/canvas/CanvasSavedViewsPanel.tsx"))};
     import { CanvasSavedViewSelector } from ${JSON.stringify(path.join(repoRoot, "src/components/canvas/CanvasSavedViewSelector.tsx"))};
+    import { Modal } from ${JSON.stringify(path.join(repoRoot, "src/components/ui/modal.tsx"))};
     import { ArchitectureRoute } from ${JSON.stringify(path.join(repoRoot, "src/views/Architecture.tsx"))};
     import { dispatchShellShortcut } from ${JSON.stringify(path.join(repoRoot, "src/components/Shell.tsx"))};
     import { newProject } from ${JSON.stringify(path.join(repoRoot, "src/lib/engine.ts"))};
@@ -121,6 +172,54 @@ try {
     ));
     const selectors = document.querySelectorAll(".tara-canvas-saved-view-selector select");
 
+    let setModalOpen;
+    let setModalRestore;
+    function ModalHarness() {
+      const [open, setOpen] = useState(false);
+      const [restore, setRestore] = useState(true);
+      setModalOpen = setOpen;
+      setModalRestore = setRestore;
+      return <>
+        <button id="modal-opener" type="button">Open modal probe</button>
+        {open ? <Modal
+          open
+          title="Focus restoration probe"
+          restoreFocusOnClose={restore}
+          onClose={() => setOpen(false)}
+          footer={<button type="button">Modal action</button>}
+        ><button type="button">Modal body action</button></Modal> : null}
+      </>;
+    }
+    flushSync(() => createRoot(document.getElementById("modal-root")).render(
+      <StrictMode><ModalHarness /></StrictMode>
+    ));
+    const modalTick = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const modalOpener = document.getElementById("modal-opener");
+    async function openModal(restore = true) {
+      modalOpener.focus();
+      flushSync(() => {
+        setModalRestore(restore);
+        setModalOpen(true);
+      });
+      await modalTick();
+    }
+    async function closeModalWith(action) {
+      await openModal(true);
+      action();
+      await modalTick();
+      return document.activeElement === modalOpener;
+    }
+    const modalRestoration = {
+      closeButton: await closeModalWith(() => document.querySelector(".modal-head button").click()),
+      escape: await closeModalWith(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))),
+      backdrop: await closeModalWith(() => document.querySelector(".modal-backdrop").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))),
+      directFalse: await closeModalWith(() => flushSync(() => setModalOpen(false))),
+    };
+    await openModal(false);
+    flushSync(() => setModalOpen(false));
+    await modalTick();
+    modalRestoration.disabled = document.activeElement !== modalOpener;
+
     const routeApplied = [];
     let routeWorkspace;
     let routeSearch;
@@ -182,7 +281,9 @@ try {
     const routeRoot = createRoot(document.getElementById("route-root"));
     const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
     async function renderRoute(project) {
-      flushSync(() => routeRoot.render(<ArchitectureRoute app={routeApp(project)} composition={routeComposition} />));
+      flushSync(() => routeRoot.render(
+        <StrictMode><ArchitectureRoute app={routeApp(project)} composition={routeComposition} /></StrictMode>
+      ));
       await tick();
     }
     function commandBar() { return routeWorkspace.commandBar.props; }
@@ -486,6 +587,7 @@ try {
       applyCalls,
       resets: [firstReset, secondReset],
       emptyDisabled: selectors[1].disabled,
+      modalRestoration,
       routeLifecycle: {
         projectTransitionCancelled,
         oldSameProjectFramePreservedReplacement,
@@ -552,27 +654,14 @@ try {
   }
   let html;
   try {
-    html = await new Promise((resolve, reject) => {
-      const child = spawn(chrome, [
-        "--headless=new",
-        "--disable-gpu",
-        "--no-sandbox",
-        "--virtual-time-budget=1000",
-        "--dump-dom",
-        `http://127.0.0.1:${address.port}/`,
-      ]);
-      let stdout = "";
-      let stderr = "";
-      child.stdout.setEncoding("utf8");
-      child.stderr.setEncoding("utf8");
-      child.stdout.on("data", (chunk) => { stdout += chunk; });
-      child.stderr.on("data", (chunk) => { stderr += chunk; });
-      child.on("error", reject);
-      child.on("close", (code) => {
-        if (code === 0) resolve(stdout);
-        else reject(new Error(`Chrome exited ${code}: ${stderr}`));
-      });
-    });
+    html = await runBrowser(chrome, [
+      "--headless=new",
+      "--disable-gpu",
+      "--no-sandbox",
+      "--virtual-time-budget=1000",
+      "--dump-dom",
+      `http://127.0.0.1:${address.port}/`,
+    ], resolvedBrowserTimeoutMs);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
@@ -596,6 +685,16 @@ try {
     throw new Error(`native selector did not reset/reapply: ${JSON.stringify(result)}`);
   }
   if (!result.emptyDisabled) throw new Error(`empty native selector remained enabled: ${JSON.stringify(result)}`);
+  const expectedModalRestoration = {
+    closeButton: true,
+    escape: true,
+    backdrop: true,
+    directFalse: true,
+    disabled: true,
+  };
+  if (JSON.stringify(result.modalRestoration) !== JSON.stringify(expectedModalRestoration)) {
+    throw new Error(`shared Modal focus restoration mismatch: ${JSON.stringify(result)}`);
+  }
   const expectedRouteLifecycle = {
     projectTransitionCancelled: true,
     oldSameProjectFramePreservedReplacement: true,

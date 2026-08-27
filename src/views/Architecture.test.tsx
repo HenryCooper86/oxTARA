@@ -20,7 +20,11 @@ import {
   settleCanvasAsyncOperation,
   shouldCancelCanvasPlacement,
 } from "../lib/tara-canvas-route";
-import type { CanvasCommandExecution, SystemCanvasCommand } from "../lib/tara-canvas-commands";
+import {
+  executeSystemCanvasCommand,
+  type CanvasCommandExecution,
+  type SystemCanvasCommand,
+} from "../lib/tara-canvas-commands";
 import { newProject } from "../lib/engine";
 import type { useApp } from "../lib/store";
 import { ArchitectureCanvas } from "../components/ArchitectureCanvas";
@@ -1017,6 +1021,33 @@ describe("TARA Canvas route composition", () => {
     expect(app.executeCanvasCommand).toHaveBeenCalledTimes(1);
     expect(app.executeCanvasCommand).toHaveBeenCalledWith(command, undefined);
     expect(app.mutateProject).not.toHaveBeenCalled();
+  });
+
+  it("labels a route-added boundary as Add when legacy member elements have no stored positions", () => {
+    const project = routeFixture();
+    if (!project.architecture) throw new Error("Expected architecture fixture");
+    project.architecture.elements.forEach((element) => {
+      delete element.position;
+      element.boundaries = ["Vehicle"];
+    });
+    delete project.architecture.boundaries;
+    const app = routeApp(project);
+    let execution: CanvasCommandExecution | undefined;
+    vi.mocked(app.executeCanvasCommand).mockImplementation((command) => {
+      execution = executeSystemCanvasCommand(project, command);
+      return execution;
+    });
+    const { workspaceProps } = renderArchitectureRouteBindings(app);
+    const addBoundary = findElementByProp(workspaceProps.rail, "children", "Trust zone");
+
+    expect(addBoundary).toBeDefined();
+    (addBoundary?.props.onClick as () => void)();
+
+    expect(execution).toEqual(expect.objectContaining({
+      status: "applied",
+      label: "Add trust boundary",
+      announcement: "Trust boundary added",
+    }));
   });
 
   it("offers the same authoritative Group command from context and Cmd/Ctrl+G", () => {
