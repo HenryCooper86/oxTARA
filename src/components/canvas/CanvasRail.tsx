@@ -1,6 +1,37 @@
 import type { ReactNode } from "react";
 import type { CanvasRailTab } from "../../lib/tara-canvas";
+import type { CanvasLayerVisibility } from "../../lib/types";
 import { IconFile, IconLayout, IconMenu, IconPlus, IconSidebar } from "../icons";
+import { Toggle } from "../ui/toggle";
+
+export const CANVAS_LAYER_ROWS: readonly { key: keyof CanvasLayerVisibility; label: string }[] = [
+  { key: "elements", label: "Elements" },
+  { key: "flows", label: "Data flows" },
+  { key: "trustBoundaries", label: "Trust boundaries" },
+  { key: "analystGroups", label: "Analyst groups" },
+  { key: "labels", label: "Labels" },
+  { key: "warnings", label: "Warnings" },
+];
+
+export interface CanvasLayerControlsProps {
+  layers: CanvasLayerVisibility;
+  onLayers: (layers: CanvasLayerVisibility) => void;
+}
+
+export function CanvasLayerControls({ layers, onLayers }: CanvasLayerControlsProps) {
+  return (
+    <div className="tara-canvas-layer-controls" role="group" aria-label="Canvas layer visibility">
+      {CANVAS_LAYER_ROWS.map((row) => (
+        <Toggle
+          key={row.key}
+          checked={layers[row.key]}
+          label={row.label}
+          onChange={(checked) => onLayers({ ...layers, [row.key]: checked })}
+        />
+      ))}
+    </div>
+  );
+}
 
 const RAIL_TABS: readonly { id: CanvasRailTab; label: string; ariaLabel: string; icon: ReactNode }[] = [
   { id: "add", label: "Add", ariaLabel: "Add objects", icon: <IconPlus size={17} /> },
@@ -15,10 +46,12 @@ export interface CanvasRailProps {
   availableTabs: ReadonlySet<CanvasRailTab>;
   onTabChange: (tab: CanvasRailTab) => void;
   onToggle: () => void;
+  layers?: CanvasLayerVisibility;
+  onLayers?: (layers: CanvasLayerVisibility) => void;
   children: ReactNode;
 }
 
-export function CanvasRail({ activeTab, open, availableTabs, onTabChange, onToggle, children }: CanvasRailProps) {
+export function CanvasRail({ activeTab, open, availableTabs, onTabChange, onToggle, layers, onLayers, children }: CanvasRailProps) {
   const active = RAIL_TABS.find(({ id }) => id === activeTab) ?? RAIL_TABS[0];
   return (
     <aside className={`tara-canvas-rail ${open ? "is-open" : "is-collapsed"}`} aria-label="Canvas tools">
@@ -56,7 +89,10 @@ export function CanvasRail({ activeTab, open, availableTabs, onTabChange, onTogg
       {open ? (
         <section className="tara-canvas-rail-panel" role="tabpanel" aria-label={`${active.label} panel`}>
           <div className="tara-canvas-rail-heading"><b>{active.label}</b></div>
-          <div className="tara-canvas-rail-content">{children}</div>
+          <div className="tara-canvas-rail-content">
+            {activeTab === "layers" && layers && onLayers ? <CanvasLayerControls layers={layers} onLayers={onLayers} /> : null}
+            {children}
+          </div>
         </section>
       ) : null}
     </aside>

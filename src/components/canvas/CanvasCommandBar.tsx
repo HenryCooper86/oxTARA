@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import { ArrowClockwiseIcon, ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
 import type { TaraCanvasLens } from "../../lib/tara-canvas";
 import { TARA_CANVAS_LENSES } from "../../lib/tara-canvas";
+import type { CanvasSavedView } from "../../lib/types";
 import { IconFit, IconSearch, IconShield, IconSidebar } from "../icons";
+import { CanvasSavedViewSelector } from "./CanvasSavedViewSelector";
 
 export interface CanvasCommandBarProps {
   lens: TaraCanvasLens;
@@ -12,12 +14,14 @@ export interface CanvasCommandBarProps {
   validationCount: number;
   focusMode: boolean;
   inspectorOpen: boolean;
+  savedViews?: readonly CanvasSavedView[];
   onLensChange: (lens: TaraCanvasLens) => void;
   onUndo: () => void;
   onRedo: () => void;
   onSearch: () => void;
   onToggleFocus: () => void;
   onToggleInspector: () => void;
+  onApplySavedView?: (id: string) => void;
   actions?: ReactNode;
 }
 
@@ -29,12 +33,14 @@ export function CanvasCommandBar({
   validationCount,
   focusMode,
   inspectorOpen,
+  savedViews = [],
   onLensChange,
   onUndo,
   onRedo,
   onSearch,
   onToggleFocus,
   onToggleInspector,
+  onApplySavedView,
   actions,
 }: CanvasCommandBarProps) {
   return (
@@ -65,6 +71,14 @@ export function CanvasCommandBar({
         <span>Search or jump…</span>
         <kbd>⌘F</kbd>
       </button>
+
+      {onApplySavedView ? (
+        <CanvasSavedViewSelector
+          views={savedViews}
+          availableLenses={availableLenses}
+          onApply={onApplySavedView}
+        />
+      ) : null}
 
       <div className="tara-canvas-command-actions">
         <button type="button" aria-label="Undo" title="Undo" disabled={!canUndo} onClick={onUndo}><ArrowCounterClockwiseIcon size={16} /></button>

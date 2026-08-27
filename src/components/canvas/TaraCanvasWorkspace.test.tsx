@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  CanvasLayerControls,
   CanvasCommandBar,
   CanvasRail,
   CanvasStatusBar,
@@ -128,6 +129,69 @@ describe("Analyst Command Deck components", () => {
     expect(markup).toContain('aria-label="Model outline"');
     expect(markup).toContain('aria-label="Canvas layers"');
     expect(markup).not.toContain("Hidden panel body");
+  });
+
+  it("shows Saved views as an available Phase 2B rail tab", () => {
+    const markup = renderToStaticMarkup(
+      <CanvasRail
+        activeTab="savedViews"
+        open
+        availableTabs={new Set(["add", "outline", "layers", "savedViews"])}
+        onTabChange={noop}
+        onToggle={noop}
+      >
+        Saved view panel
+      </CanvasRail>,
+    );
+    const controlAt = markup.indexOf('aria-label="Saved canvas views"');
+    const control = markup.slice(controlAt, markup.indexOf("</button>", controlAt));
+    expect(controlAt).toBeGreaterThan(-1);
+    expect(control).not.toContain('aria-disabled="true"');
+    expect(control).not.toContain(' disabled=""');
+  });
+
+  it("renders six labeled local layer toggles and emits one cloned transient layer state", () => {
+    const layers = {
+      elements: true,
+      flows: true,
+      trustBoundaries: true,
+      analystGroups: true,
+      labels: true,
+      warnings: true,
+    };
+    const onLayers: Array<typeof layers> = [];
+    const markup = renderToStaticMarkup(
+      <CanvasRail
+        activeTab="layers"
+        open
+        availableTabs={new Set(["add", "outline", "layers", "savedViews"])}
+        onTabChange={noop}
+        onToggle={noop}
+        layers={layers}
+        onLayers={(next) => onLayers.push(next)}
+      >
+        Diagram overlays
+      </CanvasRail>,
+    );
+
+    expect(markup).toContain('aria-label="Layers panel"');
+    expect(markup).toContain('role="group" aria-label="Canvas layer visibility"');
+    expect(markup).toContain("Diagram overlays");
+    expect(markup.match(/role="switch"/g)).toHaveLength(6);
+    for (const label of ["Elements", "Data flows", "Trust boundaries", "Analyst groups", "Labels", "Warnings"]) {
+      expect(markup).toContain(label);
+    }
+
+    const tree = CanvasLayerControls({ layers, onLayers: (next) => onLayers.push(next) });
+    const toggles = tree.props.children as React.ReactElement<{
+      label: string;
+      onChange: (checked: boolean) => void;
+    }>[];
+    const flows = toggles.find((toggle) => toggle.props.label === "Data flows");
+    expect(flows).toBeDefined();
+    flows?.props.onChange(false);
+    expect(onLayers).toEqual([{ ...layers, flows: false }]);
+    expect(layers.flows).toBe(true);
   });
 
   it("omits the inspector region when its controlled state is closed", () => {

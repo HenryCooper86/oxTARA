@@ -119,6 +119,37 @@
   font: var(--text-2xs-size) var(--font-mono);
 }
 
+.tara-canvas-saved-view-selector {
+  min-width: 96px;
+  max-width: 150px;
+  flex: 0 1 150px;
+}
+
+.tara-canvas-saved-view-selector select {
+  width: 100%;
+  height: 34px;
+  min-width: 0;
+  padding: 0 26px 0 9px;
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background-color: var(--surface-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  font-size: var(--text-xs-size);
+  font-weight: 600;
+}
+
+.tara-canvas-saved-view-selector select:hover {
+  border-color: var(--border-strong);
+}
+
+.tara-canvas-saved-view-selector select:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
 .tara-canvas-command-actions {
   min-width: 0;
   display: flex;
@@ -333,6 +364,169 @@
   flex-direction: column;
   gap: 14px;
   padding: 10px;
+}
+
+.tara-canvas-layer-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 10px;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--text-xs-size);
+}
+
+.tara-canvas-layer-controls .toggle-row {
+  min-height: 28px;
+}
+
+.tara-canvas-saved-views {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.tara-canvas-saved-view-toolbar {
+  padding: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.tara-canvas-saved-view-toolbar .btn {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.tara-canvas-saved-view-empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 20px 12px;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs-size);
+  line-height: 1.45;
+}
+
+.tara-canvas-saved-view-empty strong {
+  color: var(--text-secondary);
+}
+
+.tara-canvas-saved-view-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 10px;
+}
+
+.tara-canvas-saved-view-row {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 10px;
+  background: var(--surface-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.tara-canvas-saved-view-row.is-current {
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+}
+
+.tara-canvas-saved-view-title {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.tara-canvas-saved-view-title strong {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--text-xs-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tara-canvas-saved-view-title span {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  color: var(--accent-text);
+  background: var(--surface-raised);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-full);
+  font-size: var(--text-2xs-size);
+  font-weight: 700;
+}
+
+.tara-canvas-saved-view-primary-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+}
+
+.tara-canvas-saved-view-primary-actions .btn {
+  width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+}
+
+.tara-canvas-saved-view-row-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.tara-canvas-saved-view-row-actions button {
+  min-width: 0;
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-2xs-size);
+}
+
+.tara-canvas-saved-view-row-actions button:hover {
+  color: var(--text-primary);
+  background: var(--surface-overlay);
+}
+
+.tara-canvas-saved-view-row-actions button:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.tara-canvas-saved-view-row-actions button.is-danger,
+.tara-canvas-saved-view-row-actions button.is-danger:hover {
+  color: var(--status-danger-fg);
+}
+
+.tara-canvas-saved-view-name {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-xs-size);
+  font-weight: 600;
+}
+
+.tara-canvas-saved-view-help {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs-size);
+  line-height: 1.45;
 }
 
 .tara-canvas-outline section,

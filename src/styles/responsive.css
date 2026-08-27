@@ -166,6 +166,7 @@
   .tara-canvas-lenses { min-width: 0; flex: 1; overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
   .tara-canvas-lenses button { flex: 0 0 auto; padding-inline: 8px; }
   .tara-canvas-search { display: none; }
+  .tara-canvas-saved-view-selector { max-width: 112px; flex-basis: 112px; }
   .tara-canvas-validation { display: flex; }
   .tara-canvas-grid { grid-template-columns: 64px minmax(0,1fr); }
   .tara-canvas-rail, .tara-canvas-inspector {
@@ -220,6 +221,7 @@
 }
 
 @media (max-width: 600px) {
+  .tara-canvas-saved-view-selector { min-width: 88px; max-width: 96px; flex-basis: 96px; }
   .tara-canvas-search-option { grid-template-columns: minmax(0, 1fr); }
   .tara-canvas-search-meta { justify-self: start; }
   .tara-canvas-context-menu {

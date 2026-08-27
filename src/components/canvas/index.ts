@@ -35,6 +35,28 @@ export {
 } from "./CanvasSearchDialog";
 export { CanvasMinimap, type CanvasMinimapProps } from "./CanvasMinimap";
 export { CanvasPastePreview, type CanvasPastePreviewProps } from "./CanvasPastePreview";
-export { CanvasRail, type CanvasRailProps } from "./CanvasRail";
+export {
+  CANVAS_LAYER_ROWS,
+  CanvasLayerControls,
+  CanvasRail,
+  type CanvasLayerControlsProps,
+  type CanvasRailProps,
+} from "./CanvasRail";
+export {
+  CanvasSavedViewSelector,
+  type CanvasSavedViewSelectorProps,
+} from "./CanvasSavedViewSelector";
+export {
+  CanvasSavedViewNameDialog,
+  CanvasSavedViewRemoveDialog,
+  CanvasSavedViewsPanel,
+  commitSavedViewName,
+  copyName,
+  duplicateSavedViewName,
+  normalizeSavedViewName,
+  type CanvasSavedViewNameDialogProps,
+  type CanvasSavedViewRemoveDialogProps,
+  type CanvasSavedViewsPanelProps,
+} from "./CanvasSavedViewsPanel";
 export { CanvasStatusBar, type CanvasStatusBarProps } from "./CanvasStatusBar";
 export { TaraCanvasWorkspace, type TaraCanvasWorkspaceProps } from "./TaraCanvasWorkspace";
