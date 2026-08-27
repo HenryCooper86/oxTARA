@@ -13,6 +13,7 @@ export function CanvasSavedViewSelector({ views, availableLenses, onApply }: Can
       <span className="sr-only">Apply saved canvas view</span>
       <select
         value=""
+        disabled={visibleViews.length === 0}
         onChange={(event) => {
           const id = event.currentTarget.value;
           if (id) onApply(id);

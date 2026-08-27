@@ -43,7 +43,13 @@
     width: min(340px, calc(100% - 64px));
     box-shadow: var(--elev-3);
   }
-  .tara-canvas-search { min-width: 120px; }
+  .tara-canvas-commandbar { gap: 4px; padding-inline: 6px; }
+  .tara-canvas-lenses { min-width: 0; flex: 1 1 220px; overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  .tara-canvas-lenses button { flex: 0 0 auto; padding-inline: 8px; }
+  .tara-canvas-search { width: 34px; min-width: 34px; max-width: 34px; flex: 0 0 34px; justify-content: center; padding: 0; }
+  .tara-canvas-search span, .tara-canvas-search kbd { display: none; }
+  .tara-canvas-saved-view-selector { max-width: 112px; flex-basis: 112px; }
+  .tara-canvas-command-actions { flex: 0 0 auto; }
   .tara-canvas-validation span { display: none; }
   .report-studio-titlebar { align-items: stretch; flex-direction: column; gap: 10px; }
   .report-studio-meta { width: 100%; }

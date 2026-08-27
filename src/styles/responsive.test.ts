@@ -27,6 +27,15 @@ describe("responsive TARA Canvas", () => {
     expect(drawerRules).toMatch(/\.tara-canvas-grid\s*\{[^}]*position:\s*relative/);
   });
 
+  it("contains the full command deck at the supported 1080px native window", () => {
+    expect(drawerRules).toMatch(/\.tara-canvas-commandbar\s*\{[^}]*gap:\s*4px/);
+    expect(drawerRules).toMatch(/\.tara-canvas-lenses\s*\{[^}]*overflow-x:\s*auto/);
+    expect(drawerRules).toMatch(/\.tara-canvas-search\s*\{[^}]*width:\s*34px[^}]*flex:\s*0\s+0\s+34px/);
+    expect(drawerRules).toMatch(/\.tara-canvas-search\s+span,\s*\.tara-canvas-search\s+kbd\s*\{[^}]*display:\s*none/);
+    expect(drawerRules).toMatch(/\.tara-canvas-saved-view-selector\s*\{[^}]*max-width:\s*112px/);
+    expect(drawerRules).toMatch(/\.tara-canvas-command-actions\s*\{[^}]*flex:\s*0\s+0\s+auto/);
+  });
+
   it("keeps the canvas visible with overlay panels and scrollable lenses at 900px", () => {
     expect(compactRules).toMatch(/\.tara-canvas-rail,\s*\.tara-canvas-inspector\s*\{[^}]*position:\s*absolute/);
     expect(compactRules).toMatch(/\.tara-canvas-surface\s*\{[^}]*min-width:\s*0/);

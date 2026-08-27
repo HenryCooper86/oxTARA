@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CanvasSavedView, TaraCanvasLens } from "../../lib/types";
 import { IconCopy, IconEdit, IconPlus, IconTrash } from "../icons";
 import { Button } from "../ui/button";
@@ -102,16 +102,27 @@ export interface CanvasSavedViewRemoveDialogProps {
 }
 
 export function CanvasSavedViewRemoveDialog({ view, onCancel, onConfirm }: CanvasSavedViewRemoveDialogProps) {
+  const confirmedRef = useRef(false);
   return (
     <Modal
       open
       title="Remove saved view?"
       onClose={onCancel}
+      restoreFocusOnClose={() => !confirmedRef.current}
       width={420}
       footer={(
         <>
           <Button variant="ghost" size="sm" onClick={onCancel}>Cancel</Button>
-          <Button variant="danger" size="sm" onClick={onConfirm}>Remove saved view</Button>
+          <Button
+            variant="danger"
+            size="sm"
+            onClick={() => {
+              confirmedRef.current = true;
+              onConfirm();
+            }}
+          >
+            Remove saved view
+          </Button>
         </>
       )}
     >
@@ -134,11 +145,24 @@ export function CanvasSavedViewsPanel({
 }: CanvasSavedViewsPanelProps) {
   const [nameAction, setNameAction] = useState<NameAction | null>(null);
   const [removeView, setRemoveView] = useState<CanvasSavedView | null>(null);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const rowRefs = useRef(new Map<string, HTMLElement>());
+  const postRemoveFocusRef = useRef<{ viewId: string } | { newView: true } | null>(null);
   const visibleViews = views.filter(({ lens }) => availableLenses.has(lens));
+
+  useEffect(() => {
+    const pending = postRemoveFocusRef.current;
+    if (removeView || !pending) return;
+    postRemoveFocusRef.current = null;
+    const target = "viewId" in pending
+      ? rowRefs.current.get(pending.viewId)
+      : toolbarRef.current?.querySelector<HTMLButtonElement>("button");
+    target?.focus();
+  }, [availableLenses, removeView, views]);
 
   return (
     <div className="tara-canvas-saved-views">
-      <div className="tara-canvas-saved-view-toolbar">
+      <div className="tara-canvas-saved-view-toolbar" ref={toolbarRef}>
         <Button
           variant="subtle"
           size="sm"
@@ -159,23 +183,33 @@ export function CanvasSavedViewsPanel({
           {visibleViews.map((view) => {
             const current = view.id === currentViewId;
             return (
-              <article key={view.id} className={`tara-canvas-saved-view-row ${current ? "is-current" : ""}`} aria-current={current || undefined}>
+              <article
+                key={view.id}
+                className={`tara-canvas-saved-view-row ${current ? "is-current" : ""}`}
+                aria-current={current || undefined}
+                aria-label={`Saved view ${view.name}`}
+                tabIndex={-1}
+                ref={(node) => {
+                  if (node) rowRefs.current.set(view.id, node);
+                  else rowRefs.current.delete(view.id);
+                }}
+              >
                 <div className="tara-canvas-saved-view-title">
                   <strong>{view.name}</strong>
                   {current ? <span>Current</span> : null}
                 </div>
                 <div className="tara-canvas-saved-view-primary-actions">
-                  <Button variant="subtle" size="sm" onClick={() => onApply(view.id)}>Apply view</Button>
-                  <Button variant="ghost" size="sm" onClick={() => onUpdate(view.id)}>Update saved view</Button>
+                  <Button ariaLabel={`Apply saved view ${view.name}`} variant="subtle" size="sm" onClick={() => onApply(view.id)}>Apply view</Button>
+                  <Button ariaLabel={`Update saved view ${view.name}`} variant="ghost" size="sm" onClick={() => onUpdate(view.id)}>Update saved view</Button>
                 </div>
                 <div className="tara-canvas-saved-view-row-actions">
-                  <button type="button" onClick={() => setNameAction({ mode: "rename", view })}>
+                  <button type="button" aria-label={`Rename saved view ${view.name}`} onClick={() => setNameAction({ mode: "rename", view })}>
                     <IconEdit size={13} aria-hidden="true" /> Rename saved view
                   </button>
-                  <button type="button" onClick={() => onDuplicate(view.id, duplicateSavedViewName(view, views))}>
+                  <button type="button" aria-label={`Duplicate saved view ${view.name}`} onClick={() => onDuplicate(view.id, duplicateSavedViewName(view, views))}>
                     <IconCopy size={13} aria-hidden="true" /> Duplicate saved view
                   </button>
-                  <button type="button" className="is-danger" onClick={() => setRemoveView(view)}>
+                  <button type="button" className="is-danger" aria-label={`Remove saved view ${view.name}`} onClick={() => setRemoveView(view)}>
                     <IconTrash size={13} aria-hidden="true" /> Remove saved view
                   </button>
                 </div>
@@ -203,8 +237,12 @@ export function CanvasSavedViewsPanel({
           view={removeView}
           onCancel={() => setRemoveView(null)}
           onConfirm={() => {
-            onRemove(removeView.id);
+            const removedIndex = visibleViews.findIndex(({ id }) => id === removeView.id);
+            const survivingView = visibleViews[removedIndex + 1] ?? visibleViews[removedIndex - 1];
+            postRemoveFocusRef.current = survivingView ? { viewId: survivingView.id } : { newView: true };
+            const removedId = removeView.id;
             setRemoveView(null);
+            onRemove(removedId);
           }}
         />
       ) : null}

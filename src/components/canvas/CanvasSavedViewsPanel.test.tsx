@@ -59,7 +59,7 @@ describe("CanvasSavedViewsPanel", () => {
 
   it("shows named rows, marks the current view, and separates apply from explicit update", () => {
     const markup = renderToStaticMarkup(
-      <CanvasSavedViewsPanel {...panelProps([savedView("Security review")])} />,
+      <CanvasSavedViewsPanel {...panelProps([savedView("Security review"), savedView("Safety review")])} />,
     );
 
     expect(markup).toContain("Security review");
@@ -70,6 +70,12 @@ describe("CanvasSavedViewsPanel", () => {
     expect(markup).toContain("Rename saved view");
     expect(markup).toContain("Duplicate saved view");
     expect(markup).toContain("Remove saved view");
+    for (const viewName of ["Security review", "Safety review"]) {
+      expect(markup).toContain(`aria-label="Saved view ${viewName}"`);
+      for (const action of ["Apply", "Update", "Rename", "Duplicate", "Remove"]) {
+        expect(markup).toContain(`aria-label="${action} saved view ${viewName}"`);
+      }
+    }
   });
 
   it("creates collision-free copy names case-insensitively across hidden and visible views", () => {
@@ -109,7 +115,7 @@ describe("CanvasSavedViewsPanel", () => {
     expect(renameMarkup).toContain("Rename saved view");
   });
 
-  it("requires an accessible Modal confirmation before remove and emits remove intent only", () => {
+  it("presents an accessible Modal confirmation before remove", () => {
     const view = savedView("Security review", "review");
     const markup = renderToStaticMarkup(
       <CanvasSavedViewRemoveDialog view={view} onCancel={noop} onConfirm={noop} />,
@@ -119,6 +125,5 @@ describe("CanvasSavedViewsPanel", () => {
     expect(markup).toContain("Remove saved view?");
     expect(markup).toContain("Security review");
     expect(markup).toContain("Remove saved view");
-
   });
 });

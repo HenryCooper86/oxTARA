@@ -141,8 +141,13 @@
   font-weight: 600;
 }
 
-.tara-canvas-saved-view-selector select:hover {
+.tara-canvas-saved-view-selector select:hover:not(:disabled) {
   border-color: var(--border-strong);
+}
+
+.tara-canvas-saved-view-selector select:disabled {
+  opacity: .5;
+  cursor: not-allowed;
 }
 
 .tara-canvas-saved-view-selector select:focus-visible {

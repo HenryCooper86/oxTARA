@@ -10,6 +10,7 @@
     "tauri": "tauri",
     "test": "vitest",
     "test:run": "vitest run",
+    "test:saved-views-dom": "node scripts/test-saved-views-dom.mjs",
     "test:coverage": "vitest run --coverage",
     "lint:styles": "node scripts/lint-styles.mjs"
   },

@@ -183,12 +183,14 @@ export function useFocusTrap(containerRef: React.RefObject<HTMLElement | null>, 
   }, [active, containerRef]);
 }
 
-export function Modal({ open, title, onClose, children, footer, width = 560 }: {
+export function Modal({ open, title, onClose, children, footer, width = 560, restoreFocusOnClose = true }: {
   open: boolean; title: React.ReactNode; onClose: () => void; children: React.ReactNode;
-  footer?: React.ReactNode; width?: number;
+  footer?: React.ReactNode; width?: number; restoreFocusOnClose?: boolean | (() => boolean);
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  const restoreFocusOnCloseRef = useRef(restoreFocusOnClose);
+  restoreFocusOnCloseRef.current = restoreFocusOnClose;
   // Ties aria-labelledby on the dialog container to the title element below,
   // so the dialog has an accessible name without any of the nine call sites
   // having to supply one. useId (not a hand-rolled counter) because several
@@ -268,7 +270,9 @@ export function Modal({ open, title, onClose, children, footer, width = 560 }: {
     return () => {
       const toRestore = previouslyFocusedRef.current;
       previouslyFocusedRef.current = null;
-      toRestore?.focus();
+      const restorePolicy = restoreFocusOnCloseRef.current;
+      const shouldRestore = typeof restorePolicy === "function" ? restorePolicy() : restorePolicy;
+      if (shouldRestore) toRestore?.focus();
     };
   }, [open]);
 
