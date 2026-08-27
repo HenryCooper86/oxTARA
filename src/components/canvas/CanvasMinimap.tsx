@@ -81,9 +81,16 @@ export function CanvasMinimap({ input, onNavigate, onFit, onNavigationStart }: C
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => {
-      setOuterSize({ width: entry.contentRect.width, height: entry.contentRect.height });
-    });
+    // The observer's `contentRect` omits this border-box root's 1px chrome,
+    // while pointer events report its border box. Always measure the root
+    // through the latter so the painted scale and hit-test inverse share one
+    // coordinate space.
+    const updateOuterSize = () => {
+      const rect = root.getBoundingClientRect();
+      setOuterSize({ width: rect.width, height: rect.height });
+    };
+    const observer = new ResizeObserver(updateOuterSize);
+    updateOuterSize();
     observer.observe(root);
     return () => observer.disconnect();
   }, []);

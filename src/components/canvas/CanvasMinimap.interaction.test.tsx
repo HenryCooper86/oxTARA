@@ -1,12 +1,24 @@
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const harness = vi.hoisted(() => ({
+  outerSize: undefined as { width: number; height: number } | undefined,
+  root: null as { getBoundingClientRect: () => { left: number; top: number; width: number; height: number } } | null,
+  refCalls: 0,
+}));
 
 vi.mock("react", () => ({
   useId: () => "minimap-id",
-  useLayoutEffect: () => {},
+  useLayoutEffect: (effect: () => void | (() => void)) => { effect(); },
   useMemo: <T,>(factory: () => T) => factory(),
-  useRef: <T,>(value: T) => ({ current: value }),
-  useState: <T,>(initial: T | (() => T)) => [typeof initial === "function" ? (initial as () => T)() : initial, () => {}],
+  useRef: <T,>(value: T) => ({ current: harness.refCalls++ % 2 === 0 ? harness.root : value }),
+  useState: <T,>(initial: T | (() => T)) => [
+    (harness.outerSize ?? (typeof initial === "function" ? (initial as () => T)() : initial)) as T,
+    (next: T | ((current: T) => T)) => {
+      const current = (harness.outerSize ?? (typeof initial === "function" ? (initial as () => T)() : initial)) as T;
+      harness.outerSize = (typeof next === "function" ? (next as (current: T) => T)(current) : next) as { width: number; height: number };
+    },
+  ],
 }));
 
 import {
@@ -29,21 +41,57 @@ type MinimapRootProps = {
   onPointerMove: (event: Record<string, unknown>) => void;
   onPointerUp: (event: Record<string, unknown>) => void;
   onKeyDown: (event: Record<string, unknown>) => void;
+  children: unknown;
 };
 
 function rendered(props: Partial<Parameters<typeof CanvasMinimap>[0]> = {}) {
+  harness.refCalls = 0;
   return CanvasMinimap({ input, onNavigate: vi.fn(), onFit: vi.fn(), onNavigationStart: vi.fn(), ...props }) as ReactElement<MinimapRootProps>;
 }
 
 const compactRect = { left: 10, top: 20, width: 144, height: 92 };
 
 describe("CanvasMinimap interactions", () => {
+  beforeEach(() => {
+    harness.outerSize = undefined;
+    harness.root = null;
+    harness.refCalls = 0;
+    vi.unstubAllGlobals();
+  });
+
   it("maps compact outer coordinates to the full logical surface without clipping", () => {
     const metrics = minimapSurfaceMetrics(compactRect);
     expect(metrics).toEqual({ scale: 144 / 176, offsetX: 0, offsetY: (92 - 112 * 144 / 176) / 2 });
     const point = minimapPointFromClient({ x: 154, y: 20 + metrics.offsetY + 112 * metrics.scale }, compactRect);
     expect(point.x).toBeCloseTo(176);
     expect(point.y).toBeCloseTo(112);
+  });
+
+  it("uses the observed border box for the compact surface and matching pointer inversion", () => {
+    harness.root = { getBoundingClientRect: () => compactRect };
+    class Observer {
+      constructor(private readonly callback: (entries: Array<{ contentRect: { width: number; height: number } }>) => void) {}
+      observe() { this.callback([{ contentRect: { width: 142, height: 90 } }]); }
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", Observer);
+
+    const onNavigate = vi.fn();
+    rendered(); // Observer installs the measured state.
+    const root = rendered({ onNavigate });
+    const surface = (root.props.children as ReactElement[])[2] as ReactElement<{ style: { transform: string; left: number; top: number } }>;
+    const style = surface.props.style;
+
+    expect(style.transform).toBe(`scale(${144 / 176})`);
+    expect(style.left).toBe(0);
+    expect(style.top).toBeCloseTo((92 - 112 * 144 / 176) / 2);
+    root.props.onPointerDown({
+      button: 0, isPrimary: true, pointerId: 1, clientX: 82, clientY: 66,
+      target: { dataset: {} },
+      currentTarget: { getBoundingClientRect: () => compactRect, setPointerCapture: vi.fn() },
+      preventDefault: vi.fn(),
+    });
+    expect(onNavigate).toHaveBeenLastCalledWith({ x: -300, y: -130, k: 1 }, "minimap");
   });
 
   it("jumps once on a compact-map click and starts navigation once", () => {
