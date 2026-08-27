@@ -15,6 +15,11 @@ const ELEMENT_KIND_LABELS: Record<ElementKind, string> = {
   trustBoundary: "Trust boundary",
 };
 
+/** The System canvas's one canonical label for an architecture element kind. */
+export function systemElementKindLabel(kind: ElementKind): string {
+  return ELEMENT_KIND_LABELS[kind];
+}
+
 export function projectSystemLens(project: Project): CanvasProjection {
   const architecture = systemCanvasArchitecture(project);
   const elementIds = new Set(architecture.elements.map(({ id }) => id));
@@ -26,7 +31,7 @@ export function projectSystemLens(project: Project): CanvasProjection {
       key: canvasObjectKey(ref),
       ref,
       label: element.name,
-      secondaryLabel: ELEMENT_KIND_LABELS[element.kind],
+      secondaryLabel: systemElementKindLabel(element.kind),
       ...(element.position ? { position: { ...element.position } } : {}),
     };
   });

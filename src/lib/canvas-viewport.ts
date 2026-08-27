@@ -43,6 +43,8 @@ export interface Viewport {
 
 export const MIN_SCALE = 0.2;
 export const MAX_SCALE = 2.5;
+/** The finite positive world shared by the canvas geometry and spatial commands. */
+export const CANVAS_WORLD_MAX = 12_000;
 
 /** The 8px grid the Alt+Arrow nudge already steps on, reused for drag snapping. */
 export const GRID = 8;
@@ -99,6 +101,20 @@ export function contentBounds(rects: Rect[]): Rect | null {
     right = Math.max(right, rect.x + rect.width);
     bottom = Math.max(bottom, rect.y + rect.height);
   }
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+/**
+ * Restrict a target rectangle to the canvas's finite world before framing it.
+ * Search may still return malformed legacy geometry, but a jump must never pan
+ * into an unbounded coordinate space because of it.
+ */
+export function clampRectToWorld(rect: Rect, worldMax = CANVAS_WORLD_MAX): Rect {
+  const max = Number.isFinite(worldMax) && worldMax > 0 ? worldMax : CANVAS_WORLD_MAX;
+  const left = Math.min(max, Math.max(0, Number.isFinite(rect.x) ? rect.x : 0));
+  const top = Math.min(max, Math.max(0, Number.isFinite(rect.y) ? rect.y : 0));
+  const right = Math.min(max, Math.max(left, Number.isFinite(rect.x + rect.width) ? rect.x + Math.max(0, rect.width) : left));
+  const bottom = Math.min(max, Math.max(top, Number.isFinite(rect.y + rect.height) ? rect.y + Math.max(0, rect.height) : top));
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 

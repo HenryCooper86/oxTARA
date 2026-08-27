@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import {
   alignmentGuides,
+  clampRectToWorld,
   clampScale,
   contentBounds,
   fitViewport,
@@ -143,6 +144,13 @@ describe("fitViewport", () => {
     expect(fitViewport(null, 800, 600)).toEqual(IDENTITY);
     expect(fitViewport({ x: 0, y: 0, width: 0, height: 0 }, 800, 600)).toEqual(IDENTITY);
     expect(fitViewport({ x: 0, y: 0, width: 100, height: 100 }, 0, 0)).toEqual(IDENTITY);
+  });
+});
+
+describe("clampRectToWorld", () => {
+  it("keeps a framing target within the 12,000-unit canvas world", () => {
+    expect(clampRectToWorld({ x: 11_950, y: 11_940, width: 156, height: 76 }))
+      .toEqual({ x: 11_950, y: 11_940, width: 50, height: 60 });
   });
 });
 
