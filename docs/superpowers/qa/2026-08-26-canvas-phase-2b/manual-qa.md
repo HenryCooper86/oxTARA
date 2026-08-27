@@ -17,6 +17,7 @@ The native window uses `minWidth: 1080`. On this Mac's scaled display, the exact
 
 ## Phase 2B navigation and presentation
 
+- [x] From a cold launch of the exact rebuilt signed bundle, before any window resize, the route-owned empty-canvas `Fit model` action changed zoom from 100% to 70%, widened the minimap viewport from 95 to 136, and enabled Back. Mod+F then opened local System canvas Search; `Central gateway` returned three results and Enter selected/framed the element at viewport x 38 with inspector and one-selected status.
 - [x] Search by visible name (`Central gateway`).
 - [x] Search by element ID/prefix and exact impact-dialog ID.
 - [x] Search by kind (`External interactor`) and stable human kind (`data flow`). The corrected `data flow` query returned exactly three results in diagram order: `Remote commands`, `Vehicle service traffic`, and `Chassis control messages`.
@@ -86,4 +87,4 @@ A final literal drag from the enabled `Steering ECU` icon/background to unquesti
 
 ## Result
 
-Passed. All final whole-branch findings were reverified in the exact rebuilt signed app, the analytical model was restored, and no P0, P1, or P2 native interaction, accessibility, responsive, or visual defect remains.
+Passed. All final whole-branch findings and the initial committed-frame correction were reverified in the exact rebuilt signed app, the analytical model and `Task 8 Review` presentation were restored, and no P0, P1, or P2 native interaction, accessibility, responsive, or visual defect remains.

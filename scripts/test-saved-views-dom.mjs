@@ -81,7 +81,7 @@ const testDir = await mkdtemp(path.join(repoRoot, ".tara-saved-view-dom-"));
 try {
   await writeFile(path.join(testDir, "index.html"), '<style>.architecture-canvas{width:640px;height:360px}</style><div id="root"></div><div id="empty-root"></div><div id="modal-root"></div><div id="route-root"></div><div id="frame-route-root"></div><div id="frame-fallback-root"></div><div id="pointer-root"></div><pre id="result">pending</pre><script type="module" src="/harness.tsx"></script>');
   await writeFile(path.join(testDir, "harness.tsx"), `
-    import React, { StrictMode, useState } from "react";
+    import React, { StrictMode, useEffect, useState } from "react";
     import { flushSync } from "react-dom";
     import { createRoot } from "react-dom/client";
     import { CanvasSavedViewsPanel } from ${JSON.stringify(path.join(repoRoot, "src/components/canvas/CanvasSavedViewsPanel.tsx"))};
@@ -580,11 +580,13 @@ try {
     const unmountedRetainedFrameWasInert = routeApplied.length === beforeUnmountedFrame
       && routeNavigationHistory.size() === beforeUnmountedHistory;
 
-    // A route supplies a fresh inline frame callback on each render. The
-    // mounted canvas must keep one ResizeObserver subscription, suppress an
-    // equal callback notification/state write, and still propagate a real
-    // size change. Calling the captured route callback directly also proves
-    // the parent state write independently ignores an equal size.
+    // The real mounted route must receive the canvas's initial positive frame
+    // through its committed callback owner. Trigger Fit from a passive child
+    // effect so it is initially deferred at the same commit boundary as the
+    // application, then prove it completes before any observer delta or
+    // manually invoked frame callback. The canvas must still keep one
+    // ResizeObserver subscription, suppress equal notifications, and
+    // propagate a real size change.
     const frameObservers = [];
     let frameObserverSubscriptions = 0;
     class FrameResizeObserver {
@@ -602,11 +604,21 @@ try {
     }
     window.ResizeObserver = FrameResizeObserver;
     let frameWorkspaceRenders = 0;
-    let latestRouteFrameCallback;
     const FrameWorkspace = (props) => {
       frameWorkspaceRenders += 1;
-      latestRouteFrameCallback = props.canvas.props.onFrameSizeChange;
       return props.canvas;
+    };
+    let initialFitTriggered = false;
+    const initialFrameRouteApplied = [];
+    const InitialFitCommandSurfaces = ({ contextMenuItems }) => {
+      useEffect(() => {
+        if (initialFitTriggered) return;
+        const fit = contextMenuItems.find(({ id }) => id === "fit-model");
+        if (!fit) return;
+        initialFitTriggered = true;
+        fit.onSelect();
+      }, [contextMenuItems]);
+      return null;
     };
     const frameRouteRoot = createRoot(document.getElementById("frame-route-root"));
     const frameRouteProject = routeProject("frame-project");
@@ -621,29 +633,31 @@ try {
         composition={{
           Workspace: FrameWorkspace,
           SearchDialog: () => null,
-          CommandSurfaces: () => null,
+          CommandSurfaces: InitialFitCommandSurfaces,
           initialFrameSize: { width: 0, height: 0 },
           initialCanvasPreferences: {
             ...DEFAULT_CANVAS_PREFERENCES,
             viewport: { x: 0, y: 0, k: 1 },
             minimapOpen: false,
           },
+          initialContextMenu: { kind: "context", selection: null, screen: { x: 10, y: 10 }, world: { x: 10, y: 10 } },
+          onPresentationApplied: (presentation, source) => initialFrameRouteApplied.push({
+            source,
+            presentation: structuredClone(presentation),
+          }),
         }}
       />
     ));
     await tick();
+    await tick();
     const initialFrameSubscriptions = frameObserverSubscriptions;
-    const initialMeasurementProducedUpdate = frameWorkspaceRenders > 1;
+    const initialDeferredFitApplied = initialFitTriggered
+      && initialFrameRouteApplied.some(({ source }) => source === "fit");
     const beforeInitialEqualRenders = frameWorkspaceRenders;
     flushSync(() => frameObservers.at(-1).emit(640, 360));
     await tick();
     const observerInitialEqualWasGated = frameWorkspaceRenders === beforeInitialEqualRenders;
     const subscriptionsAfterInitialMeasurement = frameObserverSubscriptions;
-
-    const beforeParentEqualSubscriptions = frameObserverSubscriptions;
-    flushSync(() => latestRouteFrameCallback({ width: 640, height: 360 }));
-    await tick();
-    const parentEqualFrameDidNotResubscribe = frameObserverSubscriptions === beforeParentEqualSubscriptions;
 
     const beforeObserverEqualRenders = frameWorkspaceRenders;
     flushSync(() => frameObservers.at(-1).emit(640, 360));
@@ -753,10 +767,9 @@ try {
       modalRestoration,
       frameMeasurement: {
         initialFrameSubscriptions,
-        initialMeasurementProducedUpdate,
+        initialDeferredFitApplied,
         observerInitialEqualWasGated,
         subscriptionsAfterInitialMeasurement,
-        parentEqualFrameDidNotResubscribe,
         observerEqualFrameWasGated,
         changedFrameProducedUpdate,
         observerAbsentInitialMeasurement,
@@ -876,10 +889,9 @@ try {
   }
   const expectedFrameMeasurement = {
     initialFrameSubscriptions: 1,
-    initialMeasurementProducedUpdate: true,
+    initialDeferredFitApplied: true,
     observerInitialEqualWasGated: true,
     subscriptionsAfterInitialMeasurement: 1,
-    parentEqualFrameDidNotResubscribe: true,
     observerEqualFrameWasGated: true,
     changedFrameProducedUpdate: true,
     observerAbsentInitialMeasurement: true,

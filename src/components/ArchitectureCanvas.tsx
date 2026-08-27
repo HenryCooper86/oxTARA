@@ -1481,6 +1481,19 @@ export function ArchitectureCanvas({
     onFrameSizeChangeRef.current = onFrameSizeChange;
   }, [onFrameSizeChange]);
 
+  useEffect(() => {
+    const size = reportedFrameSizeRef.current;
+    if (!onFrameSizeChange
+      || !Number.isFinite(size.width)
+      || !Number.isFinite(size.height)
+      || size.width <= 0
+      || size.height <= 0) return;
+    // Child layout effects run before the route commits its callback owner.
+    // Replay the recorded positive measurement after that ownership handoff;
+    // the route's equality gate keeps this from producing an equal state write.
+    reportCanvasFrameSize(size, onFrameSizeChange);
+  }, [onFrameSizeChange]);
+
   useLayoutEffect(() => {
     const frame = frameRef.current;
     if (!frame) return;
