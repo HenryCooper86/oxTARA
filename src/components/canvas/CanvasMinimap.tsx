@@ -1,5 +1,7 @@
-import { useId, useMemo, useRef } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
+  MINIMAP_HEIGHT,
+  MINIMAP_WIDTH,
   minimapKeyEffect,
   panViewportFromMinimapKey,
   projectMinimap,
@@ -7,6 +9,32 @@ import {
   type MinimapInput,
 } from "../../lib/tara-canvas-minimap";
 import type { Point, Rect, Viewport } from "../../lib/canvas-viewport";
+
+export interface MinimapOuterRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export function minimapSurfaceMetrics(size: Pick<MinimapOuterRect, "width" | "height">) {
+  const width = Number.isFinite(size.width) && size.width > 0 ? size.width : MINIMAP_WIDTH;
+  const height = Number.isFinite(size.height) && size.height > 0 ? size.height : MINIMAP_HEIGHT;
+  const scale = Math.min(width / MINIMAP_WIDTH, height / MINIMAP_HEIGHT);
+  return {
+    scale,
+    offsetX: (width - MINIMAP_WIDTH * scale) / 2,
+    offsetY: (height - MINIMAP_HEIGHT * scale) / 2,
+  };
+}
+
+export function minimapPointFromClient(point: Point, rect: MinimapOuterRect): Point {
+  const metrics = minimapSurfaceMetrics(rect);
+  return {
+    x: (point.x - rect.left - metrics.offsetX) / metrics.scale,
+    y: (point.y - rect.top - metrics.offsetY) / metrics.scale,
+  };
+}
 
 export interface CanvasMinimapProps {
   input: MinimapInput;
@@ -43,14 +71,22 @@ export function CanvasMinimap({ input, onNavigate, onFit, onNavigationStart }: C
   const geometry = useMemo(() => projectMinimap(input), [input]);
   const instructionsId = useId();
   const viewportId = useId();
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [outerSize, setOuterSize] = useState({ width: MINIMAP_WIDTH, height: MINIMAP_HEIGHT });
   const drag = useRef<{ pointerId: number; offset: Point } | null>(null);
-  const toMapPoint = (event: { clientX: number; clientY: number; currentTarget: HTMLElement }): Point => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    return {
-      x: rect.width ? (event.clientX - rect.left) * geometry.width / rect.width : 0,
-      y: rect.height ? (event.clientY - rect.top) * geometry.height / rect.height : 0,
-    };
-  };
+  const metrics = minimapSurfaceMetrics(outerSize);
+  const toMapPoint = (event: { clientX: number; clientY: number; currentTarget: HTMLElement }): Point =>
+    minimapPointFromClient({ x: event.clientX, y: event.clientY }, event.currentTarget.getBoundingClientRect());
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      setOuterSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+    });
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, []);
 
   return (
     <div
@@ -59,6 +95,7 @@ export function CanvasMinimap({ input, onNavigate, onFit, onNavigationStart }: C
       aria-label="Canvas minimap"
       aria-describedby={`${instructionsId} ${viewportId}`}
       tabIndex={0}
+      ref={rootRef}
       onKeyDown={(event) => {
         const effect = minimapKeyEffect(event.key, event.shiftKey);
         if (effect.kind === "none") return;
@@ -102,24 +139,33 @@ export function CanvasMinimap({ input, onNavigate, onFit, onNavigationStart }: C
     >
       <span id={instructionsId} className="sr-only">Use arrow keys to pan the canvas. Press Home to fit the model.</span>
       <span id={viewportId} className="sr-only" aria-live="polite">{viewportStatus(geometry.viewport)}</span>
-      {geometry.regions.map((region) => (
-        <span key={region.key} className="tara-canvas-minimap-region" style={rectStyle(region.rect)} aria-hidden />
-      ))}
-      {geometry.lines.map((line) => (
-        <span key={line.key} className="tara-canvas-minimap-line" style={lineStyle(line.source, line.target)} aria-hidden />
-      ))}
-      {geometry.nodes.map((node) => (
-        <span key={node.key} className="tara-canvas-minimap-node" style={rectStyle(node.rect)} aria-hidden />
-      ))}
-      {geometry.proxies.map((proxy) => (
-        <span key={proxy.key} className="tara-canvas-minimap-proxy" style={rectStyle(proxy.rect)} aria-hidden />
-      ))}
       <span
-        className="tara-canvas-minimap-viewport"
-        data-minimap-viewport="true"
-        style={rectStyle(geometry.viewport)}
-        aria-hidden
-      />
+        className="tara-canvas-minimap-surface"
+        style={{
+          left: metrics.offsetX,
+          top: metrics.offsetY,
+          transform: `scale(${metrics.scale})`,
+        }}
+      >
+        {geometry.regions.map((region) => (
+          <span key={region.key} className="tara-canvas-minimap-region" style={rectStyle(region.rect)} aria-hidden />
+        ))}
+        {geometry.lines.map((line) => (
+          <span key={line.key} className="tara-canvas-minimap-line" style={lineStyle(line.source, line.target)} aria-hidden />
+        ))}
+        {geometry.nodes.map((node) => (
+          <span key={node.key} className="tara-canvas-minimap-node" style={rectStyle(node.rect)} aria-hidden />
+        ))}
+        {geometry.proxies.map((proxy) => (
+          <span key={proxy.key} className="tara-canvas-minimap-proxy" style={rectStyle(proxy.rect)} aria-hidden />
+        ))}
+        <span
+          className="tara-canvas-minimap-viewport"
+          data-minimap-viewport="true"
+          style={rectStyle(geometry.viewport)}
+          aria-hidden
+        />
+      </span>
     </div>
   );
 }

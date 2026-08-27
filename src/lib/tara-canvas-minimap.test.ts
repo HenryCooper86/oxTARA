@@ -37,4 +37,27 @@ describe("TARA Canvas minimap transforms", () => {
     expect(minimapKeyEffect("Home", false)).toEqual({ kind: "fit" });
     expect(panViewportFromMinimapKey(input(), { kind: "pan", dx: 48, dy: 0 })).toEqual({ x: -32, y: -40, k: 1 });
   });
+
+  it("normalizes malformed frame, viewport, and primitive geometry before projection or navigation", () => {
+    const geometry = projectMinimap({
+      world: { width: Infinity, height: -1 },
+      frame: { width: NaN, height: Infinity },
+      viewport: { x: NaN, y: Infinity, k: -Infinity },
+      nodes: [{ key: "bad-node", rect: { x: Infinity, y: NaN, width: -2, height: Infinity } }],
+      lines: [{ key: "bad-line", source: { x: NaN, y: Infinity }, target: { x: -Infinity, y: -1 } }],
+      regions: [{ key: "bad-region", rect: { x: -Infinity, y: 4, width: NaN, height: -1 } }],
+    });
+
+    const coordinates = [
+      geometry.viewport.x, geometry.viewport.y, geometry.viewport.width, geometry.viewport.height,
+      ...geometry.nodes.flatMap(({ rect }) => [rect.x, rect.y, rect.width, rect.height]),
+      ...geometry.regions.flatMap(({ rect }) => [rect.x, rect.y, rect.width, rect.height]),
+      ...geometry.lines.flatMap(({ source, target }) => [source.x, source.y, target.x, target.y]),
+    ];
+    expect(coordinates.every((coordinate) => Number.isFinite(coordinate) && coordinate >= 0)).toBe(true);
+    expect(viewportFromMinimapPoint({
+      world: { width: Infinity, height: -1 }, frame: { width: NaN, height: Infinity },
+      viewport: { x: NaN, y: Infinity, k: -Infinity }, nodes: [], lines: [], regions: [],
+    }, { x: Infinity, y: NaN })).toEqual({ x: 0, y: 0, k: 1 });
+  });
 });

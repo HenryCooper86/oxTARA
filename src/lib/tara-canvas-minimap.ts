@@ -47,6 +47,10 @@ function positive(value: number): number {
   return Number.isFinite(value) && value > 0 ? value : 1;
 }
 
+function finite(value: number, fallback = 0): number {
+  return Number.isFinite(value) ? value : fallback;
+}
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -60,6 +64,29 @@ function normalizedViewport(viewport: Viewport): Viewport {
     x: Number.isFinite(viewport.x) ? viewport.x : 0,
     y: Number.isFinite(viewport.y) ? viewport.y : 0,
     k: positive(viewport.k),
+  };
+}
+
+function normalizedFrame(input: MinimapInput): { width: number; height: number } {
+  return {
+    width: Math.max(0, finite(input.frame.width)),
+    height: Math.max(0, finite(input.frame.height)),
+  };
+}
+
+function normalizedRect(rect: Rect): Rect {
+  return {
+    x: finite(rect.x),
+    y: finite(rect.y),
+    width: Math.max(0, finite(rect.width)),
+    height: Math.max(0, finite(rect.height)),
+  };
+}
+
+function clampWorldPoint(point: Point, world: { width: number; height: number }): Point {
+  return {
+    x: clamp(finite(point.x), 0, world.width),
+    y: clamp(finite(point.y), 0, world.height),
   };
 }
 
@@ -78,11 +105,12 @@ function mapParameters(input: MinimapInput) {
 }
 
 function clampWorldRect(rect: Rect, world: { width: number; height: number }): Rect {
-  const width = Math.min(world.width, Math.max(0, rect.width));
-  const height = Math.min(world.height, Math.max(0, rect.height));
+  const normalized = normalizedRect(rect);
+  const width = Math.min(world.width, normalized.width);
+  const height = Math.min(world.height, normalized.height);
   return {
-    x: clamp(rect.x, 0, world.width - width),
-    y: clamp(rect.y, 0, world.height - height),
+    x: clamp(normalized.x, 0, world.width - width),
+    y: clamp(normalized.y, 0, world.height - height),
     width,
     height,
   };
@@ -103,7 +131,7 @@ function mapPoint(point: Point, scale: number, offsetX: number, offsetY: number)
 
 function viewportWorldRect(input: MinimapInput): Rect {
   const viewport = normalizedViewport(input.viewport);
-  const frame = { width: Math.max(0, input.frame.width), height: Math.max(0, input.frame.height) };
+  const frame = normalizedFrame(input);
   const topLeft = screenToWorld(viewport, { x: 0, y: 0 });
   const bottomRight = screenToWorld(viewport, { x: frame.width, y: frame.height });
   return clampWorldRect({
@@ -116,10 +144,10 @@ function viewportWorldRect(input: MinimapInput): Rect {
 
 /** Projects only supplied data primitives; it deliberately has no DOM dependency. */
 export function projectMinimap(input: MinimapInput): MinimapGeometry {
-  const { scale, offsetX, offsetY } = mapParameters(input);
+  const { world, scale, offsetX, offsetY } = mapParameters(input);
   const projectRects = (items: readonly MinimapRectPrimitive[]) => items.map((item) => ({
     key: item.key,
-    rect: mapRect(item.rect, scale, offsetX, offsetY),
+    rect: mapRect(clampWorldRect(item.rect, world), scale, offsetX, offsetY),
   }));
   return {
     width: MINIMAP_WIDTH,
@@ -132,8 +160,8 @@ export function projectMinimap(input: MinimapInput): MinimapGeometry {
     proxies: projectRects(input.proxies ?? []),
     lines: input.lines.map((line) => ({
       key: line.key,
-      source: mapPoint(line.source, scale, offsetX, offsetY),
-      target: mapPoint(line.target, scale, offsetX, offsetY),
+      source: mapPoint(clampWorldPoint(line.source, world), scale, offsetX, offsetY),
+      target: mapPoint(clampWorldPoint(line.target, world), scale, offsetX, offsetY),
     })),
     viewport: mapRect(viewportWorldRect(input), scale, offsetX, offsetY),
   };
@@ -142,7 +170,7 @@ export function projectMinimap(input: MinimapInput): MinimapGeometry {
 /** Keeps a viewport translation inside the finite canvas world. */
 export function clampMinimapViewport(input: MinimapInput, viewport: Viewport): Viewport {
   const world = normalizedWorld(input);
-  const frame = { width: Math.max(0, input.frame.width), height: Math.max(0, input.frame.height) };
+  const frame = normalizedFrame(input);
   const next = normalizedViewport(viewport);
   const clampAxis = (translation: number, worldLength: number, frameLength: number) => {
     const contentLength = worldLength * next.k;
@@ -159,14 +187,15 @@ export function clampMinimapViewport(input: MinimapInput, viewport: Viewport): V
 /** Centres the visible screen frame on a minimap point, then bounds the result. */
 export function viewportFromMinimapPoint(input: MinimapInput, point: Point): Viewport {
   const { world, scale, offsetX, offsetY } = mapParameters(input);
-  const mapX = clamp(point.x, offsetX, offsetX + world.width * scale);
-  const mapY = clamp(point.y, offsetY, offsetY + world.height * scale);
+  const frame = normalizedFrame(input);
+  const mapX = clamp(finite(point.x), offsetX, offsetX + world.width * scale);
+  const mapY = clamp(finite(point.y), offsetY, offsetY + world.height * scale);
   const worldPoint = { x: (mapX - offsetX) / scale, y: (mapY - offsetY) / scale };
   const viewport = normalizedViewport(input.viewport);
   return clampMinimapViewport(input, {
     ...viewport,
-    x: input.frame.width / 2 - worldPoint.x * viewport.k,
-    y: input.frame.height / 2 - worldPoint.y * viewport.k,
+    x: frame.width / 2 - worldPoint.x * viewport.k,
+    y: frame.height / 2 - worldPoint.y * viewport.k,
   });
 }
 

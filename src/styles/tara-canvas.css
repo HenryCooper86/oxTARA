@@ -911,6 +911,13 @@
   outline-offset: 2px;
 }
 
+.tara-canvas-minimap-surface {
+  position: absolute;
+  width: 176px;
+  height: 112px;
+  transform-origin: 0 0;
+}
+
 .tara-canvas-minimap-region,
 .tara-canvas-minimap-node,
 .tara-canvas-minimap-proxy,
