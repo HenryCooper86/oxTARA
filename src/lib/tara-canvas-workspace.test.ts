@@ -3,6 +3,7 @@ import { makeProject } from "./__fixtures__/project";
 import {
   emptyCanvasWorkspace,
   readCanvasWorkspace,
+  sanitizeCanvasSavedViews,
   systemCanvasArchitecture,
   writeSystemLayout,
 } from "./tara-canvas-workspace";
@@ -79,6 +80,54 @@ describe("persisted TARA Canvas workspace", () => {
         collapsedGroupIds: ["vehicle-group"],
       }],
     });
+  });
+
+  it("sanitizes saved-view fields and stale System presentation references without discarding a valid future lens", () => {
+    const project = makeProject({
+      architecture: architectureFixture(),
+      canvasWorkspace: {
+        schemaVersion: 1,
+        layouts: {},
+        groups: [
+          { id: "system-group", lens: "system", name: "System", memberKeys: ["architectureElement:gateway"] },
+          { id: "asset-group", lens: "assetsHarm", name: "Assets", memberKeys: ["architectureElement:gateway"] },
+        ],
+        collapsedGroupIds: [],
+        lockedObjectKeys: [],
+        savedViews: [],
+      },
+    });
+
+    expect(sanitizeCanvasSavedViews(project, [
+      { id: "  ", name: "Discard id", lens: "system", viewport: { x: 0, y: 0, k: 1 }, layers: { elements: true, flows: true, trustBoundaries: true, analystGroups: true, labels: true, warnings: true }, overlay: "none", overlayLens: { stride: "all", focus: "all" }, collapsedGroupIds: [] },
+      { id: "bad-name", name: "  ", lens: "system", viewport: { x: 0, y: 0, k: 1 }, layers: { elements: true, flows: true, trustBoundaries: true, analystGroups: true, labels: true, warnings: true }, overlay: "none", overlayLens: { stride: "all", focus: "all" }, collapsedGroupIds: [] },
+      { id: "bad-viewport", name: "Discard viewport", lens: "system", viewport: { x: 0, y: Number.NaN, k: 1 }, layers: { elements: true, flows: true, trustBoundaries: true, analystGroups: true, labels: true, warnings: true }, overlay: "none", overlayLens: { stride: "all", focus: "all" }, collapsedGroupIds: [] },
+      { id: " review ", name: " Review ", lens: "system", viewport: { x: 20, y: -10, k: 99 }, layers: { elements: true, flows: true, trustBoundaries: true, analystGroups: true, labels: true, warnings: true }, overlay: "none", overlayLens: { stride: "all", focus: "all" }, collapsedGroupIds: ["system-group", "missing", "system-group"], selected: { kind: "architectureElement", id: "missing" } },
+      { id: "review", name: "Duplicate", lens: "system", viewport: { x: 0, y: 0, k: 1 }, layers: { elements: true, flows: true, trustBoundaries: true, analystGroups: true, labels: true, warnings: true }, overlay: "none", overlayLens: { stride: "all", focus: "all" }, collapsedGroupIds: [] },
+      { id: " assets ", name: " Assets ", lens: "assetsHarm", viewport: { x: 8, y: 4, k: 1 }, layers: { elements: false, flows: true, trustBoundaries: true, analystGroups: true, labels: true, warnings: false }, overlay: "coverage", overlayLens: { stride: "tampering", focus: "unmitigated" }, collapsedGroupIds: ["asset-group", "system-group"], selected: { kind: "asset", id: project.items[0].assets[0].id } },
+    ])).toEqual([
+      {
+        id: "review",
+        name: "Review",
+        lens: "system",
+        viewport: { x: 20, y: -10, k: 2.5 },
+        layers: { elements: true, flows: true, trustBoundaries: true, analystGroups: true, labels: true, warnings: true },
+        overlay: "none",
+        overlayLens: { stride: "all", focus: "all" },
+        collapsedGroupIds: ["system-group"],
+      },
+      {
+        id: "assets",
+        name: "Assets",
+        lens: "assetsHarm",
+        viewport: { x: 8, y: 4, k: 1 },
+        layers: { elements: false, flows: true, trustBoundaries: true, analystGroups: true, labels: true, warnings: false },
+        overlay: "coverage",
+        overlayLens: { stride: "tampering", focus: "unmitigated" },
+        collapsedGroupIds: ["asset-group"],
+        selected: { kind: "asset", id: project.items[0].assets[0].id },
+      },
+    ]);
   });
 
   it("preserves valid non-System groups for their owning lens", () => {

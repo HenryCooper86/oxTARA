@@ -99,36 +99,66 @@ function sanitizeLayers(value: unknown): CanvasLayerVisibility | undefined {
 }
 
 function sanitizeRef(value: unknown): CanvasObjectRef | undefined {
-  if (!isRecord(value) || !OBJECT_KINDS.has(value.kind as CanvasObjectKind) || typeof value.id !== "string" || !value.id) return undefined;
+  const id = isRecord(value) ? nonBlankString(value.id) : undefined;
+  if (!isRecord(value) || !OBJECT_KINDS.has(value.kind as CanvasObjectKind) || !id) return undefined;
   const parentIds = uniqueStrings(value.parentIds);
-  return { kind: value.kind as CanvasObjectKind, id: value.id, ...(parentIds.length > 0 ? { parentIds } : {}) };
+  return { kind: value.kind as CanvasObjectKind, id, ...(parentIds.length > 0 ? { parentIds } : {}) };
 }
 
-function sanitizeSavedViews(value: unknown): CanvasSavedView[] {
+function nonBlankString(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const normalized = value.trim();
+  return normalized || undefined;
+}
+
+function systemSavedViewRefExists(project: Project, ref: CanvasObjectRef): boolean {
+  const architecture = project.architecture;
+  if (!architecture) return false;
+  if (ref.kind === "architectureElement") return architecture.elements.some(({ id }) => id === ref.id);
+  if (ref.kind === "dataFlow") return architecture.flows.some(({ id }) => id === ref.id);
+  if (ref.kind === "trustBoundary") return architecture.boundaries?.some(({ id }) => id === ref.id) ?? false;
+  return false;
+}
+
+/**
+ * Normalizes the presentation-only saved-view slice without rewriting the
+ * workspace's analytical layout, grouping, collapse, or lock state.
+ */
+export function sanitizeCanvasSavedViews(project: Project, value: unknown): CanvasSavedView[] {
   if (!Array.isArray(value)) return [];
   const ids = new Set<string>();
+  const groupIdsByLens = new Map<TaraCanvasLens, Set<string>>();
+  for (const group of sanitizeGroups(project.canvasWorkspace?.groups)) {
+    const groupIds = groupIdsByLens.get(group.lens) ?? new Set<string>();
+    groupIds.add(group.id);
+    groupIdsByLens.set(group.lens, groupIds);
+  }
   return value.flatMap((entry) => {
-    if (!isRecord(entry) || typeof entry.id !== "string" || !entry.id || ids.has(entry.id)
-      || typeof entry.name !== "string" || !isLens(entry.lens) || !isRecord(entry.viewport)
+    const id = isRecord(entry) ? nonBlankString(entry.id) : undefined;
+    const name = isRecord(entry) ? nonBlankString(entry.name) : undefined;
+    if (!isRecord(entry) || !id || ids.has(id) || !name || !isLens(entry.lens) || !isRecord(entry.viewport)
       || !isFiniteNumber(entry.viewport.x) || !isFiniteNumber(entry.viewport.y) || !isFiniteNumber(entry.viewport.k)
       || !["none", "risk", "coverage"].includes(entry.overlay as string) || !isRecord(entry.overlayLens)
       || !(entry.overlayLens.stride === "all" || STRIDE_CATEGORIES.has(entry.overlayLens.stride as StrideCat))
       || !["all", "unacceptable", "unmitigated"].includes(entry.overlayLens.focus as string)) return [];
     const layers = sanitizeLayers(entry.layers);
     if (!layers) return [];
-    ids.add(entry.id);
+    ids.add(id);
     const selected = entry.selected === undefined ? undefined : sanitizeRef(entry.selected);
-    if (entry.selected !== undefined && !selected) return [];
+    const persistedSelected = selected && (entry.lens !== "system" || systemSavedViewRefExists(project, selected))
+      ? selected
+      : undefined;
+    const validGroupIds = groupIdsByLens.get(entry.lens) ?? new Set<string>();
     return [{
-      id: entry.id,
-      name: entry.name,
+      id,
+      name,
       lens: entry.lens,
       viewport: { x: entry.viewport.x, y: entry.viewport.y, k: clampScale(entry.viewport.k) },
       layers,
       overlay: entry.overlay as CanvasSavedView["overlay"],
       overlayLens: entry.overlayLens as CanvasSavedView["overlayLens"],
-      collapsedGroupIds: uniqueStrings(entry.collapsedGroupIds),
-      ...(selected ? { selected } : {}),
+      collapsedGroupIds: uniqueStrings(entry.collapsedGroupIds).filter((groupId) => validGroupIds.has(groupId)),
+      ...(persistedSelected ? { selected: persistedSelected } : {}),
     }];
   });
 }
@@ -146,7 +176,7 @@ export function readCanvasWorkspace(project: Project): CanvasWorkspaceState {
     groups: sanitizeGroups(value.groups),
     collapsedGroupIds: uniqueStrings(value.collapsedGroupIds),
     lockedObjectKeys: uniqueStrings(value.lockedObjectKeys, isObjectKey),
-    savedViews: sanitizeSavedViews(value.savedViews),
+    savedViews: sanitizeCanvasSavedViews(project, value.savedViews),
   };
 }
 

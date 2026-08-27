@@ -48,6 +48,7 @@ function stubApp(overrides: Partial<AppContext> = {}): AppContext {
     createProject: async () => makeProject(),
     deleteProject: async () => true,
     updateProject: () => {},
+    updateCanvasSavedViews: () => {},
     previewCanvasCommand: (command) => ({
       status: "rejected", command, affectedRefs: [], warnings: [], reason: "Not exercised by command tests.",
     }),

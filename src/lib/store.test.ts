@@ -5,6 +5,7 @@ import {
   createOverlayMutators,
   createPendingSelectionMutators,
   createProjectMutators,
+  commitCanvasSavedViewsVia,
   commitContinuousAssuranceVia,
   commitGovernanceVia,
   mergeAppearance,
@@ -24,7 +25,7 @@ import {
 } from "./store";
 import { DEFAULT_AI_SETTINGS } from "./providers";
 import { createHistory } from "./history";
-import type { Project } from "./types";
+import type { CanvasSavedView, Project } from "./types";
 import type { SearchHit } from "./search";
 import { addGovernanceMember, ensureProjectGovernance } from "./governance";
 import { addBomComponent, ensureProjectContinuousAssurance } from "./continuous-assurance";
@@ -103,6 +104,37 @@ describe("mergeAppearance", () => {
 
 function project(name: string): Project {
   return { id: "p1", name } as Project;
+}
+
+function savedView(id: string): CanvasSavedView {
+  return {
+    id,
+    name: id,
+    lens: "system",
+    viewport: { x: 20, y: 10, k: 1 },
+    layers: { elements: true, flows: true, trustBoundaries: true, analystGroups: true, labels: true, warnings: true },
+    overlay: "none",
+    overlayLens: { stride: "all", focus: "all" },
+    collapsedGroupIds: [],
+  };
+}
+
+function projectWithWorkspace(): Project {
+  const next = newProject({ id: "saved-view-project", name: "Saved-view project" });
+  next.updatedAt = "2026-08-26T10:00:00.000Z";
+  next.architecture = {
+    elements: [{ id: "gateway", name: "Gateway", kind: "process", description: "", boundaries: [], position: { x: 10, y: 20 } }],
+    flows: [],
+  };
+  next.canvasWorkspace = {
+    schemaVersion: 1,
+    layouts: { system: { "architectureElement:gateway": { x: 10, y: 20 } } },
+    groups: [{ id: "working-set", lens: "system", name: "Working set", memberKeys: ["architectureElement:gateway"] }],
+    collapsedGroupIds: ["working-set"],
+    lockedObjectKeys: ["architectureElement:gateway"],
+    savedViews: [savedView("before")],
+  };
+  return next;
 }
 
 function commandProject(): Project {
@@ -250,6 +282,80 @@ function harness() {
   });
   return { mutators, historyRef, redoBufferRef, currentRef, applyCurrent, scheduleSave, syncHistoryFlags };
 }
+
+describe("commitCanvasSavedViewsVia", () => {
+  it("persists only sanitized saved views without changing analytical state or history", () => {
+    const h = harness();
+    const previous = projectWithWorkspace();
+    const governed = ensureProjectGovernance(previous, "2026-08-26T10:00:00.000Z", "audit-genesis");
+    const current = ensureProjectContinuousAssurance(governed, "2026-08-26T10:00:01.000Z", "caudit-genesis");
+    h.currentRef.current = current;
+    const protectedGovernance = current.governance;
+    const protectedAssurance = current.continuousAssurance;
+    const protectedWorkspace = structuredClone(current.canvasWorkspace);
+    let received: CanvasSavedView[] | undefined;
+
+    commitCanvasSavedViewsVia(h, (views) => {
+      received = views;
+      views[0].name = "Mutated only in the transform";
+      return [...views, { ...savedView("review"), selected: { kind: "architectureElement", id: "missing" } }];
+    });
+
+    expect(received).toEqual([{ ...savedView("before"), name: "Mutated only in the transform" }]);
+    expect(received).not.toBe(current.canvasWorkspace?.savedViews);
+    expect(current.canvasWorkspace?.savedViews).toEqual([savedView("before")]);
+    expect(h.currentRef.current?.updatedAt).toBe(current.updatedAt);
+    expect(h.currentRef.current?.canvasWorkspace).toEqual({
+      ...protectedWorkspace,
+      savedViews: [
+        { ...savedView("before"), name: "Mutated only in the transform" },
+        savedView("review"),
+      ],
+    });
+    expect(h.currentRef.current?.governance).toBe(protectedGovernance);
+    expect(h.currentRef.current?.continuousAssurance).toBe(protectedAssurance);
+    expect(h.historyRef.current.size()).toBe(0);
+    expect(h.syncHistoryFlags).not.toHaveBeenCalled();
+    expect(h.scheduleSave).toHaveBeenCalledTimes(1);
+    expect(h.scheduleSave).toHaveBeenCalledWith(h.currentRef.current);
+  });
+
+  it("keeps the latest saved views while analytical undo and redo restore their own state", () => {
+    const h = harness();
+    h.currentRef.current = projectWithWorkspace();
+
+    h.mutators.updateProject((project) => {
+      const next = structuredClone(project);
+      next.name = "analytical edit";
+      next.canvasWorkspace!.layouts.system!["architectureElement:gateway"] = { x: 100, y: 200 };
+      return next;
+    }, "Rename");
+    commitCanvasSavedViewsVia(h, () => [savedView("latest")]);
+
+    h.mutators.undo();
+    expect(h.currentRef.current?.name).toBe("Saved-view project");
+    expect(h.currentRef.current?.canvasWorkspace?.layouts.system?.["architectureElement:gateway"]).toEqual({ x: 10, y: 20 });
+    expect(h.currentRef.current?.canvasWorkspace?.savedViews).toEqual([savedView("latest")]);
+
+    h.mutators.redo();
+    expect(h.currentRef.current?.name).toBe("analytical edit");
+    expect(h.currentRef.current?.canvasWorkspace?.layouts.system?.["architectureElement:gateway"]).toEqual({ x: 100, y: 200 });
+    expect(h.currentRef.current?.canvasWorkspace?.savedViews).toEqual([savedView("latest")]);
+  });
+
+  it("keeps a deliberately empty current saved-view list empty through analytical undo and redo", () => {
+    const h = harness();
+    h.currentRef.current = projectWithWorkspace();
+
+    h.mutators.updateProject((project) => ({ ...project, name: "analytical edit" }), "Rename");
+    commitCanvasSavedViewsVia(h, () => []);
+
+    h.mutators.undo();
+    expect(h.currentRef.current?.canvasWorkspace?.savedViews).toEqual([]);
+    h.mutators.redo();
+    expect(h.currentRef.current?.canvasWorkspace?.savedViews).toEqual([]);
+  });
+});
 
 describe("createProjectMutators", () => {
   it("keeps rejected canvas commands out of history and autosave", () => {

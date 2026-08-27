@@ -1,7 +1,7 @@
 // oxTARA — app state store with Tauri persistence (web fallback for plain vite dev)
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { AiSettings, FeasibilityMethod, Project, ProjectMeta } from "./types";
+import type { AiSettings, CanvasSavedView, FeasibilityMethod, Project, ProjectMeta } from "./types";
 import { newProject, projectMeta } from "./engine";
 import { createHistory, type History } from "./history";
 import { DEFAULT_AI_SETTINGS, normalizeAiSettings, settingsWithoutPersistedSecrets } from "./providers";
@@ -15,6 +15,7 @@ import {
   type CanvasCommandPlan,
   type SystemCanvasCommand,
 } from "./tara-canvas-commands";
+import { ensureCanvasWorkspace, sanitizeCanvasSavedViews } from "./tara-canvas-workspace";
 // Type-only -- search.ts imports `View` from here the same way, so neither
 // side of this pair pulls the other in at runtime (see pendingSelection below).
 import type { SearchHit } from "./search";
@@ -113,6 +114,8 @@ interface AppCtx {
   createProject: (data: { name: string; vehicleType: string; description: string }) => Promise<Project | null>;
   deleteProject: (id: string) => Promise<boolean>;
   updateProject: (fn: (p: Project) => Project, label?: string) => void;
+  /** Persists presentation-only saved views without creating analytical history. */
+  updateCanvasSavedViews: (transform: (views: CanvasSavedView[]) => CanvasSavedView[]) => void;
   previewCanvasCommand: (command: SystemCanvasCommand) => CanvasCommandPlan;
   executeCanvasCommand: (command: SystemCanvasCommand, acceptedImpactKey?: string) => CanvasCommandExecution;
   // `label` is optional (defaults to updateProject's own "Edit") for every
@@ -323,16 +326,23 @@ function analysisSnapshot(project: Project): Project {
   const snapshot = structuredClone(project);
   delete snapshot.governance;
   delete snapshot.continuousAssurance;
+  if (snapshot.canvasWorkspace) snapshot.canvasWorkspace.savedViews = [];
   return snapshot;
 }
 
+function preserveSavedViews(restored: Project, current: Project | null): Project {
+  const views = structuredClone(current?.canvasWorkspace?.savedViews ?? []);
+  if (views.length > 0 || restored.canvasWorkspace) ensureCanvasWorkspace(restored).savedViews = views;
+  return restored;
+}
+
 function restoreWithProtectedState(snapshot: Project, current: Project | null): Project {
-  if (!current) return snapshot;
-  return {
+  const restored = !current ? snapshot : {
     ...snapshot,
     governance: current.governance ?? snapshot.governance,
     continuousAssurance: current.continuousAssurance ?? snapshot.continuousAssurance,
   };
+  return preserveSavedViews(restored, current);
 }
 
 export function createProjectMutators(ports: ProjectMutationPorts) {
@@ -471,6 +481,31 @@ export function commitContinuousAssuranceVia(
   const next = fn(previous);
   assertContinuousAssuranceTransition(previous, next);
   if (previous.governance || next.governance) assertGovernanceTransition(previous, next);
+  ports.applyCurrent(next);
+  ports.scheduleSave(next);
+}
+
+/**
+ * Saves only the presentation-only saved-view slice. The transform never sees
+ * a project or workspace object, so it cannot write analytical state.
+ */
+export function commitCanvasSavedViewsVia(
+  ports: Pick<ProjectMutationPorts, "currentRef" | "applyCurrent" | "scheduleSave">,
+  transform: (views: CanvasSavedView[]) => CanvasSavedView[],
+): void {
+  const previous = ports.currentRef.current;
+  if (!previous) return;
+  const next = structuredClone(previous);
+  const existingWorkspace = next.canvasWorkspace;
+  const savedViews = existingWorkspace
+    ? existingWorkspace.savedViews
+    : ensureCanvasWorkspace(next).savedViews;
+  const transformed = transform(structuredClone(savedViews));
+  const workspace = next.canvasWorkspace!;
+  workspace.savedViews = sanitizeCanvasSavedViews(next, transformed);
+  next.updatedAt = previous.updatedAt;
+  if (previous.governance) next.governance = previous.governance;
+  if (previous.continuousAssurance) next.continuousAssurance = previous.continuousAssurance;
   ports.applyCurrent(next);
   ports.scheduleSave(next);
 }
@@ -1295,6 +1330,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [updateProject],
   );
 
+  const updateCanvasSavedViews = useCallback(
+    (transform: (views: CanvasSavedView[]) => CanvasSavedView[]) =>
+      commitCanvasSavedViewsVia({ currentRef, applyCurrent, scheduleSave }, transform),
+    [applyCurrent, scheduleSave],
+  );
+
   const canvasCommandDispatcher = useMemo(
     () => createCanvasCommandDispatcher({ currentRef, updateProject }),
     [updateProject],
@@ -1439,7 +1480,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     view, setView,
     projects, refreshProjects,
     current, openProject, closeProject, createProject, deleteProject,
-    updateProject, previewCanvasCommand, executeCanvasCommand, mutateProject, commitGovernance, commitContinuousAssurance, undo, redo, canUndo, canRedo, saveNow, saveState,
+    updateProject, updateCanvasSavedViews, previewCanvasCommand, executeCanvasCommand, mutateProject, commitGovernance, commitContinuousAssurance, undo, redo, canUndo, canRedo, saveNow, saveState,
     settings, updateSettings, saveSettingsNow,
     feasibilityMethod, setFeasibilityMethod,
     theme, setTheme, density, setDensity,
