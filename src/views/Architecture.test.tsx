@@ -1,20 +1,189 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { isValidElement, type ReactNode } from "react";
 import {
+  activateRouteSelection,
   canvasSelectionCapabilities,
   canvasRouteShortcutsEnabled,
+  canvasConnectionError,
   createCanvasCommandRunner,
   deriveGroupWarningCounts,
+  nextCanvasAsyncOperation,
+  routeActionObjects,
   routeObjectsToSystemRefs,
+  routeSelectionStateFromRefs,
   routeSelectionCommand,
   selectedCanvasObjects,
   selectionStateForCommandResult,
+  settleCanvasAsyncOperation,
   shouldCancelCanvasPlacement,
 } from "../lib/tara-canvas-route";
 import type { CanvasCommandExecution, SystemCanvasCommand } from "../lib/tara-canvas-commands";
-import { ArchitectureCommandSurfaces, architectureSelectionCount, canvasValidationLabel } from "./Architecture";
+import { newProject } from "../lib/engine";
+import type { useApp } from "../lib/store";
+import { ArchitectureCanvas } from "../components/ArchitectureCanvas";
+import {
+  ArchitectureAnalyzeCanvas,
+  ArchitectureCommandSurfaces,
+  ArchitectureDesignCanvas,
+  ArchitectureRoute,
+  canvasConnectionCandidates,
+  dispatchArchitectureCanvasRequest,
+  InspectorRenameField,
+  architectureSelectionCount,
+  canSaveCanvasFlow,
+  canvasValidationLabel,
+  renameCommitValue,
+  renameKeyEffect,
+} from "./Architecture";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+function findElementByType(node: ReactNode, type: unknown): React.ReactElement<Record<string, unknown>> | undefined {
+  if (!isValidElement<Record<string, unknown>>(node)) return undefined;
+  if (node.type === type) return node;
+  const children = node.props.children;
+  const entries = Array.isArray(children) ? children : [children];
+  for (const child of entries) {
+    const found = findElementByType(child, type);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function routeApp(current: ReturnType<typeof newProject> | null): ReturnType<typeof useApp> {
+  return {
+    current,
+    pendingSelection: null,
+    feasibilityMethod: "max",
+    saveState: "idle",
+    canUndo: false,
+    canRedo: false,
+    overlay: null,
+    executeCanvasCommand: vi.fn(),
+    mutateProject: vi.fn(),
+    toast: vi.fn(),
+    setView: vi.fn(),
+    consumePendingSelection: vi.fn(() => null),
+    undo: vi.fn(),
+    redo: vi.fn(),
+    openOverlay: vi.fn(),
+  } as unknown as ReturnType<typeof useApp>;
+}
 
 describe("TARA Canvas route composition", () => {
+  it("renders the actual hook-bearing route for empty and active-project composition", () => {
+    expect(renderToStaticMarkup(<ArchitectureRoute app={routeApp(null)} />)).toContain("No project open");
+    const project = newProject({
+      id: "project-1",
+      name: "Vehicle",
+      architecture: { elements: [], flows: [], diagramName: "Vehicle network" },
+    });
+    const markup = renderToStaticMarkup(<ArchitectureRoute app={routeApp(project)} />);
+    expect(markup).toContain("System model · Vehicle network");
+    expect(markup).toContain('aria-label="Data-flow diagram"');
+  });
+
+  it("binds every live Design port and keeps the Analyze canvas read-only", () => {
+    const architecture = { elements: [], flows: [] };
+    const onSelect = vi.fn();
+    const onCommand = vi.fn();
+    const onRequest = vi.fn();
+    const onShortcutAction = vi.fn();
+    const onSelectAll = vi.fn();
+    const onStencilDrop = vi.fn();
+    const onMulti = vi.fn();
+    const onViewportChange = vi.fn();
+    const design = ArchitectureDesignCanvas({
+      projectId: "project-1",
+      architecture,
+      selection: null,
+      multi: [],
+      selectionRefs: [{ kind: "flow", id: "flow-1" }],
+      onSelect,
+      onCommand,
+      onRequest,
+      onShortcutAction,
+      onSelectAll,
+      onStencilDrop,
+      onMulti,
+      resolvedGroups: undefined,
+      lockedObjectKeys: new Set(),
+      compatibleTargetIds: new Set(),
+      compatibleSourceIds: new Set(),
+      groupWarningCounts: new Map(),
+      shortcutsEnabled: true,
+      overlay: "none",
+      threatIndex: null,
+      trace: null,
+      messages: [],
+      initialViewport: { x: 0, y: 0, k: 1 },
+      onViewportChange,
+    });
+    const canvas = findElementByType(design, ArchitectureCanvas);
+    expect(canvas).toBeDefined();
+    expect(canvas?.props).toEqual(expect.objectContaining({
+      interactive: true,
+      onSelect,
+      onCommand,
+      onRequest,
+      onShortcutAction,
+      onSelectAll,
+      onStencilDrop,
+      onMulti,
+      selectionRefs: [{ kind: "flow", id: "flow-1" }],
+      shortcutsEnabled: true,
+    }));
+    expect("onMove" in (canvas?.props ?? {})).toBe(false);
+    expect("onLayout" in (canvas?.props ?? {})).toBe(false);
+    expect("onBoundaries" in (canvas?.props ?? {})).toBe(false);
+    expect("onMoveMany" in (canvas?.props ?? {})).toBe(false);
+    (canvas?.props.onCommand as (command: SystemCanvasCommand) => void)({
+      kind: "elements.move",
+      positions: { gateway: { x: 10, y: 20 } },
+    });
+    expect(onCommand).toHaveBeenCalledTimes(1);
+
+    const analyze = findElementByType(ArchitectureAnalyzeCanvas({
+      architecture,
+      selection: null,
+      selectedThreat: null,
+      onSelect,
+      overlay: "none",
+      threatIndex: null,
+      trace: null,
+    }), ArchitectureCanvas);
+    expect(analyze?.props).toEqual(expect.objectContaining({ compact: true, onSelect }));
+    expect(analyze?.props.interactive).toBeUndefined();
+    expect(analyze?.props.onCommand).toBeUndefined();
+    expect(analyze?.props.onRequest).toBeUndefined();
+  });
+
+  it("commits inspector renames once from a meaningful draft and treats Escape/composition safely", () => {
+    expect(renameCommitValue("  Renamed zone  ", "Zone")).toBe("Renamed zone");
+    expect(renameCommitValue(" Zone ", "Zone")).toBeUndefined();
+    expect(renameCommitValue("   ", "Zone")).toBeUndefined();
+    expect(renameKeyEffect("Enter", false)).toBe("commit");
+    expect(renameKeyEffect("Enter", true)).toBe("none");
+    expect(renameKeyEffect("Escape", false)).toBe("revert");
+    expect(renameKeyEffect("Tab", false)).toBe("none");
+
+    const markup = renderToStaticMarkup(
+      <InspectorRenameField
+        objectId="zone-1"
+        label="Zone name"
+        value="Vehicle perimeter"
+        onCommit={vi.fn()}
+      />,
+    );
+    expect(markup).toContain('value="Vehicle perimeter"');
+    expect(markup).toContain("Save name");
+    expect(markup).toMatch(/<button[^>]*disabled=""[^>]*>Save name<\/button>/);
+  });
   it("counts a single architecture selection once", () => {
     expect(architectureSelectionCount({ kind: "element", id: "ecu-1" }, [])).toBe(1);
     expect(architectureSelectionCount({ kind: "flow", id: "flow-1" }, [])).toBe(1);
@@ -58,6 +227,42 @@ describe("TARA Canvas route composition", () => {
     ]);
   });
 
+  it("preserves an authoritative typed set when activating a member and collapses when activating an outsider", () => {
+    const selected = routeSelectionStateFromRefs([
+      { kind: "group", id: "group-1" },
+      { kind: "element", id: "ecu-1" },
+      { kind: "flow", id: "flow-1" },
+      { kind: "boundary", id: "zone-1" },
+    ]);
+    expect(selected.selection).toEqual({ kind: "element", id: "ecu-1" });
+    expect(selected.multi).toEqual(["ecu-1"]);
+    expect(selected.refs).toHaveLength(4);
+
+    expect(activateRouteSelection(selected, { kind: "group", id: "group-1" })).toEqual({
+      ...selected,
+      selection: { kind: "group", id: "group-1" },
+    });
+    expect(activateRouteSelection(selected, { kind: "element", id: "outside" })).toEqual({
+      selection: { kind: "element", id: "outside" },
+      multi: [],
+      refs: [{ kind: "element", id: "outside" }],
+    });
+    expect(activateRouteSelection(selected, null)).toEqual({ selection: null, multi: [], refs: [] });
+  });
+
+  it("keeps the whole authoritative selection for inspector and context actions on a selected member", () => {
+    const objects = [
+      { kind: "element" as const, id: "ecu-1" },
+      { kind: "flow" as const, id: "flow-1" },
+      { kind: "boundary" as const, id: "zone-1" },
+    ];
+    expect(routeActionObjects(objects, { kind: "flow", id: "flow-1" })).toEqual(objects);
+    expect(routeActionObjects(objects, { kind: "element", id: "outside" })).toEqual([
+      { kind: "element", id: "outside" },
+    ]);
+    expect(routeActionObjects(objects, null)).toEqual([]);
+  });
+
   it("maps applied command selection into one coherent route selection update", () => {
     expect(selectionStateForCommandResult({ kind: "elements", ids: ["ecu-2", "ecu-1", "ecu-2"] })).toEqual({
       selection: { kind: "element", id: "ecu-2" },
@@ -93,6 +298,56 @@ describe("TARA Canvas route composition", () => {
     }
   });
 
+  it("silently drops an async canvas completion after project navigation or unmount", async () => {
+    const navigation = deferred<"clipboard-read">();
+    const operation = nextCanvasAsyncOperation(0, "project-1");
+    let state = {
+      mounted: true,
+      generation: operation.generation,
+      project: { id: "project-1", name: "Original" },
+    };
+    const afterNavigation = settleCanvasAsyncOperation(navigation.promise, operation, () => state);
+    state = { ...state, project: { id: "project-2", name: "Other" } };
+    navigation.resolve("clipboard-read");
+    await expect(afterNavigation).resolves.toBeUndefined();
+
+    const unmount = deferred<"clipboard-write">();
+    const unmountOperation = nextCanvasAsyncOperation(operation.generation, "project-2");
+    state = { mounted: true, generation: unmountOperation.generation, project: state.project };
+    const afterUnmount = settleCanvasAsyncOperation(unmount.promise, unmountOperation, () => state);
+    state = { ...state, mounted: false };
+    unmount.resolve("clipboard-write");
+    await expect(afterUnmount).resolves.toBeUndefined();
+  });
+
+  it("materializes an async canvas completion against the latest same-project object", async () => {
+    const pending = deferred<"clipboard-read">();
+    const operation = nextCanvasAsyncOperation(4, "project-1");
+    let state = {
+      mounted: true,
+      generation: operation.generation,
+      project: { id: "project-1", revision: 1 },
+    };
+    const completion = settleCanvasAsyncOperation(pending.promise, operation, () => state);
+    state = { ...state, project: { id: "project-1", revision: 2 } };
+    pending.resolve("clipboard-read");
+    await expect(completion).resolves.toEqual({ value: "clipboard-read", project: { id: "project-1", revision: 2 } });
+  });
+
+  it("keeps only the newest overlapping clipboard completion", async () => {
+    const older = deferred<"older">();
+    const newer = deferred<"newer">();
+    const first = nextCanvasAsyncOperation(0, "project-1");
+    const second = nextCanvasAsyncOperation(first.generation, "project-1");
+    const state = { mounted: true, generation: second.generation, project: { id: "project-1" } };
+    const firstCompletion = settleCanvasAsyncOperation(older.promise, first, () => state);
+    const secondCompletion = settleCanvasAsyncOperation(newer.promise, second, () => state);
+    older.resolve("older");
+    newer.resolve("newer");
+    await expect(firstCompletion).resolves.toBeUndefined();
+    await expect(secondCompletion).resolves.toEqual({ value: "newer", project: { id: "project-1" } });
+  });
+
   it("converts only canonical System objects and never invents a group domain ref", () => {
     expect(routeObjectsToSystemRefs([
       { kind: "element", id: "ecu-1" },
@@ -104,6 +359,65 @@ describe("TARA Canvas route composition", () => {
       { kind: "dataFlow", id: "flow-1" },
       { kind: "trustBoundary", id: "zone-1" },
     ]);
+  });
+
+  it("rejects spoofed legacy trust-boundary flow endpoints before picker, modal, or save", () => {
+    const architecture = {
+      elements: [
+        { id: "gateway", name: "Gateway", kind: "process" as const, description: "", boundaries: [] },
+        { id: "gateway-2", name: "Gateway 2", kind: "dataStore" as const, description: "", boundaries: [] },
+        { id: "legacy-zone", name: "Legacy zone", kind: "trustBoundary" as const, description: "", boundaries: [] },
+      ],
+      flows: [],
+    };
+    expect(canvasConnectionError(architecture, "legacy-zone")).toBe(
+      "Choose an ECU, data store, or external interactor as the connection source.",
+    );
+    expect(canvasConnectionError(architecture, "gateway", "legacy-zone")).toBe(
+      "Choose an ECU, data store, or external interactor as the connection target.",
+    );
+    expect(canvasConnectionError(architecture, "gateway", "gateway")).toBe(
+      "Choose a different connection target.",
+    );
+    expect(canvasConnectionError(architecture, "gateway", "missing")).toBe(
+      "Choose an ECU, data store, or external interactor as the connection target.",
+    );
+    expect(canvasConnectionError(architecture, "gateway", "legacy-zone")).toBeTruthy();
+    expect(canSaveCanvasFlow(architecture.elements, "gateway", "legacy-zone")).toBe(false);
+    expect(canSaveCanvasFlow(architecture.elements, "gateway", "gateway")).toBe(false);
+    expect(canSaveCanvasFlow(architecture.elements, "gateway", "")).toBe(false);
+    expect(canSaveCanvasFlow(architecture.elements, "gateway", "gateway-2")).toBe(true);
+
+    expect(canvasConnectionCandidates(architecture, "gateway").map(({ id }) => id)).toEqual(["gateway-2"]);
+    const setEditing = vi.fn();
+    const setConnectDraft = vi.fn();
+    const toast = vi.fn();
+    const ports = {
+      architecture,
+      placement: null,
+      addStencilAt: vi.fn(),
+      setPlacement: vi.fn(),
+      setEditing,
+      editSelection: vi.fn(),
+      setConnectDraft,
+      setContextMenu: vi.fn(),
+      pasteCanvasObjects: vi.fn(),
+      toast,
+    };
+    dispatchArchitectureCanvasRequest({ kind: "connect-from", sourceId: "legacy-zone" }, ports);
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(setConnectDraft).not.toHaveBeenCalled();
+    toast.mockClear();
+    dispatchArchitectureCanvasRequest({ kind: "connect-pair", sourceId: "gateway", targetId: "legacy-zone" }, ports);
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(setEditing).not.toHaveBeenCalled();
+    toast.mockClear();
+    dispatchArchitectureCanvasRequest({ kind: "connect-pair", sourceId: "gateway", targetId: "gateway-2" }, ports);
+    expect(toast).not.toHaveBeenCalled();
+    expect(setEditing).toHaveBeenCalledWith(expect.objectContaining({
+      mode: "flow",
+      initial: expect.objectContaining({ sourceId: "gateway", targetId: "gateway-2" }),
+    }));
   });
 
   it("admits an operation only when every selected object supports it", () => {
@@ -161,6 +475,21 @@ describe("TARA Canvas route composition", () => {
         locked: false,
       },
     });
+  });
+
+  it("removes a visual group only when it is the entire authoritative selection", () => {
+    expect(routeSelectionCommand(
+      { kind: "group.remove", id: "group-1" },
+      [{ kind: "group", id: "group-1" }, { kind: "element", id: "ecu-1" }],
+      [],
+      new Set(),
+    )).toEqual({ status: "rejected", reason: "Every selected object must support removal." });
+    expect(routeSelectionCommand(
+      { kind: "group.remove", id: "group-1" },
+      [{ kind: "group", id: "group-1" }],
+      [],
+      new Set(),
+    )).toEqual({ status: "command", command: { kind: "group.remove", id: "group-1" } });
   });
 
   it("derives deterministic group warning counts from member and incident-flow validation", () => {
@@ -262,6 +591,34 @@ describe("TARA Canvas route composition", () => {
       ["Canvas object no longer exists.", "error"],
       ["1 canvas object removed", "success"],
     ]);
+  });
+
+  it("preserves the current group inspector after a successful position lock", () => {
+    const command: SystemCanvasCommand = {
+      kind: "position.lock",
+      keys: ["architectureElement:ecu-1", "architectureElement:ecu-2"],
+      locked: true,
+    };
+    const setSelectionState = vi.fn();
+    const setPendingImpact = vi.fn();
+    const toast = vi.fn();
+    const runCanvasCommand = createCanvasCommandRunner({
+      executeCanvasCommand: vi.fn(() => ({
+        status: "applied",
+        project: { id: "project-1" },
+        label: "Lock positions",
+        nextSelection: null,
+        announcement: "2 positions locked",
+      } as CanvasCommandExecution)),
+      setPendingImpact,
+      setSelectionState,
+      toast,
+    });
+
+    expect(runCanvasCommand(command).status).toBe("applied");
+    expect(setSelectionState).not.toHaveBeenCalled();
+    expect(setPendingImpact).toHaveBeenCalledWith(null);
+    expect(toast).toHaveBeenCalledWith("2 positions locked", "success");
   });
 
   it("renders the real context, picker, impact, and external-paste command surfaces", () => {

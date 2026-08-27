@@ -739,7 +739,7 @@
   transition: color var(--motion-fast), background var(--motion-fast);
 }
 
-.tara-canvas-context-menu > button:hover:not(:disabled),
+.tara-canvas-context-menu > button:hover:not([aria-disabled="true"]),
 .tara-canvas-context-menu > button:focus-visible {
   color: var(--text-primary);
   background: var(--surface-overlay);
@@ -750,13 +750,13 @@
   box-shadow: inset 0 0 0 1px var(--border-focus);
 }
 
-.tara-canvas-context-menu > button:disabled {
+.tara-canvas-context-menu > button[aria-disabled="true"] {
   color: var(--text-tertiary);
   cursor: not-allowed;
   opacity: .52;
 }
 
-.tara-canvas-context-menu > button.is-danger:not(:disabled) {
+.tara-canvas-context-menu > button.is-danger:not([aria-disabled="true"]) {
   color: var(--status-danger-fg);
 }
 

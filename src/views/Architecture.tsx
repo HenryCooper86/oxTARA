@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArchitectureCanvas,
   visibleSelectableRefs,
@@ -21,7 +21,7 @@ import {
 } from "../components/canvas";
 import { NODE_HEIGHT, NODE_WIDTH } from "../lib/canvas-geometry";
 import type { Viewport } from "../lib/canvas-viewport";
-import { buildThreatIndex, DEFAULT_LENS, type OverlayLens, type OverlayMode } from "../lib/canvas-overlays";
+import { buildThreatIndex, DEFAULT_LENS, type OverlayLens, type OverlayMode, type ThreatIndex } from "../lib/canvas-overlays";
 import { traceSummary, traceToElement, type AttackTrace } from "../lib/attack-trace";
 import { materializeRegions, resolveRegions } from "../lib/canvas-boundaries";
 import { useApp } from "../lib/store";
@@ -106,25 +106,36 @@ import {
 import { resolveCanvasGroups, lockedSystemKeys, type ResolvedCanvasGroups } from "../lib/tara-canvas-groups";
 import { readCanvasWorkspace, systemCanvasArchitecture } from "../lib/tara-canvas-workspace";
 import type { CanvasCommandExecution, CanvasCommandPlan, SystemCanvasCommand } from "../lib/tara-canvas-commands";
+import { encodeSystemCanvasStencil, SYSTEM_CANVAS_STENCIL_MIME, type SystemCanvasStencil } from "../lib/tara-canvas-stencil";
 import {
+  activateRouteSelection,
+  canvasConnectionError,
   canvasSelectionCapabilities,
   canvasRouteShortcutsEnabled,
   createCanvasCommandRunner,
   deriveGroupWarningCounts,
+  nextCanvasAsyncOperation,
+  routeActionObjects,
   routeObjectsToSystemRefs,
   routeSelectionCommand,
+  routeSelectionStateFromRefs,
   selectedCanvasObjects,
+  settleCanvasAsyncOperation,
   shouldCancelCanvasPlacement,
   type CanvasRouteObjectRef,
   type CanvasRouteSelectionState,
 } from "../lib/tara-canvas-route";
 
 type ArchitectureMode = "design" | "analyze";
+type ArchitectureEditingState = {
+  mode: "element" | "flow";
+  initial?: ArchElement | DataFlow;
+  position?: CanvasPosition;
+};
+type ArchitecturePlacement = { name: string; kind: ElementKind };
 
 const SYSTEM_LENSES: ReadonlySet<TaraCanvasLens> = new Set(["system"]);
 const SYSTEM_RAIL_TABS: ReadonlySet<CanvasRailTab> = new Set(["add", "outline", "layers"]);
-const STENCIL_DRAG_MIME = "application/x-oxtara-system-stencil+json";
-
 const KIND_LABELS: Record<ElementKind, string> = {
   process: "Process / ECU",
   dataStore: "Data store",
@@ -244,6 +255,67 @@ function newFlowDraft(sourceId: string, targetId: string): DataFlow {
   };
 }
 
+export function canvasConnectionCandidates(
+  architecture: Pick<ArchitectureModel, "elements">,
+  sourceId?: string,
+): ArchElement[] {
+  return architecture.elements.filter((element) => (
+    element.kind !== "trustBoundary" && element.id !== sourceId
+  ));
+}
+
+export interface ArchitectureCanvasRequestPorts {
+  architecture: ArchitectureModel;
+  placement: ArchitecturePlacement | null;
+  addStencilAt: (name: string, kind: ElementKind, position: CanvasPosition) => CanvasCommandExecution;
+  setPlacement: (placement: ArchitecturePlacement | null) => void;
+  setEditing: (editing: ArchitectureEditingState | null) => void;
+  editSelection: (selection: Exclude<ArchitectureSelection, null>) => void;
+  setConnectDraft: (draft: { sourceId: string } | null) => void;
+  setContextMenu: (request: Extract<CanvasUiRequest, { kind: "context" }> | null) => void;
+  pasteCanvasObjects: (position: CanvasPosition) => void | Promise<void>;
+  toast: (message: string, kind: "error") => void;
+}
+
+export function dispatchArchitectureCanvasRequest(
+  request: CanvasUiRequest,
+  ports: ArchitectureCanvasRequestPorts,
+): void {
+  switch (request.kind) {
+    case "add-at":
+      if (ports.placement) {
+        const result = ports.addStencilAt(ports.placement.name, ports.placement.kind, request.position);
+        if (result.status === "applied") ports.setPlacement(null);
+      } else ports.setEditing({ mode: "element", position: request.position });
+      return;
+    case "edit":
+      ports.editSelection(request.selection);
+      return;
+    case "connect-from": {
+      const reason = canvasConnectionError(ports.architecture, request.sourceId);
+      if (reason) ports.toast(reason, "error");
+      else ports.setConnectDraft({ sourceId: request.sourceId });
+      return;
+    }
+    case "connect-pair": {
+      const reason = canvasConnectionError(ports.architecture, request.sourceId, request.targetId);
+      if (reason) ports.toast(reason, "error");
+      else ports.setEditing({ mode: "flow", initial: newFlowDraft(request.sourceId, request.targetId) });
+      return;
+    }
+    case "context":
+      ports.setContextMenu(request);
+      return;
+    case "paste-at":
+      void ports.pasteCanvasObjects(request.position);
+      return;
+    default: {
+      const exhaustive: never = request;
+      return exhaustive;
+    }
+  }
+}
+
 function canvasObjectKey(ref: CanvasRouteObjectRef): string {
   return `${ref.kind}:${ref.id}`;
 }
@@ -276,10 +348,10 @@ function StencilPalette({ architecture, onChoose }: {
             onClick={() => onChoose(suggestion.name, suggestion.kind)}
             draggable={!existingNames.has(suggestion.name.toLowerCase())}
             onDragStart={(event) => {
+              if (suggestion.kind === "trustBoundary") return;
               const stencil = { name: suggestion.name, kind: suggestion.kind };
-              event.dataTransfer.setData(STENCIL_DRAG_MIME, JSON.stringify(stencil));
+              event.dataTransfer.setData(SYSTEM_CANVAS_STENCIL_MIME, encodeSystemCanvasStencil(stencil));
               event.dataTransfer.effectAllowed = "copy";
-              onChoose(suggestion.name, suggestion.kind);
             }}
             className="architecture-stencil"
             disabled={existingNames.has(suggestion.name.toLowerCase())}
@@ -346,6 +418,68 @@ function OverlayControls({ overlay, lens, onOverlay, onLens }: {
 
 function SecurityFact({ label, checked }: { label: string; checked: boolean }) {
   return <span className={checked ? "security-fact is-covered" : "security-fact"}>{checked ? <IconCheck size={12} /> : <IconWarning size={12} />}{label}</span>;
+}
+
+export function renameCommitValue(draft: string, canonical: string): string | undefined {
+  const value = draft.trim();
+  return value && value !== canonical ? value : undefined;
+}
+
+export function renameKeyEffect(key: string, isComposing: boolean): "commit" | "revert" | "none" {
+  if (isComposing) return "none";
+  if (key === "Enter") return "commit";
+  if (key === "Escape") return "revert";
+  return "none";
+}
+
+export function InspectorRenameField({ objectId, label, hint, value, onCommit }: {
+  objectId: string;
+  label: string;
+  hint?: string;
+  value: string;
+  onCommit: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const draftRef = useRef(value);
+  const committedRef = useRef(value);
+
+  useEffect(() => {
+    setDraft(value);
+    draftRef.current = value;
+    committedRef.current = value;
+  }, [objectId, value]);
+
+  const updateDraft = (next: string) => {
+    draftRef.current = next;
+    setDraft(next);
+  };
+  const commit = () => {
+    const next = renameCommitValue(draftRef.current, value);
+    if (!next || next === committedRef.current) return;
+    committedRef.current = next;
+    onCommit(next);
+  };
+  const revert = () => updateDraft(value);
+
+  return (
+    <Field label={label} hint={hint}>
+      <div className="row">
+        <TextInput
+          value={draft}
+          onChange={(event) => updateDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            const effect = renameKeyEffect(event.key, event.nativeEvent.isComposing);
+            if (effect === "none") return;
+            event.preventDefault();
+            if (effect === "commit") commit();
+            else revert();
+          }}
+        />
+        <Button size="sm" variant="subtle" disabled={!renameCommitValue(draft, value)} onClick={commit}>Save name</Button>
+      </div>
+    </Field>
+  );
 }
 
 function SelectionInspector({
@@ -464,9 +598,13 @@ function SelectionInspector({
             <div><span>Trust boundary</span><b>{region.name}</b></div>
             <div className="row"><IconBtn danger icon={<IconTrash size={14} />} title="Delete trust boundary" onClick={() => onDeleteBoundary(region.id)} /></div>
           </div>
-          <Field label="Zone name" hint="The name the rule pack matches on, and the one elements carry as their trust-zone tag.">
-            <TextInput value={region.name} onChange={(event) => onRenameBoundary(region.id, event.target.value)} />
-          </Field>
+          <InspectorRenameField
+            objectId={region.id}
+            label="Zone name"
+            hint="The name the rule pack matches on, and the one elements carry as their trust-zone tag."
+            value={region.name}
+            onCommit={(name) => onRenameBoundary(region.id, name)}
+          />
           <div className="architecture-inspector-grid">
             <div><span>Position</span><b>{Math.round(region.x)}, {Math.round(region.y)}</b></div>
             <div><span>Size</span><b>{Math.round(region.width)} × {Math.round(region.height)}</b></div>
@@ -495,9 +633,12 @@ function SelectionInspector({
             <div><span>Visual group</span><b>{group.name}</b></div>
             <IconBtn danger icon={<IconTrash size={14} />} title="Ungroup elements" onClick={() => onGroupCommand?.({ kind: "group.remove", id: group.id })} />
           </div>
-          <Field label="Group name">
-            <TextInput value={group.name} onChange={(event) => onGroupCommand?.({ kind: "group.rename", id: group.id, name: event.target.value })} />
-          </Field>
+          <InspectorRenameField
+            objectId={group.id}
+            label="Group name"
+            value={group.name}
+            onCommit={(name) => onGroupCommand?.({ kind: "group.rename", id: group.id, name })}
+          />
           <div className="architecture-inspector-grid">
             <div><span>Members</span><b>{group.memberIds.length}</b></div>
             <div><span>Warnings</span><b>{groupWarningCounts?.get(group.id) ?? 0}</b></div>
@@ -589,6 +730,102 @@ function ThreatInspector({ threat, importState, canInsert, onInsert }: {
   );
 }
 
+export interface ArchitectureDesignCanvasProps {
+  projectId: string;
+  architecture: ArchitectureModel;
+  selection: ArchitectureSelection;
+  multi: string[];
+  selectionRefs: readonly ArchitectureObjectRef[];
+  onSelect: (selection: ArchitectureSelection) => void;
+  onCommand: (command: SystemCanvasCommand) => void;
+  onRequest: (request: CanvasUiRequest) => void;
+  onShortcutAction: (action: CanvasShortcutAction) => void;
+  onSelectAll: (refs: ArchitectureObjectRef[]) => void;
+  onStencilDrop: (stencil: SystemCanvasStencil, position: CanvasPosition) => void;
+  onMulti: (ids: string[]) => void;
+  resolvedGroups?: ResolvedCanvasGroups;
+  lockedObjectKeys: ReadonlySet<string>;
+  compatibleTargetIds: ReadonlySet<string>;
+  compatibleSourceIds: ReadonlySet<string>;
+  groupWarningCounts: ReadonlyMap<string, number>;
+  shortcutsEnabled: boolean;
+  overlay: OverlayMode;
+  threatIndex: ThreatIndex | null;
+  trace: AttackTrace | null;
+  messages: ModelMessage[];
+  initialViewport: Viewport;
+  onViewportChange: (viewport: Viewport) => void;
+}
+
+export function ArchitectureDesignCanvas(props: ArchitectureDesignCanvasProps) {
+  return (
+    <section className="architecture-design-center tara-canvas-system-content">
+      <div className="architecture-panel-head architecture-canvas-panel-head">
+        <div><b>System model · {props.architecture.diagramName || "Vehicle architecture"}</b><span id="architecture-canvas-hint">Tab in, then Arrow keys move between elements and flows, Enter selects, and Alt+Arrow repositions the focused element (hold Shift for a larger step).</span></div>
+      </div>
+      <ArchitectureCanvas
+        key={`${props.projectId}-system-design`}
+        architecture={props.architecture}
+        selected={props.selection}
+        interactive
+        onSelect={props.onSelect}
+        onCommand={props.onCommand}
+        onRequest={props.onRequest}
+        onShortcutAction={props.onShortcutAction}
+        onSelectAll={props.onSelectAll}
+        onStencilDrop={props.onStencilDrop}
+        selectionRefs={props.selectionRefs}
+        resolvedGroups={props.resolvedGroups}
+        lockedObjectKeys={props.lockedObjectKeys}
+        compatibleTargetIds={props.compatibleTargetIds}
+        compatibleSourceIds={props.compatibleSourceIds}
+        groupWarningCounts={props.groupWarningCounts}
+        shortcutsEnabled={props.shortcutsEnabled}
+        overlay={props.overlay}
+        threatIndex={props.threatIndex}
+        trace={props.trace}
+        multi={props.multi}
+        onMulti={props.onMulti}
+        describedById="architecture-canvas-hint"
+        initialViewport={props.initialViewport}
+        onViewportChange={props.onViewportChange}
+      />
+      <ModelMessages messages={props.messages} onSelect={props.onSelect} />
+    </section>
+  );
+}
+
+export function ArchitectureAnalyzeCanvas({
+  architecture,
+  selection,
+  selectedThreat,
+  onSelect,
+  overlay,
+  threatIndex,
+  trace,
+}: {
+  architecture: ArchitectureModel;
+  selection: ArchitectureSelection;
+  selectedThreat: GeneratedThreat | null;
+  onSelect: (selection: ArchitectureSelection) => void;
+  overlay: OverlayMode;
+  threatIndex: ThreatIndex | null;
+  trace: AttackTrace | null;
+}) {
+  return (
+    <ArchitectureCanvas
+      architecture={architecture}
+      selected={selection}
+      highlightedThreat={selectedThreat}
+      compact
+      onSelect={onSelect}
+      overlay={overlay}
+      threatIndex={threatIndex}
+      trace={trace}
+    />
+  );
+}
+
 export function ArchitectureCommandSurfaces({
   contextMenu,
   contextMenuItems,
@@ -645,19 +882,18 @@ export function ArchitectureCommandSurfaces({
 }
 
 export function Architecture() {
-  const app = useApp();
+  return <ArchitectureRoute app={useApp()} />;
+}
+
+export function ArchitectureRoute({ app }: { app: ReturnType<typeof useApp> }) {
   const project = app.current;
   const [mode, setMode] = useState<ArchitectureMode>("design");
   const [overlay, setOverlay] = useState<OverlayMode>("none");
   const [lens, setLens] = useState<OverlayLens>(DEFAULT_LENS);
   const [traceTargetId, setTraceTargetId] = useState<string | null>(null);
   const [selectionState, setSelectionState] = useState<CanvasRouteSelectionState>({ selection: null, multi: [], refs: [] });
-  const [editing, setEditing] = useState<{
-    mode: "element" | "flow";
-    initial?: ArchElement | DataFlow;
-    position?: CanvasPosition;
-  } | null>(null);
-  const [placement, setPlacement] = useState<{ name: string; kind: ElementKind } | null>(null);
+  const [editing, setEditing] = useState<ArchitectureEditingState | null>(null);
+  const [placement, setPlacement] = useState<ArchitecturePlacement | null>(null);
   const [connectDraft, setConnectDraft] = useState<{ sourceId: string } | null>(null);
   const [contextMenu, setContextMenu] = useState<Extract<CanvasUiRequest, { kind: "context" }> | null>(null);
   const [pendingImpact, setPendingImpact] = useState<Extract<CanvasCommandPlan, { status: "confirmation" }> | null>(null);
@@ -672,14 +908,25 @@ export function Architecture() {
     project ? systemCanvasPreferences(project.id) : defaultCanvasPreferences(),
   );
   const [clipboard] = useState(() => createCanvasClipboardSession(nativeCanvasClipboardAccess()));
+  const mountedRef = useRef(true);
+  const latestProjectRef = useRef(project);
+  const latestAppRef = useRef(app);
+  const clipboardGenerationRef = useRef(0);
+  latestProjectRef.current = project;
+  latestAppRef.current = app;
   const selection = selectionState.selection as ArchitectureSelection;
   const multi = selectionState.multi;
   const setSelection = (next: ArchitectureSelection) => {
-    setSelectionState((current) => ({ ...current, selection: next, refs: [] }));
+    setSelectionState((current) => activateRouteSelection(current, next));
   };
   const setMulti = (next: string[]) => {
     setSelectionState((current) => ({ ...current, multi: [...new Set(next)], refs: [] }));
   };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   useEffect(() => {
     if (!project) return;
@@ -753,6 +1000,16 @@ export function Architecture() {
     () => deriveGroupWarningCounts(resolvedGroups?.groups ?? [], architecture.flows, messages),
     [architecture.flows, messages, resolvedGroups],
   );
+  // These derived hooks stay above the empty-project return so switching from
+  // no project to an active project never changes the route's hook order.
+  const threatIndex = useMemo(
+    () => (project && overlay !== "none" ? buildThreatIndex(project, app.feasibilityMethod, lens) : null),
+    [project, overlay, lens, app.feasibilityMethod],
+  );
+  const trace = useMemo(
+    () => (traceTargetId ? traceToElement(architecture, traceTargetId) : null),
+    [architecture, traceTargetId],
+  );
   const selectedThreat = generated.find((threat) => threat.id === selectedThreatId) ?? generated[0] ?? null;
   const normalizedSearch = threatSearch.trim().toLowerCase();
   const filteredThreats = generated.filter((threat) =>
@@ -790,11 +1047,25 @@ export function Architecture() {
   const updateFindingCount = generatedImportSummary.updateCount;
 
   const runCanvasCommand = createCanvasCommandRunner({
-    executeCanvasCommand: app.executeCanvasCommand,
+    executeCanvasCommand: (...args) => latestAppRef.current.executeCanvasCommand(...args),
     setPendingImpact,
     setSelectionState,
-    toast: app.toast,
+    toast: (...args) => latestAppRef.current.toast(...args),
   });
+
+  const beginClipboardOperation = () => {
+    const operation = nextCanvasAsyncOperation(clipboardGenerationRef.current, project.id);
+    clipboardGenerationRef.current = operation.generation;
+    return operation;
+  };
+
+  const settleClipboardOperation = <T,>(pending: Promise<T>, operation: ReturnType<typeof beginClipboardOperation>) => (
+    settleCanvasAsyncOperation(pending, operation, () => ({
+      mounted: mountedRef.current,
+      generation: clipboardGenerationRef.current,
+      project: latestProjectRef.current,
+    }))
+  );
 
   const saveElement = (element: ArchElement): boolean => runCanvasCommand({ kind: "element.upsert", element }).status === "applied";
 
@@ -832,10 +1103,6 @@ export function Architecture() {
     return result;
   };
 
-  const removeSelection = (currentSelection: Exclude<ArchitectureSelection, null>) => {
-    removeCanvasObjects([{ kind: currentSelection.kind, id: currentSelection.id }]);
-  };
-
   const editSelection = (currentSelection: Exclude<ArchitectureSelection, null>) => {
     if (currentSelection.kind === "element") {
       setEditing({ mode: "element", initial: architecture.elements.find((element) => element.id === currentSelection.id) });
@@ -846,22 +1113,6 @@ export function Architecture() {
       setCanvasPreferences((current) => ({ ...current, inspectorOpen: true }));
     }
   };
-
-  // Built here rather than in the canvas: the canvas takes an architecture and
-  // knows nothing about projects, assets or risk arithmetic, and giving it a
-  // whole Project just to colour boxes would undo that.
-  const threatIndex = useMemo(
-    () => (project && overlay !== "none" ? buildThreatIndex(project, app.feasibilityMethod, lens) : null),
-    [project, overlay, lens, app.feasibilityMethod],
-  );
-
-  // Recomputed from the live diagram, never stored: a route is a consequence
-  // of the flows currently modelled, so caching one would let it survive the
-  // edit that invalidated it and quietly claim a path that no longer exists.
-  const trace = useMemo(
-    () => (traceTargetId ? traceToElement(architecture, traceTargetId) : null),
-    [architecture, traceTargetId],
-  );
 
   const positionsOf = (current: ArchitectureModel) => {
     const map = new Map<string, CanvasPosition>();
@@ -927,6 +1178,9 @@ export function Architecture() {
   };
   const selectedObjects = selectedCanvasObjects(selectionState).filter(canvasSelectionExists);
   const selectedCount = selectedObjects.length;
+  const removeSelection = (currentSelection: Exclude<ArchitectureSelection, null>) => {
+    removeCanvasObjects(routeActionObjects(selectedObjects, currentSelection));
+  };
   const saveLabel = app.saveState === "saving"
     ? "Saving…"
     : app.saveState === "error"
@@ -936,12 +1190,9 @@ export function Architecture() {
         : "Ready";
 
   const selectCanvasObjects = (refs: ArchitectureObjectRef[]) => {
-    const typedRefs = refs.map((ref) => ({ kind: ref.kind, id: ref.id } satisfies CanvasRouteObjectRef));
-    setSelectionState({
-      selection: typedRefs[0] ?? null,
-      multi: typedRefs.filter((ref) => ref.kind === "element").map(({ id }) => id),
-      refs: typedRefs,
-    });
+    setSelectionState(routeSelectionStateFromRefs(
+      refs.map((ref) => ({ kind: ref.kind, id: ref.id } satisfies CanvasRouteObjectRef)),
+    ));
   };
 
   const clipboardObjects = (objects: readonly CanvasRouteObjectRef[]): CanvasRouteObjectRef[] => {
@@ -960,9 +1211,11 @@ export function Architecture() {
     }
     const refs = routeObjectsToSystemRefs(clipboardObjects(objects));
     const payload = copySystemSelection(project, refs);
-    const result = await clipboard.copy(payload);
-    app.toast(
-      result.native ? "Canvas selection copied" : "Canvas selection copied in TARA Canvas; system clipboard unavailable",
+    const operation = beginClipboardOperation();
+    const completion = await settleClipboardOperation(clipboard.copy(payload), operation);
+    if (!completion) return;
+    latestAppRef.current.toast(
+      completion.value.native ? "Canvas selection copied" : "Canvas selection copied in TARA Canvas; system clipboard unavailable",
       "success",
     );
   };
@@ -978,16 +1231,20 @@ export function Architecture() {
   };
 
   const pasteCanvasObjects = async (position: CanvasPosition) => {
-    const read = await clipboard.read();
+    const operation = beginClipboardOperation();
+    const completion = await settleClipboardOperation(clipboard.read(), operation);
+    if (!completion) return;
+    const read = completion.value;
     if (read.kind === "external") {
       setExternalPaste(read);
       return;
     }
     if (read.kind === "invalid") {
-      app.toast(read.reason, "error");
+      latestAppRef.current.toast(read.reason, "error");
       return;
     }
-    const command = materializeCanvasPaste(project, read.payload, position, uid);
+    setExternalPaste(null);
+    const command = materializeCanvasPaste(completion.project, read.payload, position, uid);
     runCanvasCommand(command);
   };
 
@@ -1002,7 +1259,7 @@ export function Architecture() {
   );
 
   const handleCanvasCommand = (command: SystemCanvasCommand) => {
-    if (selectedObjects.length > 0 && (command.kind === "selection.remove" || command.kind === "position.lock")) {
+    if (selectedObjects.length > 0 && (command.kind === "selection.remove" || command.kind === "group.remove" || command.kind === "position.lock")) {
       const routed = routeSelectionCommand(command, selectedObjects, routeLockKeys(selectedObjects), lockedObjectKeys);
       if (routed.status === "rejected") {
         app.toast(routed.reason, "error");
@@ -1020,7 +1277,14 @@ export function Architecture() {
 
   const handleCanvasShortcut = (action: CanvasShortcutAction) => {
     if (action.kind === "ungroup") {
-      runCanvasCommand({ kind: "group.remove", id: action.groupId });
+      const routed = routeSelectionCommand(
+        { kind: "group.remove", id: action.groupId },
+        selectedObjects,
+        [],
+        lockedObjectKeys,
+      );
+      if (routed.status === "rejected") app.toast(routed.reason, "error");
+      else runCanvasCommand(routed.command);
       return;
     }
     const actionSelection = action.kind === "copy" || action.kind === "duplicate" ? action.selection : null;
@@ -1048,38 +1312,20 @@ export function Architecture() {
     }
   };
 
-  const handleCanvasRequest = (request: CanvasUiRequest) => {
-    switch (request.kind) {
-      case "add-at":
-        if (placement) {
-          const result = addStencilAt(placement.name, placement.kind, request.position);
-          if (result.status === "applied") setPlacement(null);
-        } else setEditing({ mode: "element", position: request.position });
-        return;
-      case "edit":
-        editSelection(request.selection);
-        return;
-      case "connect-from":
-        setConnectDraft({ sourceId: request.sourceId });
-        return;
-      case "connect-pair":
-        setEditing({ mode: "flow", initial: newFlowDraft(request.sourceId, request.targetId) });
-        return;
-      case "context":
-        setContextMenu(request);
-        return;
-      case "paste-at":
-        void pasteCanvasObjects(request.position);
-        return;
-      default: {
-        const exhaustive: never = request;
-        return exhaustive;
-      }
-    }
-  };
+  const handleCanvasRequest = (request: CanvasUiRequest) => dispatchArchitectureCanvasRequest(request, {
+    architecture,
+    placement,
+    addStencilAt,
+    setPlacement,
+    setEditing,
+    editSelection,
+    setConnectDraft,
+    setContextMenu,
+    pasteCanvasObjects,
+    toast: (message, kind) => latestAppRef.current.toast(message, kind),
+  });
 
-  const compatibleConnectionTargets: CanvasObjectTarget[] = architecture.elements
-    .filter((element) => element.kind !== "trustBoundary" && element.id !== connectDraft?.sourceId)
+  const compatibleConnectionTargets: CanvasObjectTarget[] = canvasConnectionCandidates(architecture, connectDraft?.sourceId)
     .map((element) => ({
       ref: { kind: "architectureElement", id: element.id },
       label: element.name,
@@ -1089,11 +1335,12 @@ export function Architecture() {
   const compatibleTargetIds = new Set(architecture.elements
     .filter((element) => element.kind !== "trustBoundary")
     .map(({ id }) => id));
+  const compatibleSourceIds = new Set(architecture.elements
+    .filter((element) => element.kind !== "trustBoundary")
+    .map(({ id }) => id));
 
   const contextObjects = contextMenu?.selection
-    ? (selectedObjects.some((object) => canvasObjectKey(object) === canvasObjectKey(contextMenu.selection!))
-      ? selectedObjects
-      : [{ kind: contextMenu.selection.kind, id: contextMenu.selection.id }])
+    ? routeActionObjects(selectedObjects, contextMenu.selection)
     : [];
   const contextCapabilities = canvasSelectionCapabilities(contextObjects);
   const contextMenuItems: CanvasContextMenuItem[] = contextMenu?.selection ? [
@@ -1105,7 +1352,7 @@ export function Architecture() {
       disabledReason: "Available for one object at a time.",
       onSelect: () => editSelection(contextMenu.selection!),
     },
-    ...(contextMenu.selection.kind === "element" ? [{
+    ...(contextMenu.selection.kind === "element" && compatibleSourceIds.has(contextMenu.selection.id) ? [{
       id: "connect",
       label: "Connect to…",
       icon: <IconFlow size={14} />,
@@ -1274,43 +1521,42 @@ export function Architecture() {
   );
 
   const designContent = (
-    <section className="architecture-design-center tara-canvas-system-content">
-      <div className="architecture-panel-head architecture-canvas-panel-head">
-        <div><b>System model · {architecture.diagramName || "Vehicle architecture"}</b><span id="architecture-canvas-hint">Tab in, then Arrow keys move between elements and flows, Enter selects, and Alt+Arrow repositions the focused element (hold Shift for a larger step).</span></div>
-      </div>
-      <ArchitectureCanvas
-        key={`${project.id}-system-design`}
-        architecture={architecture}
-        selected={selection}
-        interactive
-        onSelect={setSelection}
-        onCommand={handleCanvasCommand}
-        onRequest={handleCanvasRequest}
-        onShortcutAction={handleCanvasShortcut}
-        onSelectAll={selectCanvasObjects}
-        resolvedGroups={resolvedGroups}
-        lockedObjectKeys={lockedObjectKeys}
-        compatibleTargetIds={compatibleTargetIds}
-        groupWarningCounts={groupWarningCounts}
-        shortcutsEnabled={shortcutsEnabled}
-        overlay={overlay}
-        threatIndex={threatIndex}
-        trace={trace}
-        multi={multi}
-        onMulti={setMulti}
-        describedById="architecture-canvas-hint"
-        initialViewport={canvasPreferences.viewport}
-        onViewportChange={handleViewportChange}
-      />
-      <ModelMessages messages={messages} onSelect={setSelection} />
-    </section>
+    <ArchitectureDesignCanvas
+      projectId={project.id}
+      architecture={architecture}
+      selection={selection}
+      multi={multi}
+      selectionRefs={selectedObjects}
+      onSelect={setSelection}
+      onCommand={handleCanvasCommand}
+      onRequest={handleCanvasRequest}
+      onShortcutAction={handleCanvasShortcut}
+      onSelectAll={selectCanvasObjects}
+      onStencilDrop={(stencil, position) => {
+        const result = addStencilAt(stencil.name, stencil.kind, position);
+        if (result.status === "applied") setPlacement(null);
+      }}
+      onMulti={setMulti}
+      resolvedGroups={resolvedGroups}
+      lockedObjectKeys={lockedObjectKeys}
+      compatibleTargetIds={compatibleTargetIds}
+      compatibleSourceIds={compatibleSourceIds}
+      groupWarningCounts={groupWarningCounts}
+      shortcutsEnabled={shortcutsEnabled}
+      overlay={overlay}
+      threatIndex={threatIndex}
+      trace={trace}
+      messages={messages}
+      initialViewport={canvasPreferences.viewport}
+      onViewportChange={handleViewportChange}
+    />
   );
 
   const analyzeContent = (
     <div className="architecture-analysis-workbench tara-canvas-analysis-content">
       <section className="architecture-analysis-canvas">
         <div className="architecture-analysis-canvas-head"><div><b>Interaction focus</b><span>{selectedThreat?.interaction.label ?? "Select a threat below"}</span></div><div className="architecture-legend"><span><i className="legend-source" /> Involved</span><span><i className="legend-flow" /> Threatened flow</span></div></div>
-        <ArchitectureCanvas architecture={architecture} selected={selection} highlightedThreat={selectedThreat} compact onSelect={setSelection} overlay={overlay} threatIndex={threatIndex} trace={trace} />
+        <ArchitectureAnalyzeCanvas architecture={architecture} selection={selection} selectedThreat={selectedThreat} onSelect={setSelection} overlay={overlay} threatIndex={threatIndex} trace={trace} />
       </section>
       <section className="threat-review-list">
         <div className="threat-review-toolbar">
@@ -1408,7 +1654,9 @@ export function Architecture() {
         compatibleTargets={compatibleConnectionTargets}
         onConnectTarget={(ref) => {
           if (connectDraft && ref.kind === "architectureElement") {
-            setEditing({ mode: "flow", initial: newFlowDraft(connectDraft.sourceId, ref.id) });
+            const reason = canvasConnectionError(architecture, connectDraft.sourceId, ref.id);
+            if (reason) latestAppRef.current.toast(reason, "error");
+            else setEditing({ mode: "flow", initial: newFlowDraft(connectDraft.sourceId, ref.id) });
           }
           setConnectDraft(null);
         }}
@@ -1476,6 +1724,10 @@ function ElementModal({ open, initial, onClose, onSave, allAssets, position }: {
   );
 }
 
+export function canSaveCanvasFlow(elements: ArchElement[], sourceId: string, targetId: string): boolean {
+  return !canvasConnectionError({ elements }, sourceId, targetId);
+}
+
 function FlowModal({ open, initial, onClose, onSave, elements }: {
   open: boolean;
   initial?: DataFlow;
@@ -1509,12 +1761,12 @@ function FlowModal({ open, initial, onClose, onSave, elements }: {
   const patchSecurity = (value: Partial<FlowSecurityProfile>) => setSecurity((current) => ({ ...current, ...value }));
   const options = elements.filter((element) => element.kind !== "trustBoundary").map((element) => ({ value: element.id, label: `${element.name} · ${KIND_LABELS[element.kind]}` }));
   const save = () => {
-    if (!sourceId || !targetId) return;
+    if (!canSaveCanvasFlow(elements, sourceId, targetId)) return;
     if (onSave({ id: initial?.id ?? uid("flw"), name: name.trim(), sourceId, targetId, protocol, crossesBoundary, authenticated: Boolean(security.sourceAuthenticated && security.destinationAuthenticated), description, security })) onClose();
   };
 
   return (
-    <Modal open={open} title={initial ? "Edit data flow" : "Add data flow"} onClose={onClose} width={720} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!sourceId || !targetId || sourceId === targetId}>Save flow</Button></>}>
+    <Modal open={open} title={initial ? "Edit data flow" : "Add data flow"} onClose={onClose} width={720} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!canSaveCanvasFlow(elements, sourceId, targetId)}>Save flow</Button></>}>
       <Field label="Flow name"><TextInput autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Chassis control messages" /></Field>
       <div className="grid-2"><Field label="Source"><Select value={sourceId} onChange={(event) => setSourceId(event.target.value)} options={[{ value: "", label: "— select source —" }, ...options]} /></Field><Field label="Destination"><Select value={targetId} onChange={(event) => setTargetId(event.target.value)} options={[{ value: "", label: "— select destination —" }, ...options]} /></Field></div>
       <div className="grid-2"><Field label="Protocol"><input className="input" list="architecture-protocols" value={protocol} onChange={(event) => setProtocol(event.target.value)} /><datalist id="architecture-protocols">{PROTOCOL_SUGGESTIONS.map((value) => <option key={value} value={value} />)}</datalist></Field><Field label="Description"><TextInput value={description} onChange={(event) => setDescription(event.target.value)} /></Field></div>

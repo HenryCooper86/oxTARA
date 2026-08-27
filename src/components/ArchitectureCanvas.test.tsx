@@ -26,6 +26,7 @@ import {
   canvasDraftCancellationAnnouncement,
   canvasDraftTargetIsValid,
   canvasEditingKeyEffect,
+  canvasEffectiveSelectionRefs,
   canvasEffectiveShortcutSelection,
   canvasGroupMoveCommand,
   canvasGroupKeyboardNudge,
@@ -34,11 +35,14 @@ import {
   canvasObjectKeyEffect,
   canvasPointerDraftEffect,
   canvasRootKeyDecision,
+  canvasSelectionBounds,
+  canvasStencilDrop,
   canvasSelectionActivation,
   canvasKeyEffect,
   canvasLockKeysForSelection,
   canStartGeometryDrag,
   isCompatibleConnectionTarget,
+  isCompatibleConnectionSource,
   isPrimaryCanvasPointer,
   focusOrder,
   nextCanvasFocusIndex,
@@ -94,6 +98,42 @@ describe("Phase 2A canvas editing decisions", () => {
     ["b", { x: 300, y: 100 }],
   ]);
 
+  it("uses authoritative typed refs for fit and preserves the selected-plus-multi fallback", () => {
+    expect(canvasEffectiveSelectionRefs(
+      { kind: "flow", id: "flow-1" },
+      ["ecu-1"],
+    )).toEqual([
+      { kind: "element", id: "ecu-1" },
+      { kind: "flow", id: "flow-1" },
+    ]);
+    expect(canvasEffectiveSelectionRefs(
+      { kind: "group", id: "group-1" },
+      ["ecu-1"],
+    )).toEqual([{ kind: "group", id: "group-1" }]);
+    expect(canvasEffectiveSelectionRefs(
+      { kind: "element", id: "stale-primary" },
+      ["stale-primary"],
+      [{ kind: "boundary", id: "zone-1" }, { kind: "flow", id: "flow-1" }],
+    )).toEqual([{ kind: "boundary", id: "zone-1" }, { kind: "flow", id: "flow-1" }]);
+  });
+
+  it("unions visible element, flow, boundary, and group geometry for fit-selection", () => {
+    expect(canvasSelectionBounds(
+      [
+        { kind: "element", id: "ecu-1" },
+        { kind: "flow", id: "flow-1" },
+        { kind: "boundary", id: "zone-1" },
+        { kind: "group", id: "group-1" },
+      ],
+      {
+        nodes: [{ id: "ecu-1", x: 0, y: 0, width: 172, height: 76 }],
+        flows: [{ id: "flow-1", source: { x: 0, y: 0 }, target: { x: 300, y: 100 } }],
+        boundaries: [{ id: "zone-1", x: -20, y: -10, width: 600, height: 300 }],
+        groups: [{ id: "group-1", x: 500, y: 400, width: 172, height: 76 }],
+      },
+    )).toEqual({ x: -20, y: -10, width: 692, height: 486 });
+  });
+
   it("maps removal, selection, fitting, and lock shortcuts without conflating a lockable selection with general editing", () => {
     expect(canvasEditingKeyEffect(key("Delete"), false)).toEqual({ kind: "remove" });
     expect(canvasEditingKeyEffect(key("Backspace"), false)).toEqual({ kind: "remove" });
@@ -133,11 +173,64 @@ describe("Phase 2A canvas editing decisions", () => {
     });
   });
 
+  it("delivers the validated dragged stencil at the drop's world coordinate", () => {
+    expect(canvasStencilDrop(
+      {
+        types: ["application/x-oxtara-system-stencil+json"],
+        getData: () => '{"name":"Radar","kind":"process"}',
+      },
+      { x: 260, y: 170 },
+      { x: 60, y: 20 },
+      { x: 20, y: 10, k: 2 },
+    )).toEqual({
+      stencil: { name: "Radar", kind: "process" },
+      position: { x: 90, y: 70 },
+    });
+    expect(canvasStencilDrop(
+      { types: ["text/plain"], getData: () => "Radar" },
+      { x: 260, y: 170 },
+      { x: 60, y: 20 },
+      { x: 20, y: 10, k: 2 },
+    )).toBeUndefined();
+  });
+
   it("allows a connection drop only for a supplied compatible target other than its source", () => {
     const compatible = new Set(["gateway", "cloud"]);
     expect(isCompatibleConnectionTarget("gateway", "cloud", compatible)).toBe(true);
     expect(isCompatibleConnectionTarget("gateway", "gateway", compatible)).toBe(false);
     expect(isCompatibleConnectionTarget("gateway", "sensor", compatible)).toBe(false);
+  });
+
+  it("never exposes a connection source handle for a legacy trust-boundary element", () => {
+    const sourceIds = new Set(["gateway"]);
+    expect(isCompatibleConnectionSource(
+      { ...el("gateway", "Gateway"), kind: "process" },
+      sourceIds,
+    )).toBe(true);
+    expect(isCompatibleConnectionSource({
+      ...el("legacy-zone", "Legacy zone"),
+      kind: "trustBoundary",
+    }, sourceIds)).toBe(false);
+
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={{
+          elements: [
+            { ...el("gateway", "Gateway"), kind: "process" },
+            { ...el("legacy-zone", "Legacy zone"), kind: "trustBoundary" },
+          ],
+          flows: [],
+        }}
+        selected={{ kind: "element", id: "legacy-zone" }}
+        interactive
+        onSelect={() => {}}
+        onRequest={() => {}}
+        compatibleSourceIds={sourceIds}
+      />,
+    );
+    expect(markup).toContain('aria-label="Connect from Gateway"');
+    expect(markup).not.toContain('aria-label="Connect from Legacy zone"');
+    expect(markup.match(/architecture-connect-handle/g) ?? []).toHaveLength(1);
   });
 
   it("never starts a geometry draft when the canvas lacks a commit port or any target is locked", () => {
@@ -511,6 +604,22 @@ describe("Phase 2A canvas editing decisions", () => {
       locked: true,
     });
     expect(lockKeys).not.toContain("architectureElement:old-a");
+  });
+
+  it("preserves authoritative mixed refs when pointer or keyboard context activates one typed member", () => {
+    const refs = [
+      { kind: "group" as const, id: "safety" },
+      { kind: "element" as const, id: "c" },
+      { kind: "flow" as const, id: "crossing" },
+    ];
+    expect(canvasSelectionActivation({ kind: "group", id: "safety" }, ["c"], refs)).toEqual({
+      selection: { kind: "group", id: "safety" },
+      multi: ["c"],
+    });
+    expect(canvasSelectionActivation({ kind: "group", id: "outside" }, ["c"], refs)).toEqual({
+      selection: { kind: "group", id: "outside" },
+      multi: [],
+    });
   });
 
   it("applies the same stale-multi clearing and group identity to collapsed selection and context", () => {

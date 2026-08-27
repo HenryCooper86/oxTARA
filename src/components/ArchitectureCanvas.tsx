@@ -64,6 +64,12 @@ import {
   type ResolvedCanvasGroups,
 } from "../lib/tara-canvas-groups";
 import { isTextEntryTarget } from "../lib/shortcuts";
+import {
+  hasSystemCanvasStencilType,
+  parseSystemCanvasStencil,
+  type CanvasStencilTransfer,
+  type SystemCanvasStencil,
+} from "../lib/tara-canvas-stencil";
 
 export type ArchitectureSelection = { kind: "element" | "flow" | "boundary" | "group"; id: string } | null;
 export type ArchitectureObjectRef = Exclude<ArchitectureSelection, null>;
@@ -88,6 +94,48 @@ export type CanvasShortcutAction =
 export interface FocusableRef {
   kind: "element" | "flow" | "boundary" | "group";
   id: string;
+}
+
+export interface CanvasSelectionGeometry {
+  nodes: readonly (Rect & { id: string })[];
+  flows: readonly { id: string; source: CanvasPosition; target: CanvasPosition }[];
+  boundaries: readonly (Rect & { id: string })[];
+  groups: readonly (Rect & { id: string })[];
+}
+
+export function canvasEffectiveSelectionRefs(
+  selected: ArchitectureSelection,
+  multi: readonly string[],
+  selectionRefs?: readonly ArchitectureObjectRef[],
+): ArchitectureObjectRef[] {
+  if (selectionRefs !== undefined) {
+    return [...new Map(selectionRefs.map((ref) => [focusKey(ref), ref])).values()];
+  }
+  if (selected?.kind === "group") return [selected];
+  const refs: ArchitectureObjectRef[] = multi.map((id) => ({ kind: "element", id }));
+  if (selected) refs.push(selected);
+  return [...new Map(refs.map((ref) => [focusKey(ref), ref])).values()];
+}
+
+export function canvasSelectionBounds(
+  refs: readonly ArchitectureObjectRef[],
+  geometry: CanvasSelectionGeometry,
+): Rect | null {
+  const nodes = new Map(geometry.nodes.map((rect) => [rect.id, rect]));
+  const flows = new Map(geometry.flows.map((flow) => [flow.id, flow]));
+  const boundaries = new Map(geometry.boundaries.map((rect) => [rect.id, rect]));
+  const groups = new Map(geometry.groups.map((rect) => [rect.id, rect]));
+  const rects = refs.flatMap<Rect>((ref) => {
+    if (ref.kind === "element") return nodes.get(ref.id) ? [nodes.get(ref.id)!] : [];
+    if (ref.kind === "boundary") return boundaries.get(ref.id) ? [boundaries.get(ref.id)!] : [];
+    if (ref.kind === "group") return groups.get(ref.id) ? [groups.get(ref.id)!] : [];
+    const flow = flows.get(ref.id);
+    return flow ? [
+      { x: flow.source.x, y: flow.source.y, width: NODE_WIDTH, height: NODE_HEIGHT },
+      { x: flow.target.x, y: flow.target.y, width: NODE_WIDTH, height: NODE_HEIGHT },
+    ] : [];
+  });
+  return contentBounds(rects);
 }
 
 // The stable identity key a `FocusableRef` (or an `ArchitectureSelection`,
@@ -145,9 +193,14 @@ interface ArchitectureCanvasProps {
   onRequest?: (request: CanvasUiRequest) => void;
   onShortcutAction?: (action: CanvasShortcutAction) => void;
   onSelectAll?: (refs: ArchitectureObjectRef[]) => void;
+  onStencilDrop?: (stencil: SystemCanvasStencil, position: CanvasPosition) => void;
+  /** Complete parent-authoritative typed selection. When omitted, the canvas
+   * retains its standalone selected+element-multi fallback. */
+  selectionRefs?: readonly ArchitectureObjectRef[];
   resolvedGroups?: ResolvedCanvasGroups;
   lockedObjectKeys?: ReadonlySet<string>;
   compatibleTargetIds?: ReadonlySet<string>;
+  compatibleSourceIds?: ReadonlySet<string>;
   groupWarningCounts?: ReadonlyMap<string, number>;
   /** Parent-owned dialogs and menus can suspend canvas editing shortcuts
    * without changing the read-only rendering contract. */
@@ -229,6 +282,16 @@ export function canvasBackgroundRequest(
   return { kind: "add-at", position: canvasWorldPosition(screen, frameOrigin, viewport) };
 }
 
+export function canvasStencilDrop(
+  transfer: CanvasStencilTransfer,
+  screen: CanvasPosition,
+  frameOrigin: CanvasPosition,
+  viewport: Viewport,
+): { stencil: SystemCanvasStencil; position: CanvasPosition } | undefined {
+  const stencil = parseSystemCanvasStencil(transfer);
+  return stencil ? { stencil, position: canvasWorldPosition(screen, frameOrigin, viewport) } : undefined;
+}
+
 export function canvasContextRequest(
   selection: ArchitectureSelection,
   screen: CanvasPosition,
@@ -244,6 +307,14 @@ export function isCompatibleConnectionTarget(
   compatibleTargetIds: ReadonlySet<string>,
 ): boolean {
   return sourceId !== targetId && compatibleTargetIds.has(targetId);
+}
+
+export function isCompatibleConnectionSource(
+  element: Pick<ArchElement, "id" | "kind">,
+  compatibleSourceIds?: ReadonlySet<string>,
+): boolean {
+  return element.kind !== "trustBoundary"
+    && (compatibleSourceIds === undefined || compatibleSourceIds.has(element.id));
 }
 
 export function canStartGeometryDrag(
@@ -490,10 +561,13 @@ export function visibleSelectableRefs(
 export function canvasSelectionActivation(
   selection: ArchitectureSelection,
   multi: readonly string[],
+  selectionRefs?: readonly ArchitectureObjectRef[],
 ): { selection: ArchitectureSelection; multi: string[] } {
+  const selectionIsAuthoritative = Boolean(selection
+    && selectionRefs?.some((ref) => focusKey(ref) === focusKey(selection)));
   return {
     selection,
-    multi: selection?.kind === "group" ? [] : [...multi],
+    multi: selection?.kind === "group" && !selectionIsAuthoritative ? [] : [...multi],
   };
 }
 
@@ -502,11 +576,12 @@ export function canvasEffectiveShortcutSelection(
   focusedSelection: ArchitectureSelection,
   controlledSelection: ArchitectureSelection,
   controlledMulti: readonly string[],
+  selectionRefs?: readonly ArchitectureObjectRef[],
 ): { selection: ArchitectureSelection; multi: string[]; activate: boolean } {
-  const controlled = canvasSelectionActivation(controlledSelection, controlledMulti);
+  const controlled = canvasSelectionActivation(controlledSelection, controlledMulti, selectionRefs);
   if (effect.kind !== "context") return { ...controlled, activate: false };
   const selection = focusedSelection ?? controlled.selection;
-  const activation = canvasSelectionActivation(selection, controlled.multi);
+  const activation = canvasSelectionActivation(selection, controlled.multi, selectionRefs);
   return {
     ...activation,
     activate: Boolean(focusedSelection
@@ -778,9 +853,12 @@ export function ArchitectureCanvas({
   onRequest,
   onShortcutAction,
   onSelectAll,
+  onStencilDrop,
+  selectionRefs,
   resolvedGroups,
   lockedObjectKeys = new Set<string>(),
   compatibleTargetIds = new Set<string>(),
+  compatibleSourceIds,
   groupWarningCounts,
   shortcutsEnabled = true,
 }: ArchitectureCanvasProps) {
@@ -1089,7 +1167,11 @@ export function ArchitectureCanvas({
     const valid = canvasDraftTargetIsValid(target, {
       geometryEnabled,
       multiEnabled: interactive && Boolean(onMulti),
-      connectionEnabled: interactive && Boolean(onRequest),
+      connectionEnabled: interactive && Boolean(onRequest)
+        && target.kind === "connect"
+        && Boolean(architecture.elements.find(({ id }) => id === target.sourceId))
+        && (architecture.elements.find(({ id }) => id === target.sourceId)?.kind !== "trustBoundary")
+        && (compatibleSourceIds === undefined || compatibleSourceIds.has(target.sourceId)),
       elementIds: new Set(architecture.elements.map(({ id }) => id)),
       visibleElementIds: new Set(visibleElements.map(({ id }) => id)),
       boundaryIds: new Set(boundaries.map(({ id }) => id)),
@@ -1427,7 +1509,9 @@ export function ArchitectureCanvas({
       return;
     }
     if (draft.kind === "connect") {
-      if (draft.targetId && isCompatibleConnectionTarget(
+      const source = architecture.elements.find(({ id }) => id === draft.sourceId);
+      if (source && isCompatibleConnectionSource(source, compatibleSourceIds)
+        && draft.targetId && isCompatibleConnectionTarget(
         draft.sourceId,
         draft.targetId,
         compatibleTargetIds,
@@ -1543,7 +1627,7 @@ export function ArchitectureCanvas({
   };
 
   const activateCanvasSelection = (selection: ArchitectureSelection) => {
-    const activation = canvasSelectionActivation(selection, multi);
+    const activation = canvasSelectionActivation(selection, multi, selectionRefs);
     if (activation.multi.length !== multi.length) onMulti?.(activation.multi);
     onSelect(activation.selection);
   };
@@ -1575,23 +1659,22 @@ export function ArchitectureCanvas({
   };
 
   const fitSelection = (selection: ArchitectureSelection, elementIds: readonly string[]): boolean => {
-    let rects: Rect[] = [];
-    if (elementIds.length > 0) rects = nodeRects.filter((rect) => elementIds.includes(rect.id));
-    else if (selection?.kind === "group") {
-      const rect = resolvedGroups?.groupById.get(selection.id)?.rect;
-      if (rect) rects = [{ x: rect.x, y: rect.y, width: rect.width ?? NODE_WIDTH, height: rect.height ?? NODE_HEIGHT }];
-    } else if (selection?.kind === "boundary") {
-      const rect = boundaries.find((boundary) => boundary.id === selection.id);
-      if (rect) rects = [rect];
-    } else if (selection?.kind === "flow") {
-      const flow = visibleFlows.find((entry) => entry.id === selection.id);
-      const visual = flow && visualFlows.get(flow.id);
-      if (visual) rects = [
-        { x: visual.source.x, y: visual.source.y, width: NODE_WIDTH, height: NODE_HEIGHT },
-        { x: visual.target.x, y: visual.target.y, width: NODE_WIDTH, height: NODE_HEIGHT },
-      ];
-    }
-    const bounds = contentBounds(rects);
+    const refs = canvasEffectiveSelectionRefs(selection, elementIds, selectionRefs);
+    const bounds = canvasSelectionBounds(refs, {
+      nodes: nodeRects.filter(({ id }) => !id.startsWith("group:")),
+      flows: visibleFlows.flatMap((flow) => {
+        const visual = visualFlows.get(flow.id);
+        return visual ? [{ id: flow.id, source: visual.source, target: visual.target }] : [];
+      }),
+      boundaries,
+      groups: (resolvedGroups?.groups ?? []).map((group) => ({
+        id: group.id,
+        x: group.rect.x,
+        y: group.rect.y,
+        width: group.rect.width ?? NODE_WIDTH,
+        height: group.rect.height ?? NODE_HEIGHT,
+      })),
+    });
     if (!bounds || !frameSize.width) return false;
     setViewport(fitViewport(bounds, frameSize.width, frameSize.height));
     return true;
@@ -1613,7 +1696,13 @@ export function ArchitectureCanvas({
     const focusedSelection = selectionFromTarget(event.target) ?? selected;
     const candidateLockKeys = lockKeysForSelection(selected);
     const effect = canvasEditingKeyEffect(event, candidateLockKeys.length > 0);
-    const effective = canvasEffectiveShortcutSelection(effect, focusedSelection, selected, actionableMulti);
+    const effective = canvasEffectiveShortcutSelection(
+      effect,
+      focusedSelection,
+      selected,
+      selectionRefs !== undefined ? multi : actionableMulti,
+      selectionRefs,
+    );
     const effectiveElementIds = effective.multi.length > 0
       ? effective.multi.filter((id) => visibleElements.some((element) => element.id === id))
       : effective.selection?.kind === "element" ? [effective.selection.id] : [];
@@ -1713,12 +1802,19 @@ export function ArchitectureCanvas({
         onRequest(canvasBackgroundRequest({ x: event.clientX, y: event.clientY }, frameOrigin(), viewport));
       }}
       onDragOver={(event) => {
-        if (interactive && onRequest) event.preventDefault();
+        if (interactive && onStencilDrop && hasSystemCanvasStencilType(event.dataTransfer)) event.preventDefault();
       }}
       onDrop={(event) => {
-        if (!interactive || !onRequest) return;
+        if (!interactive || !onStencilDrop) return;
+        const drop = canvasStencilDrop(
+          event.dataTransfer,
+          { x: event.clientX, y: event.clientY },
+          frameOrigin(),
+          viewport,
+        );
+        if (!drop) return;
         event.preventDefault();
-        onRequest(canvasBackgroundRequest({ x: event.clientX, y: event.clientY }, frameOrigin(), viewport));
+        onStencilDrop(drop.stencil, drop.position);
       }}
       onContextMenu={(event) => {
         if (!interactive || !onRequest) return;
@@ -2044,7 +2140,8 @@ export function ArchitectureCanvas({
           dragKeys,
           lockedObjectKeys,
         );
-        const showConnect = interactive && Boolean(onRequest)
+        const canConnectFrom = isCompatibleConnectionSource(element, compatibleSourceIds);
+        const showConnect = canConnectFrom && interactive && Boolean(onRequest)
           && (active || focusedElementId === element.id || hoveredElementId === element.id);
         const connectionDraft = activeDraft?.kind === "connect" ? activeDraft : null;
         const compatible = connectionDraft
@@ -2122,7 +2219,7 @@ export function ArchitectureCanvas({
               {traceStep.has(element.id) ? <span className="architecture-node-step" aria-hidden>{traceStep.get(element.id)}</span> : null}
             </button>
             {locked ? <span className="sr-only" id={lockDescriptionId}>{element.name} position is locked. Properties and relationships remain editable.</span> : null}
-            {interactive && onRequest ? (
+            {interactive && onRequest && canConnectFrom ? (
               <button
                 type="button"
                 className={`architecture-connect-handle${showConnect ? " is-visible" : ""}`}

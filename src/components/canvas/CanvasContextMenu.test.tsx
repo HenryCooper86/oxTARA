@@ -29,12 +29,14 @@ describe("CanvasContextMenu", () => {
     expect(markup).toContain('role="menu"');
     expect(markup).toContain('aria-label="Gateway actions"');
     expect(markup).toMatch(/role="menuitem"[^>]*tabindex="0"[^>]*>.*Edit/);
-    expect(markup).toMatch(/role="menuitem"[^>]*disabled=""[^>]*aria-disabled="true"[^>]*tabindex="-1"/);
+    expect(markup).toMatch(/role="menuitem"[^>]*aria-disabled="true"[^>]*tabindex="-1"/);
+    expect(markup).not.toMatch(/role="menuitem"[^>]*disabled=""/);
   });
 
-  it("skips disabled items and wraps ArrowDown and ArrowUp at both ends", () => {
+  it("lets arrow navigation reach disabled items and wraps at both ends", () => {
     const menuItems = items();
-    expect(nextCanvasMenuIndex(menuItems, 0, "ArrowDown")).toBe(2);
+    expect(nextCanvasMenuIndex(menuItems, 0, "ArrowDown")).toBe(1);
+    expect(nextCanvasMenuIndex(menuItems, 1, "ArrowDown")).toBe(2);
     expect(nextCanvasMenuIndex(menuItems, 2, "ArrowDown")).toBe(0);
     expect(nextCanvasMenuIndex(menuItems, 0, "ArrowUp")).toBe(2);
   });
@@ -46,10 +48,12 @@ describe("CanvasContextMenu", () => {
   });
 
   it("returns no active index when every menu item is disabled", () => {
-    expect(nextCanvasMenuIndex([
+    const disabled = [
       { id: "a", label: "A", disabled: true, onSelect: () => {} },
       { id: "b", label: "B", disabled: true, onSelect: () => {} },
-    ], 0, "ArrowDown")).toBe(-1);
+    ];
+    expect(transitionCanvasMenuOpenState(disabled, { open: false, activeId: null }, true)).toEqual({ open: true, activeId: null });
+    expect(nextCanvasMenuIndex(disabled, -1, "ArrowDown")).toBe(0);
   });
 
   it("makes the menu surface focusable when every action is disabled so Escape still reaches it", () => {
@@ -90,17 +94,17 @@ describe("CanvasContextMenu", () => {
     expect(next).toEqual({ open: true, activeId: "edit" });
   });
 
-  it("falls back to the first enabled ID when the active action becomes disabled", () => {
+  it("keeps stable active identity when that menuitem becomes disabled", () => {
     const disabledRemove = items().map((item) => item.id === "remove" ? { ...item, disabled: true } : item);
     const next = transitionCanvasMenuOpenState(disabledRemove, { open: true, activeId: "remove" }, true);
-    expect(next).toEqual({ open: true, activeId: "edit" });
+    expect(next).toEqual({ open: true, activeId: "remove" });
   });
 
-  it("uses null active identity when all actions are disabled so focus falls back to the menu surface", () => {
+  it("starts an all-disabled menu on its surface but preserves a disabled identity reached by keyboard", () => {
     const disabled = items().map((item) => ({ ...item, disabled: true }));
     const next = transitionCanvasMenuOpenState(disabled, { open: true, activeId: "remove" }, true);
-    expect(next).toEqual({ open: true, activeId: null });
-    expect(canvasMenuActiveIndex(disabled, next.activeId)).toBe(-1);
+    expect(next).toEqual({ open: true, activeId: "remove" });
+    expect(canvasMenuActiveIndex(disabled, next.activeId)).toBe(2);
   });
 
   it("keeps an aria-hidden icon column in iconless rows so the label uses the normal label track", () => {
@@ -115,6 +119,7 @@ describe("CanvasContextMenu", () => {
     expect(canvasMenuKeyEffect(menuItems, "edit", "Enter")).toEqual({ type: "select", id: "edit" });
     expect(canvasMenuKeyEffect(menuItems, "remove", " ")).toEqual({ type: "select", id: "remove" });
     expect(canvasMenuKeyEffect(menuItems, "edit", "Escape")).toEqual({ type: "close" });
+    expect(canvasMenuKeyEffect(menuItems, "connect", "Enter")).toEqual({ type: "none" });
   });
 
   it("resolves Enter and Space by stable active ID after actions reorder", () => {

@@ -3,7 +3,7 @@ import type {
   CanvasCommandSelection,
   SystemCanvasCommand,
 } from "./tara-canvas-commands";
-import type { CanvasObjectRef, DataFlow } from "./types";
+import type { Architecture, CanvasObjectRef, DataFlow } from "./types";
 
 export type CanvasRouteObjectRef = {
   kind: "element" | "flow" | "boundary" | "group";
@@ -47,6 +47,34 @@ export type CanvasRoutedSelectionCommand =
   | { status: "command"; command: SystemCanvasCommand }
   | { status: "rejected"; reason: string };
 
+export interface CanvasAsyncOperation {
+  generation: number;
+  projectId: string;
+}
+
+export interface CanvasAsyncRouteSnapshot<P extends { id: string }> {
+  mounted: boolean;
+  generation: number;
+  project: P | null;
+}
+
+export function nextCanvasAsyncOperation(generation: number, projectId: string): CanvasAsyncOperation {
+  return { generation: generation + 1, projectId };
+}
+
+export async function settleCanvasAsyncOperation<T, P extends { id: string }>(
+  pending: Promise<T>,
+  operation: CanvasAsyncOperation,
+  snapshot: () => CanvasAsyncRouteSnapshot<P>,
+): Promise<{ value: T; project: P } | undefined> {
+  const value = await pending;
+  const latest = snapshot();
+  if (!latest.mounted
+    || latest.generation !== operation.generation
+    || latest.project?.id !== operation.projectId) return undefined;
+  return { value, project: latest.project };
+}
+
 interface WarningGroup {
   id: string;
   memberIds: string[];
@@ -66,6 +94,27 @@ interface ValidationEntityMessage {
 
 type IncidentFlow = Pick<DataFlow, "id" | "sourceId" | "targetId">;
 
+export function isCanvasConnectionEndpoint(architecture: Pick<Architecture, "elements">, id: string): boolean {
+  const element = architecture.elements.find((entry) => entry.id === id);
+  return Boolean(element && element.kind !== "trustBoundary");
+}
+
+export function canvasConnectionError(
+  architecture: Pick<Architecture, "elements">,
+  sourceId: string,
+  targetId?: string,
+): string | undefined {
+  if (!isCanvasConnectionEndpoint(architecture, sourceId)) {
+    return "Choose an ECU, data store, or external interactor as the connection source.";
+  }
+  if (targetId === undefined) return undefined;
+  if (!isCanvasConnectionEndpoint(architecture, targetId)) {
+    return "Choose an ECU, data store, or external interactor as the connection target.";
+  }
+  if (sourceId === targetId) return "Choose a different connection target.";
+  return undefined;
+}
+
 function refKey(ref: CanvasRouteObjectRef): string {
   return `${ref.kind}:${ref.id}`;
 }
@@ -79,6 +128,37 @@ export function selectedCanvasObjects(state: CanvasRouteSelectionState): CanvasR
   if (state.selection) selected.set(refKey(state.selection), state.selection);
   state.refs.forEach((ref) => selected.set(refKey(ref), ref));
   return [...selected.values()];
+}
+
+export function routeSelectionStateFromRefs(refs: readonly CanvasRouteObjectRef[]): CanvasRouteSelectionState {
+  const typedRefs = [...new Map(refs.map((ref) => [refKey(ref), ref])).values()];
+  const selection = typedRefs.find((ref) => ref.kind !== "group") ?? typedRefs[0] ?? null;
+  return {
+    selection,
+    multi: typedRefs.filter((ref) => ref.kind === "element").map(({ id }) => id),
+    refs: typedRefs,
+  };
+}
+
+export function activateRouteSelection(
+  state: CanvasRouteSelectionState,
+  selection: CanvasRouteObjectRef | null,
+): CanvasRouteSelectionState {
+  if (!selection) return { selection: null, multi: [], refs: [] };
+  if (selectedCanvasObjects(state).some((ref) => refKey(ref) === refKey(selection))) {
+    return { ...state, selection };
+  }
+  return { selection, multi: [], refs: [selection] };
+}
+
+export function routeActionObjects(
+  selected: readonly CanvasRouteObjectRef[],
+  target: CanvasRouteObjectRef | null,
+): CanvasRouteObjectRef[] {
+  if (!target) return [];
+  return selected.some((ref) => refKey(ref) === refKey(target))
+    ? [...selected]
+    : [target];
 }
 
 export function routeObjectsToSystemRefs(refs: readonly CanvasRouteObjectRef[]): CanvasObjectRef[] {
@@ -107,18 +187,21 @@ export function canvasRouteShortcutsEnabled(state: CanvasRouteTransientState): b
 }
 
 export function routeSelectionCommand(
-  command: Extract<SystemCanvasCommand, { kind: "selection.remove" | "position.lock" }>,
+  command: Extract<SystemCanvasCommand, { kind: "selection.remove" | "group.remove" | "position.lock" }>,
   refs: readonly CanvasRouteObjectRef[],
   lockKeys: readonly string[],
   lockedObjectKeys: ReadonlySet<string>,
 ): CanvasRoutedSelectionCommand {
   const capabilities = canvasSelectionCapabilities(refs);
-  if (command.kind === "selection.remove") {
+  if (command.kind === "selection.remove" || command.kind === "group.remove") {
     if (!capabilities.remove) {
       return { status: "rejected", reason: "Every selected object must support removal." };
     }
     if (refs.length === 1 && refs[0].kind === "group") {
       return { status: "command", command: { kind: "group.remove", id: refs[0].id } };
+    }
+    if (command.kind === "group.remove") {
+      return { status: "rejected", reason: "Every selected object must support removal." };
     }
     return {
       status: "command",
@@ -186,7 +269,9 @@ export function createCanvasCommandRunner(ports: CanvasCommandRunnerPorts) {
       ports.toast(result.reason, "error");
       return result;
     }
-    ports.setSelectionState(selectionStateForCommandResult(result.nextSelection));
+    if (result.nextSelection !== null || command.kind !== "position.lock") {
+      ports.setSelectionState(selectionStateForCommandResult(result.nextSelection));
+    }
     ports.setPendingImpact(null);
     ports.toast(result.announcement, "success");
     return result;
