@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Architecture, ArchElement, CanvasPosition, ElementKind, TrustBoundaryRegion } from "../lib/types";
+import type { Architecture, ArchElement, CanvasLayerVisibility, CanvasPosition, ElementKind, TrustBoundaryRegion } from "../lib/types";
 import type { GeneratedThreat } from "../lib/dfd";
 import {
   IconCar, IconConnect, IconFile, IconFit, IconFlow, IconLayout, IconLock, IconNetwork, IconShield, IconZoomIn, IconZoomOut,
@@ -70,6 +70,7 @@ import {
   type CanvasStencilTransfer,
   type SystemCanvasStencil,
 } from "../lib/tara-canvas-stencil";
+import { CanvasMinimap } from "./canvas/CanvasMinimap";
 
 export type ArchitectureSelection = { kind: "element" | "flow" | "boundary" | "group"; id: string } | null;
 export type ArchitectureObjectRef = Exclude<ArchitectureSelection, null>;
@@ -217,6 +218,12 @@ interface ArchitectureCanvasProps {
   onViewportChange?: (viewport: Viewport) => void;
   /** Reports the measured frame size for controlled framing consumers. */
   onFrameSizeChange?: (size: { width: number; height: number }) => void;
+  /** Keeps the projection-only minimap out of canvas variants that do not expose it. */
+  showMinimap?: boolean;
+  /** Presentation layers filter minimap primitives before they are projected. */
+  layers?: CanvasLayerVisibility;
+  /** Records one local-navigation entry before a minimap gesture changes the viewport. */
+  onMinimapNavigationStart?: () => void;
   onCommand?: (command: SystemCanvasCommand) => void;
   onRequest?: (request: CanvasUiRequest) => void;
   onShortcutAction?: (action: CanvasShortcutAction) => void;
@@ -901,6 +908,9 @@ export function ArchitectureCanvas({
   viewport: controlledViewport,
   onViewportChange,
   onFrameSizeChange,
+  showMinimap = false,
+  layers,
+  onMinimapNavigationStart,
   onCommand,
   onRequest,
   onShortcutAction,
@@ -1335,6 +1345,37 @@ export function ArchitectureCanvas({
       height: Math.min(WORLD_MAX, Math.max(CANVAS_HEIGHT, bottom + WORLD_MARGIN)),
     };
   }, [nodeRects]);
+
+  // Reuse the resolved visual geometry already produced for the canvas. The
+  // minimap receives primitives only; it never clones or queries canvas DOM.
+  const minimapInput = useMemo(() => ({
+    world,
+    frame: frameSize,
+    viewport,
+    nodes: layers?.elements === false ? [] : visibleElements.map((element) => {
+      const position = positions.get(element.id)!;
+      return {
+        key: `architectureElement:${element.id}`,
+        rect: { x: position.x, y: position.y, width: NODE_WIDTH, height: NODE_HEIGHT },
+      };
+    }),
+    lines: layers?.flows === false ? [] : visibleFlows.flatMap((flow) => {
+      const visual = visualFlows.get(flow.id);
+      return visual ? [{ key: `dataFlow:${flow.id}`, source: visual.source, target: visual.target }] : [];
+    }),
+    regions: layers?.trustBoundaries === false ? [] : boundaries.map((boundary) => ({
+      key: `trustBoundary:${boundary.id}`,
+      rect: { x: boundary.x, y: boundary.y, width: boundary.width, height: boundary.height },
+    })),
+    proxies: layers?.analystGroups === false ? [] : collapsedGroups.map((group) => ({
+      key: `group:${group.id}`,
+      rect: {
+        ...(collapsedGroupRects.get(group.id) ?? group.rect),
+        width: (collapsedGroupRects.get(group.id) ?? group.rect).width ?? NODE_WIDTH,
+        height: (collapsedGroupRects.get(group.id) ?? group.rect).height ?? NODE_HEIGHT,
+      },
+    })),
+  }), [world, frameSize, viewport, layers, visibleElements, positions, visibleFlows, visualFlows, boundaries, collapsedGroups, collapsedGroupRects]);
 
   useLayoutEffect(() => {
     const frame = frameRef.current;
@@ -2361,6 +2402,15 @@ export function ArchitectureCanvas({
             </span>
           ) : null}
         </div>
+      ) : null}
+
+      {showMinimap ? (
+        <CanvasMinimap
+          input={minimapInput}
+          onNavigate={(next) => commitViewport(next)}
+          onFit={fitToContent}
+          onNavigationStart={onMinimapNavigationStart}
+        />
       ) : null}
 
       {/* A legend, because a coloured diagram with no key is a decoration. Sits

@@ -888,6 +888,82 @@
   opacity: .76;
 }
 
+/* A quiet, projection-only navigator: the pure module owns its 176×112
+   logical geometry while this shell matches the command deck's surfaces. */
+.tara-canvas-minimap {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 6;
+  width: 176px;
+  height: 112px;
+  overflow: hidden;
+  touch-action: none;
+  cursor: crosshair;
+  background: var(--surface-chrome);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--elev-1);
+}
+
+.tara-canvas-minimap:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.tara-canvas-minimap-region,
+.tara-canvas-minimap-node,
+.tara-canvas-minimap-proxy,
+.tara-canvas-minimap-viewport,
+.tara-canvas-minimap-line {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.tara-canvas-minimap-region {
+  z-index: 1;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-sm);
+  background: var(--accent-subtle);
+}
+
+.tara-canvas-minimap-line {
+  z-index: 2;
+  height: 1px;
+  transform-origin: 0 50%;
+  background: var(--text-tertiary);
+  opacity: .72;
+}
+
+.tara-canvas-minimap-node,
+.tara-canvas-minimap-proxy {
+  z-index: 3;
+  min-width: 2px;
+  min-height: 2px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+
+.tara-canvas-minimap-proxy {
+  border-style: dashed;
+  border-color: var(--status-warning-border);
+  background: var(--status-warning-bg);
+}
+
+.tara-canvas-minimap-viewport {
+  z-index: 4;
+  min-width: 4px;
+  min-height: 4px;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent-subtle) 40%, transparent);
+  cursor: grab;
+  pointer-events: auto;
+}
+
+.tara-canvas-minimap:active .tara-canvas-minimap-viewport { cursor: grabbing; }
+
 /* Direct-manipulation affordances share the command deck's compact controls
    while remaining in world coordinates with the diagram objects. */
 .architecture-connect-handle {

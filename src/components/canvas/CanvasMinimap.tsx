@@ -1,0 +1,125 @@
+import { useId, useMemo, useRef } from "react";
+import {
+  minimapKeyEffect,
+  panViewportFromMinimapKey,
+  projectMinimap,
+  viewportFromMinimapPoint,
+  type MinimapInput,
+} from "../../lib/tara-canvas-minimap";
+import type { Point, Rect, Viewport } from "../../lib/canvas-viewport";
+
+export interface CanvasMinimapProps {
+  input: MinimapInput;
+  onNavigate: (viewport: Viewport, source: "minimap") => void;
+  onFit: () => void;
+  /** Called once when a pointer or key operation begins, so route history can coalesce drags. */
+  onNavigationStart?: () => void;
+}
+
+function rectStyle(rect: Rect) {
+  return { left: rect.x, top: rect.y, width: rect.width, height: rect.height };
+}
+
+function lineStyle(source: Point, target: Point) {
+  const dx = target.x - source.x;
+  const dy = target.y - source.y;
+  return {
+    left: source.x,
+    top: source.y,
+    width: Math.hypot(dx, dy),
+    transform: `rotate(${Math.atan2(dy, dx)}rad)`,
+  };
+}
+
+function viewportStatus(viewport: Rect): string {
+  return `Current viewport: x ${Math.round(viewport.x)}, y ${Math.round(viewport.y)}, width ${Math.round(viewport.width)}, height ${Math.round(viewport.height)}.`;
+}
+
+/**
+ * A data-only companion to the architecture canvas. It uses its own supplied
+ * projection primitives and never reads or copies the canvas DOM.
+ */
+export function CanvasMinimap({ input, onNavigate, onFit, onNavigationStart }: CanvasMinimapProps) {
+  const geometry = useMemo(() => projectMinimap(input), [input]);
+  const instructionsId = useId();
+  const viewportId = useId();
+  const drag = useRef<{ pointerId: number; offset: Point } | null>(null);
+  const toMapPoint = (event: { clientX: number; clientY: number; currentTarget: HTMLElement }): Point => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return {
+      x: rect.width ? (event.clientX - rect.left) * geometry.width / rect.width : 0,
+      y: rect.height ? (event.clientY - rect.top) * geometry.height / rect.height : 0,
+    };
+  };
+
+  return (
+    <div
+      className="tara-canvas-minimap"
+      role="group"
+      aria-label="Canvas minimap"
+      aria-describedby={`${instructionsId} ${viewportId}`}
+      tabIndex={0}
+      onKeyDown={(event) => {
+        const effect = minimapKeyEffect(event.key, event.shiftKey);
+        if (effect.kind === "none") return;
+        event.preventDefault();
+        event.stopPropagation();
+        onNavigationStart?.();
+        if (effect.kind === "fit") onFit();
+        else onNavigate(panViewportFromMinimapKey(input, effect), "minimap");
+      }}
+      onPointerDown={(event) => {
+        if (event.button !== 0 || !event.isPrimary) return;
+        event.preventDefault();
+        const point = toMapPoint(event);
+        onNavigationStart?.();
+        if ((event.target as HTMLElement).dataset.minimapViewport === "true") {
+          drag.current = {
+            pointerId: event.pointerId,
+            offset: { x: point.x - geometry.viewport.x, y: point.y - geometry.viewport.y },
+          };
+          event.currentTarget.setPointerCapture(event.pointerId);
+          return;
+        }
+        onNavigate(viewportFromMinimapPoint(input, point), "minimap");
+      }}
+      onPointerMove={(event) => {
+        const active = drag.current;
+        if (!active || active.pointerId !== event.pointerId) return;
+        const point = toMapPoint(event);
+        onNavigate(viewportFromMinimapPoint(input, {
+          x: point.x - active.offset.x + geometry.viewport.width / 2,
+          y: point.y - active.offset.y + geometry.viewport.height / 2,
+        }), "minimap");
+      }}
+      onPointerUp={(event) => {
+        if (drag.current?.pointerId === event.pointerId) drag.current = null;
+      }}
+      onPointerCancel={(event) => {
+        if (drag.current?.pointerId === event.pointerId) drag.current = null;
+      }}
+      onLostPointerCapture={() => { drag.current = null; }}
+    >
+      <span id={instructionsId} className="sr-only">Use arrow keys to pan the canvas. Press Home to fit the model.</span>
+      <span id={viewportId} className="sr-only" aria-live="polite">{viewportStatus(geometry.viewport)}</span>
+      {geometry.regions.map((region) => (
+        <span key={region.key} className="tara-canvas-minimap-region" style={rectStyle(region.rect)} aria-hidden />
+      ))}
+      {geometry.lines.map((line) => (
+        <span key={line.key} className="tara-canvas-minimap-line" style={lineStyle(line.source, line.target)} aria-hidden />
+      ))}
+      {geometry.nodes.map((node) => (
+        <span key={node.key} className="tara-canvas-minimap-node" style={rectStyle(node.rect)} aria-hidden />
+      ))}
+      {geometry.proxies.map((proxy) => (
+        <span key={proxy.key} className="tara-canvas-minimap-proxy" style={rectStyle(proxy.rect)} aria-hidden />
+      ))}
+      <span
+        className="tara-canvas-minimap-viewport"
+        data-minimap-viewport="true"
+        style={rectStyle(geometry.viewport)}
+        aria-hidden
+      />
+    </div>
+  );
+}

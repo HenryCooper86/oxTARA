@@ -182,6 +182,7 @@
   .tara-canvas-statusbar > span:nth-child(4),
   .tara-canvas-statusbar > span:nth-child(5),
   .tara-canvas-statusbar > span:nth-child(7) { display: none; }
+  .tara-canvas-minimap { width: 144px; height: 92px; left: 8px; bottom: 8px; }
   .report-studio-workbench { grid-template-columns: minmax(0,1fr); }
   .report-studio-sidebar { max-height: 520px; border-right: 0; border-bottom: 1px solid var(--border-subtle); }
   .report-studio-canvas { min-height: 650px; }

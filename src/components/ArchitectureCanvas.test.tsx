@@ -1653,4 +1653,30 @@ describe("ArchitectureCanvas viewport restoration", () => {
     expect(gridTag).toContain("background-position:24px -16px,24px -16px,24px -16px,24px -16px");
     expect(gridTag).toContain("background-size:64px 64px,64px 64px,12.8px 12.8px,12.8px 12.8px");
   });
+
+  it("composes the simplified minimap from visible canvas geometry only when enabled", () => {
+    const props = {
+      architecture: outOfOrderArchitecture(),
+      selected: null,
+      onSelect: () => {},
+      initialViewport: { x: 0, y: 0, k: 1 },
+    };
+
+    const visible = renderToStaticMarkup(<ArchitectureCanvas {...props} showMinimap />);
+    const hiddenLayers = renderToStaticMarkup(
+      <ArchitectureCanvas
+        {...props}
+        showMinimap
+        layers={{ elements: false, flows: false, trustBoundaries: false, analystGroups: false, labels: false, warnings: false }}
+      />,
+    );
+
+    expect(visible).toContain('aria-label="Canvas minimap"');
+    expect(visible).toContain("tara-canvas-minimap-node");
+    expect(hiddenLayers).toContain('aria-label="Canvas minimap"');
+    expect(hiddenLayers).not.toContain("tara-canvas-minimap-node");
+    expect(hiddenLayers).not.toContain("tara-canvas-minimap-line");
+    expect(hiddenLayers).not.toContain("tara-canvas-minimap-region");
+    expect(renderToStaticMarkup(<ArchitectureCanvas {...props} showMinimap={false} />)).not.toContain('aria-label="Canvas minimap"');
+  });
 });

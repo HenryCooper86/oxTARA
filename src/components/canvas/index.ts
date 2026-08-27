@@ -33,6 +33,7 @@ export {
   selectCanvasSearchHit,
   type CanvasSearchDialogProps,
 } from "./CanvasSearchDialog";
+export { CanvasMinimap, type CanvasMinimapProps } from "./CanvasMinimap";
 export { CanvasPastePreview, type CanvasPastePreviewProps } from "./CanvasPastePreview";
 export { CanvasRail, type CanvasRailProps } from "./CanvasRail";
 export { CanvasStatusBar, type CanvasStatusBarProps } from "./CanvasStatusBar";
