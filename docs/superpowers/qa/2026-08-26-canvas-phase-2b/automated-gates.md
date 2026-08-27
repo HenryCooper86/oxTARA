@@ -6,6 +6,13 @@ Base commit: `fb49060922d1aa83fcce0ccc8355069aabb8fa8b`
 
 Scope: Phase 2B Task 8 integrated verification plus failure-driven closure of the four ledgered minors. Native manual/accessibility and visual-comparison results are recorded in the companion evidence files.
 
+## Review-fix round 1 — click-to-place native pointer closure
+
+- RED: focused `ArchitectureCanvas.test.tsx` ran 102 tests with 1 failure and 101 passes because the newly required `canvasActivatedPlacementRequest` did not exist.
+- Root cause: the canvas captured an empty-background pointer as a pan draft, which retargeted pointer-up to the root. The route had HTML5 drop and double-click add paths, but no native single-click completion for an active Add-rail stencil.
+- Fix: parent state now identifies active placement; only an active, unmoved background pan draft maps its pointer-up coordinate to the existing typed `add-at` request. Inactive clicks, moved pans, and non-pan drafts remain on their existing paths.
+- GREEN: focused `ArchitectureCanvas.test.tsx` passed 102/102. The rebuilt signed native app then proved `Steering ECU` placement from Design 4 to 5, selected inspector/status, and Undo to 4.
+
 ## Ledgered minor closures
 
 ### Task 1 — invalid viewport dimensions
@@ -45,10 +52,10 @@ All gates below ran after the final code/style change.
 
 | Gate | Result | Exact count or output |
 | --- | --- | --- |
-| `npm run test:run` | passed | 79 test files; 1,610 tests; 0 failed; 4.98s |
+| `npm run test:run` | passed | 79 test files; 1,611 tests; 0 failed; 4.67s |
 | `npm run test:saved-views-dom` | passed | `Saved-view and Architecture route browser DOM interactions passed.` |
 | `npm run lint:styles` | passed | `Styles OK.` |
-| `npm run build` | passed | Vite 7.3.6; 4,688 modules transformed; built in 1.36s |
+| `npm run build` | passed | Vite 7.3.6; 4,688 modules transformed; built in 1.35s |
 | `cargo test --manifest-path src-tauri/Cargo.toml` | passed | 13 Rust tests passed; 0 failed; main/doc targets contained 0 tests |
 | `npm run tauri -- build` | passed | Release bundle produced the macOS app and arm64 DMG |
 | `codesign --verify --deep --strict --verbose=2 src-tauri/target/release/bundle/macos/oxTARA.app` | passed | `valid on disk`; `satisfies its Designated Requirement` |
@@ -56,7 +63,7 @@ All gates below ran after the final code/style change.
 The frontend build emitted two existing non-blocking warnings:
 
 - `@tauri-apps/api/core` is both dynamically and statically imported, so the dynamic import does not move it to another chunk.
-- The main JavaScript chunk exceeds the 500 kB warning threshold (`index-DfG1BNkC.js`: 910.48 kB, gzip 259.13 kB).
+- The main JavaScript chunk exceeds the 500 kB warning threshold (`index-CFAnXPR8.js`: 910.69 kB, gzip 259.29 kB).
 
 The package build used the repository's existing ad-hoc signing setup. Notarization was skipped because Apple signing credentials are not configured; this is an accepted packaging-environment limitation, not a product defect.
 
@@ -73,19 +80,17 @@ The package build used the repository's existing ad-hoc signing setup. Notarizat
 - Minimum macOS: 10.13
 - High-resolution capable: true
 - Signature: ad hoc with hardened runtime
-- CDHash: `0780fbd1efcfc28456142d4f5dc75007f45eb3e7`
-- Full SHA-256 code-directory hash: `0780fbd1efcfc28456142d4f5dc75007f45eb3e77a338a8404f63b9347d61da4`
-- Executable SHA-256: `714677fc91452d29824da194b637ebd1e22e8679d672968927d203c7f8e7166f`
+- CDHash: `b0f7628e8e18cd96bfb85c870267aef5b2a76cfe`
+- Full SHA-256 code-directory hash: `b0f7628e8e18cd96bfb85c870267aef5b2a76cfe25a5fb89d43bd63968d39192`
+- Executable SHA-256: `c1815f4f255365adf49ef8105251fcc76f8b47e9f95e2f171cc045823f1f9545`
 - Executable size: 15,109,136 bytes
 
 ### Disk image
 
 - Path: `src-tauri/target/release/bundle/dmg/oxTARA_0.1.0_aarch64.dmg`
-- SHA-256: `ecf692b5dce024f66e8d3b2de5b16d702fc65e7ce1286027d4ad7c284ded1155`
-- File size: 5,536,791 bytes
+- SHA-256: `5a7abbf2b6c7f260097228589b053f1c8c5dae4747cb7650cd1202981ab8814c`
+- File size: 5,536,742 bytes
 - Image format: UDZO, read-only zlib-compressed HFS+
-- Uncompressed image bytes: 40,932,864
-- Image checksum: CRC32 `$C0BECE6E`
 
 ## Source references reserved for visual comparison
 

@@ -1100,6 +1100,7 @@ export interface ArchitectureDesignCanvasProps {
   onShortcutAction: (action: CanvasShortcutAction) => void;
   onSelectAll: (refs: ArchitectureObjectRef[]) => void;
   onStencilDrop: (stencil: SystemCanvasStencil, position: CanvasPosition) => void;
+  activePlacement?: boolean;
   onMulti: (ids: string[]) => void;
   resolvedGroups?: ResolvedCanvasGroups;
   lockedObjectKeys: ReadonlySet<string>;
@@ -1138,6 +1139,7 @@ export function ArchitectureDesignCanvas(props: ArchitectureDesignCanvasProps) {
         onShortcutAction={props.onShortcutAction}
         onSelectAll={props.onSelectAll}
         onStencilDrop={props.onStencilDrop}
+        activePlacement={props.activePlacement}
         selectionRefs={props.selectionRefs}
         resolvedGroups={props.resolvedGroups}
         lockedObjectKeys={props.lockedObjectKeys}
@@ -2361,6 +2363,7 @@ export function ArchitectureRoute({ app, composition }: {
         const result = addStencilAt(stencil.name, stencil.kind, position);
         if (result.status === "applied") setPlacement(null);
       }}
+      activePlacement={Boolean(placement)}
       onMulti={setMulti}
       resolvedGroups={resolvedGroups}
       lockedObjectKeys={lockedObjectKeys}

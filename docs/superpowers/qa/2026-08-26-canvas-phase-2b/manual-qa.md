@@ -50,8 +50,10 @@ The native window uses `minWidth: 1080`. On this Mac's scaled display, the exact
 ## Phase 2A editing regression
 
 - [x] Add command created `Task 8 Probe` centered, selected it, and opened inspector context; Camera stencil mode entered and cancelled cleanly.
+- [x] Native pointer click activated the enabled `Steering ECU` Add-rail stencil; one native pointer click on blank canvas completed placement. Design increased from 4 to 5, `Steering ECU` was selected, its Add row became disabled as already present, `ELEMENT PROPERTIES Steering ECU` opened, status reported one selected, and the add announcement was visible. Undo restored Design 4, the enabled stencil, zero selected, four original element rows, three original flow rows, and all changes saved.
 - [x] Alt+Right moved Braking ECU; Undo/Redo/Undo and autosave restored it.
 - [x] Data-flow picker created `Task 8 Link` with CAN protocol plus source-authentication and integrity controls; the connect handle exposed connect mode and cancelled cleanly without a target.
+- [x] Native pointer selected `Connected services cloud`, exposed its visible connect handle, and dragged that handle from captured coordinates `(618, 406)` to the valid `Central gateway` target at `(930, 406)`. The pointer-created draft preserved source and destination in the real flow editor; saving `Pointer cloud to gateway` increased flows from 3 to 4, selected the new relationship, exposed `FLOW PROPERTIES`, both endpoints and CAN, and reported one selected. Undo restored exactly three original flow rows, Design 4, Analyze 12, zero selected, and all changes saved.
 - [x] Flow removal and Undo restoration.
 - [x] Impact confirmation disclosed two consequences with exact element/flow IDs; Cancel retained them and Confirm removed both.
 - [x] Copy/paste created one canvas object; Duplicate created another.
@@ -73,10 +75,12 @@ The native window uses `minWidth: 1080`. On this Mac's scaled display, the exact
 - [x] Visible focus inspected.
 - [x] Combined artifact inspected at original resolution.
 
-## Accepted non-blocking automation limitation
+## Native pointer gesture closure
 
-Computer Use could not reliably synthesize an HTML5 stencil drop onto blank WebView canvas or a connect-handle drag onto a target. Those pointer-only gestures are not claimed as observed. The same production add and connection operations completed through the native command/picker routes, placement/connect modes and cancellation were directly observed, and the production-boundary interaction suites cover pointer placement and connection semantics. This is consistent with the accepted Phase 2A evidence limitation and is not a product defect.
+Both reviewer-requested outcomes completed in the exact rebuilt, ad-hoc-signed app through Sky native pointer input. The material after-state captures are `native-pointer-stencil-placed.jpeg` and `native-pointer-connect-created.jpeg`; fresh accessibility trees supplied the before/after counts, selected names, inspector text, status, and cleanup proof above.
+
+A final literal drag from the enabled `Steering ECU` icon/background to unquestionably blank canvas did not emit WebKit's custom HTML5 `DataTransfer`, so stencil drag-and-drop is not marked as synthesized or passed by Sky. The binding Phase 2 design also defines activate-then-place as a first-class stencil path. That path initially exposed a real native defect: root pointer capture retargeted pointer-up, while the route had no single-click placement path. A focused RED test pinned active/unmoved versus inactive, moved-pan, and non-pan cases; the scoped fix routes only an active, unmoved background pan draft to the existing typed `add-at` command. The rebuilt signed app then completed the real pointer activation and blank-canvas placement described above. Ordinary selection remains on the inactive path, and moved background presses remain pans.
 
 ## Result
 
-Passed. No P0, P1, or P2 native interaction, accessibility, or responsive defect was found.
+Passed. The newly reproduced click-to-place defect was fixed and reverified; no P0, P1, or P2 native interaction, accessibility, responsive, or visual defect remains.

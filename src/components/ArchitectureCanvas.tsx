@@ -233,6 +233,8 @@ interface ArchitectureCanvasProps {
   onShortcutAction?: (action: CanvasShortcutAction) => void;
   onSelectAll?: (refs: ArchitectureObjectRef[]) => void;
   onStencilDrop?: (stencil: SystemCanvasStencil, position: CanvasPosition) => void;
+  /** An Add-rail stencil is waiting for one native background click. */
+  activePlacement?: boolean;
   /** Complete parent-authoritative typed selection. When omitted, the canvas
    * retains its standalone selected+element-multi fallback. */
   selectionRefs?: readonly ArchitectureObjectRef[];
@@ -319,6 +321,17 @@ export function canvasBackgroundRequest(
   viewport: Viewport,
 ): Extract<CanvasUiRequest, { kind: "add-at" }> {
   return { kind: "add-at", position: canvasWorldPosition(screen, frameOrigin, viewport) };
+}
+
+export function canvasActivatedPlacementRequest(
+  active: boolean,
+  draft: { kind: CanvasDraftKind; moved?: boolean } | null,
+  screen: CanvasPosition,
+  frameOrigin: CanvasPosition,
+  viewport: Viewport,
+): Extract<CanvasUiRequest, { kind: "add-at" }> | undefined {
+  if (!active || draft?.kind !== "pan" || draft.moved) return undefined;
+  return canvasBackgroundRequest(screen, frameOrigin, viewport);
 }
 
 export function canvasStencilDrop(
@@ -921,6 +934,7 @@ export function ArchitectureCanvas({
   onShortcutAction,
   onSelectAll,
   onStencilDrop,
+  activePlacement = false,
   selectionRefs,
   resolvedGroups,
   lockedObjectKeys = new Set<string>(),
@@ -1724,8 +1738,21 @@ export function ArchitectureCanvas({
       }
       return;
     }
-    // A background press that never moved is a click on empty space, which
-    // clears the selection. One that moved was a pan, and must not.
+    // Pointer capture retargets pointer-up to this root, so the initiating pan
+    // draft—not event.target—is authoritative for an unmoved background press.
+    const placementRequest = canvasActivatedPlacementRequest(
+      activePlacement,
+      draft,
+      { x: event.clientX, y: event.clientY },
+      frameOrigin(),
+      viewport,
+    );
+    if (placementRequest && onRequest) {
+      onRequest(placementRequest);
+      return;
+    }
+    // A background press that never moved is otherwise a click on empty space,
+    // which clears the selection. One that moved was a pan, and must not.
     if (draft.kind === "pan" && !draft.moved && isBackground(event.target)) onSelect(null);
   };
 

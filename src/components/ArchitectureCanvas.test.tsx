@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   ArchitectureCanvas,
+  canvasActivatedPlacementRequest,
   canvasArrangementValidity,
   canvasBackgroundRequest,
   canvasBoundaryCommand,
@@ -217,6 +218,20 @@ describe("Phase 2A canvas editing decisions", () => {
       screen,
       world: { x: 90, y: 85 },
     });
+  });
+
+  it("places an activated stencil from an unmoved native background press", () => {
+    const screen = { x: 250, y: 180 };
+    const frameOrigin = { x: 50, y: 20 };
+    const viewport = { x: 20, y: -10, k: 2 };
+
+    expect(canvasActivatedPlacementRequest(true, { kind: "pan", moved: false }, screen, frameOrigin, viewport)).toEqual({
+      kind: "add-at",
+      position: { x: 90, y: 85 },
+    });
+    expect(canvasActivatedPlacementRequest(false, { kind: "pan", moved: false }, screen, frameOrigin, viewport)).toBeUndefined();
+    expect(canvasActivatedPlacementRequest(true, { kind: "pan", moved: true }, screen, frameOrigin, viewport)).toBeUndefined();
+    expect(canvasActivatedPlacementRequest(true, { kind: "node" }, screen, frameOrigin, viewport)).toBeUndefined();
   });
 
   it("delivers the validated dragged stencil at the drop's world coordinate", () => {
