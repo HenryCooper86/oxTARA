@@ -663,11 +663,11 @@ describe("TARA Canvas route composition", () => {
     expect(markup).not.toContain("Warnings");
   });
 
-  it("defers route Fit without history until a positive frame measurement arrives", () => {
+  it("does not record deferred route Fit before a committed positive frame measurement", () => {
     const history = createCanvasNavigationHistory();
     const push = vi.spyOn(history, "push");
     const applied: Array<{ next: CanvasPresentationState; source: string }> = [];
-    const { workspaceProps, commandSurfaceProps } = renderArchitectureRouteBindings(routeApp(routeFixture()), {
+    const { commandSurfaceProps } = renderArchitectureRouteBindings(routeApp(routeFixture()), {
       initialCanvasPreferences: routePreferences({ viewport: { x: -400, y: -200, k: 0.5 } }),
       initialFrameSize: { width: 900, height: 0 },
       initialContextMenu: {
@@ -679,25 +679,18 @@ describe("TARA Canvas route composition", () => {
       navigationHistory: history,
       onPresentationApplied: (next, source) => applied.push({ next, source }),
     });
-    const design = workspaceProps.canvas as React.ReactElement<Record<string, unknown>>;
-    const canvas = findElementByType((design.type as (props: Record<string, unknown>) => ReactNode)(design.props), ArchitectureCanvas)!;
-
     commandSurfaceProps.contextMenuItems.find(({ id }) => id === "fit-model")?.onSelect();
     expect(push).not.toHaveBeenCalled();
     expect(applied).toEqual([]);
-
-    (canvas.props.onFrameSizeChange as (size: { width: number; height: number }) => void)({ width: 900, height: 600 });
-    expect(push).toHaveBeenCalledOnce();
-    expect(applied).toEqual([]);
   });
 
-  it("defers search reveal, selection, framing, and history until a positive measurement arrives", () => {
+  it("does not reveal, select, frame, or record deferred search before a committed positive measurement", () => {
     const project = routeFixture();
     project.canvasWorkspace!.collapsedGroupIds = ["group-1"];
     const history = createCanvasNavigationHistory();
     const push = vi.spyOn(history, "push");
     const applied: Array<{ next: CanvasPresentationState; source: string }> = [];
-    const { workspaceProps, searchProps } = renderArchitectureRouteBindings(routeApp(project), {
+    const { searchProps } = renderArchitectureRouteBindings(routeApp(project), {
       initialCanvasPreferences: routePreferences({
         layers: { ...DEFAULT_CANVAS_PREFERENCES.layers, elements: false },
       }),
@@ -706,18 +699,12 @@ describe("TARA Canvas route composition", () => {
       navigationHistory: history,
       onPresentationApplied: (next, source) => applied.push({ next, source }),
     });
-    const design = workspaceProps.canvas as React.ReactElement<Record<string, unknown>>;
-    const canvas = findElementByType((design.type as (props: Record<string, unknown>) => ReactNode)(design.props), ArchitectureCanvas)!;
     const gateway = searchProps.hits.find(({ ref }) => ref.id === "ecu-1")!;
 
     searchProps.onSelect(gateway);
     expect(push).not.toHaveBeenCalled();
     expect(applied).toEqual([]);
 
-    (canvas.props.onFrameSizeChange as (size: { width: number; height: number }) => void)({ width: 900, height: 600 });
-
-    expect(push).toHaveBeenCalledOnce();
-    expect(applied).toEqual([]);
   });
 
   it("does not record route Fit when there is no visible content to frame", () => {

@@ -2,15 +2,17 @@ export type DeferredCanvasFrameAction<SearchHit> =
   | { kind: "search"; hit: SearchHit }
   | { kind: "fit" };
 
-export type DeferredCanvasFrameIntent<SearchHit> = DeferredCanvasFrameAction<SearchHit> & {
+export type DeferredCanvasFrameToken = {
   projectId: string;
   generation: number;
 };
 
+export type DeferredCanvasFrameIntent<SearchHit> = DeferredCanvasFrameAction<SearchHit> & DeferredCanvasFrameToken;
+
 export interface DeferredCanvasFrameNavigation<SearchHit> {
-  schedule(projectId: string, action: DeferredCanvasFrameAction<SearchHit>): DeferredCanvasFrameIntent<SearchHit>;
+  schedule(projectId: string, action: DeferredCanvasFrameAction<SearchHit>): DeferredCanvasFrameToken;
   cancel(): void;
-  take(projectId: string): DeferredCanvasFrameIntent<SearchHit> | undefined;
+  take(token: DeferredCanvasFrameToken): DeferredCanvasFrameIntent<SearchHit> | undefined;
   peek(): DeferredCanvasFrameIntent<SearchHit> | undefined;
 }
 
@@ -22,19 +24,15 @@ export function createDeferredCanvasFrameNavigation<SearchHit>(): DeferredCanvas
     schedule(projectId, action) {
       generation += 1;
       pending = { ...action, projectId, generation };
-      return structuredClone(pending);
+      return { projectId, generation };
     },
     cancel() {
       generation += 1;
       pending = undefined;
     },
-    take(projectId) {
+    take(token) {
       if (!pending) return undefined;
-      if (pending.projectId !== projectId) {
-        generation += 1;
-        pending = undefined;
-        return undefined;
-      }
+      if (pending.projectId !== token.projectId || pending.generation !== token.generation) return undefined;
       const result = structuredClone(pending);
       pending = undefined;
       return result;

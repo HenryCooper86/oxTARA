@@ -2,29 +2,33 @@ import { describe, expect, it } from "vitest";
 import { createDeferredCanvasFrameNavigation } from "./tara-canvas-deferred-navigation";
 
 describe("deferred canvas frame navigation", () => {
-  it("replaces older search/Fit work and consumes only the current project intent once", () => {
+  it("requires the exact scheduled token and leaves a replacement pending after an older same-project callback", () => {
     const deferred = createDeferredCanvasFrameNavigation<string>();
-    deferred.schedule("project-a", { kind: "search", hit: "first" });
-    deferred.schedule("project-a", { kind: "fit" });
+    const first = deferred.schedule("project-a", { kind: "search", hit: "first" });
+    const replacement = deferred.schedule("project-a", { kind: "fit" });
 
-    expect(deferred.take("project-a")).toEqual({ kind: "fit", projectId: "project-a", generation: 2 });
-    expect(deferred.take("project-a")).toBeUndefined();
+    expect(deferred.take(first)).toBeUndefined();
+    expect(deferred.peek()).toEqual({ kind: "fit", projectId: "project-a", generation: 2 });
+    expect(deferred.take(replacement)).toEqual({ kind: "fit", projectId: "project-a", generation: 2 });
+    expect(deferred.take(replacement)).toBeUndefined();
   });
 
-  it("synchronously rejects an old-project intent before a new-project measurement can consume it", () => {
+  it("does not let an old-project callback discard newer work owned by another project", () => {
     const deferred = createDeferredCanvasFrameNavigation<string>();
-    deferred.schedule("project-a", { kind: "search", hit: "a-hit" });
+    const oldProject = deferred.schedule("project-a", { kind: "search", hit: "a-hit" });
+    const currentProject = deferred.schedule("project-b", { kind: "search", hit: "b-hit" });
 
-    expect(deferred.take("project-b")).toBeUndefined();
-    expect(deferred.peek()).toBeUndefined();
+    expect(deferred.take(oldProject)).toBeUndefined();
+    expect(deferred.peek()).toEqual({ kind: "search", hit: "b-hit", projectId: "project-b", generation: 2 });
+    expect(deferred.take(currentProject)).toEqual({ kind: "search", hit: "b-hit", projectId: "project-b", generation: 2 });
   });
 
   it("cancels pending work for any competing presentation operation", () => {
     const deferred = createDeferredCanvasFrameNavigation<string>();
     for (const operation of ["saved-view", "back", "forward", "minimap", "viewport", "layers"] as const) {
-      deferred.schedule("project-a", { kind: "search", hit: operation });
+      const token = deferred.schedule("project-a", { kind: "search", hit: operation });
       deferred.cancel();
-      expect(deferred.take("project-a"), operation).toBeUndefined();
+      expect(deferred.take(token), operation).toBeUndefined();
     }
   });
 });

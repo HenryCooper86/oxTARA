@@ -37,6 +37,7 @@ try {
     import { CanvasSavedViewsPanel } from ${JSON.stringify(path.join(repoRoot, "src/components/canvas/CanvasSavedViewsPanel.tsx"))};
     import { CanvasSavedViewSelector } from ${JSON.stringify(path.join(repoRoot, "src/components/canvas/CanvasSavedViewSelector.tsx"))};
     import { ArchitectureRoute } from ${JSON.stringify(path.join(repoRoot, "src/views/Architecture.tsx"))};
+    import { dispatchShellShortcut } from ${JSON.stringify(path.join(repoRoot, "src/components/Shell.tsx"))};
     import { newProject } from ${JSON.stringify(path.join(repoRoot, "src/lib/engine.ts"))};
     import { DEFAULT_CANVAS_PREFERENCES } from ${JSON.stringify(path.join(repoRoot, "src/lib/tara-canvas.ts"))};
 
@@ -159,13 +160,15 @@ try {
       };
       return project;
     }
+    let routeUndoAction = () => undefined;
+    let routeRedoAction = () => undefined;
     function routeApp(project) {
       return {
         current: project, pendingSelection: null, feasibilityMethod: "max", saveState: "idle",
-        canUndo: false, canRedo: false, overlay: null,
+        canUndo: true, canRedo: true, overlay: null,
         executeCanvasCommand: () => ({ status: "rejected", affectedRefs: [], warnings: [], reason: "browser probe" }),
         mutateProject: () => {}, toast: () => {}, setView: () => {}, consumePendingSelection: () => null,
-        undo: () => undefined, redo: () => undefined, openOverlay: () => {},
+        undo: () => routeUndoAction(), redo: () => routeRedoAction(), openOverlay: () => {},
         updateCanvasSavedViews: (transform) => { project.canvasWorkspace.savedViews = transform(project.canvasWorkspace.savedViews); },
       };
     }
@@ -190,11 +193,19 @@ try {
     const projectB = routeProject("project-b");
     await renderRoute(projectA);
     selectSearch("project-a-one");
+    const retainedProjectAFrame = canvasPorts().onFrameSizeChange;
     const beforeProjectTransition = routeApplied.length;
     await renderRoute(projectB);
-    frame(900, 600);
+    selectSearch("project-b-one");
+    const matchingProjectBFrame = canvasPorts().onFrameSizeChange;
+    flushSync(() => retainedProjectAFrame({ width: 900, height: 600 }));
     await tick();
-    const projectTransitionCancelled = routeApplied.length === beforeProjectTransition && commandBar().canNavigateBack === false;
+    const oldProjectFramePreservedNew = routeApplied.length === beforeProjectTransition;
+    flushSync(() => matchingProjectBFrame({ width: 900, height: 600 }));
+    await tick();
+    const projectTransitionCancelled = oldProjectFramePreservedNew
+      && routeApplied.length === beforeProjectTransition + 1
+      && routeApplied.at(-1)?.presentation.selection?.id === "project-b-one";
 
     frame(0, 0);
     flushSync(() => fitRoute());
@@ -212,9 +223,15 @@ try {
 
     frame(0, 0);
     selectSearch("project-b-one");
+    const retainedFirstSearchFrame = canvasPorts().onFrameSizeChange;
     const secondHit = routeSearch.hits.find(({ ref }) => ref.id === "project-b-two");
     flushSync(() => routeSearch.onSelect(secondHit));
-    frame(900, 600);
+    const matchingReplacementFrame = canvasPorts().onFrameSizeChange;
+    const beforeRetainedReplacement = routeApplied.length;
+    flushSync(() => retainedFirstSearchFrame({ width: 900, height: 600 }));
+    await tick();
+    const oldSameProjectFramePreservedReplacement = routeApplied.length === beforeRetainedReplacement;
+    flushSync(() => matchingReplacementFrame({ width: 900, height: 600 }));
     await tick();
     const replacementSelection = routeApplied.at(-1)?.presentation.selection;
     flushSync(() => commandBar().onNavigateBack());
@@ -252,6 +269,78 @@ try {
     frame(900, 600);
     await tick();
     const fitReplacedSearch = routeApplied.length === beforeFitReplacement + 1 && routeApplied.at(-1)?.source === "fit";
+
+    frame(0, 0);
+    selectSearch("project-b-one");
+    const retainedUndoFrame = canvasPorts().onFrameSizeChange;
+    const beforeRouteUndo = routeApplied.length;
+    routeUndoAction = () => {
+      retainedUndoFrame({ width: 900, height: 600 });
+      return "route probe";
+    };
+    flushSync(() => commandBar().onUndo());
+    await tick();
+    const routeUndoCancelledBeforeApp = routeApplied.length === beforeRouteUndo;
+    routeUndoAction = () => undefined;
+
+    frame(0, 0);
+    selectSearch("project-b-two");
+    const retainedRedoFrame = canvasPorts().onFrameSizeChange;
+    const beforeRouteRedo = routeApplied.length;
+    routeRedoAction = () => {
+      retainedRedoFrame({ width: 900, height: 600 });
+      return "route probe";
+    };
+    flushSync(() => commandBar().onRedo());
+    await tick();
+    const routeRedoCancelledBeforeApp = routeApplied.length === beforeRouteRedo;
+    routeRedoAction = () => undefined;
+
+    function dispatchShellHistory(key, app, shiftKey = false) {
+      return dispatchShellShortcut({
+        key, metaKey: true, ctrlKey: false, altKey: false, shiftKey,
+        target: document.body, preventDefault: () => {},
+      }, "mac", app);
+    }
+
+    frame(0, 0);
+    selectSearch("project-b-one");
+    const retainedGlobalUndoFrame = canvasPorts().onFrameSizeChange;
+    routeUndoAction = () => "global probe";
+    const shellUndoDispatched = dispatchShellHistory("z", routeApp(projectB)) === "undo";
+    const undoModel = structuredClone(projectB);
+    undoModel.architecture.elements[0].name = "Undo replacement";
+    await renderRoute(undoModel);
+    const beforeGlobalUndoFrame = routeApplied.length;
+    flushSync(() => retainedGlobalUndoFrame({ width: 900, height: 600 }));
+    await tick();
+    const globalUndoRevisionCancelled = shellUndoDispatched && routeApplied.length === beforeGlobalUndoFrame;
+    routeUndoAction = () => undefined;
+
+    frame(0, 0);
+    selectSearch("project-b-two");
+    const retainedGlobalRedoFrame = canvasPorts().onFrameSizeChange;
+    routeRedoAction = () => "global probe";
+    const shellRedoDispatched = dispatchShellHistory("z", routeApp(undoModel), true) === "redo";
+    const redoModel = structuredClone(undoModel);
+    redoModel.architecture.elements[1].position.x += 80;
+    await renderRoute(redoModel);
+    const beforeGlobalRedoFrame = routeApplied.length;
+    flushSync(() => retainedGlobalRedoFrame({ width: 900, height: 600 }));
+    await tick();
+    const globalRedoRevisionCancelled = shellRedoDispatched && routeApplied.length === beforeGlobalRedoFrame;
+    routeRedoAction = () => undefined;
+
+    frame(0, 0);
+    selectSearch("project-b-one");
+    const retainedModelFrame = canvasPorts().onFrameSizeChange;
+    const replacementModel = structuredClone(redoModel);
+    replacementModel.architecture.elements[0].position.y += 60;
+    await renderRoute(replacementModel);
+    const beforeReplacementFrame = routeApplied.length;
+    flushSync(() => retainedModelFrame({ width: 900, height: 600 }));
+    await tick();
+    const sameProjectModelReplacementCancelled = routeApplied.length === beforeReplacementFrame;
     flushSync(() => routeRoot.unmount());
 
     document.getElementById("result").textContent = JSON.stringify({
@@ -264,6 +353,7 @@ try {
       emptyDisabled: selectors[1].disabled,
       routeLifecycle: {
         projectTransitionCancelled,
+        oldSameProjectFramePreservedReplacement,
         deferredFitApplied,
         savedCancelledSearch,
         replacementSelection,
@@ -273,6 +363,11 @@ try {
         manualCancelledSearch,
         layersCancelledSearch,
         fitReplacedSearch,
+        routeUndoCancelledBeforeApp,
+        routeRedoCancelledBeforeApp,
+        globalUndoRevisionCancelled,
+        globalRedoRevisionCancelled,
+        sameProjectModelReplacementCancelled,
       },
     });
   `);
@@ -354,6 +449,7 @@ try {
   if (!result.emptyDisabled) throw new Error(`empty native selector remained enabled: ${JSON.stringify(result)}`);
   const expectedRouteLifecycle = {
     projectTransitionCancelled: true,
+    oldSameProjectFramePreservedReplacement: true,
     deferredFitApplied: true,
     savedCancelledSearch: true,
     replacementSelection: { kind: "element", id: "project-b-two" },
@@ -363,6 +459,11 @@ try {
     manualCancelledSearch: true,
     layersCancelledSearch: true,
     fitReplacedSearch: true,
+    routeUndoCancelledBeforeApp: true,
+    routeRedoCancelledBeforeApp: true,
+    globalUndoRevisionCancelled: true,
+    globalRedoRevisionCancelled: true,
+    sameProjectModelReplacementCancelled: true,
   };
   if (JSON.stringify(result.routeLifecycle) !== JSON.stringify(expectedRouteLifecycle)) {
     throw new Error(`Architecture route lifecycle mismatch: ${JSON.stringify(result)}`);
