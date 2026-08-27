@@ -211,8 +211,12 @@ interface ArchitectureCanvasProps {
   describedById?: string;
   /** Restores the local workspace view without writing it into the analytical model. */
   initialViewport?: Viewport;
+  /** Parent-owned viewport for controlled canvas navigation. */
+  viewport?: Viewport;
   /** Reports pan/zoom changes to the workspace preference layer. */
   onViewportChange?: (viewport: Viewport) => void;
+  /** Reports the measured frame size for controlled framing consumers. */
+  onFrameSizeChange?: (size: { width: number; height: number }) => void;
   onCommand?: (command: SystemCanvasCommand) => void;
   onRequest?: (request: CanvasUiRequest) => void;
   onShortcutAction?: (action: CanvasShortcutAction) => void;
@@ -854,6 +858,28 @@ type CanvasActiveDraft =
   | { kind: "pan"; pointerId: number; startX: number; startY: number; origin: Viewport; moved: boolean }
   | { kind: "connect"; pointerId: number; sourceId: string; targetId: string | null };
 
+export function commitCanvasViewport({
+  controlled,
+  next,
+  setInternalViewport,
+  onViewportChange,
+}: {
+  controlled: boolean;
+  next: Viewport;
+  setInternalViewport: (viewport: Viewport) => void;
+  onViewportChange?: (viewport: Viewport) => void;
+}): void {
+  if (!controlled) setInternalViewport(next);
+  onViewportChange?.(next);
+}
+
+export function reportCanvasFrameSize(
+  size: { width: number; height: number },
+  onFrameSizeChange?: (size: { width: number; height: number }) => void,
+): void {
+  onFrameSizeChange?.(size);
+}
+
 export function ArchitectureCanvas({
   architecture,
   selected,
@@ -872,7 +898,9 @@ export function ArchitectureCanvas({
   onMoveMany,
   describedById,
   initialViewport,
+  viewport: controlledViewport,
   onViewportChange,
+  onFrameSizeChange,
   onCommand,
   onRequest,
   onShortcutAction,
@@ -1141,10 +1169,15 @@ export function ArchitectureCanvas({
   // an angle that changed with the window. One uniform scale cannot do that,
   // and it is what makes zoom and pan possible at all.
   const frameRef = useRef<HTMLDivElement | null>(null);
-  const suppliedInitialViewport = initialViewport !== undefined;
-  const [viewport, setViewport] = useState<Viewport>(() => initialViewport ?? IDENTITY);
+  const controlled = controlledViewport !== undefined;
+  const suppliedInitialViewport = initialViewport !== undefined || controlled;
+  const [internalViewport, setInternalViewport] = useState<Viewport>(() => initialViewport ?? IDENTITY);
+  const viewport = controlledViewport ?? internalViewport;
   const [frameSize, setFrameSize] = useState({ width: 0, height: 0 });
   const [guides, setGuides] = useState<{ vertical: number[]; horizontal: number[] }>({ vertical: [], horizontal: [] });
+  const commitViewport = useCallback((next: Viewport) => {
+    commitCanvasViewport({ controlled, next, setInternalViewport, onViewportChange });
+  }, [controlled, onViewportChange]);
 
   const cancelActiveDraft = (event: { type: "escape" } | { type: "lostpointercapture"; pointerId: number }): boolean => {
     const draft = activeDraftRef.current;
@@ -1307,17 +1340,19 @@ export function ArchitectureCanvas({
     const frame = frameRef.current;
     if (!frame || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {
-      setFrameSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+      const size = { width: entry.contentRect.width, height: entry.contentRect.height };
+      setFrameSize(size);
+      reportCanvasFrameSize(size, onFrameSizeChange);
     });
     observer.observe(frame);
     return () => observer.disconnect();
-  }, []);
+  }, [onFrameSizeChange]);
 
   const fitToContent = useCallback(() => {
     const bounds = contentBounds(nodeRects);
     if (!bounds || !frameSize.width) return;
-    setViewport(fitViewport(bounds, frameSize.width, frameSize.height));
-  }, [nodeRects, frameSize]);
+    commitViewport(fitViewport(bounds, frameSize.width, frameSize.height));
+  }, [nodeRects, frameSize, commitViewport]);
 
   // Fit once, when the canvas first has both a measured size and something to
   // show. Deliberately not on every change: re-fitting after each edit would
@@ -1329,10 +1364,6 @@ export function ArchitectureCanvas({
     hasFitted.current = true;
     fitToContent();
   }, [frameSize, nodeRects, fitToContent]);
-
-  useEffect(() => {
-    onViewportChange?.(viewport);
-  }, [viewport, onViewportChange]);
 
   // Wheel is attached by hand rather than via onWheel because React registers
   // its wheel listener as passive, where preventDefault() is a no-op that logs
@@ -1348,16 +1379,16 @@ export function ArchitectureCanvas({
       // ctrl+wheel is also what a trackpad pinch reports, so this one branch
       // covers both "zoom" gestures; a plain wheel pans, as in every other
       // canvas tool.
-      setViewport((current) => (event.ctrlKey || event.metaKey
-        ? zoomAround(current, Math.exp(-event.deltaY * 0.0022), pivot)
-        : panBy(current, -event.deltaX, -event.deltaY)));
+      commitViewport(event.ctrlKey || event.metaKey
+        ? zoomAround(viewport, Math.exp(-event.deltaY * 0.0022), pivot)
+        : panBy(viewport, -event.deltaX, -event.deltaY));
     };
     frame.addEventListener("wheel", onWheel, { passive: false });
     return () => frame.removeEventListener("wheel", onWheel);
-  }, []);
+  }, [commitViewport, viewport]);
 
   const zoomByButton = (factor: number) => {
-    setViewport((current) => zoomAround(current, factor, {
+    commitViewport(zoomAround(viewport, factor, {
       x: frameSize.width / 2,
       y: frameSize.height / 2,
     }));
@@ -1486,7 +1517,7 @@ export function ArchitectureCanvas({
       const dy = event.clientY - draft.startY;
       if (!draft.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
       if (!draft.moved) replaceActiveDraft({ ...draft, moved: true });
-      setViewport(panBy(draft.origin, dx, dy));
+      commitViewport(panBy(draft.origin, dx, dy));
       return;
     }
     if (draft.kind !== "node") return;
@@ -1703,7 +1734,7 @@ export function ArchitectureCanvas({
       })),
     });
     if (!bounds || !frameSize.width) return false;
-    setViewport(fitViewport(bounds, frameSize.width, frameSize.height));
+    commitViewport(fitViewport(bounds, frameSize.width, frameSize.height));
     return true;
   };
 

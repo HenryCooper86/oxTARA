@@ -52,6 +52,51 @@ describe("TARA Canvas contracts", () => {
     expect(memory.get(canvasPreferenceKey("project-1"))).not.toContain("ignored");
   });
 
+  it("fills new presentation preferences for valid legacy storage while preserving its known values", () => {
+    expect(parseCanvasPreferences(JSON.stringify({
+      lens: "system",
+      railTab: "outline",
+      railOpen: false,
+      inspectorOpen: true,
+      viewport: { x: 24, y: -16, k: 0.8 },
+    }))).toEqual({
+      lens: "system",
+      railTab: "outline",
+      railOpen: false,
+      inspectorOpen: true,
+      viewport: { x: 24, y: -16, k: 0.8 },
+      layers: {
+        elements: true,
+        flows: true,
+        trustBoundaries: true,
+        analystGroups: true,
+        labels: true,
+        warnings: true,
+      },
+      minimapOpen: true,
+    });
+  });
+
+  it("accepts complete layer preferences and falls back only malformed new fields", () => {
+    const legacy = {
+      lens: "system",
+      railTab: "layers",
+      railOpen: true,
+      inspectorOpen: false,
+      viewport: { x: 0, y: 0, k: 1 },
+    };
+    expect(parseCanvasPreferences(JSON.stringify({
+      ...legacy,
+      layers: { elements: false, flows: false, trustBoundaries: false, analystGroups: false, labels: false, warnings: false },
+      minimapOpen: false,
+    })).layers).toEqual({ elements: false, flows: false, trustBoundaries: false, analystGroups: false, labels: false, warnings: false });
+    expect(parseCanvasPreferences(JSON.stringify({ ...legacy, layers: { elements: false }, minimapOpen: "no" }))).toEqual({
+      ...legacy,
+      layers: DEFAULT_CANVAS_PREFERENCES.layers,
+      minimapOpen: true,
+    });
+  });
+
   it("survives storage implementations that reject access", () => {
     const storage = {
       getItem: () => { throw new Error("blocked"); },

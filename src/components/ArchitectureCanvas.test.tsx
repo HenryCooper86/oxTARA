@@ -54,6 +54,8 @@ import {
   shouldCommitPointerDraft,
   visibleSelectableElementIds,
   visibleSelectableRefs,
+  commitCanvasViewport,
+  reportCanvasFrameSize,
 } from "./ArchitectureCanvas";
 import type { Architecture, ArchElement, CanvasPosition, DataFlow, Project } from "../lib/types";
 import type { ResolvedCanvasGroups } from "../lib/tara-canvas-groups";
@@ -1572,6 +1574,56 @@ describe("ArchitectureCanvas (rendered markup) -- broken data flow", () => {
 });
 
 describe("ArchitectureCanvas viewport restoration", () => {
+  it("renders the controlled viewport instead of an inconsistent initial viewport", () => {
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={outOfOrderArchitecture()}
+        selected={null}
+        onSelect={() => {}}
+        initialViewport={{ x: -20, y: -10, k: 0.7 }}
+        viewport={{ x: 80, y: 40, k: 1.2 }}
+      />,
+    );
+
+    expect(markup).toContain("translate(80px, 40px) scale(1.2)");
+    expect(markup).not.toContain("translate(-20px, -10px) scale(0.7)");
+  });
+
+  it("commits viewport actions through the callback without mutating controlled internal state", () => {
+    const changed: Array<{ x: number; y: number; k: number }> = [];
+    const internal: Array<{ x: number; y: number; k: number }> = [];
+    const next = { x: 80, y: 40, k: 1.2 };
+
+    commitCanvasViewport({
+      controlled: true,
+      next,
+      setInternalViewport: (viewport) => internal.push(viewport),
+      onViewportChange: (viewport) => changed.push(viewport),
+    });
+
+    expect(internal).toEqual([]);
+    expect(changed).toEqual([next]);
+  });
+
+  it("updates uncontrolled state and reports measured frame dimensions through their callbacks", () => {
+    const internal: Array<{ x: number; y: number; k: number }> = [];
+    const changed: Array<{ x: number; y: number; k: number }> = [];
+    const sizes: Array<{ width: number; height: number }> = [];
+    const next = { x: 16, y: -8, k: 0.9 };
+
+    commitCanvasViewport({
+      controlled: false,
+      next,
+      setInternalViewport: (viewport) => internal.push(viewport),
+      onViewportChange: (viewport) => changed.push(viewport),
+    });
+    reportCanvasFrameSize({ width: 900, height: 600 }, (size) => sizes.push(size));
+
+    expect(internal).toEqual([next]);
+    expect(changed).toEqual([next]);
+    expect(sizes).toEqual([{ width: 900, height: 600 }]);
+  });
+
   it("uses a supplied initial viewport for the first rendered transform", () => {
     const markup = renderToStaticMarkup(
       <ArchitectureCanvas

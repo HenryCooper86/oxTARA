@@ -1,5 +1,5 @@
 import { clampScale, IDENTITY, type Viewport } from "./canvas-viewport";
-import type { CanvasObjectKind, CanvasObjectRef, CanvasVisualGroup, TaraCanvasLens } from "./types";
+import type { CanvasLayerVisibility, CanvasObjectKind, CanvasObjectRef, CanvasVisualGroup, TaraCanvasLens } from "./types";
 
 export type { CanvasObjectKind, CanvasObjectRef, TaraCanvasLens } from "./types";
 
@@ -49,7 +49,18 @@ export interface CanvasWorkspacePreferences {
   railOpen: boolean;
   inspectorOpen: boolean;
   viewport: Viewport;
+  layers: CanvasLayerVisibility;
+  minimapOpen: boolean;
 }
+
+const DEFAULT_LAYERS: CanvasLayerVisibility = {
+  elements: true,
+  flows: true,
+  trustBoundaries: true,
+  analystGroups: true,
+  labels: true,
+  warnings: true,
+};
 
 export const TARA_CANVAS_LENSES = [
   { id: "system", label: "System" },
@@ -65,6 +76,8 @@ export const DEFAULT_CANVAS_PREFERENCES: CanvasWorkspacePreferences = {
   railOpen: true,
   inspectorOpen: true,
   viewport: IDENTITY,
+  layers: DEFAULT_LAYERS,
+  minimapOpen: true,
 };
 
 interface StorageLike {
@@ -76,7 +89,32 @@ const LENSES = new Set<TaraCanvasLens>(TARA_CANVAS_LENSES.map(({ id }) => id));
 const RAIL_TABS = new Set<CanvasRailTab>(["add", "outline", "layers", "savedViews"]);
 
 function defaultPreferences(): CanvasWorkspacePreferences {
-  return { ...DEFAULT_CANVAS_PREFERENCES, viewport: { ...DEFAULT_CANVAS_PREFERENCES.viewport } };
+  return {
+    ...DEFAULT_CANVAS_PREFERENCES,
+    viewport: { ...DEFAULT_CANVAS_PREFERENCES.viewport },
+    layers: { ...DEFAULT_CANVAS_PREFERENCES.layers },
+  };
+}
+
+function parseLayers(value: unknown): CanvasLayerVisibility | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const layers = value as Partial<CanvasLayerVisibility>;
+  if (
+    typeof layers.elements !== "boolean"
+    || typeof layers.flows !== "boolean"
+    || typeof layers.trustBoundaries !== "boolean"
+    || typeof layers.analystGroups !== "boolean"
+    || typeof layers.labels !== "boolean"
+    || typeof layers.warnings !== "boolean"
+  ) return undefined;
+  return {
+    elements: layers.elements,
+    flows: layers.flows,
+    trustBoundaries: layers.trustBoundaries,
+    analystGroups: layers.analystGroups,
+    labels: layers.labels,
+    warnings: layers.warnings,
+  };
 }
 
 export function canvasObjectKey(ref: CanvasObjectRef): string {
@@ -118,6 +156,8 @@ export function parseCanvasPreferences(raw: string | null): CanvasWorkspacePrefe
       railOpen: value.railOpen,
       inspectorOpen: value.inspectorOpen,
       viewport: { x: viewport.x, y: viewport.y, k: viewport.k },
+      layers: parseLayers(value.layers) ?? { ...DEFAULT_LAYERS },
+      minimapOpen: typeof value.minimapOpen === "boolean" ? value.minimapOpen : true,
     };
   } catch {
     return defaultPreferences();
@@ -148,6 +188,15 @@ export function saveCanvasPreferences(
         y: value.viewport.y,
         k: value.viewport.k,
       },
+      layers: {
+        elements: value.layers.elements,
+        flows: value.layers.flows,
+        trustBoundaries: value.layers.trustBoundaries,
+        analystGroups: value.layers.analystGroups,
+        labels: value.layers.labels,
+        warnings: value.layers.warnings,
+      },
+      minimapOpen: value.minimapOpen,
     }));
   } catch {
     // Hardened WebViews can block storage. In-memory workspace state remains usable.
