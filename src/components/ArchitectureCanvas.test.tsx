@@ -162,6 +162,24 @@ describe("Phase 2A canvas editing decisions", () => {
     )).toEqual({ x: -20, y: -10, width: 692, height: 486 });
   });
 
+  it("offers Fit for boundary-only visible geometry", () => {
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={{
+          elements: [],
+          flows: [],
+          boundaries: [{ id: "zone", name: "Zone", x: 40, y: 80, width: 600, height: 400 }],
+        }}
+        selected={null}
+        onSelect={() => {}}
+      />,
+    );
+    const fitAt = markup.indexOf('aria-label="Fit diagram to view"');
+    const fitTag = markup.slice(markup.lastIndexOf("<button", fitAt), markup.indexOf(">", fitAt));
+    expect(fitAt).toBeGreaterThan(0);
+    expect(fitTag).not.toContain("disabled");
+  });
+
   it("maps removal, selection, fitting, and lock shortcuts without conflating a lockable selection with general editing", () => {
     expect(canvasEditingKeyEffect(key("Delete"), false)).toEqual({ kind: "remove" });
     expect(canvasEditingKeyEffect(key("Backspace"), false)).toEqual({ kind: "remove" });

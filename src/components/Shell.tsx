@@ -6,7 +6,7 @@ import { projectReadiness, summarizeProject } from "../lib/engine";
 import { safetySummary } from "../lib/safety";
 import { activeProvider, providerLabel as protocolLabel } from "../lib/providers";
 import { detectPlatform, navTargetForShortcut, runShortcut, shouldSkipForTextEntry, type AppContext } from "../lib/commands";
-import { matchShortcut } from "../lib/shortcuts";
+import { matchShortcut, type Platform, type ShortcutId } from "../lib/shortcuts";
 import { AppearanceControls } from "./AppearanceControls";
 import {
   IconArrowLeft, IconBadgeCheck, IconBrain, IconCar, IconDashboard, IconFile, IconFlow,
@@ -70,6 +70,19 @@ export function nextNavIndex(disabled: readonly boolean[], current: number, delt
   }
   // Nothing enabled to move to -- stay put rather than loop forever.
   return current;
+}
+
+/** The real global shortcut pipeline used by Shell's document listener. */
+export function dispatchShellShortcut(
+  event: KeyboardEvent,
+  platform: Platform,
+  app: AppContext,
+): ShortcutId | undefined {
+  const id = matchShortcut(event, platform);
+  if (!id || shouldSkipForTextEntry(id, event.target)) return undefined;
+  event.preventDefault();
+  runShortcut(id, app);
+  return id;
 }
 
 export interface SidebarNavProps {
@@ -285,15 +298,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
         appRef.current.closeOverlay();
         return;
       }
-      const id = matchShortcut(event, platform);
+      const id = dispatchShellShortcut(event, platform, appRef.current);
       if (!id) return;
-      // Spec §4.2's text-input rule: while focus is on a text-entry target,
-      // ⌘Z/⌘⇧Z belong to that field's own native undo/redo entirely -- skip
-      // both preventDefault and the app-level action for it completely (see
-      // shouldSkipForTextEntry's own doc for why this is the honest
-      // fallback, not a best-effort guess).
-      if (shouldSkipForTextEntry(id, event.target)) return;
-      event.preventDefault();
       // I2 (Phase 4 review): a ⌘-digit that actually lands on a *different*
       // workspace unmounts whatever held focus, dropping it to <body> -- the
       // next Tab then restarts at the skip link, from the top of the shell.
@@ -311,7 +317,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
       const { current: project, view } = appRef.current;
       const navTarget = navTargetForShortcut(id, !!project);
       if (navTarget && navTarget !== view) focusMainOnViewChangeRef.current = true;
-      runShortcut(id, appRef.current);
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);

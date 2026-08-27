@@ -15,7 +15,7 @@ import { newAsset, newAttackPath, newDamage, newThreat, generateReport } from ".
 import { reportExport, reportStudioState } from "./reporting";
 import { downloadInBrowser, slugify } from "./download";
 import { NAV, type NavDescriptor } from "./nav";
-import { isNativeUndoTarget, type Platform, type ShortcutId } from "./shortcuts";
+import { isNativeUndoTarget, isShortcutEditingTarget, type Platform, type ShortcutId } from "./shortcuts";
 import type { Project } from "./types";
 import type { ThemePreference } from "./theme";
 
@@ -130,8 +130,9 @@ export function navTargetForShortcut(id: ShortcutId, hasProject: boolean): View 
 }
 
 /**
- * True only for `undo`/`redo` while focus sits on a target that has its own
- * native undo stack -- the ⌘Z/⌘⇧Z rule from spec §4.2: the browser's native
+ * True for `undo`/`redo` while focus sits on a target that has its own native
+ * undo stack, and for global search over any editing control. The ⌘Z/⌘⇧Z rule
+ * from spec §4.2 says the browser's native
  * undo owns that field's own history first, and app-level undo takes over
  * only once that's exhausted. There is no reliable, cross-engine
  * (WebKit/WebView2/WebKitGTK) way to ask "is the field's native undo history
@@ -149,9 +150,12 @@ export function navTargetForShortcut(id: ShortcutId, hasProject: boolean): View 
  * focus sat on the impact/feasibility dropdown whose value the user was
  * trying to take back. Every other shortcut is unaffected -- including bare
  * `?`, which matchShortcut itself still suppresses over a <select> for that
- * unrelated type-ahead reason.
+ * unrelated type-ahead reason. Mod+F is the separate exception: inputs,
+ * textareas, selects, contenteditable regions and ARIA textbox/combobox
+ * widgets keep their native find/editing behavior and do not open Shell search.
  */
 export function shouldSkipForTextEntry(id: ShortcutId, target: EventTarget | null): boolean {
+  if (id === "search") return isShortcutEditingTarget(target);
   return (id === "undo" || id === "redo") && isNativeUndoTarget(target);
 }
 

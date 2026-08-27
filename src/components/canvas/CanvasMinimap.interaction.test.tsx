@@ -179,7 +179,7 @@ describe("CanvasMinimap interactions", () => {
 
   it("pans with Arrow and Shift+Arrow and fits on Home", () => {
     const onNavigate = vi.fn();
-    const onFit = vi.fn();
+    const onFit = vi.fn(() => ({ x: 120, y: 60, k: 0.75 }));
     const onNavigationStart = vi.fn();
     const root = rendered({ onNavigate, onFit, onNavigationStart });
     const key = (value: string, shiftKey = false) => ({ key: value, shiftKey, preventDefault: vi.fn(), stopPropagation: vi.fn() });
@@ -190,6 +190,7 @@ describe("CanvasMinimap interactions", () => {
 
     expect(onNavigate).toHaveBeenNthCalledWith(1, { x: -32, y: -40, k: 1 }, "minimap");
     expect(onNavigate).toHaveBeenNthCalledWith(2, { x: 0, y: -40, k: 1 }, "minimap");
+    expect(onNavigate).toHaveBeenNthCalledWith(3, { x: 120, y: 60, k: 0.75 }, "minimap");
     expect(onFit).toHaveBeenCalledOnce();
     expect(onNavigationStart).toHaveBeenCalledTimes(3);
   });

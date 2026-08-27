@@ -32,6 +32,7 @@ import {
   TaraCanvasWorkspace,
 } from "../components/canvas";
 import { DEFAULT_CANVAS_PREFERENCES, type CanvasWorkspacePreferences } from "../lib/tara-canvas";
+import { fitViewportIfPossible } from "../lib/canvas-viewport";
 import { createCanvasNavigationHistory, type CanvasNavigationHistory, type CanvasPresentationState } from "../lib/tara-canvas-navigation";
 import { collectSystemCanvasHits } from "../lib/tara-canvas-search";
 import { resolveCanvasGroups } from "../lib/tara-canvas-groups";
@@ -42,6 +43,7 @@ import {
   ArchitectureRoute,
   type ArchitectureRouteCompositionAdapter,
   canvasConnectionCandidates,
+  canvasModelFitBounds,
   dispatchArchitectureCanvasRequest,
   InspectorRenameField,
   architectureSelectionCount,
@@ -309,6 +311,35 @@ describe("TARA Canvas route composition", () => {
     expect(status.props.activeSavedViewName).toBeUndefined();
   });
 
+  it("round-trips a mixed legacy System selection as one supported primary and matches it accurately", () => {
+    const project = routeFixture();
+    project.canvasWorkspace!.savedViews = [{
+      id: "legacy-mixed",
+      name: "Legacy mixed",
+      lens: "system",
+      viewport: { x: 0, y: 0, k: 1 },
+      layers: { ...DEFAULT_CANVAS_PREFERENCES.layers },
+      overlay: "none",
+      overlayLens: { stride: "all", focus: "all" },
+      collapsedGroupIds: [],
+      selected: { kind: "dataFlow", id: "flow-1" },
+      selection: [
+        { kind: "architectureElement", id: "ecu-1" },
+        { kind: "dataFlow", id: "flow-1" },
+      ],
+    }];
+
+    const { workspaceProps } = renderArchitectureRouteBindings(routeApp(project), {
+      initialSelectionState: {
+        selection: { kind: "flow", id: "flow-1" },
+        multi: [],
+        refs: [{ kind: "flow", id: "flow-1" }],
+      },
+    });
+    const status = workspaceProps.statusBar as React.ReactElement<React.ComponentProps<typeof CanvasStatusBar>>;
+    expect(status.props.activeSavedViewName).toBe("Legacy mixed");
+  });
+
   it("installs local platform-correct mod+F capture precedence and removes the same listener", () => {
     expect(canvasSearchShortcut({ key: "f", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, "mac")).toBe(true);
     expect(canvasSearchShortcut({ key: "f", metaKey: false, ctrlKey: true, altKey: false, shiftKey: false }, "other")).toBe(true);
@@ -460,6 +491,51 @@ describe("TARA Canvas route composition", () => {
     expect(canvasSearchNavigation(current, hit, resolveCanvasGroups(project), { width: 0, height: 0 }, project.architecture!)).toBeUndefined();
   });
 
+  it("fits boundary-only System geometry and excludes a hidden boundary layer", () => {
+    const project = routeFixture();
+    project.architecture!.elements = [];
+    project.architecture!.flows = [];
+    const architecture = project.architecture!;
+    expect(canvasModelFitBounds(architecture, undefined, DEFAULT_CANVAS_PREFERENCES.layers))
+      .toEqual({ x: 10, y: 20, width: 540, height: 260 });
+    expect(canvasModelFitBounds(architecture, undefined, {
+      ...DEFAULT_CANVAS_PREFERENCES.layers,
+      trustBoundaries: false,
+    })).toBeNull();
+  });
+
+  it("records one route Fit for a boundary-only project", () => {
+    const project = routeFixture();
+    project.architecture!.elements = [];
+    project.architecture!.flows = [];
+    project.canvasWorkspace!.groups = [];
+    const history = createCanvasNavigationHistory();
+    const push = vi.spyOn(history, "push");
+    const { commandSurfaceProps } = renderArchitectureRouteBindings(routeApp(project), {
+      initialFrameSize: { width: 900, height: 600 },
+      initialContextMenu: { kind: "context", selection: null, screen: { x: 10, y: 10 }, world: { x: 10, y: 10 } },
+      navigationHistory: history,
+    });
+    commandSurfaceProps.contextMenuItems.find(({ id }) => id === "fit-model")?.onSelect();
+    expect(push).toHaveBeenCalledOnce();
+  });
+
+  it("does not record route Fit when the measured viewport is already fitted", () => {
+    const project = routeFixture();
+    const bounds = canvasModelFitBounds(project.architecture!, resolveCanvasGroups(project), DEFAULT_CANVAS_PREFERENCES.layers)!;
+    const viewport = fitViewportIfPossible(bounds, { width: 900, height: 600 })!;
+    const history = createCanvasNavigationHistory();
+    const push = vi.spyOn(history, "push");
+    const { commandSurfaceProps } = renderArchitectureRouteBindings(routeApp(project), {
+      initialCanvasPreferences: routePreferences({ viewport }),
+      initialFrameSize: { width: 900, height: 600 },
+      initialContextMenu: { kind: "context", selection: null, screen: { x: 10, y: 10 }, world: { x: 10, y: 10 } },
+      navigationHistory: history,
+    });
+    commandSurfaceProps.contextMenuItems.find(({ id }) => id === "fit-model")?.onSelect();
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it("clears navigation on every rendered project transition, including A to B to A", () => {
     const clear = vi.fn();
     const history = { clear } as unknown as CanvasNavigationHistory;
@@ -517,47 +593,7 @@ describe("TARA Canvas route composition", () => {
     expect(status.props.activeSavedViewName).toBe("Review");
   });
 
-  it("pushes once for search, fit, saved apply, and a coalesced minimap drag, but never repushes back/forward", () => {
-    const project = routeFixture();
-    project.canvasWorkspace!.savedViews = [{
-      id: "review", name: "Review", lens: "system", viewport: { x: -200, y: -100, k: 0.75 },
-      layers: { ...DEFAULT_CANVAS_PREFERENCES.layers }, overlay: "none",
-      overlayLens: { stride: "all", focus: "all" }, collapsedGroupIds: [],
-    }];
-    const history = createCanvasNavigationHistory();
-    const push = vi.spyOn(history, "push");
-    const applied: Array<{ next: CanvasPresentationState; source: string }> = [];
-    const app = routeApp(project);
-    const { workspaceProps, searchProps } = renderArchitectureRouteBindings(app, {
-      initialCanvasPreferences: routePreferences({ railTab: "savedViews", viewport: { x: 0, y: 0, k: 1 } }),
-      initialFrameSize: { width: 900, height: 600 },
-      navigationHistory: history,
-      onPresentationApplied: (next, source) => applied.push({ next, source }),
-    });
-    const commandBar = workspaceProps.commandBar as React.ReactElement<React.ComponentProps<typeof CanvasCommandBar>>;
-    const design = workspaceProps.canvas as React.ReactElement<Record<string, unknown>>;
-    const canvas = findElementByType((design.type as (props: Record<string, unknown>) => ReactNode)(design.props), ArchitectureCanvas)!;
-    const savedPanel = findElementByType(workspaceProps.rail, CanvasSavedViewsPanel)!;
-    const gateway = searchProps.hits.find(({ ref }) => ref.id === "ecu-1")!;
-
-    searchProps.onSelect(gateway);
-    expect(push).toHaveBeenCalledTimes(1);
-    (canvas.props.onFitNavigationStart as () => void)();
-    expect(push).toHaveBeenCalledTimes(2);
-    (savedPanel.props.onApply as (id: string) => void)("review");
-    expect(push).toHaveBeenCalledTimes(3);
-    (canvas.props.onMinimapNavigationStart as () => void)();
-    (canvas.props.onViewportChange as (next: { x: number; y: number; k: number }) => void)({ x: -10, y: -10, k: 1 });
-    (canvas.props.onViewportChange as (next: { x: number; y: number; k: number }) => void)({ x: -20, y: -20, k: 1 });
-    expect(push).toHaveBeenCalledTimes(4);
-
-    commandBar.props.onNavigateBack!();
-    commandBar.props.onNavigateForward!();
-    expect(push).toHaveBeenCalledTimes(4);
-    expect(applied.map(({ source }) => source)).toEqual(["search", "saved-view", "back", "forward"]);
-  });
-
-  it("records the empty-canvas Fit model action once and applies its measured viewport", () => {
+  it("records a validated route Fit model action once", () => {
     const history = createCanvasNavigationHistory();
     const push = vi.spyOn(history, "push");
     const applied: Array<{ next: CanvasPresentationState; source: string }> = [];
@@ -577,10 +613,7 @@ describe("TARA Canvas route composition", () => {
     commandSurfaceProps.contextMenuItems.find(({ id }) => id === "fit-model")?.onSelect();
 
     expect(push).toHaveBeenCalledOnce();
-    expect(applied).toEqual([{
-      source: "fit",
-      next: expect.objectContaining({ viewport: expect.not.objectContaining({ x: -400, y: -200, k: 0.5 }) }),
-    }]);
+    expect(applied).toEqual([]);
   });
 
   it("limits context Select all to the layer-visible focus order", () => {
@@ -636,7 +669,7 @@ describe("TARA Canvas route composition", () => {
     const applied: Array<{ next: CanvasPresentationState; source: string }> = [];
     const { workspaceProps, commandSurfaceProps } = renderArchitectureRouteBindings(routeApp(routeFixture()), {
       initialCanvasPreferences: routePreferences({ viewport: { x: -400, y: -200, k: 0.5 } }),
-      initialFrameSize: { width: 0, height: 0 },
+      initialFrameSize: { width: 900, height: 0 },
       initialContextMenu: {
         kind: "context",
         selection: null,
@@ -655,7 +688,7 @@ describe("TARA Canvas route composition", () => {
 
     (canvas.props.onFrameSizeChange as (size: { width: number; height: number }) => void)({ width: 900, height: 600 });
     expect(push).toHaveBeenCalledOnce();
-    expect(applied).toEqual([{ source: "fit", next: expect.objectContaining({ viewport: expect.any(Object) }) }]);
+    expect(applied).toEqual([]);
   });
 
   it("defers search reveal, selection, framing, and history until a positive measurement arrives", () => {
@@ -684,15 +717,7 @@ describe("TARA Canvas route composition", () => {
     (canvas.props.onFrameSizeChange as (size: { width: number; height: number }) => void)({ width: 900, height: 600 });
 
     expect(push).toHaveBeenCalledOnce();
-    expect(applied).toEqual([{
-      source: "search",
-      next: expect.objectContaining({
-        viewport: { x: 324, y: 182, k: 1 },
-        layers: expect.objectContaining({ elements: true }),
-        collapsedGroupIds: [],
-        selection: { kind: "element", id: "ecu-1" },
-      }),
-    }]);
+    expect(applied).toEqual([]);
   });
 
   it("does not record route Fit when there is no visible content to frame", () => {

@@ -12,11 +12,12 @@
 // isolation -- and the rest exercises `SidebarNav`, `SaveIndicator` and
 // `nextNavIndex` directly with plain props, which is what remains testable
 // once real key/focus events (not just render output) are involved.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppProvider } from "../lib/store";
 import { NAV } from "../lib/nav";
-import { Shell, SidebarNav, SaveIndicator, nextNavIndex } from "./Shell";
+import { dispatchShellShortcut, Shell, SidebarNav, SaveIndicator, nextNavIndex } from "./Shell";
+import type { AppContext } from "../lib/commands";
 // The literal text of Shell.tsx, for the source-level keydown-listener guard
 // below -- Vite's `?raw` suffix imports a module's file content as a plain
 // string (typed via vite/client, referenced from src/vite-env.d.ts). Same
@@ -117,6 +118,44 @@ describe("Shell (rendered inside AppProvider)", () => {
     // aria-live subtlety in Task 8's brief) but carry no text yet.
     expect(markup).toContain('<span class="sr-only" aria-live="polite" aria-atomic="true"></span>');
     expect(markup).toContain('<span class="sr-only" aria-live="assertive" aria-atomic="true"></span>');
+  });
+});
+
+describe("Shell global shortcut dispatch", () => {
+  const app = (openOverlay: (overlay: "palette" | "search" | "shortcuts") => void) => ({
+    openOverlay,
+  } as unknown as AppContext);
+
+  it("keeps editable Mod+F native without opening Shell search", () => {
+    for (const target of [
+      { tagName: "INPUT" },
+      { tagName: "TEXTAREA" },
+      { tagName: "SELECT" },
+      { tagName: "DIV", isContentEditable: true },
+      { tagName: "DIV", role: "textbox" },
+      { tagName: "DIV", role: "combobox" },
+    ]) {
+      const openOverlay = vi.fn();
+      const preventDefault = vi.fn();
+      const id = dispatchShellShortcut({
+        key: "f", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false,
+        target, preventDefault,
+      } as unknown as KeyboardEvent, "mac", app(openOverlay));
+      expect(id).toBeUndefined();
+      expect(preventDefault).not.toHaveBeenCalled();
+      expect(openOverlay).not.toHaveBeenCalled();
+    }
+  });
+
+  it("claims non-editable Mod+F and invokes the real Shell openOverlay port", () => {
+    const openOverlay = vi.fn();
+    const preventDefault = vi.fn();
+    expect(dispatchShellShortcut({
+      key: "f", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false,
+      target: { tagName: "DIV" }, preventDefault,
+    } as unknown as KeyboardEvent, "mac", app(openOverlay))).toBe("search");
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(openOverlay).toHaveBeenCalledWith("search");
   });
 });
 
@@ -317,32 +356,8 @@ describe("Shell.tsx source — global keydown listener", () => {
     return match[0];
   }
 
-  it("registers a document keydown listener that matches, then runs, a shortcut after preventDefault", () => {
-    const onKeyDown = extractOnKeyDown(shellSource);
-    expect(onKeyDown).toContain("matchShortcut(event, platform)");
-    expect(onKeyDown).toContain("event.preventDefault()");
-    expect(onKeyDown).toContain("runShortcut(id, appRef.current)");
-    // preventDefault must come before runShortcut, not after -- Shell claims the key
-    // unconditionally the moment matchShortcut resolves an id (see runShortcut's own
-    // doc comment for why), so the ordering itself is part of the contract this pins.
-    expect(onKeyDown.indexOf("event.preventDefault()")).toBeLessThan(onKeyDown.indexOf("runShortcut(id, appRef.current)"));
-  });
-
   it("tears the listener down on unmount", () => {
     expect(shellSource).toContain('document.removeEventListener("keydown", onKeyDown)');
-  });
-
-  // The gap the assertion above left open: it pinned matchShortcut,
-  // preventDefault, runShortcut and their ordering, and omitted the one call
-  // that stands between them. Deleting `if (shouldSkipForTextEntry(...))
-  // return;` left all of that green while making ⌘Z inside every text field
-  // revert the last *project mutation* instead of the last characters typed
-  // -- a data-loss-shaped bug that no test could see.
-  it("gates undo/redo on shouldSkipForTextEntry, before it claims the key with preventDefault", () => {
-    const onKeyDown = extractOnKeyDown(shellSource);
-    expect(onKeyDown).toContain("if (shouldSkipForTextEntry(id, event.target)) return;");
-    expect(onKeyDown.indexOf("if (shouldSkipForTextEntry(id, event.target)) return;"))
-      .toBeLessThan(onKeyDown.indexOf("event.preventDefault()"));
   });
 
   // I2 (Phase 4 review), part 3 of 3: a ⌘-digit that lands on a different

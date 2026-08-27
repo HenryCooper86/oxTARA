@@ -146,13 +146,21 @@ export function sanitizeCanvasSavedViews(project: Project, value: unknown): Canv
     ids.add(id);
     const refExists = (ref: CanvasObjectRef) => entry.lens !== "system" || systemSavedViewRefExists(project, ref);
     const selected = entry.selected === undefined ? undefined : sanitizeRef(entry.selected);
-    const orderedSelection = Array.isArray(entry.selection)
-      ? [...new Map(entry.selection
-        .map(sanitizeRef)
-        .filter((ref): ref is CanvasObjectRef => Boolean(ref && refExists(ref)))
-        .map((ref) => [objectKey(ref), ref])).values()]
-      : [];
-    const persistedSelected = orderedSelection[0] ?? (selected && refExists(selected) ? selected : undefined);
+    const rawSelection = Array.isArray(entry.selection) ? entry.selection.map(sanitizeRef) : [];
+    const orderedSelection = [...new Map(rawSelection
+      .filter((ref): ref is CanvasObjectRef => Boolean(ref && refExists(ref)))
+      .map((ref) => [objectKey(ref), ref])).values()];
+    const completeSystemMulti = entry.lens === "system"
+      && rawSelection.length > 1
+      && rawSelection.every((ref) => Boolean(
+        ref && ref.kind === "architectureElement" && systemSavedViewRefExists(project, ref),
+      ));
+    const persistedSelection = entry.lens === "system"
+      ? completeSystemMulti ? orderedSelection : []
+      : orderedSelection;
+    const persistedSelected = completeSystemMulti || entry.lens !== "system"
+      ? persistedSelection[0] ?? (selected && refExists(selected) ? selected : undefined)
+      : (selected && refExists(selected) ? selected : orderedSelection[0]);
     const validGroupIds = groupIdsByLens.get(entry.lens) ?? new Set<string>();
     return [{
       id,
@@ -167,7 +175,7 @@ export function sanitizeCanvasSavedViews(project: Project, value: unknown): Canv
       },
       collapsedGroupIds: uniqueStrings(entry.collapsedGroupIds).filter((groupId) => validGroupIds.has(groupId)),
       ...(persistedSelected ? { selected: persistedSelected } : {}),
-      ...(orderedSelection.length > 1 ? { selection: orderedSelection } : {}),
+      ...(persistedSelection.length > 1 ? { selection: persistedSelection } : {}),
     }];
   });
 }

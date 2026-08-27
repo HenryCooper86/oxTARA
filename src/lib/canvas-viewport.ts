@@ -145,6 +145,69 @@ export function fitViewport(
   };
 }
 
+export interface CanvasFitGeometry {
+  nodes: readonly Rect[];
+  flowEndpoints: readonly Rect[];
+  boundaries: readonly Rect[];
+  groups: readonly Rect[];
+}
+
+/** One content-bounds seam shared by every canvas Fit entry point. */
+export function canvasFitBounds(geometry: CanvasFitGeometry): Rect | null {
+  return contentBounds([
+    ...geometry.nodes,
+    ...geometry.flowEndpoints,
+    ...geometry.boundaries,
+    ...geometry.groups,
+  ].filter((rect) => (
+    Number.isFinite(rect.x)
+    && Number.isFinite(rect.y)
+    && Number.isFinite(rect.width)
+    && Number.isFinite(rect.height)
+    && rect.width > 0
+    && rect.height > 0
+  )));
+}
+
+/**
+ * A validated Fit result. Unlike fitViewport's identity fallback, absence
+ * cannot be mistaken for a real target and recorded in navigation history.
+ */
+export function fitViewportIfPossible(
+  content: Rect | null,
+  frame: { width: number; height: number },
+  padding = 56,
+  current?: Viewport,
+): Viewport | undefined {
+  if (!content
+    || !Number.isFinite(content.x)
+    || !Number.isFinite(content.y)
+    || !Number.isFinite(content.width)
+    || !Number.isFinite(content.height)
+    || content.width <= 0
+    || content.height <= 0
+    || !Number.isFinite(frame.width)
+    || !Number.isFinite(frame.height)
+    || frame.width <= 0
+    || frame.height <= 0) return undefined;
+  const next = fitViewport(content, frame.width, frame.height, padding);
+  return current && next.x === current.x && next.y === current.y && next.k === current.k
+    ? undefined
+    : next;
+}
+
+/** Commit a previously validated Fit without starting history for absence. */
+export function commitFittedViewport(
+  viewport: Viewport | undefined,
+  onNavigationStart: (() => void) | undefined,
+  commit: (viewport: Viewport) => void,
+): boolean {
+  if (!viewport) return false;
+  onNavigationStart?.();
+  commit(viewport);
+  return true;
+}
+
 export function snapTo(value: number, step = GRID): number {
   if (step <= 0) return Math.round(value);
   return Math.round(value / step) * step;

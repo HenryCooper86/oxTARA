@@ -204,6 +204,29 @@ export function isTextEntryTarget(target: EventTarget | null): boolean {
   return isNativeUndoTarget(target) || tagNameOf(target) === "SELECT";
 }
 
+/** Editing controls where global Mod+F belongs to the browser or editor. */
+export function isShortcutEditingTarget(target: EventTarget | null): boolean {
+  if (target === null || typeof target !== "object") return false;
+  const element = target as {
+    isContentEditable?: unknown;
+    role?: unknown;
+    getAttribute?: (name: string) => string | null;
+    closest?: (selector: string) => unknown;
+  };
+  const tag = tagNameOf(target);
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || element.isContentEditable === true) return true;
+  const role = typeof element.role === "string" ? element.role : element.getAttribute?.("role");
+  if (role === "textbox" || role === "combobox") return true;
+  if (typeof element.closest !== "function") return false;
+  try {
+    return Boolean(element.closest(
+      'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]',
+    ));
+  } catch {
+    return false;
+  }
+}
+
 function modsMatch(event: KeyboardEvent, platform: Platform, mods: ModSpec): boolean {
   // Alt is not part of any binding below; excluding it whenever it's held
   // keeps every combo exact rather than a subset match.

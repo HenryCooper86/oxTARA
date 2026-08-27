@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { CanvasMinimap } from "./CanvasMinimap";
+import { CanvasMinimap, runMinimapFitNavigation } from "./CanvasMinimap";
 
 const input = {
   world: { width: 1000, height: 500 },
@@ -12,9 +12,26 @@ const input = {
 };
 
 describe("CanvasMinimap", () => {
+  it("starts Home-key history only after Fit returns a validated viewport", () => {
+    const order: string[] = [];
+    expect(runMinimapFitNavigation(
+      () => undefined,
+      () => order.push("start"),
+      () => order.push("navigate"),
+    )).toBe(false);
+    expect(order).toEqual([]);
+
+    expect(runMinimapFitNavigation(
+      () => ({ x: 12, y: 8, k: 0.75 }),
+      () => order.push("start"),
+      (viewport) => order.push(`navigate:${viewport.k}`),
+    )).toBe(true);
+    expect(order).toEqual(["start", "navigate:0.75"]);
+  });
+
   it("renders one focusable named group with instructions and a current viewport status", () => {
     const markup = renderToStaticMarkup(
-      <CanvasMinimap input={input} onNavigate={() => {}} onFit={() => {}} />,
+      <CanvasMinimap input={input} onNavigate={() => {}} onFit={() => undefined} />,
     );
 
     expect(markup.match(/role="group"/g)).toHaveLength(1);
@@ -29,7 +46,7 @@ describe("CanvasMinimap", () => {
       <CanvasMinimap
         input={{ ...input, nodes: [], lines: [], regions: [] }}
         onNavigate={() => {}}
-        onFit={() => {}}
+        onFit={() => undefined}
       />,
     );
 

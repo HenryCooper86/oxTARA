@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeProject } from "./__fixtures__/project";
+import type { Architecture } from "./types";
 import {
   emptyCanvasWorkspace,
   pruneCanvasWorkspace,
@@ -9,7 +10,7 @@ import {
   writeSystemLayout,
 } from "./tara-canvas-workspace";
 
-function architectureFixture() {
+function architectureFixture(): Architecture {
   return {
     elements: [{
       id: "gateway",
@@ -155,7 +156,6 @@ describe("persisted TARA Canvas workspace", () => {
           selected: { kind: "architectureElement", id: "sensor" },
           selection: [
             { kind: "architectureElement", id: "gateway" },
-            { kind: "architectureElement", id: "missing" },
             { kind: "architectureElement", id: "sensor" },
             { kind: "architectureElement", id: "gateway" },
           ],
@@ -177,6 +177,57 @@ describe("persisted TARA Canvas workspace", () => {
       selected: { kind: "architectureElement", id: "sensor" },
     }));
     expect(project.canvasWorkspace?.savedViews[0].selection).toBeUndefined();
+  });
+
+  it("keeps System multi-selection only when every ordered ref is a valid architecture element", () => {
+    const architecture = architectureFixture();
+    architecture.elements.push({ id: "sensor", name: "Sensor", kind: "externalInteractor", description: "", boundaries: [], position: { x: 400, y: 160 } });
+    architecture.flows.push({ id: "flow-1", name: "Telemetry", sourceId: "gateway", targetId: "sensor", protocol: "CAN", crossesBoundary: false, authenticated: false, description: "" });
+    const project = makeProject({ architecture });
+    const base = {
+      name: "Selection", lens: "system" as const, viewport: { x: 0, y: 0, k: 1 },
+      layers: { elements: true, flows: true, trustBoundaries: true, analystGroups: true, labels: true, warnings: true },
+      overlay: "none", overlayLens: { stride: "all", focus: "all" }, collapsedGroupIds: [],
+    };
+
+    const [mixed, flows, elements] = sanitizeCanvasSavedViews(project, [
+      { ...base, id: "mixed", selected: { kind: "dataFlow", id: "flow-1" }, selection: [{ kind: "architectureElement", id: "gateway" }, { kind: "dataFlow", id: "flow-1" }] },
+      { ...base, id: "flows", selected: { kind: "trustBoundary", id: "vehicle" }, selection: [{ kind: "dataFlow", id: "flow-1" }, { kind: "trustBoundary", id: "vehicle" }] },
+      { ...base, id: "elements", selected: { kind: "architectureElement", id: "sensor" }, selection: [{ kind: "architectureElement", id: "sensor" }, { kind: "architectureElement", id: "gateway" }] },
+    ]);
+
+    expect(mixed).toEqual(expect.objectContaining({ selected: { kind: "dataFlow", id: "flow-1" } }));
+    expect(mixed.selection).toBeUndefined();
+    expect(flows).toEqual(expect.objectContaining({ selected: { kind: "trustBoundary", id: "vehicle" } }));
+    expect(flows.selection).toBeUndefined();
+    expect(elements).toEqual(expect.objectContaining({
+      selected: { kind: "architectureElement", id: "sensor" },
+      selection: [{ kind: "architectureElement", id: "sensor" }, { kind: "architectureElement", id: "gateway" }],
+    }));
+
+    project.canvasWorkspace = {
+      schemaVersion: 1, layouts: {}, groups: [], collapsedGroupIds: [], lockedObjectKeys: [], savedViews: [flows],
+    };
+    pruneCanvasWorkspace(project, [{ kind: "dataFlow", id: "flow-1" }]);
+    expect(project.canvasWorkspace.savedViews[0]).toEqual(expect.objectContaining({
+      selected: { kind: "trustBoundary", id: "vehicle" },
+    }));
+    expect(project.canvasWorkspace.savedViews[0].selection).toBeUndefined();
+  });
+
+  it("preserves structurally valid future-lens selection arrays without applying System existence rules", () => {
+    const project = makeProject({ architecture: architectureFixture() });
+    const [view] = sanitizeCanvasSavedViews(project, [{
+      id: "future", name: "Future", lens: "assetsHarm", viewport: { x: 0, y: 0, k: 1 },
+      layers: { elements: true, flows: true, trustBoundaries: true, analystGroups: true, labels: true, warnings: true },
+      overlay: "none", overlayLens: { stride: "all", focus: "all" }, collapsedGroupIds: [],
+      selection: [{ kind: "asset", id: "future-primary" }, { kind: "dataFlow", id: "future-flow" }],
+    }]);
+    expect(view.selection).toEqual([
+      { kind: "asset", id: "future-primary" },
+      { kind: "dataFlow", id: "future-flow" },
+    ]);
+    expect(view.selected).toEqual({ kind: "asset", id: "future-primary" });
   });
 
   it("preserves valid non-System groups for their owning lens", () => {

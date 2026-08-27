@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArchitectureCanvas,
   visibleSelectableRefs,
@@ -22,8 +22,8 @@ import {
   type CanvasObjectTarget,
 } from "../components/canvas";
 import { NODE_HEIGHT, NODE_WIDTH, positionsFor } from "../lib/canvas-geometry";
-import type { Viewport } from "../lib/canvas-viewport";
-import { clampScale, contentBounds, fitViewport } from "../lib/canvas-viewport";
+import type { Rect, Viewport } from "../lib/canvas-viewport";
+import { canvasFitBounds, clampScale, fitViewportIfPossible } from "../lib/canvas-viewport";
 import { buildThreatIndex, DEFAULT_LENS, type OverlayLens, type OverlayMode, type ThreatIndex } from "../lib/canvas-overlays";
 import { traceSummary, traceToElement, type AttackTrace } from "../lib/attack-trace";
 import { materializeRegions, MIN_BOUNDARY_SIZE, resolveRegions } from "../lib/canvas-boundaries";
@@ -110,7 +110,13 @@ import {
   type CanvasClipboardAccess,
   type CanvasClipboardRead,
 } from "../lib/tara-canvas-clipboard";
-import { resolveCanvasGroups, lockedSystemKeys, type ResolvedCanvasGroups } from "../lib/tara-canvas-groups";
+import {
+  projectFlowThroughGroups,
+  resolveCanvasGroups,
+  lockedSystemKeys,
+  type ProjectedGroupFlow,
+  type ResolvedCanvasGroups,
+} from "../lib/tara-canvas-groups";
 import { readCanvasWorkspace, systemCanvasArchitecture } from "../lib/tara-canvas-workspace";
 import { sanitizeCanvasSavedViews } from "../lib/tara-canvas-workspace";
 import type { CanvasCommandExecution, CanvasCommandPlan, CanvasCommandSelection, SystemCanvasCommand } from "../lib/tara-canvas-commands";
@@ -152,7 +158,8 @@ import {
   type CanvasSearchHit,
 } from "../lib/tara-canvas-search";
 import { detectPlatform } from "../lib/commands";
-import type { Platform } from "../lib/shortcuts";
+import { isShortcutEditingTarget, type Platform } from "../lib/shortcuts";
+import { createDeferredCanvasFrameNavigation } from "../lib/tara-canvas-deferred-navigation";
 
 export type ArchitectureMode = "design" | "analyze";
 type ArchitectureEditingState = {
@@ -270,20 +277,13 @@ function canvasSearchTargetOwnsOverlay(target: EventTarget | null): boolean {
   return canvasSearchTargetMatches(target, '[role="dialog"]');
 }
 
-function canvasSearchTargetIsEditable(target: EventTarget | null): boolean {
-  return canvasSearchTargetMatches(
-    target,
-    'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]',
-  );
-}
-
 export function installCanvasSearchShortcutListener(
   target: CanvasSearchListenerTarget,
   ports: { platform: Platform; isBlocked: () => boolean; onOpen: () => void },
 ): () => void {
   const listener: EventListener = (rawEvent) => {
     const event = rawEvent as KeyboardEvent;
-    if (!canvasSearchShortcut(event, ports.platform) || canvasSearchTargetIsEditable(event.target)) return;
+    if (!canvasSearchShortcut(event, ports.platform) || isShortcutEditingTarget(event.target)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (ports.isBlocked() || canvasSearchTargetOwnsOverlay(event.target)) return;
@@ -429,7 +429,7 @@ export function canvasSearchNavigation(
   frame: { width: number; height: number },
   architecture: Pick<ArchitectureModel, "flows">,
 ): { mode: "design"; inspectorOpen: true; presentation: CanvasPresentationState } | undefined {
-  if (!(frame.width > 0 && frame.height > 0)) return undefined;
+  if (!(Number.isFinite(frame.width) && Number.isFinite(frame.height) && frame.width > 0 && frame.height > 0)) return undefined;
   const flow = hit.kind === "dataFlow"
     ? architecture?.flows.find(({ id }) => id === hit.ref.id)
     : undefined;
@@ -459,6 +459,62 @@ export function canvasSearchNavigation(
       selection: commandSelectionForSearchHit(hit),
     }),
   };
+}
+
+export function canvasModelFitBounds(
+  architecture: ArchitectureModel,
+  resolvedGroups: ResolvedCanvasGroups | undefined,
+  layers: CanvasLayerVisibility,
+): Rect | null {
+  const positions = positionsFor(architecture);
+  const rectForEndpoint = (
+    elementId: string,
+    groupId: string | undefined,
+    projectedPosition: CanvasPosition | undefined,
+  ): Rect | undefined => {
+    if (groupId) {
+      const rect = resolvedGroups?.groupById.get(groupId)?.rect;
+      if (rect) return { x: rect.x, y: rect.y, width: rect.width ?? NODE_WIDTH, height: rect.height ?? NODE_HEIGHT };
+    }
+    if (projectedPosition) return {
+      x: projectedPosition.x - NODE_WIDTH / 2,
+      y: projectedPosition.y - NODE_HEIGHT / 2,
+      width: NODE_WIDTH,
+      height: NODE_HEIGHT,
+    };
+    const position = positions.get(elementId);
+    return position ? { x: position.x, y: position.y, width: NODE_WIDTH, height: NODE_HEIGHT } : undefined;
+  };
+  const visibleFlows = layers.flows
+    ? architecture.flows.filter(({ id }) => !(resolvedGroups?.hiddenFlowIds.has(id) ?? false))
+    : [];
+  const flowEndpoints = visibleFlows.flatMap((flow) => {
+    const projected: ProjectedGroupFlow = resolvedGroups ? projectFlowThroughGroups(flow, resolvedGroups) : flow;
+    return [
+      rectForEndpoint(flow.sourceId, projected.sourceGroupId, projected.sourcePosition),
+      rectForEndpoint(flow.targetId, projected.targetGroupId, projected.targetPosition),
+    ].filter((rect): rect is Rect => Boolean(rect));
+  });
+  return canvasFitBounds({
+    nodes: layers.elements ? architecture.elements
+      .filter(({ id }) => !(resolvedGroups?.hiddenElementIds.has(id) ?? false))
+      .flatMap(({ id }) => {
+        const position = positions.get(id);
+        return position ? [{ x: position.x, y: position.y, width: NODE_WIDTH, height: NODE_HEIGHT }] : [];
+      }) : [],
+    flowEndpoints,
+    boundaries: layers.trustBoundaries
+      ? resolveRegions(architecture.boundaries, architecture.elements, positions, NODE_WIDTH, NODE_HEIGHT)
+      : [],
+    groups: layers.analystGroups ? (resolvedGroups?.groups ?? [])
+      .filter(({ collapsed }) => collapsed)
+      .map(({ rect }) => ({
+        x: rect.x,
+        y: rect.y,
+        width: rect.width ?? NODE_WIDTH,
+        height: rect.height ?? NODE_HEIGHT,
+      })) : [],
+  });
 }
 
 export interface CanvasNavigationProjectEpoch {
@@ -1237,6 +1293,30 @@ export interface ArchitectureRouteCompositionAdapter {
 
 export type CanvasNavigationSource = CanvasPresentationNavigationSource;
 
+type CanvasNavigationPorts = {
+  current: () => CanvasPresentationState;
+  apply: (next: CanvasPresentationState, source: CanvasNavigationSource) => void;
+};
+
+function CanvasNavigationPortsCommit({
+  portsRef,
+  current,
+  apply,
+}: {
+  portsRef: React.MutableRefObject<CanvasNavigationPorts | null>;
+  current: CanvasNavigationPorts["current"];
+  apply: CanvasNavigationPorts["apply"];
+}) {
+  useLayoutEffect(() => {
+    const committed = { current, apply };
+    portsRef.current = committed;
+    return () => {
+      if (portsRef.current === committed) portsRef.current = null;
+    };
+  }, [apply, current, portsRef]);
+  return null;
+}
+
 export function Architecture() {
   return <ArchitectureRoute app={useApp()} />;
 }
@@ -1281,21 +1361,14 @@ export function ArchitectureRoute({ app, composition }: {
   );
   const [canvasSearchOpen, setCanvasSearchOpen] = useState(composition?.initialSearchOpen ?? false);
   const [canvasFrameSize, setCanvasFrameSize] = useState(composition?.initialFrameSize ?? { width: 0, height: 0 });
-  const pendingCanvasFrameActionRef = useRef<
-    | { kind: "search"; hit: CanvasSearchHit; previous: CanvasPresentationState }
-    | { kind: "fit"; previous: CanvasPresentationState }
-    | null
-  >(null);
+  const [deferredCanvasFrameNavigation] = useState(() => createDeferredCanvasFrameNavigation<CanvasSearchHit>());
   const [collapsedGroupOverride, setCollapsedGroupOverride] = useState<string[] | null>(
     composition?.initialCollapsedGroupIds ?? null,
   );
   const [, setNavigationVersion] = useState(0);
   const [clipboard] = useState(() => createCanvasClipboardSession(nativeCanvasClipboardAccess()));
   const navigationRef = useRef<CanvasNavigationHistory>(composition?.navigationHistory ?? createCanvasNavigationHistory());
-  const navigationPortsRef = useRef<{
-    current: () => CanvasPresentationState;
-    apply: (next: CanvasPresentationState, source: CanvasNavigationSource) => void;
-  } | null>(null);
+  const navigationPortsRef = useRef<CanvasNavigationPorts | null>(null);
   const navigationControllerRef = useRef<CanvasPresentationNavigationController | null>(null);
   if (!navigationControllerRef.current) {
     navigationControllerRef.current = createCanvasPresentationNavigationController(navigationRef.current, {
@@ -1332,9 +1405,11 @@ export function ArchitectureRoute({ app, composition }: {
   const selection = selectionState.selection as ArchitectureSelection;
   const multi = selectionState.multi;
   const setSelection = (next: ArchitectureSelection) => {
+    deferredCanvasFrameNavigation.cancel();
     setSelectionState((current) => activateRouteSelection(current, next));
   };
   const setMulti = (next: string[]) => {
+    deferredCanvasFrameNavigation.cancel();
     setSelectionState((current) => ({ ...current, multi: [...new Set(next)], refs: [] }));
   };
 
@@ -1352,14 +1427,17 @@ export function ArchitectureRoute({ app, composition }: {
     });
   }, [canvasPlatform]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     navigationController.syncProject(project?.id ?? null);
-    pendingCanvasFrameActionRef.current = null;
+    deferredCanvasFrameNavigation.cancel();
+  }, [deferredCanvasFrameNavigation, navigationController, project?.id]);
+
+  useEffect(() => {
     if (!project) return;
     setCanvasPreferences(systemCanvasPreferences(project.id));
     setCollapsedGroupOverride(null);
     setCanvasSearchOpen(false);
-  }, [navigationController, project?.id]);
+  }, [project?.id]);
 
   useEffect(() => {
     if (!project || typeof window === "undefined") return;
@@ -1381,6 +1459,7 @@ export function ArchitectureRoute({ app, composition }: {
   }, [placement]);
 
   const handleViewportChange = useCallback((viewport: Viewport) => {
+    deferredCanvasFrameNavigation.cancel();
     setCanvasPreferences((current) => (
       current.viewport.x === viewport.x
       && current.viewport.y === viewport.y
@@ -1388,7 +1467,7 @@ export function ArchitectureRoute({ app, composition }: {
         ? current
         : { ...current, viewport }
     ));
-  }, []);
+  }, [deferredCanvasFrameNavigation]);
 
   // A search hit of kind "element" or "flow" maps 1:1 onto
   // ArchitectureSelection's own discriminant, so its `kind`/`id` carry
@@ -1487,12 +1566,16 @@ export function ArchitectureRoute({ app, composition }: {
   const newFindingCount = generatedImportSummary.newCount;
   const updateFindingCount = generatedImportSummary.updateCount;
 
-  const runCanvasCommand = createCanvasCommandRunner({
+  const runCanvasCommandCore = createCanvasCommandRunner({
     executeCanvasCommand: (...args) => latestAppRef.current.executeCanvasCommand(...args),
     setPendingImpact,
     setSelectionState,
     toast: (...args) => latestAppRef.current.toast(...args),
   });
+  const runCanvasCommand: typeof runCanvasCommandCore = (...args) => {
+    deferredCanvasFrameNavigation.cancel();
+    return runCanvasCommandCore(...args);
+  };
 
   const beginClipboardOperation = () => {
     const operation = nextCanvasAsyncOperation(
@@ -1680,8 +1763,8 @@ export function ArchitectureRoute({ app, composition }: {
     if (sanitized.selection) setMode("design");
     composition?.onPresentationApplied?.(sanitized, source);
   };
-  navigationPortsRef.current = { current: currentPresentation, apply: applyPresentation };
   const recordNavigationStart = (snapshot = currentPresentation()) => {
+    deferredCanvasFrameNavigation.cancel();
     navigationController.recordStart(snapshot);
   };
   const navigateTo = (
@@ -1689,12 +1772,15 @@ export function ArchitectureRoute({ app, composition }: {
     source: Exclude<CanvasNavigationSource, "back" | "forward">,
     previous = currentPresentation(),
   ) => {
+    deferredCanvasFrameNavigation.cancel();
     navigationController.navigate(next, source, previous);
   };
   const goBack = () => {
+    deferredCanvasFrameNavigation.cancel();
     navigationController.back();
   };
   const goForward = () => {
+    deferredCanvasFrameNavigation.cancel();
     navigationController.forward();
   };
   const savedViews = canvasWorkspace?.savedViews ?? [];
@@ -1711,6 +1797,7 @@ export function ArchitectureRoute({ app, composition }: {
         : "Ready";
 
   const selectCanvasObjects = (refs: ArchitectureObjectRef[]) => {
+    deferredCanvasFrameNavigation.cancel();
     setSelectionState(routeSelectionStateFromRefs(
       refs.map((ref) => ({ kind: ref.kind, id: ref.id } satisfies CanvasRouteObjectRef)),
     ));
@@ -1863,10 +1950,11 @@ export function ArchitectureRoute({ app, composition }: {
     .map(({ id }) => id));
 
   const selectCanvasSearchHit = (hit: CanvasSearchHit) => {
+    deferredCanvasFrameNavigation.cancel();
     const previous = currentPresentation();
     const target = canvasSearchNavigation(previous, hit, resolvedGroups, canvasFrameSize, architecture);
     if (!target) {
-      pendingCanvasFrameActionRef.current = { kind: "search", hit, previous };
+      deferredCanvasFrameNavigation.schedule(project.id, { kind: "search", hit });
       setCanvasSearchOpen(false);
       return;
     }
@@ -1913,72 +2001,47 @@ export function ArchitectureRoute({ app, composition }: {
     app.updateCanvasSavedViews((views) => views.filter((view) => view.id !== id));
   };
   const fitCanvasModel = () => {
+    deferredCanvasFrameNavigation.cancel();
     const previous = currentPresentation();
-    const positions = positionsFor(architecture);
-    const nodes = [
-      ...(previous.layers.elements ? architecture.elements
-        .filter(({ id }) => !(resolvedGroups?.hiddenElementIds.has(id) ?? false))
-        .map(({ id }) => {
-          const position = positions.get(id)!;
-          return { x: position.x, y: position.y, width: NODE_WIDTH, height: NODE_HEIGHT };
-        }) : []),
-      ...(previous.layers.analystGroups ? (resolvedGroups?.groups ?? [])
-        .filter(({ collapsed }) => collapsed)
-        .map(({ rect }) => ({
-          x: rect.x,
-          y: rect.y,
-          width: rect.width ?? NODE_WIDTH,
-          height: rect.height ?? NODE_HEIGHT,
-        })) : []),
-    ];
-    const bounds = contentBounds(nodes);
+    const bounds = canvasModelFitBounds(architecture, resolvedGroups, previous.layers);
     if (!bounds) return;
-    if (!(canvasFrameSize.width > 0 && canvasFrameSize.height > 0)) {
-      pendingCanvasFrameActionRef.current = { kind: "fit", previous };
+    const measured = Number.isFinite(canvasFrameSize.width)
+      && Number.isFinite(canvasFrameSize.height)
+      && canvasFrameSize.width > 0
+      && canvasFrameSize.height > 0;
+    if (!measured) {
+      deferredCanvasFrameNavigation.schedule(project.id, { kind: "fit" });
       return;
     }
+    const viewport = fitViewportIfPossible(bounds, canvasFrameSize, 56, previous.viewport);
+    if (!viewport) return;
     navigateTo(captureCanvasPresentation({
       ...previous,
-      viewport: fitViewport(bounds, canvasFrameSize.width, canvasFrameSize.height),
+      viewport,
     }), "fit", previous);
   };
 
   const handleCanvasFrameSizeChange = (size: { width: number; height: number }) => {
     setCanvasFrameSize(size);
-    if (!(size.width > 0 && size.height > 0)) return;
-    const pending = pendingCanvasFrameActionRef.current;
+    if (!(Number.isFinite(size.width) && Number.isFinite(size.height) && size.width > 0 && size.height > 0)) return;
+    const pending = deferredCanvasFrameNavigation.take(project.id);
     if (!pending) return;
-    pendingCanvasFrameActionRef.current = null;
+    const previous = currentPresentation();
     if (pending.kind === "search") {
-      const target = canvasSearchNavigation(pending.previous, pending.hit, resolvedGroups, size, architecture);
+      const target = canvasSearchNavigation(previous, pending.hit, resolvedGroups, size, architecture);
       if (!target) return;
       setMode(target.mode);
-      navigateTo(target.presentation, "search", pending.previous);
+      navigateTo(target.presentation, "search", previous);
       return;
     }
-    const positions = positionsFor(architecture);
-    const nodes = [
-      ...(pending.previous.layers.elements ? architecture.elements
-        .filter(({ id }) => !(resolvedGroups?.hiddenElementIds.has(id) ?? false))
-        .map(({ id }) => {
-          const position = positions.get(id)!;
-          return { x: position.x, y: position.y, width: NODE_WIDTH, height: NODE_HEIGHT };
-        }) : []),
-      ...(pending.previous.layers.analystGroups ? (resolvedGroups?.groups ?? [])
-        .filter(({ collapsed }) => collapsed)
-        .map(({ rect }) => ({
-          x: rect.x,
-          y: rect.y,
-          width: rect.width ?? NODE_WIDTH,
-          height: rect.height ?? NODE_HEIGHT,
-        })) : []),
-    ];
-    const bounds = contentBounds(nodes);
+    const bounds = canvasModelFitBounds(architecture, resolvedGroups, previous.layers);
     if (!bounds) return;
+    const viewport = fitViewportIfPossible(bounds, size, 56, previous.viewport);
+    if (!viewport) return;
     navigateTo(captureCanvasPresentation({
-      ...pending.previous,
-      viewport: fitViewport(bounds, size.width, size.height),
-    }), "fit", pending.previous);
+      ...previous,
+      viewport,
+    }), "fit", previous);
   };
 
   const contextObjects = contextMenu?.selection
@@ -2090,6 +2153,7 @@ export function ArchitectureRoute({ app, composition }: {
   });
 
   const updateCanvasPreferences = (patch: Partial<CanvasWorkspacePreferences>) => {
+    if (patch.layers) deferredCanvasFrameNavigation.cancel();
     setCanvasPreferences((current) => ({ ...current, ...patch }));
   };
 
@@ -2192,7 +2256,12 @@ export function ArchitectureRoute({ app, composition }: {
     />
   ) : (
     <div className="tara-canvas-layers-panel">
-      <section><span>Diagram overlay</span><OverlayControls overlay={overlay} lens={lens} onOverlay={setOverlay} onLens={setLens} /></section>
+      <section><span>Diagram overlay</span><OverlayControls
+        overlay={overlay}
+        lens={lens}
+        onOverlay={(next) => { deferredCanvasFrameNavigation.cancel(); setOverlay(next); }}
+        onLens={(next) => { deferredCanvasFrameNavigation.cancel(); setLens(next); }}
+      /></section>
       <section><span>Navigation</span><Toggle checked={canvasPreferences.minimapOpen} onChange={(minimapOpen) => updateCanvasPreferences({ minimapOpen })} label="Canvas minimap" /></section>
       <section><span>ISO/SAE 21434 completeness</span>{canvasPreferences.layers.warnings ? <ModelMessages messages={messages} onSelect={setSelection} /> : <small>Warning markers and messages are hidden.</small>}</section>
     </div>
@@ -2298,6 +2367,11 @@ export function ArchitectureRoute({ app, composition }: {
 
   return (
     <div className="architecture-page tara-canvas-page">
+      <CanvasNavigationPortsCommit
+        portsRef={navigationPortsRef}
+        current={currentPresentation}
+        apply={applyPresentation}
+      />
       <RouteWorkspace
         focusMode={focusMode}
         inspectorOpen={canvasPreferences.inspectorOpen}
@@ -2326,8 +2400,8 @@ export function ArchitectureRoute({ app, composition }: {
             onApplySavedView={applySavedView}
             actions={(
               <div className="tara-canvas-mode-tabs" role="tablist" aria-label="System lens mode">
-                <button type="button" role="tab" aria-selected={mode === "design"} className={mode === "design" ? "active" : ""} onClick={() => setMode("design")}><IconFlow size={14} /> Design <span>{architecture.elements.length}</span></button>
-                <button type="button" role="tab" aria-selected={mode === "analyze"} className={mode === "analyze" ? "active" : ""} onClick={() => setMode("analyze")}><IconSearch size={14} /> Analyze <span>{generated.length}</span></button>
+                <button type="button" role="tab" aria-selected={mode === "design"} className={mode === "design" ? "active" : ""} onClick={() => { deferredCanvasFrameNavigation.cancel(); setMode("design"); }}><IconFlow size={14} /> Design <span>{architecture.elements.length}</span></button>
+                <button type="button" role="tab" aria-selected={mode === "analyze"} className={mode === "analyze" ? "active" : ""} onClick={() => { deferredCanvasFrameNavigation.cancel(); setMode("analyze"); }}><IconSearch size={14} /> Analyze <span>{generated.length}</span></button>
                 {mode === "analyze" ? <button type="button" onClick={() => setSelectedThreatId(null)} title="Reset threat focus"><IconRefresh size={14} /></button> : null}
               </div>
             )}

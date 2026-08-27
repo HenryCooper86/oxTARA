@@ -8,7 +8,7 @@ import {
   viewportFromMinimapPoint,
   type MinimapInput,
 } from "../../lib/tara-canvas-minimap";
-import type { Point, Rect, Viewport } from "../../lib/canvas-viewport";
+import { commitFittedViewport, type Point, type Rect, type Viewport } from "../../lib/canvas-viewport";
 
 export interface MinimapOuterRect {
   left: number;
@@ -62,9 +62,17 @@ export function minimapPointFromClient(point: Point, rect: MinimapOuterRect): Po
 export interface CanvasMinimapProps {
   input: MinimapInput;
   onNavigate: (viewport: Viewport, source: "minimap") => void;
-  onFit: () => void;
+  onFit: () => Viewport | undefined;
   /** Called once when a pointer or key operation begins, so route history can coalesce drags. */
   onNavigationStart?: () => void;
+}
+
+export function runMinimapFitNavigation(
+  fit: () => Viewport | undefined,
+  onNavigationStart: (() => void) | undefined,
+  onNavigate: (viewport: Viewport) => void,
+): boolean {
+  return commitFittedViewport(fit(), onNavigationStart, onNavigate);
 }
 
 function rectStyle(rect: Rect) {
@@ -130,9 +138,12 @@ export function CanvasMinimap({ input, onNavigate, onFit, onNavigationStart }: C
         if (effect.kind === "none") return;
         event.preventDefault();
         event.stopPropagation();
-        onNavigationStart?.();
-        if (effect.kind === "fit") onFit();
-        else onNavigate(panViewportFromMinimapKey(input, effect), "minimap");
+        if (effect.kind === "fit") {
+          runMinimapFitNavigation(onFit, onNavigationStart, (next) => onNavigate(next, "minimap"));
+        } else {
+          onNavigationStart?.();
+          onNavigate(panViewportFromMinimapKey(input, effect), "minimap");
+        }
       }}
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary) return;

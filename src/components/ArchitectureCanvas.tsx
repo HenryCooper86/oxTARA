@@ -40,8 +40,10 @@ import {
 } from "../lib/canvas-boundaries";
 import {
   alignmentGuides,
+  canvasFitBounds,
+  commitFittedViewport,
   contentBounds,
-  fitViewport,
+  fitViewportIfPossible,
   GRID,
   IDENTITY,
   layeredLayout,
@@ -1322,6 +1324,28 @@ export function ArchitectureCanvas({
     }] as const];
   })), [visibleFlows, resolvedGroups, positions, byId, collapsedGroupRects]);
 
+  const fitBounds = useMemo(() => canvasFitBounds({
+    nodes: visibleElements.map((element) => {
+      const position = positions.get(element.id)!;
+      return { x: position.x, y: position.y, width: NODE_WIDTH, height: NODE_HEIGHT };
+    }),
+    flowEndpoints: visibleFlows.flatMap((flow) => {
+      const visual = visualFlows.get(flow.id);
+      return visual ? [
+        { x: visual.source.x, y: visual.source.y, width: NODE_WIDTH, height: NODE_HEIGHT },
+        { x: visual.target.x, y: visual.target.y, width: NODE_WIDTH, height: NODE_HEIGHT },
+      ] : [];
+    }),
+    boundaries: visibleBoundaries,
+    groups: collapsedGroups.map((group) => {
+      const rect = collapsedGroupRects.get(group.id) ?? group.rect;
+      return { x: rect.x, y: rect.y, width: rect.width ?? NODE_WIDTH, height: rect.height ?? NODE_HEIGHT };
+    }),
+  }), [
+    collapsedGroupRects, collapsedGroups, positions, visibleBoundaries,
+    visibleElements, visibleFlows, visualFlows,
+  ]);
+
   // Flows are routed around the nodes they would otherwise cross, once, here.
   // The drawn path and the label anchor both read from this map, so a bowed
   // flow keeps its label on the line it actually takes.
@@ -1357,14 +1381,14 @@ export function ArchitectureCanvas({
   // The world grows to hold its content plus slack to drag into, so the
   // diagram is never boxed in by a constant.
   const world = useMemo(() => {
-    const bounds = contentBounds(nodeRects);
+    const bounds = fitBounds;
     const right = bounds ? bounds.x + bounds.width : CANVAS_WIDTH;
     const bottom = bounds ? bounds.y + bounds.height : CANVAS_HEIGHT;
     return {
       width: Math.min(WORLD_MAX, Math.max(CANVAS_WIDTH, right + WORLD_MARGIN)),
       height: Math.min(WORLD_MAX, Math.max(CANVAS_HEIGHT, bottom + WORLD_MARGIN)),
     };
-  }, [nodeRects]);
+  }, [fitBounds]);
 
   // Reuse the resolved visual geometry already produced for the canvas. The
   // minimap receives primitives only; it never clones or queries canvas DOM.
@@ -1409,12 +1433,17 @@ export function ArchitectureCanvas({
     return () => observer.disconnect();
   }, [onFrameSizeChange]);
 
-  const fitToContent = useCallback((recordNavigation = false) => {
-    const bounds = contentBounds(nodeRects);
-    if (!bounds || !frameSize.width) return;
-    if (recordNavigation) onFitNavigationStart?.();
-    commitViewport(fitViewport(bounds, frameSize.width, frameSize.height));
-  }, [nodeRects, frameSize, onFitNavigationStart, commitViewport]);
+  const fittedContentViewport = useCallback(() => (
+    fitViewportIfPossible(fitBounds, frameSize, 56, viewport)
+  ), [fitBounds, frameSize, viewport]);
+
+  const fitToContent = useCallback((recordNavigation = false): boolean => {
+    return commitFittedViewport(
+      fittedContentViewport(),
+      recordNavigation ? onFitNavigationStart : undefined,
+      commitViewport,
+    );
+  }, [fittedContentViewport, onFitNavigationStart, commitViewport]);
 
   // Fit once, when the canvas first has both a measured size and something to
   // show. Deliberately not on every change: re-fitting after each edit would
@@ -1422,10 +1451,10 @@ export function ArchitectureCanvas({
   // corner of the diagram.
   const hasFitted = useRef(suppliedInitialViewport);
   useEffect(() => {
-    if (hasFitted.current || !frameSize.width || nodeRects.length === 0) return;
+    if (hasFitted.current || !fittedContentViewport()) return;
     hasFitted.current = true;
     fitToContent(false);
-  }, [frameSize, nodeRects, fitToContent]);
+  }, [fittedContentViewport, fitToContent]);
 
   // Wheel is attached by hand rather than via onWheel because React registers
   // its wheel listener as passive, where preventDefault() is a no-op that logs
@@ -1795,10 +1824,8 @@ export function ArchitectureCanvas({
         height: group.rect.height ?? NODE_HEIGHT,
       })),
     });
-    if (!bounds || !frameSize.width) return false;
-    onFitNavigationStart?.();
-    commitViewport(fitViewport(bounds, frameSize.width, frameSize.height));
-    return true;
+    const next = fitViewportIfPossible(bounds, frameSize, 56, viewport);
+    return commitFittedViewport(next, onFitNavigationStart, commitViewport);
   };
 
   const onEditingKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -1858,8 +1885,7 @@ export function ArchitectureCanvas({
       handled = true;
     } else if (effect.kind === "fit-selection") handled = fitSelection(effective.selection, effectiveElementIds);
     else if (effect.kind === "fit-model") {
-      fitToContent(true);
-      handled = true;
+      handled = fitToContent(true);
     } else if (effect.kind === "toggle-lock" && onCommand && lockKeys.length > 0) {
       onCommand({ kind: "position.lock", keys: lockKeys, locked: !lockKeys.every((key) => lockedObjectKeys.has(key)) });
       handled = true;
@@ -2433,7 +2459,7 @@ export function ArchitectureCanvas({
         <CanvasMinimap
           input={minimapInput}
           onNavigate={(next) => commitViewport(next)}
-          onFit={() => fitToContent(false)}
+          onFit={fittedContentViewport}
           onNavigationStart={onMinimapNavigationStart}
         />
       ) : null}
@@ -2474,7 +2500,7 @@ export function ArchitectureCanvas({
         <button type="button" title="Zoom in" aria-label="Zoom in" onClick={() => zoomByButton(1.25)} disabled={viewport.k >= MAX_SCALE}>
           <IconZoomIn size={14} />
         </button>
-        <button type="button" title="Fit diagram" aria-label="Fit diagram to view" onClick={() => fitToContent(true)} disabled={architecture.elements.length === 0}>
+        <button type="button" title="Fit diagram" aria-label="Fit diagram to view" onClick={() => fitToContent(true)} disabled={!fitBounds}>
           <IconFit size={14} />
         </button>
         {interactive && (onCommand || onLayout) ? (

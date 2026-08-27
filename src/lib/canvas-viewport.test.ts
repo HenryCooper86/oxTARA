@@ -8,7 +8,10 @@ import {
   alignmentGuides,
   clampRectToWorld,
   clampScale,
+  canvasFitBounds,
+  commitFittedViewport,
   contentBounds,
+  fitViewportIfPossible,
   fitViewport,
   GRID,
   IDENTITY,
@@ -144,6 +147,56 @@ describe("fitViewport", () => {
     expect(fitViewport(null, 800, 600)).toEqual(IDENTITY);
     expect(fitViewport({ x: 0, y: 0, width: 0, height: 0 }, 800, 600)).toEqual(IDENTITY);
     expect(fitViewport({ x: 0, y: 0, width: 100, height: 100 }, 0, 0)).toEqual(IDENTITY);
+  });
+});
+
+describe("fitViewportIfPossible", () => {
+  const content = { x: 40, y: 80, width: 600, height: 400 };
+
+  it("returns a fitted viewport only for finite positive content and frame geometry", () => {
+    expect(fitViewportIfPossible(content, { width: 900, height: 600 })).toEqual(
+      fitViewport(content, 900, 600),
+    );
+    expect(fitViewportIfPossible(content, { width: 900, height: 0 })).toBeUndefined();
+    expect(fitViewportIfPossible(content, { width: Number.POSITIVE_INFINITY, height: 600 })).toBeUndefined();
+    expect(fitViewportIfPossible({ ...content, height: 0 }, { width: 900, height: 600 })).toBeUndefined();
+    const fitted = fitViewport(content, 900, 600);
+    expect(fitViewportIfPossible(content, { width: 900, height: 600 }, 56, fitted)).toBeUndefined();
+  });
+});
+
+describe("commitFittedViewport", () => {
+  it("starts history only for a validated Fit and before committing it", () => {
+    const order: string[] = [];
+    expect(commitFittedViewport(undefined, () => order.push("start"), () => order.push("commit"))).toBe(false);
+    expect(order).toEqual([]);
+    expect(commitFittedViewport(
+      { x: 10, y: 20, k: 0.8 },
+      () => order.push("start"),
+      (viewport) => order.push(`commit:${viewport.k}`),
+    )).toBe(true);
+    expect(order).toEqual(["start", "commit:0.8"]);
+  });
+});
+
+describe("canvasFitBounds", () => {
+  it("includes boundary-only and flow-endpoint geometry in the shared fit bounds", () => {
+    expect(canvasFitBounds({
+      nodes: [],
+      flowEndpoints: [],
+      groups: [],
+      boundaries: [{ x: 40, y: 80, width: 600, height: 400 }],
+    })).toEqual({ x: 40, y: 80, width: 600, height: 400 });
+
+    expect(canvasFitBounds({
+      nodes: [],
+      flowEndpoints: [
+        { x: 100, y: 100, width: 172, height: 76 },
+        { x: 700, y: 400, width: 172, height: 76 },
+      ],
+      groups: [],
+      boundaries: [],
+    })).toEqual({ x: 100, y: 100, width: 772, height: 376 });
   });
 });
 

@@ -431,9 +431,27 @@ describe("shouldSkipForTextEntry", () => {
     expect(shouldSkipForTextEntry("undo", checkbox)).toBe(false);
   });
 
-  it("never skips a non-undo/redo id, even over a text input", () => {
+  it("does not skip save or palette over a text input", () => {
     expect(shouldSkipForTextEntry("save", textInput)).toBe(false);
     expect(shouldSkipForTextEntry("palette", textInput)).toBe(false);
+  });
+
+  it("leaves global search native over every editing control, including nested roles", () => {
+    const nestedTextbox = target({ tagName: "SPAN" }) as EventTarget & { closest?: (selector: string) => object | null };
+    nestedTextbox.closest = (selector) => selector.includes('[role="textbox"]') ? {} : null;
+    const editable = { tagName: "EM", closest: (selector: string) => selector.includes("[contenteditable]") ? {} : null } as unknown as EventTarget;
+    for (const editingTarget of [
+      textInput,
+      target({ tagName: "TEXTAREA" }),
+      target({ tagName: "SELECT" }),
+      target({ tagName: "INPUT", type: "checkbox" }),
+      editable,
+      nestedTextbox,
+      { tagName: "DIV", role: "combobox" } as unknown as EventTarget,
+    ]) {
+      expect(shouldSkipForTextEntry("search", editingTarget)).toBe(true);
+    }
+    expect(shouldSkipForTextEntry("search", plainDiv)).toBe(false);
   });
 });
 
