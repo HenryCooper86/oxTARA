@@ -27,6 +27,12 @@ export {
   type CanvasObjectPickerProps,
   type CanvasObjectTarget,
 } from "./CanvasObjectPicker";
+export {
+  CanvasSearchDialog,
+  canvasSearchOptionId,
+  selectCanvasSearchHit,
+  type CanvasSearchDialogProps,
+} from "./CanvasSearchDialog";
 export { CanvasPastePreview, type CanvasPastePreviewProps } from "./CanvasPastePreview";
 export { CanvasRail, type CanvasRailProps } from "./CanvasRail";
 export { CanvasStatusBar, type CanvasStatusBarProps } from "./CanvasStatusBar";

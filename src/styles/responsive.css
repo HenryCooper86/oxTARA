@@ -219,6 +219,8 @@
 }
 
 @media (max-width: 600px) {
+  .tara-canvas-search-option { grid-template-columns: minmax(0, 1fr); }
+  .tara-canvas-search-meta { justify-self: start; }
   .tara-canvas-context-menu {
     min-inline-size: min(220px, calc(100vw - 16px));
   }
