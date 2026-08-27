@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   ArchitectureCanvas,
+  canvasArrangementValidity,
   canvasBackgroundRequest,
   canvasBoundaryCommand,
   canvasContextRequest,
@@ -97,6 +98,31 @@ describe("Phase 2A canvas editing decisions", () => {
     ["a", { x: 100, y: 100 }],
     ["b", { x: 300, y: 100 }],
   ]);
+
+  it("validates Align and Distribute against every authoritative selected object and lock", () => {
+    expect(canvasArrangementValidity([
+      { kind: "element", id: "a" },
+      { kind: "element", id: "b" },
+    ], new Set())).toEqual({ status: "ready", elementIds: ["a", "b"] });
+    expect(canvasArrangementValidity([
+      { kind: "element", id: "a" },
+      { kind: "element", id: "b" },
+      { kind: "element", id: "c" },
+    ], new Set(["architectureElement:b"]))).toEqual({
+      status: "rejected",
+      elementIds: ["a", "b", "c"],
+      reason: "Unlock 1 position before aligning or distributing this selection.",
+    });
+    expect(canvasArrangementValidity([
+      { kind: "element", id: "a" },
+      { kind: "element", id: "b" },
+      { kind: "flow", id: "flow-1" },
+    ], new Set())).toEqual({
+      status: "rejected",
+      elementIds: ["a", "b"],
+      reason: "Align and Distribute require an element-only selection.",
+    });
+  });
 
   it("uses authoritative typed refs for fit and preserves the selected-plus-multi fallback", () => {
     expect(canvasEffectiveSelectionRefs(
@@ -1228,6 +1254,48 @@ describe("ArchitectureCanvas Phase 2A markup", () => {
     hiddenElementIds: new Set(["a", "b"]),
     hiddenFlowIds: new Set(["internal"]),
   };
+
+  it("disables every Align and Distribute control with an actionable locked mixed-selection reason", () => {
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={{ elements: architecture.elements.slice(0, 3), flows: [] }}
+        selected={{ kind: "element", id: "a" }}
+        multi={["a", "b", "outside"]}
+        selectionRefs={[
+          { kind: "element", id: "a" },
+          { kind: "element", id: "b" },
+          { kind: "element", id: "outside" },
+        ]}
+        interactive
+        onSelect={() => {}}
+        onCommand={() => {}}
+        lockedObjectKeys={new Set(["architectureElement:b"])}
+      />,
+    );
+    const reason = "Unlock 1 position before aligning or distributing this selection.";
+    expect(markup).toContain(reason);
+    expect(markup.match(/<button[^>]*disabled=""[^>]*aria-describedby="architecture-arrangement-reason"/g) ?? []).toHaveLength(8);
+  });
+
+  it("uses typed selectionRefs to disable arrangement when a flow is also selected", () => {
+    const markup = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={architecture}
+        selected={{ kind: "element", id: "a" }}
+        multi={["a", "b"]}
+        selectionRefs={[
+          { kind: "element", id: "a" },
+          { kind: "element", id: "b" },
+          { kind: "flow", id: "crossing" },
+        ]}
+        interactive
+        onSelect={() => {}}
+        onCommand={() => {}}
+      />,
+    );
+    expect(markup).toContain("Align and Distribute require an element-only selection.");
+    expect(markup.match(/<button[^>]*disabled=""[^>]*aria-describedby="architecture-arrangement-reason"/g) ?? []).toHaveLength(6);
+  });
 
   it("replaces collapsed members with one selectable proxy and removes hidden nodes and internal flows from the focus order", () => {
     expect(focusOrder(architecture, resolvedGroups).map(({ kind, id }) => `${kind}:${id}`)).toEqual([

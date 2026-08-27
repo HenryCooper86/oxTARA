@@ -50,16 +50,27 @@ export type CanvasRoutedSelectionCommand =
 export interface CanvasAsyncOperation {
   generation: number;
   projectId: string;
+  projectEpoch: number;
 }
 
 export interface CanvasAsyncRouteSnapshot<P extends { id: string }> {
   mounted: boolean;
   generation: number;
+  projectEpoch?: number;
   project: P | null;
 }
 
-export function nextCanvasAsyncOperation(generation: number, projectId: string): CanvasAsyncOperation {
-  return { generation: generation + 1, projectId };
+export interface CanvasProjectEpoch {
+  projectId: string | null;
+  epoch: number;
+}
+
+export function advanceCanvasProjectEpoch(current: CanvasProjectEpoch, projectId: string | null): CanvasProjectEpoch {
+  return current.projectId === projectId ? current : { projectId, epoch: current.epoch + 1 };
+}
+
+export function nextCanvasAsyncOperation(generation: number, projectId: string, projectEpoch = 0): CanvasAsyncOperation {
+  return { generation: generation + 1, projectId, projectEpoch };
 }
 
 export async function settleCanvasAsyncOperation<T, P extends { id: string }>(
@@ -71,6 +82,7 @@ export async function settleCanvasAsyncOperation<T, P extends { id: string }>(
   const latest = snapshot();
   if (!latest.mounted
     || latest.generation !== operation.generation
+    || (latest.projectEpoch ?? 0) !== operation.projectEpoch
     || latest.project?.id !== operation.projectId) return undefined;
   return { value, project: latest.project };
 }
@@ -179,6 +191,36 @@ export function canvasSelectionCapabilities(refs: readonly CanvasRouteObjectRef[
     fit: hasSelection,
     group: refs.length >= 2 && every(["element"]),
     lock: hasSelection && every(["element", "boundary", "group"]),
+  };
+}
+
+export function canvasGroupDisabledReason(refs: readonly CanvasRouteObjectRef[]): string {
+  if (refs.length < 2) return "Select at least two architecture elements to create a visual group.";
+  return "Visual groups require element-only selection.";
+}
+
+export function canvasGroupCommand(
+  refs: readonly CanvasRouteObjectRef[],
+  existingGroupCount: number,
+  id: string,
+): CanvasRoutedSelectionCommand {
+  if (!canvasSelectionCapabilities(refs).group) {
+    return { status: "rejected", reason: canvasGroupDisabledReason(refs) };
+  }
+  const memberKeys = refs
+    .map(({ id: memberId }) => `architectureElement:${memberId}`)
+    .sort();
+  return {
+    status: "command",
+    command: {
+      kind: "group.create",
+      group: {
+        id,
+        lens: "system",
+        name: `Visual group ${existingGroupCount + 1}`,
+        memberKeys,
+      },
+    },
   };
 }
 

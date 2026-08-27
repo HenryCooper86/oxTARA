@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import React, { isValidElement, type ReactNode } from "react";
 import {
   activateRouteSelection,
+  advanceCanvasProjectEpoch,
+  canvasGroupCommand,
   canvasSelectionCapabilities,
   canvasRouteShortcutsEnabled,
   canvasConnectionError,
@@ -28,12 +30,14 @@ import {
   ArchitectureCommandSurfaces,
   ArchitectureDesignCanvas,
   ArchitectureRoute,
+  type ArchitectureRouteCompositionAdapter,
   canvasConnectionCandidates,
   dispatchArchitectureCanvasRequest,
   InspectorRenameField,
   architectureSelectionCount,
   canSaveCanvasFlow,
   canvasValidationLabel,
+  keyboardBoundaryResizeCommand,
   renameCommitValue,
   renameKeyEffect,
 } from "./Architecture";
@@ -70,46 +74,26 @@ function findElementByProp(node: ReactNode, name: string, value: unknown): React
 
 function renderArchitectureRouteBindings(
   app: ReturnType<typeof useApp>,
-  selectionState?: ReturnType<typeof routeSelectionStateFromRefs>,
-): React.ReactElement {
-  // This suite intentionally runs in the Node environment without a DOM
-  // renderer. Install only the dispatcher methods used by ArchitectureRoute
-  // for one initial composition, then restore React before invoking ports.
-  const internals = (React as unknown as {
-    __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: { H: unknown };
-  }).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
-  const previous = internals.H;
-  internals.H = {
-    useState<S>(initial: S | (() => S)) {
-      const value = typeof initial === "function" ? (initial as () => S)() : initial;
-      const routed = value && typeof value === "object"
-        && "selection" in value && "multi" in value && "refs" in value
-        ? selectionState ?? value
-        : value;
-      return [routed, vi.fn()];
-    },
-    useRef<T>(initial: T) {
-      return { current: initial };
-    },
-    useEffect() {},
-    useMemo<T>(factory: () => T) {
-      return factory();
-    },
-    useCallback<T>(callback: T) {
-      return callback;
-    },
+  initial?: Pick<ArchitectureRouteCompositionAdapter, "initialSelectionState" | "initialContextMenu">,
+) {
+  let workspaceProps: React.ComponentProps<typeof TaraCanvasWorkspace> | undefined;
+  let commandSurfaceProps: React.ComponentProps<typeof ArchitectureCommandSurfaces> | undefined;
+  const WorkspaceProbe = (props: React.ComponentProps<typeof TaraCanvasWorkspace>) => {
+    workspaceProps = props;
+    return <div>workspace probe</div>;
   };
-  try {
-    return ArchitectureRoute({ app });
-  } finally {
-    internals.H = previous;
-  }
-}
-
-function routeWorkspace(route: React.ReactElement): React.ReactElement<Record<string, unknown>> {
-  const workspace = findElementByType(route, TaraCanvasWorkspace);
-  if (!workspace) throw new Error("ArchitectureRoute did not compose TaraCanvasWorkspace");
-  return workspace;
+  const CommandSurfacesProbe = (props: React.ComponentProps<typeof ArchitectureCommandSurfaces>) => {
+    commandSurfaceProps = props;
+    return null;
+  };
+  renderToStaticMarkup(
+    <ArchitectureRoute
+      app={app}
+      composition={{ ...initial, Workspace: WorkspaceProbe, CommandSurfaces: CommandSurfacesProbe }}
+    />,
+  );
+  if (!workspaceProps || !commandSurfaceProps) throw new Error("ArchitectureRoute did not compose its supported probes");
+  return { workspaceProps, commandSurfaceProps };
 }
 
 function routeFixture() {
@@ -253,8 +237,8 @@ describe("TARA Canvas route composition", () => {
       positions: { "ecu-1": { x: 96, y: 144 } },
     };
     vi.mocked(app.executeCanvasCommand).mockImplementation(rejectedProbe);
-    const workspace = routeWorkspace(renderArchitectureRouteBindings(app));
-    const design = workspace.props.canvas as React.ReactElement<Record<string, unknown>>;
+    const { workspaceProps } = renderArchitectureRouteBindings(app);
+    const design = workspaceProps.canvas as React.ReactElement<Record<string, unknown>>;
     const canvas = findElementByType(
       (design.type as (props: Record<string, unknown>) => ReactNode)(design.props),
       ArchitectureCanvas,
@@ -267,6 +251,88 @@ describe("TARA Canvas route composition", () => {
     expect(app.mutateProject).not.toHaveBeenCalled();
   });
 
+  it("offers the same authoritative Group command from context and Cmd/Ctrl+G", () => {
+    const app = routeApp(routeFixture());
+    vi.mocked(app.executeCanvasCommand).mockImplementation(rejectedProbe);
+    const initialSelectionState = routeSelectionStateFromRefs([
+      { kind: "element", id: "ecu-1" },
+      { kind: "element", id: "ecu-2" },
+    ]);
+    const { workspaceProps, commandSurfaceProps } = renderArchitectureRouteBindings(app, {
+      initialSelectionState,
+      initialContextMenu: {
+        kind: "context",
+        selection: { kind: "element", id: "ecu-1" },
+        screen: { x: 20, y: 30 },
+        world: { x: 200, y: 300 },
+      },
+    });
+    const group = commandSurfaceProps.contextMenuItems.find(({ id }) => id === "group");
+    expect(group).toEqual(expect.objectContaining({ label: "Group", shortcut: "⌘G", disabled: false }));
+    group?.onSelect();
+
+    const design = workspaceProps.canvas as React.ReactElement<Record<string, unknown>>;
+    const canvas = findElementByType(
+      (design.type as (props: Record<string, unknown>) => ReactNode)(design.props),
+      ArchitectureCanvas,
+    );
+    (canvas?.props.onShortcutAction as (action: { kind: "group"; elementIds: string[] }) => void)({
+      kind: "group",
+      elementIds: ["ecu-1", "ecu-2"],
+    });
+
+    expect(app.executeCanvasCommand).toHaveBeenCalledTimes(2);
+    for (const [command] of vi.mocked(app.executeCanvasCommand).mock.calls) {
+      expect(command).toEqual(expect.objectContaining({
+        kind: "group.create",
+        group: expect.objectContaining({
+          lens: "system",
+          memberKeys: ["architectureElement:ecu-1", "architectureElement:ecu-2"],
+        }),
+      }));
+    }
+  });
+
+  it("keeps Group labeled with an actionable disabled reason for an invalid context selection", () => {
+    const app = routeApp(routeFixture());
+    const { commandSurfaceProps } = renderArchitectureRouteBindings(app, {
+      initialSelectionState: routeSelectionStateFromRefs([{ kind: "element", id: "ecu-1" }]),
+      initialContextMenu: {
+        kind: "context",
+        selection: { kind: "element", id: "ecu-1" },
+        screen: { x: 20, y: 30 },
+        world: { x: 200, y: 300 },
+      },
+    });
+    expect(commandSurfaceProps.contextMenuItems.find(({ id }) => id === "group")).toEqual(expect.objectContaining({
+      label: "Group",
+      disabled: true,
+      disabledReason: "Select at least two architecture elements to create a visual group.",
+    }));
+  });
+
+  it("builds one normalized group command or the same actionable rejection", () => {
+    expect(canvasGroupCommand([
+      { kind: "element", id: "ecu-2" },
+      { kind: "element", id: "ecu-1" },
+    ], 3, "group-new")).toEqual({
+      status: "command",
+      command: {
+        kind: "group.create",
+        group: {
+          id: "group-new",
+          lens: "system",
+          name: "Visual group 4",
+          memberKeys: ["architectureElement:ecu-1", "architectureElement:ecu-2"],
+        },
+      },
+    });
+    expect(canvasGroupCommand([{ kind: "element", id: "ecu-1" }], 3, "group-new")).toEqual({
+      status: "rejected",
+      reason: "Select at least two architecture elements to create a visual group.",
+    });
+  });
+
   it("routes boundary inspector deletion across the authoritative mixed selection", () => {
     const app = routeApp(routeFixture());
     vi.mocked(app.executeCanvasCommand).mockImplementation(rejectedProbe);
@@ -274,8 +340,8 @@ describe("TARA Canvas route composition", () => {
       { kind: "boundary", id: "zone-1" },
       { kind: "flow", id: "flow-1" },
     ]);
-    const workspace = routeWorkspace(renderArchitectureRouteBindings(app, selectionState));
-    const inspector = workspace.props.inspector as React.ReactElement<Record<string, unknown>>;
+    const { workspaceProps } = renderArchitectureRouteBindings(app, { initialSelectionState: selectionState });
+    const inspector = workspaceProps.inspector as React.ReactElement<Record<string, unknown>>;
     const tree = (inspector.type as (props: Record<string, unknown>) => ReactNode)(inspector.props);
     const remove = findElementByProp(tree, "title", "Delete trust boundary");
 
@@ -288,6 +354,58 @@ describe("TARA Canvas route composition", () => {
         { kind: "dataFlow", id: "flow-1" },
       ],
     }, undefined);
+  });
+
+  it("exposes labeled keyboard boundary resizing and dispatches one typed replacement", () => {
+    const app = routeApp(routeFixture());
+    vi.mocked(app.executeCanvasCommand).mockImplementation((command) => ({
+      status: "applied",
+      project: routeFixture(),
+      label: "Edit trust boundary",
+      nextSelection: { kind: "boundary", id: "zone-1" },
+      announcement: "Trust boundary geometry updated",
+    }));
+    const { workspaceProps } = renderArchitectureRouteBindings(app, {
+      initialSelectionState: routeSelectionStateFromRefs([{ kind: "boundary", id: "zone-1" }]),
+    });
+    const inspector = workspaceProps.inspector as React.ReactElement<Record<string, unknown>>;
+    const tree = (inspector.type as (props: Record<string, unknown>) => ReactNode)(inspector.props);
+    const increaseWidth = findElementByProp(tree, "aria-label", "Increase Vehicle width by 20");
+    const decreaseHeight = findElementByProp(tree, "aria-label", "Decrease Vehicle height by 20");
+
+    expect(increaseWidth).toBeDefined();
+    expect(decreaseHeight).toBeDefined();
+    (increaseWidth?.props.onClick as () => void)();
+    expect(app.executeCanvasCommand).toHaveBeenCalledTimes(1);
+    expect(app.executeCanvasCommand).toHaveBeenCalledWith({
+      kind: "boundary.replace-all",
+      boundaries: [{ id: "zone-1", name: "Vehicle", x: 10, y: 20, width: 560, height: 260 }],
+    }, undefined);
+    expect(app.toast).toHaveBeenCalledWith("Trust boundary geometry updated", "success");
+  });
+
+  it("materializes one boundary resize command and refuses a stale target", () => {
+    const architecture = routeFixture().architecture!;
+    expect(keyboardBoundaryResizeCommand(architecture, "zone-1", "height", 20)).toEqual({
+      kind: "boundary.replace-all",
+      boundaries: [{ id: "zone-1", name: "Vehicle", x: 10, y: 20, width: 540, height: 280 }],
+    });
+    expect(keyboardBoundaryResizeCommand(architecture, "missing", "width", 20)).toBeUndefined();
+  });
+
+  it("materializes legacy boundary resize from the same default positions the canvas renders", () => {
+    const architecture = {
+      elements: [
+        { id: "ecu-1", name: "Gateway", kind: "process" as const, description: "", boundaries: ["Vehicle"] },
+        { id: "ecu-2", name: "Cloud", kind: "externalInteractor" as const, description: "", boundaries: ["Vehicle"] },
+      ],
+      flows: [],
+    };
+
+    expect(keyboardBoundaryResizeCommand(architecture, "derived:Vehicle", "width", 20)).toEqual({
+      kind: "boundary.replace-all",
+      boundaries: [{ id: "derived:Vehicle", name: "Vehicle", x: 10, y: 167, width: 1000, height: 142 }],
+    });
   });
 
   it("rejects boundary inspector deletion when select-all contains a visual group", () => {
@@ -304,8 +422,8 @@ describe("TARA Canvas route composition", () => {
         { kind: "group" as const, id: "group-1" },
       ],
     };
-    const workspace = routeWorkspace(renderArchitectureRouteBindings(app, selectionState));
-    const inspector = workspace.props.inspector as React.ReactElement<Record<string, unknown>>;
+    const { workspaceProps } = renderArchitectureRouteBindings(app, { initialSelectionState: selectionState });
+    const inspector = workspaceProps.inspector as React.ReactElement<Record<string, unknown>>;
     const tree = (inspector.type as (props: Record<string, unknown>) => ReactNode)(inspector.props);
     const remove = findElementByProp(tree, "title", "Delete trust boundary");
 
@@ -329,8 +447,8 @@ describe("TARA Canvas route composition", () => {
         { kind: "group" as const, id: "group-1" },
       ],
     };
-    const workspace = routeWorkspace(renderArchitectureRouteBindings(app, selectionState));
-    const inspector = workspace.props.inspector as React.ReactElement<Record<string, unknown>>;
+    const { workspaceProps } = renderArchitectureRouteBindings(app, { initialSelectionState: selectionState });
+    const inspector = workspaceProps.inspector as React.ReactElement<Record<string, unknown>>;
     const tree = (inspector.type as (props: Record<string, unknown>) => ReactNode)(inspector.props);
     const ungroup = findElementByProp(tree, "title", "Ungroup elements");
     const lock = findElementByProp(tree, "children", "Lock positions");
@@ -501,6 +619,27 @@ describe("TARA Canvas route composition", () => {
     state = { ...state, mounted: false };
     unmount.resolve("clipboard-write");
     await expect(afterUnmount).resolves.toBeUndefined();
+  });
+
+  it("invalidates a pending clipboard settlement across the exact A to B to A transition", async () => {
+    const pending = deferred<"clipboard-read">();
+    let epoch = { projectId: "project-a" as string | null, epoch: 0 };
+    const operation = nextCanvasAsyncOperation(0, "project-a", epoch.epoch);
+    let state = {
+      mounted: true,
+      generation: operation.generation,
+      projectEpoch: epoch.epoch,
+      project: { id: "project-a" },
+    };
+    const completion = settleCanvasAsyncOperation(pending.promise, operation, () => state);
+    epoch = advanceCanvasProjectEpoch(epoch, "project-b");
+    state = { ...state, projectEpoch: epoch.epoch, project: { id: "project-b" } };
+    epoch = advanceCanvasProjectEpoch(epoch, "project-a");
+    state = { ...state, projectEpoch: epoch.epoch, project: { id: "project-a" } };
+    pending.resolve("clipboard-read");
+
+    await expect(completion).resolves.toBeUndefined();
+    expect(epoch.epoch).toBe(2);
   });
 
   it("materializes an async canvas completion against the latest same-project object", async () => {

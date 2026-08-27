@@ -1240,7 +1240,9 @@
 /* Drawn inside the transformed layer, so it stays pinned to the diagram while
    the viewport pans under it mid-drag. */
 .architecture-marquee { position: absolute; z-index: 7; border: 1px solid var(--accent); background: var(--accent-subtle); pointer-events: none; }
-.architecture-align-bar { position: absolute; left: 10px; top: 10px; z-index: 6; display: flex; align-items: center; gap: 2px; padding: 3px 6px; background: var(--surface-chrome); border: 1px solid var(--border-default); border-radius: var(--radius-md); box-shadow: var(--elev-1); font-size: var(--text-2xs-size); }
+.architecture-align-bar { position: absolute; left: 10px; top: 10px; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: calc(100% - 20px); padding: 3px 6px; background: var(--surface-chrome); border: 1px solid var(--border-default); border-radius: var(--radius-md); box-shadow: var(--elev-1); font-size: var(--text-2xs-size); }
 .architecture-align-bar > span { margin-right: var(--space-1); color: var(--text-tertiary); }
 .architecture-align-bar button { display: grid; place-items: center; width: 24px; height: 24px; color: var(--text-secondary); border: 1px solid transparent; border-radius: var(--radius-sm); font-size: var(--text-xs-size); }
 .architecture-align-bar button:hover { background: var(--surface-raised); color: var(--text-primary); border-color: var(--border-default); }
+.architecture-align-bar button:disabled { cursor: not-allowed; opacity: .45; }
+.architecture-align-bar .architecture-arrangement-reason { flex-basis: 100%; margin: 2px 0; color: var(--status-warning-fg); line-height: 1.35; }

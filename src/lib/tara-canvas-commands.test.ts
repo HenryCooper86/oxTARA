@@ -383,6 +383,60 @@ describe("System canvas command lifecycle", () => {
     expect(project).toEqual(commandProject());
   });
 
+  it("labels and announces a strictly append-only boundary replacement as Add", () => {
+    const existing = boundaryFixture();
+    const added = boundaryFixture({ id: "backend", name: "Backend", x: 760, y: 40, width: 420, height: 500 });
+    const result = executeSystemCanvasCommand(commandProject(), {
+      kind: "boundary.replace-all",
+      boundaries: [existing, added],
+    });
+
+    expect(result.status).toBe("applied");
+    if (result.status !== "applied") return;
+    expect(result.label).toBe("Add trust boundary");
+    expect(result.announcement).toBe("Trust boundary added");
+    expect(result.nextSelection).toEqual({ kind: "boundary", id: "backend" });
+  });
+
+  it("labels append-only materialization of legacy derived boundaries as Add", () => {
+    const project = commandProject();
+    if (!project.architecture) throw new Error("Expected architecture fixture");
+    delete project.architecture.boundaries;
+    const derived = boundaryFixture({
+      id: "derived:Vehicle",
+      x: 96,
+      y: 122,
+      width: 220,
+      height: 142,
+    });
+    const added = boundaryFixture({ id: "backend", name: "Backend", x: 760, y: 40, width: 420, height: 500 });
+    const result = executeSystemCanvasCommand(project, {
+      kind: "boundary.replace-all",
+      boundaries: [derived, added],
+    });
+
+    expect(result.status).toBe("applied");
+    if (result.status !== "applied") return;
+    expect(result.label).toBe("Add trust boundary");
+    expect(result.announcement).toBe("Trust boundary added");
+    expect(result.nextSelection).toEqual({ kind: "boundary", id: "backend" });
+  });
+
+  it("does not disguise delete-and-add or edit-and-add replacement as Add", () => {
+    const added = boundaryFixture({ id: "backend", name: "Backend", x: 760, y: 40, width: 420, height: 500 });
+    for (const boundaries of [
+      [added],
+      [boundaryFixture({ width: 701 }), added],
+    ]) {
+      const result = executeSystemCanvasCommand(commandProject(), { kind: "boundary.replace-all", boundaries });
+      expect(result.status).toBe("applied");
+      if (result.status !== "applied") continue;
+      expect(result.label).toBe("Edit trust boundary");
+      expect(result.announcement).toBe("Trust boundary geometry updated");
+      expect(result.nextSelection).toBeNull();
+    }
+  });
+
   it("reports both removed and incoming boundaries as affected by replacement", () => {
     const plan = prepareSystemCanvasCommand(commandProject(), {
       kind: "boundary.replace-all",
@@ -420,6 +474,23 @@ describe("System canvas command lifecycle", () => {
       kind: "boundary.replace-all",
       boundaries: [boundaryFixture({ height: Number.POSITIVE_INFINITY })],
     })).toEqual(expect.objectContaining({ status: "rejected", reason: "Trust boundary geometry must use finite values." }));
+  });
+
+  it("rejects boundary geometry smaller than the production minimum", () => {
+    expect(prepareSystemCanvasCommand(commandProject(), {
+      kind: "boundary.add",
+      boundary: boundaryFixture({ id: "small", width: 119 }),
+    })).toEqual(expect.objectContaining({
+      status: "rejected",
+      reason: "Trust boundaries must be at least 120 by 120.",
+    }));
+    expect(prepareSystemCanvasCommand(commandProject(), {
+      kind: "boundary.replace-all",
+      boundaries: [boundaryFixture({ height: 119 })],
+    })).toEqual(expect.objectContaining({
+      status: "rejected",
+      reason: "Trust boundaries must be at least 120 by 120.",
+    }));
   });
 
   it("removes an unreferenced leaf immediately from one clone", () => {

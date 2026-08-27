@@ -271,6 +271,38 @@ describe("createProjectMutators", () => {
     expect(h.scheduleSave).not.toHaveBeenCalled();
   });
 
+  it("records one history entry for one keyboard boundary resize command", () => {
+    const h = harness();
+    const current = commandProject();
+    current.architecture!.boundaries = [{
+      id: "vehicle",
+      name: "Vehicle",
+      x: 10,
+      y: 20,
+      width: 540,
+      height: 260,
+    }];
+    h.currentRef.current = current;
+    const dispatch = createCanvasCommandDispatcher({
+      currentRef: h.currentRef,
+      updateProject: h.mutators.updateProject,
+    });
+
+    const result = dispatch.execute({
+      kind: "boundary.replace-all",
+      boundaries: [{ id: "vehicle", name: "Vehicle", x: 10, y: 20, width: 560, height: 260 }],
+    });
+
+    expect(result).toEqual(expect.objectContaining({
+      status: "applied",
+      announcement: "Trust boundary geometry updated",
+    }));
+    expect(h.currentRef.current?.architecture?.boundaries?.[0].width).toBe(560);
+    expect(h.historyRef.current.size()).toBe(1);
+    expect(h.historyRef.current.undo()?.label).toBe("Edit trust boundary");
+    expect(h.scheduleSave).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps governance and continuous assurance outside reversible analytical history", () => {
     const h = harness();
     let governed = ensureProjectGovernance(newProject({ id: "p1", name: "original" }), "2026-08-25T10:00:00.000Z", "audit-genesis");

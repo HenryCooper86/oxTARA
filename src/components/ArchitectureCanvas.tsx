@@ -117,6 +117,30 @@ export function canvasEffectiveSelectionRefs(
   return [...new Map(refs.map((ref) => [focusKey(ref), ref])).values()];
 }
 
+export type CanvasArrangementValidity =
+  | { status: "ready"; elementIds: string[] }
+  | { status: "rejected"; elementIds: string[]; reason: string };
+
+export function canvasArrangementValidity(
+  refs: readonly ArchitectureObjectRef[],
+  lockedObjectKeys: ReadonlySet<string>,
+): CanvasArrangementValidity {
+  const unique = [...new Map(refs.map((ref) => [focusKey(ref), ref])).values()];
+  const elementIds = unique.filter((ref) => ref.kind === "element").map(({ id }) => id);
+  if (unique.some((ref) => ref.kind !== "element")) {
+    return { status: "rejected", elementIds, reason: "Align and Distribute require an element-only selection." };
+  }
+  const lockedCount = elementIds.filter((id) => lockedObjectKeys.has(`architectureElement:${id}`)).length;
+  if (lockedCount > 0) {
+    return {
+      status: "rejected",
+      elementIds,
+      reason: `Unlock ${lockedCount} position${lockedCount === 1 ? "" : "s"} before aligning or distributing this selection.`,
+    };
+  }
+  return { status: "ready", elementIds };
+}
+
 export function canvasSelectionBounds(
   refs: readonly ArchitectureObjectRef[],
   geometry: CanvasSelectionGeometry,
@@ -1368,11 +1392,14 @@ export function ArchitectureCanvas({
     else onLayout?.(constrained);
   };
 
-  const selectedRects = () => nodeRects.filter((rect) => actionableMulti.includes(rect.id));
+  const arrangement = canvasArrangementValidity(
+    canvasEffectiveSelectionRefs(selected, actionableMulti, selectionRefs),
+    lockedObjectKeys,
+  );
+  const selectedRects = () => nodeRects.filter((rect) => arrangement.elementIds.includes(rect.id));
 
   const applyMoves = (moves: Map<string, CanvasPosition>) => {
     if (moves.size === 0 || (!onCommand && !onMoveMany)) return;
-    if ([...moves.keys()].some((id) => lockedObjectKeys.has(`architectureElement:${id}`))) return;
     const constrained = new Map<string, CanvasPosition>();
     for (const [id, point] of moves) constrained.set(id, constrain(point));
     if (onCommand) onCommand(canvasMoveCommand(constrained));
@@ -2268,19 +2295,40 @@ export function ArchitectureCanvas({
         </div>
       ) : null}
 
-      {interactive && (onCommand || onMoveMany) && actionableMulti.length >= 2 ? (
+      {interactive && (onCommand || onMoveMany) && arrangement.elementIds.length >= 2 ? (
         <div className="architecture-align-bar" role="group" aria-label="Align selected elements">
-          <span>{actionableMulti.length} selected</span>
+          <span>{arrangement.elementIds.length} selected</span>
           {(["left", "hcenter", "right", "top", "vmiddle", "bottom"] as const).map((mode) => (
-            <button key={mode} type="button" title={ALIGN_TITLES[mode]} aria-label={ALIGN_TITLES[mode]} onClick={() => applyMoves(alignRects(selectedRects(), mode))}>
+            <button
+              key={mode}
+              type="button"
+              disabled={arrangement.status === "rejected"}
+              aria-describedby={arrangement.status === "rejected" ? "architecture-arrangement-reason" : undefined}
+              title={arrangement.status === "rejected" ? arrangement.reason : ALIGN_TITLES[mode]}
+              aria-label={ALIGN_TITLES[mode]}
+              onClick={() => applyMoves(alignRects(selectedRects(), mode))}
+            >
               {ALIGN_SHORT[mode]}
             </button>
           ))}
-          {actionableMulti.length >= 3 ? (["horizontal", "vertical"] as const).map((axis) => (
-            <button key={axis} type="button" title={`Distribute ${axis}ly`} aria-label={`Distribute ${axis}ly`} onClick={() => applyMoves(distributeRects(selectedRects(), axis))}>
+          {arrangement.elementIds.length >= 3 ? (["horizontal", "vertical"] as const).map((axis) => (
+            <button
+              key={axis}
+              type="button"
+              disabled={arrangement.status === "rejected"}
+              aria-describedby={arrangement.status === "rejected" ? "architecture-arrangement-reason" : undefined}
+              title={arrangement.status === "rejected" ? arrangement.reason : `Distribute ${axis}ly`}
+              aria-label={`Distribute ${axis}ly`}
+              onClick={() => applyMoves(distributeRects(selectedRects(), axis))}
+            >
               {axis === "horizontal" ? "↔" : "↕"}
             </button>
           )) : null}
+          {arrangement.status === "rejected" ? (
+            <span id="architecture-arrangement-reason" className="architecture-arrangement-reason" role="status">
+              {arrangement.reason}
+            </span>
+          ) : null}
         </div>
       ) : null}
 

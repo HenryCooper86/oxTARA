@@ -48,9 +48,9 @@ The packaged macOS app was exercised with Computer Use against the restored refe
 
 For the added shortcut evidence, Right Arrow moved focus from selected Central gateway to unselected Braking ECU without moving selection; Enter then selected Braking ECU and updated both the live selected-element announcement and inspector. `F` framed the selected Braking ECU at 100%. `Shift+F` framed the complete four-element model at 70% with the inspector open, preserving the Braking ECU selection. With the inspector closed and therefore a wider canvas, `Shift+F` fit the complete model at the 100% maximum while preserving the same selection.
 
-Computer Use could not synthesize WebView Shift+click, HTML5 rail drag, rail double-click, or an element-only multi-selection group seed. Those live gestures are not claimed as observed. Group/collapse/crossing-flow/ungroup behavior, stale-impact dispatch, and the unexercised shortcut branches are instead covered by the passing production-boundary suites (`ArchitectureCanvas.test.tsx`, `tara-canvas-groups.test.ts`, `shortcuts.test.ts`, and `Architecture.test.tsx`). The full JavaScript run passed 70 files / 1,487 tests.
+Computer Use could not synthesize WebView Shift+click, HTML5 rail drag, rail double-click, or an element-only multi-selection group seed. Those live gestures are not claimed as observed. Group/collapse/crossing-flow/ungroup behavior, stale-impact dispatch, and the unexercised shortcut branches are instead covered by the passing production-boundary suites (`ArchitectureCanvas.test.tsx`, `tara-canvas-groups.test.ts`, `shortcuts.test.ts`, and `Architecture.test.tsx`). The final post-fix JavaScript run passed 70 files / 1,502 tests.
 
-The reference project was restored after interaction QA and showed its original four elements and three flows with all changes saved. No failure-driven implementation or style change was required.
+The final review-fix interaction pass used normal packaged-app command paths and Undo to shape the otherwise unavailable element-only locked selection. The temporary state was restored before the final captures. The pristine capture project showed its original four elements, three flows, and two boundaries with all changes saved.
 
 ## Artifacts
 
@@ -60,5 +60,24 @@ The reference project was restored after interaction QA and showed its original 
 - `native-desktop-central-gateway-selected.png` — maximized packaged app, 1319 × 768.
 - `native-medium-central-gateway-selected.png` — restored packaged app, 1228 × 768.
 - `native-current-matched-1228x768.png` — current inspector-closed/full-model-fit state used by the previous-checkpoint comparison.
+
+## Final review-fix verification
+
+The post-fix packaged app directly exposed the new and corrected interaction states:
+
+- The selected-object context menu contains a labeled `Group` row. With one selected element it is disabled and exposes the actionable reason `Select at least two architecture elements to create a visual group.`
+- The trust-boundary inspector exposes four named keyboard size controls. Increasing Vehicle perimeter width changed the displayed geometry from 456 to 476, announced `Trust boundary geometry updated`, and created one undoable edit. With the boundary locked, the same control left geometry unchanged and announced `Unlock 1 position before replacing trust boundaries.` Both temporary commands were undone.
+- With four authoritative selected elements and Central gateway locked, all six Align and both Distribute actions were disabled. Each exposed, and the canvas visibly rendered, `Unlock 1 position before aligning or distributing this selection.` The temporary flow/boundary removals and lock were restored by eight Undo commands before capture.
+
+The final artifacts were rebuilt from the final signed package and decoded successfully as genuine RGB PNGs:
+
+- `combined-source-vs-native-1319x768.png` — 2646 × 768, SHA-256 `e16f273344652d67153ea3107d761152b7ad2f7532f6db0bbfda90575f564bfd`.
+- `source-reference-normalized-1319x768.png` — 1319 × 768, SHA-256 `e19f7c2478a1f2c87a81b2debf248be26f516d9f31f5f4cc29fde52e67acc9d0`.
+- `native-desktop-central-gateway-selected.png` — 1319 × 768, SHA-256 `e78012d2c81d4e88a489459433c94c6d526a8f4ce5c97c45142589c0c271fe39`.
+- `native-medium-central-gateway-selected.png` — 1228 × 768, SHA-256 `5fe0ea1c98d25cc4375e43f370c43721c66b906e9477d8d8dd1df6934421b29a`.
+- `combined-previous-vs-current-1228x768.png` — 2464 × 768, SHA-256 `2a92b04c2d31aec442b1710c3060cbfda7c07ecf01f55f16d23fe7b72ff3260e`.
+- `native-current-matched-1228x768.png` — 1228 × 768, SHA-256 `32dd477e55dedc6e8a99bc4abec1223c041f9594c514ac12b67dc28b27a17ab8`.
+
+Both combined images were inspected at original resolution after their final rebuild. The central selected-object state, inspector/rail containment, responsive icon-rail state, full-model fit, focus/selection contrast, typography, grid, messages, and status surfaces remain legible and coherent. No P0, P1, or P2 visual regression was found.
 
 final result: passed

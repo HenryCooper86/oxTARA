@@ -22,6 +22,8 @@ import {
   writeSystemLayout,
 } from "./tara-canvas-workspace";
 import { lockedSystemKeys } from "./tara-canvas-groups";
+import { materializeRegions, MIN_BOUNDARY_SIZE, resolveRegions } from "./canvas-boundaries";
+import { NODE_HEIGHT, NODE_WIDTH, positionsFor } from "./canvas-geometry";
 
 export type SystemCanvasCommand =
   | { kind: "element.upsert"; element: ArchElement }
@@ -111,6 +113,40 @@ function isFiniteBoundary(boundary: TrustBoundaryRegion): boolean {
     && Number.isFinite(boundary.y)
     && Number.isFinite(boundary.width)
     && Number.isFinite(boundary.height);
+}
+
+function hasMinimumBoundarySize(boundary: TrustBoundaryRegion): boolean {
+  return boundary.width >= MIN_BOUNDARY_SIZE && boundary.height >= MIN_BOUNDARY_SIZE;
+}
+
+function sameBoundary(left: TrustBoundaryRegion, right: TrustBoundaryRegion): boolean {
+  return left.id === right.id
+    && left.name === right.name
+    && left.x === right.x
+    && left.y === right.y
+    && left.width === right.width
+    && left.height === right.height;
+}
+
+function strictlyAppendedBoundary(
+  current: readonly TrustBoundaryRegion[],
+  next: readonly TrustBoundaryRegion[],
+): TrustBoundaryRegion | undefined {
+  if (next.length !== current.length + 1) return undefined;
+  if (!current.every((boundary, index) => sameBoundary(boundary, next[index]))) return undefined;
+  const appended = next[next.length - 1];
+  return current.some(({ id }) => id === appended.id) ? undefined : appended;
+}
+
+function effectiveSystemBoundaries(project: Project): TrustBoundaryRegion[] {
+  const architecture = systemCanvasArchitecture(project);
+  return materializeRegions(resolveRegions(
+    architecture.boundaries,
+    architecture.elements,
+    positionsFor(architecture),
+    NODE_WIDTH,
+    NODE_HEIGHT,
+  ));
 }
 
 function changedBoundaryLockKeys(
@@ -385,6 +421,9 @@ export function prepareSystemCanvasCommand(project: Project, input: SystemCanvas
       if (!command.boundary.id) return rejected(fields, "Trust boundary id is required.");
       if (!command.boundary.name.trim()) return rejected(fields, "Trust boundary name is required.");
       if (!isFiniteBoundary(command.boundary)) return rejected(fields, "Trust boundary geometry must use finite values.");
+      if (!hasMinimumBoundarySize(command.boundary)) {
+        return rejected(fields, `Trust boundaries must be at least ${MIN_BOUNDARY_SIZE} by ${MIN_BOUNDARY_SIZE}.`);
+      }
       if (architecture?.boundaries?.some(({ id }) => id === command.boundary.id)) return rejected(fields, "Trust boundary already exists.");
       return ready(fields, "Add trust boundary", { kind: "boundary", id: command.boundary.id });
     case "boundary.rename":
@@ -395,17 +434,23 @@ export function prepareSystemCanvasCommand(project: Project, input: SystemCanvas
       if (command.boundaries.some((boundary) => !isFiniteBoundary(boundary))) {
         return rejected(fields, "Trust boundary geometry must use finite values.");
       }
+      if (command.boundaries.some((boundary) => !hasMinimumBoundarySize(boundary))) {
+        return rejected(fields, `Trust boundaries must be at least ${MIN_BOUNDARY_SIZE} by ${MIN_BOUNDARY_SIZE}.`);
+      }
       if (command.boundaries.some((boundary) => !boundary.id)) return rejected(fields, "Trust boundary id is required.");
       if (command.boundaries.some((boundary) => !boundary.name.trim())) return rejected(fields, "Trust boundary name is required.");
       if (new Set(command.boundaries.map(({ id }) => id)).size !== command.boundaries.length) {
         return rejected(fields, "Trust boundary ids must be unique.");
       }
-      const lockedCount = lockCount(project, changedBoundaryLockKeys(
-        architecture?.boundaries ?? [],
-        command.boundaries,
-      ));
+      const currentBoundaries = effectiveSystemBoundaries(project);
+      const lockedCount = lockCount(project, changedBoundaryLockKeys(currentBoundaries, command.boundaries));
       if (lockedCount > 0) return rejected(fields, unlockReason(lockedCount, "replacing trust boundaries"));
-      return ready(fields, "Edit trust boundary", null);
+      const appended = strictlyAppendedBoundary(currentBoundaries, command.boundaries);
+      return ready(
+        fields,
+        appended ? "Add trust boundary" : "Edit trust boundary",
+        appended ? { kind: "boundary", id: appended.id } : null,
+      );
     }
     case "elements.move": {
       const ids = Object.keys(command.positions).sort();
@@ -588,7 +633,7 @@ function announcement(command: SystemCanvasCommand, label: string): string {
     case "boundary.rename":
       return "Trust boundary renamed";
     case "boundary.replace-all":
-      return "Trust boundary geometry updated";
+      return label.startsWith("Add") ? "Trust boundary added" : "Trust boundary geometry updated";
     case "elements.move":
       return Object.keys(command.positions).length === 1 ? "Architecture element moved" : "Architecture elements moved";
     case "selection.remove":

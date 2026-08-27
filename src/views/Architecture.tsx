@@ -19,11 +19,11 @@ import {
   type CanvasContextMenuItem,
   type CanvasObjectTarget,
 } from "../components/canvas";
-import { NODE_HEIGHT, NODE_WIDTH } from "../lib/canvas-geometry";
+import { NODE_HEIGHT, NODE_WIDTH, positionsFor } from "../lib/canvas-geometry";
 import type { Viewport } from "../lib/canvas-viewport";
 import { buildThreatIndex, DEFAULT_LENS, type OverlayLens, type OverlayMode, type ThreatIndex } from "../lib/canvas-overlays";
 import { traceSummary, traceToElement, type AttackTrace } from "../lib/attack-trace";
-import { materializeRegions, resolveRegions } from "../lib/canvas-boundaries";
+import { materializeRegions, MIN_BOUNDARY_SIZE, resolveRegions } from "../lib/canvas-boundaries";
 import { useApp } from "../lib/store";
 import { uid } from "../lib/engine";
 import {
@@ -109,7 +109,10 @@ import type { CanvasCommandExecution, CanvasCommandPlan, SystemCanvasCommand } f
 import { encodeSystemCanvasStencil, SYSTEM_CANVAS_STENCIL_MIME, type SystemCanvasStencil } from "../lib/tara-canvas-stencil";
 import {
   activateRouteSelection,
+  advanceCanvasProjectEpoch,
   canvasConnectionError,
+  canvasGroupCommand,
+  canvasGroupDisabledReason,
   canvasSelectionCapabilities,
   canvasRouteShortcutsEnabled,
   createCanvasCommandRunner,
@@ -172,6 +175,27 @@ function initialPosition(index: number): CanvasPosition {
   const column = index % 4;
   const row = Math.floor(index / 4) % 2;
   return { x: 54 + column * 236, y: 120 + row * 210 };
+}
+
+export function keyboardBoundaryResizeCommand(
+  architecture: ArchitectureModel,
+  boundaryId: string,
+  axis: "width" | "height",
+  delta: number,
+): Extract<SystemCanvasCommand, { kind: "boundary.replace-all" }> | undefined {
+  const boundaries = materializeRegions(
+    resolveRegions(architecture.boundaries, architecture.elements, positionsFor(architecture), NODE_WIDTH, NODE_HEIGHT),
+  );
+  const target = boundaries.find((boundary) => boundary.id === boundaryId);
+  if (!target || !Number.isFinite(delta)) return undefined;
+  const value = Math.max(MIN_BOUNDARY_SIZE, Math.round(target[axis] + delta));
+  if (value === target[axis]) return undefined;
+  return {
+    kind: "boundary.replace-all",
+    boundaries: boundaries.map((boundary) => boundary.id === boundaryId
+      ? { ...boundary, [axis]: value }
+      : boundary),
+  };
 }
 
 export function architectureSelectionCount(
@@ -489,6 +513,7 @@ function SelectionInspector({
   onDelete,
   onRenameBoundary,
   onDeleteBoundary,
+  onResizeBoundary,
   trace,
   onTrace,
   resolvedGroups,
@@ -502,6 +527,7 @@ function SelectionInspector({
   onDelete: (selection: Exclude<ArchitectureSelection, null>) => void;
   onRenameBoundary: (id: string, name: string) => void;
   onDeleteBoundary: (id: string) => void;
+  onResizeBoundary: (id: string, axis: "width" | "height", delta: number) => void;
   trace: AttackTrace | null;
   onTrace: (elementId: string | null) => void;
   resolvedGroups?: ResolvedCanvasGroups;
@@ -610,12 +636,24 @@ function SelectionInspector({
             <div><span>Size</span><b>{Math.round(region.width)} × {Math.round(region.height)}</b></div>
           </div>
           <div className="architecture-inspector-section">
+            <span>Keyboard resize</span>
+            <div className="tara-canvas-boundary-size-actions" role="group" aria-label={`Resize ${region.name} trust boundary with keyboard`}>
+              <Button size="sm" variant="subtle" disabled={region.width <= MIN_BOUNDARY_SIZE} aria-label={`Decrease ${region.name} width by 20`} onClick={() => onResizeBoundary(region.id, "width", -20)}>Width −</Button>
+              <Button size="sm" variant="subtle" aria-label={`Increase ${region.name} width by 20`} onClick={() => onResizeBoundary(region.id, "width", 20)}>Width +</Button>
+              <Button size="sm" variant="subtle" disabled={region.height <= MIN_BOUNDARY_SIZE} aria-label={`Decrease ${region.name} height by 20`} onClick={() => onResizeBoundary(region.id, "height", -20)}>Height −</Button>
+              <Button size="sm" variant="subtle" aria-label={`Increase ${region.name} height by 20`} onClick={() => onResizeBoundary(region.id, "height", 20)}>Height +</Button>
+            </div>
+            {lockedObjectKeys?.has(`trustBoundary:${region.id}`)
+              ? <small role="status">Position locked. Activate a size control to hear the unlock requirement.</small>
+              : <small>Use Tab, then Enter or Space, to resize in 20-unit steps.</small>}
+          </div>
+          <div className="architecture-inspector-section">
             <span>Contains · {members.length}</span>
             <div className="row-wrap">{members.length ? members.map((element) => <Pill key={element.id}>{element.name}</Pill>) : <em>Drag elements inside to include them</em>}</div>
           </div>
           <div className="architecture-inspector-section">
             <span>Editing</span>
-            <small>Drag the label to move the zone, or its handles to resize. Alt+Arrow nudges it from the keyboard.</small>
+            <small>Drag the label to move the zone, use its pointer handles to resize, or use the labeled keyboard size controls above. Alt+Arrow nudges it.</small>
           </div>
         </aside>
       );
@@ -881,21 +919,37 @@ export function ArchitectureCommandSurfaces({
   );
 }
 
+export interface ArchitectureRouteCompositionAdapter {
+  Workspace?: React.ComponentType<React.ComponentProps<typeof TaraCanvasWorkspace>>;
+  CommandSurfaces?: React.ComponentType<React.ComponentProps<typeof ArchitectureCommandSurfaces>>;
+  initialSelectionState?: CanvasRouteSelectionState;
+  initialContextMenu?: Extract<CanvasUiRequest, { kind: "context" }> | null;
+}
+
 export function Architecture() {
   return <ArchitectureRoute app={useApp()} />;
 }
 
-export function ArchitectureRoute({ app }: { app: ReturnType<typeof useApp> }) {
+export function ArchitectureRoute({ app, composition }: {
+  app: ReturnType<typeof useApp>;
+  composition?: ArchitectureRouteCompositionAdapter;
+}) {
   const project = app.current;
+  const RouteWorkspace = composition?.Workspace ?? TaraCanvasWorkspace;
+  const RouteCommandSurfaces = composition?.CommandSurfaces ?? ArchitectureCommandSurfaces;
   const [mode, setMode] = useState<ArchitectureMode>("design");
   const [overlay, setOverlay] = useState<OverlayMode>("none");
   const [lens, setLens] = useState<OverlayLens>(DEFAULT_LENS);
   const [traceTargetId, setTraceTargetId] = useState<string | null>(null);
-  const [selectionState, setSelectionState] = useState<CanvasRouteSelectionState>({ selection: null, multi: [], refs: [] });
+  const [selectionState, setSelectionState] = useState<CanvasRouteSelectionState>(() => (
+    composition?.initialSelectionState ?? { selection: null, multi: [], refs: [] }
+  ));
   const [editing, setEditing] = useState<ArchitectureEditingState | null>(null);
   const [placement, setPlacement] = useState<ArchitecturePlacement | null>(null);
   const [connectDraft, setConnectDraft] = useState<{ sourceId: string } | null>(null);
-  const [contextMenu, setContextMenu] = useState<Extract<CanvasUiRequest, { kind: "context" }> | null>(null);
+  const [contextMenu, setContextMenu] = useState<Extract<CanvasUiRequest, { kind: "context" }> | null>(() => (
+    composition?.initialContextMenu ?? null
+  ));
   const [pendingImpact, setPendingImpact] = useState<Extract<CanvasCommandPlan, { status: "confirmation" }> | null>(null);
   const [externalPaste, setExternalPaste] = useState<Extract<CanvasClipboardRead, { kind: "external" }> | null>(null);
   const [selectedThreatId, setSelectedThreatId] = useState<string | null>(null);
@@ -912,6 +966,11 @@ export function ArchitectureRoute({ app }: { app: ReturnType<typeof useApp> }) {
   const latestProjectRef = useRef(project);
   const latestAppRef = useRef(app);
   const clipboardGenerationRef = useRef(0);
+  const clipboardProjectEpochRef = useRef({ projectId: project?.id ?? null, epoch: 0 });
+  clipboardProjectEpochRef.current = advanceCanvasProjectEpoch(
+    clipboardProjectEpochRef.current,
+    project?.id ?? null,
+  );
   latestProjectRef.current = project;
   latestAppRef.current = app;
   const selection = selectionState.selection as ArchitectureSelection;
@@ -1054,7 +1113,11 @@ export function ArchitectureRoute({ app }: { app: ReturnType<typeof useApp> }) {
   });
 
   const beginClipboardOperation = () => {
-    const operation = nextCanvasAsyncOperation(clipboardGenerationRef.current, project.id);
+    const operation = nextCanvasAsyncOperation(
+      clipboardGenerationRef.current,
+      project.id,
+      clipboardProjectEpochRef.current.epoch,
+    );
     clipboardGenerationRef.current = operation.generation;
     return operation;
   };
@@ -1063,6 +1126,7 @@ export function ArchitectureRoute({ app }: { app: ReturnType<typeof useApp> }) {
     settleCanvasAsyncOperation(pending, operation, () => ({
       mounted: mountedRef.current,
       generation: clipboardGenerationRef.current,
+      projectEpoch: clipboardProjectEpochRef.current.epoch,
       project: latestProjectRef.current,
     }))
   );
@@ -1133,6 +1197,15 @@ export function ArchitectureRoute({ app }: { app: ReturnType<typeof useApp> }) {
   };
 
   const renameBoundary = (id: string, name: string) => runCanvasCommand({ kind: "boundary.rename", id, name });
+
+  const resizeBoundary = (id: string, axis: "width" | "height", delta: number) => {
+    const command = keyboardBoundaryResizeCommand(architecture, id, axis, delta);
+    if (!command) {
+      app.toast("Trust boundary can no longer be resized in that direction.", "error");
+      return;
+    }
+    runCanvasCommand(command);
+  };
 
   const chooseThreat = (threat: GeneratedThreat) => {
     setSelectedThreatId(threat.id);
@@ -1293,22 +1366,19 @@ export function ArchitectureRoute({ app }: { app: ReturnType<typeof useApp> }) {
     if (action.kind === "copy") { void copyCanvasObjects(objects); return; }
     if (action.kind === "duplicate") { duplicateCanvasObjects(objects); return; }
     if (action.kind === "group") {
-      if (!canvasSelectionCapabilities(objects).group) {
-        app.toast("Visual groups require element-only selection.", "error");
-        return;
-      }
-      runCanvasCommand({
-        kind: "group.create",
-        group: {
-          id: uid("grp"),
-          lens: "system",
-          name: `Visual group ${(resolvedGroups?.groups.length ?? 0) + 1}`,
-          memberKeys: objects.map(({ id }) => `architectureElement:${id}`),
-        },
-      });
+      groupCanvasObjects(objects);
       return;
     }
   };
+
+  function groupCanvasObjects(objects: readonly CanvasRouteObjectRef[]): CanvasCommandExecution | undefined {
+    const routed = canvasGroupCommand(objects, resolvedGroups?.groups.length ?? 0, uid("grp"));
+    if (routed.status === "rejected") {
+      app.toast(routed.reason, "error");
+      return undefined;
+    }
+    return runCanvasCommand(routed.command);
+  }
 
   const handleCanvasRequest = (request: CanvasUiRequest) => dispatchArchitectureCanvasRequest(request, {
     architecture,
@@ -1373,6 +1443,15 @@ export function ArchitectureRoute({ app }: { app: ReturnType<typeof useApp> }) {
       disabled: !contextCapabilities.copy,
       disabledReason: "Duplicate supports elements, flows, and visual groups only.",
       onSelect: () => duplicateCanvasObjects(contextObjects, contextMenu.world)?.status !== "rejected",
+    },
+    {
+      id: "group",
+      label: "Group",
+      icon: <IconCopy size={14} />,
+      shortcut: "⌘G",
+      disabled: !contextCapabilities.group,
+      disabledReason: canvasGroupDisabledReason(contextObjects),
+      onSelect: () => groupCanvasObjects(contextObjects)?.status !== "rejected",
     },
     {
       id: "lock",
@@ -1595,7 +1674,7 @@ export function ArchitectureRoute({ app }: { app: ReturnType<typeof useApp> }) {
 
   return (
     <div className="architecture-page tara-canvas-page">
-      <TaraCanvasWorkspace
+      <RouteWorkspace
         focusMode={focusMode}
         inspectorOpen={canvasPreferences.inspectorOpen}
         onExitFocus={() => setFocusMode(false)}
@@ -1637,14 +1716,14 @@ export function ArchitectureRoute({ app }: { app: ReturnType<typeof useApp> }) {
         )}
         canvas={mode === "design" ? designContent : analyzeContent}
         inspector={mode === "design"
-          ? <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} onRenameBoundary={renameBoundary} onDeleteBoundary={(id) => handleCanvasCommand({ kind: "selection.remove", refs: [{ kind: "trustBoundary", id }] })} trace={trace} onTrace={setTraceTargetId} resolvedGroups={resolvedGroups} groupWarningCounts={groupWarningCounts} lockedObjectKeys={lockedObjectKeys} onGroupCommand={handleCanvasCommand} />
+          ? <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} onRenameBoundary={renameBoundary} onDeleteBoundary={(id) => handleCanvasCommand({ kind: "selection.remove", refs: [{ kind: "trustBoundary", id }] })} onResizeBoundary={resizeBoundary} trace={trace} onTrace={setTraceTargetId} resolvedGroups={resolvedGroups} groupWarningCounts={groupWarningCounts} lockedObjectKeys={lockedObjectKeys} onGroupCommand={handleCanvasCommand} />
           : <ThreatInspector threat={selectedThreat} importState={selectedImportState} canInsert={Boolean(effectiveTargetAsset)} onInsert={insertThreat} />}
         statusBar={<CanvasStatusBar selectedCount={selectedCount} zoomPercent={Math.round(canvasPreferences.viewport.k * 100)} validationLabel={validationLabel} saveLabel={saveLabel} groupCount={resolvedGroups?.groups.length ?? 0} lockedCount={lockedObjectKeys.size} />}
       />
 
       <ElementModal open={editing?.mode === "element"} initial={editing?.mode === "element" ? editing.initial as ArchElement | undefined : undefined} onClose={() => setEditing(null)} onSave={saveElement} allAssets={project.items.flatMap((item) => item.assets.map((asset) => ({ itemName: item.name, assetId: asset.id, assetName: asset.name })))} position={editing?.position ?? initialPosition(architecture.elements.length)} />
       <FlowModal open={editing?.mode === "flow"} initial={editing?.mode === "flow" ? editing.initial as DataFlow | undefined : undefined} onClose={() => setEditing(null)} onSave={saveFlow} elements={architecture.elements} />
-      <ArchitectureCommandSurfaces
+      <RouteCommandSurfaces
         contextMenu={contextMenu}
         contextMenuItems={contextMenuItems}
         onCloseContext={() => setContextMenu(null)}
