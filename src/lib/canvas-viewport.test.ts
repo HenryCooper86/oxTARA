@@ -148,9 +148,19 @@ describe("fitViewport", () => {
 });
 
 describe("clampRectToWorld", () => {
-  it("keeps a framing target within the 12,000-unit canvas world", () => {
+  it("shifts a positive off-world framing target inside the 12,000-unit canvas world", () => {
     expect(clampRectToWorld({ x: 11_950, y: 11_940, width: 156, height: 76 }))
-      .toEqual({ x: 11_950, y: 11_940, width: 50, height: 60 });
+      .toEqual({ x: 11_844, y: 11_924, width: 156, height: 76 });
+  });
+
+  it("shifts a negative off-world framing target inside the world without clipping it", () => {
+    expect(clampRectToWorld({ x: -50, y: -20, width: 156, height: 76 }))
+      .toEqual({ x: 0, y: 0, width: 156, height: 76 });
+  });
+
+  it("normalizes a zero-size target to a positive rect at the world edge", () => {
+    expect(clampRectToWorld({ x: 12_000, y: 12_000, width: 0, height: 0 }))
+      .toEqual({ x: 11_999, y: 11_999, width: 1, height: 1 });
   });
 });
 

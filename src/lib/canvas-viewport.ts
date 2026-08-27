@@ -111,11 +111,11 @@ export function contentBounds(rects: Rect[]): Rect | null {
  */
 export function clampRectToWorld(rect: Rect, worldMax = CANVAS_WORLD_MAX): Rect {
   const max = Number.isFinite(worldMax) && worldMax > 0 ? worldMax : CANVAS_WORLD_MAX;
-  const left = Math.min(max, Math.max(0, Number.isFinite(rect.x) ? rect.x : 0));
-  const top = Math.min(max, Math.max(0, Number.isFinite(rect.y) ? rect.y : 0));
-  const right = Math.min(max, Math.max(left, Number.isFinite(rect.x + rect.width) ? rect.x + Math.max(0, rect.width) : left));
-  const bottom = Math.min(max, Math.max(top, Number.isFinite(rect.y + rect.height) ? rect.y + Math.max(0, rect.height) : top));
-  return { x: left, y: top, width: right - left, height: bottom - top };
+  const width = Math.min(max, Math.max(1, Number.isFinite(rect.width) ? rect.width : 1));
+  const height = Math.min(max, Math.max(1, Number.isFinite(rect.height) ? rect.height : 1));
+  const x = Math.min(max - width, Math.max(0, Number.isFinite(rect.x) ? rect.x : 0));
+  const y = Math.min(max - height, Math.max(0, Number.isFinite(rect.y) ? rect.y : 0));
+  return { x, y, width, height };
 }
 
 /**
