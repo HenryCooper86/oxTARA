@@ -160,7 +160,9 @@ import {
 import { detectPlatform } from "../lib/commands";
 import { isShortcutEditingTarget, type Platform } from "../lib/shortcuts";
 import {
+  createCanvasFrameCallbackOwnership,
   createDeferredCanvasFrameNavigation,
+  type CanvasFrameCallbackOwner,
   type DeferredCanvasFrameAction,
   type DeferredCanvasFrameToken,
 } from "../lib/tara-canvas-deferred-navigation";
@@ -1321,14 +1323,29 @@ function CanvasNavigationPortsCommit({
   return null;
 }
 
-function canvasDeferredModelRevision(project: Project | null): string {
+export function canvasDeferredModelRevision(project: Project | null): string {
   if (!project) return "no-project";
+  const architecture = systemCanvasArchitecture(project);
+  const positions = positionsFor(architecture);
+  const groups = resolveCanvasGroups(project).groups.map((group) => ({
+    id: group.id,
+    lens: group.lens,
+    name: group.name,
+    memberKeys: group.memberKeys,
+    memberIds: group.memberIds,
+    collapsed: group.collapsed,
+  }));
   return JSON.stringify({
-    architecture: project.architecture ?? null,
-    layouts: project.canvasWorkspace?.layouts ?? null,
-    groups: project.canvasWorkspace?.groups ?? null,
-    collapsedGroupIds: project.canvasWorkspace?.collapsedGroupIds ?? null,
-    lockedObjectKeys: project.canvasWorkspace?.lockedObjectKeys ?? null,
+    architecture: {
+      elements: architecture.elements.map((element) => ({
+        ...element,
+        position: positions.get(element.id),
+      })),
+      flows: architecture.flows,
+      boundaries: architecture.boundaries ?? [],
+    },
+    groups,
+    lockedObjectKeys: [...lockedSystemKeys(project)],
   });
 }
 
@@ -1378,6 +1395,10 @@ export function ArchitectureRoute({ app, composition }: {
   const [canvasFrameSize, setCanvasFrameSize] = useState(composition?.initialFrameSize ?? { width: 0, height: 0 });
   const [deferredCanvasFrameNavigation] = useState(() => createDeferredCanvasFrameNavigation<CanvasSearchHit>());
   const [deferredCanvasFrameToken, setDeferredCanvasFrameToken] = useState<DeferredCanvasFrameToken>();
+  const [canvasFrameCallbackOwnership] = useState(() => createCanvasFrameCallbackOwnership());
+  const [canvasFrameCallbackOwner, setCanvasFrameCallbackOwner] = useState<CanvasFrameCallbackOwner>(() => (
+    canvasFrameCallbackOwnership.next(project?.id ?? null)
+  ));
   const [collapsedGroupOverride, setCollapsedGroupOverride] = useState<string[] | null>(
     composition?.initialCollapsedGroupIds ?? null,
   );
@@ -1425,18 +1446,24 @@ export function ArchitectureRoute({ app, composition }: {
     project?.canvasWorkspace?.layouts,
     project?.canvasWorkspace?.lockedObjectKeys,
   ]);
+  const advanceCanvasFrameCallbackOwner = useCallback(() => {
+    const next = canvasFrameCallbackOwnership.next(latestProjectRef.current?.id ?? null);
+    setCanvasFrameCallbackOwner(next);
+  }, [canvasFrameCallbackOwnership]);
   const cancelDeferredCanvasFrameNavigation = useCallback(() => {
+    advanceCanvasFrameCallbackOwner();
     deferredCanvasFrameNavigation.cancel();
     setDeferredCanvasFrameToken(undefined);
-  }, [deferredCanvasFrameNavigation]);
+  }, [advanceCanvasFrameCallbackOwner, deferredCanvasFrameNavigation]);
   const scheduleDeferredCanvasFrameNavigation = useCallback((
     projectId: string,
     action: DeferredCanvasFrameAction<CanvasSearchHit>,
   ) => {
+    advanceCanvasFrameCallbackOwner();
     const token = deferredCanvasFrameNavigation.schedule(projectId, action);
     setDeferredCanvasFrameToken(token);
     return token;
-  }, [deferredCanvasFrameNavigation]);
+  }, [advanceCanvasFrameCallbackOwner, deferredCanvasFrameNavigation]);
   const selection = selectionState.selection as ArchitectureSelection;
   const multi = selectionState.multi;
   const setSelection = (next: ArchitectureSelection) => {
@@ -1452,6 +1479,11 @@ export function ArchitectureRoute({ app, composition }: {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
+
+  useLayoutEffect(() => {
+    canvasFrameCallbackOwnership.commit(canvasFrameCallbackOwner);
+    return () => canvasFrameCallbackOwnership.release(canvasFrameCallbackOwner);
+  }, [canvasFrameCallbackOwner, canvasFrameCallbackOwnership]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -2057,6 +2089,7 @@ export function ArchitectureRoute({ app, composition }: {
   };
 
   const handleCanvasFrameSizeChange = (size: { width: number; height: number }) => {
+    if (!mountedRef.current || !canvasFrameCallbackOwnership.owns(canvasFrameCallbackOwner)) return;
     if (latestProjectRef.current?.id !== project.id) return;
     const measured = Number.isFinite(size.width)
       && Number.isFinite(size.height)
@@ -2066,6 +2099,7 @@ export function ArchitectureRoute({ app, composition }: {
       ? deferredCanvasFrameNavigation.take(deferredCanvasFrameToken)
       : undefined;
     if (measured && deferredCanvasFrameNavigation.peek()) return;
+    if (pending) advanceCanvasFrameCallbackOwner();
     setCanvasFrameSize(size);
     if (!pending) return;
     setDeferredCanvasFrameToken((current) => (

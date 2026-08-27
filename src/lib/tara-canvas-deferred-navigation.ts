@@ -2,6 +2,48 @@ export type DeferredCanvasFrameAction<SearchHit> =
   | { kind: "search"; hit: SearchHit }
   | { kind: "fit" };
 
+export type CanvasFrameCallbackOwner = {
+  projectId: string | null;
+  generation: number;
+};
+
+export interface CanvasFrameCallbackOwnership {
+  next(projectId: string | null): CanvasFrameCallbackOwner;
+  commit(owner: CanvasFrameCallbackOwner): void;
+  release(owner: CanvasFrameCallbackOwner): void;
+  owns(owner: CanvasFrameCallbackOwner): boolean;
+}
+
+function sameFrameCallbackOwner(
+  left: CanvasFrameCallbackOwner | undefined,
+  right: CanvasFrameCallbackOwner,
+): boolean {
+  return left?.projectId === right.projectId && left.generation === right.generation;
+}
+
+/** Authority for exactly one committed canvas/project callback generation. */
+export function createCanvasFrameCallbackOwnership(): CanvasFrameCallbackOwnership {
+  let generation = 0;
+  let committed: CanvasFrameCallbackOwner | undefined;
+  return {
+    next(projectId) {
+      generation += 1;
+      committed = undefined;
+      return { projectId, generation };
+    },
+    commit(owner) {
+      if (owner.generation !== generation) return;
+      committed = { ...owner };
+    },
+    release(owner) {
+      if (sameFrameCallbackOwner(committed, owner)) committed = undefined;
+    },
+    owns(owner) {
+      return sameFrameCallbackOwner(committed, owner);
+    },
+  };
+}
+
 export type DeferredCanvasFrameToken = {
   projectId: string;
   generation: number;

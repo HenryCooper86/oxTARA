@@ -40,6 +40,7 @@ try {
     import { dispatchShellShortcut } from ${JSON.stringify(path.join(repoRoot, "src/components/Shell.tsx"))};
     import { newProject } from ${JSON.stringify(path.join(repoRoot, "src/lib/engine.ts"))};
     import { DEFAULT_CANVAS_PREFERENCES } from ${JSON.stringify(path.join(repoRoot, "src/lib/tara-canvas.ts"))};
+    import { createCanvasNavigationHistory } from ${JSON.stringify(path.join(repoRoot, "src/lib/tara-canvas-navigation.ts"))};
 
     window.addEventListener("error", (event) => {
       document.getElementById("result").textContent = JSON.stringify({ browserError: event.message });
@@ -124,9 +125,11 @@ try {
     let routeWorkspace;
     let routeSearch;
     let routeCommands;
-    const RouteWorkspace = (props) => { routeWorkspace = props; return <div data-route-workspace />; };
+    let routeWorkspaceRenderCount = 0;
+    const RouteWorkspace = (props) => { routeWorkspaceRenderCount += 1; routeWorkspace = props; return <div data-route-workspace />; };
     const RouteSearch = (props) => { routeSearch = props; return null; };
     const RouteCommands = (props) => { routeCommands = props; return null; };
+    const routeNavigationHistory = createCanvasNavigationHistory();
     const routeComposition = {
       Workspace: RouteWorkspace,
       SearchDialog: RouteSearch,
@@ -138,6 +141,7 @@ try {
         layers: { ...DEFAULT_CANVAS_PREFERENCES.layers },
       },
       initialContextMenu: { kind: "context", selection: null, screen: { x: 10, y: 10 }, world: { x: 10, y: 10 } },
+      navigationHistory: routeNavigationHistory,
       onPresentationApplied: (presentation, source) => routeApplied.push({ source, presentation: structuredClone(presentation) }),
     };
     function routeProject(id) {
@@ -169,7 +173,10 @@ try {
         executeCanvasCommand: () => ({ status: "rejected", affectedRefs: [], warnings: [], reason: "browser probe" }),
         mutateProject: () => {}, toast: () => {}, setView: () => {}, consumePendingSelection: () => null,
         undo: () => routeUndoAction(), redo: () => routeRedoAction(), openOverlay: () => {},
-        updateCanvasSavedViews: (transform) => { project.canvasWorkspace.savedViews = transform(project.canvasWorkspace.savedViews); },
+        updateCanvasSavedViews: (transform) => {
+          project.canvasWorkspace ??= { schemaVersion: 1, layouts: {}, groups: [], collapsedGroupIds: [], lockedObjectKeys: [], savedViews: [] };
+          project.canvasWorkspace.savedViews = transform(project.canvasWorkspace.savedViews);
+        },
       };
     }
     const routeRoot = createRoot(document.getElementById("route-root"));
@@ -186,6 +193,7 @@ try {
     function selectSearch(id) {
       flushSync(() => commandBar().onSearch());
       const hit = routeSearch.hits.find(({ ref }) => ref.id === id);
+      if (!hit) throw new Error("Missing route search hit " + id + " from " + routeSearch.hits.map(({ ref }) => ref.id).join(","));
       flushSync(() => routeSearch.onSelect(hit));
     }
 
@@ -341,7 +349,134 @@ try {
     flushSync(() => retainedModelFrame({ width: 900, height: 600 }));
     await tick();
     const sameProjectModelReplacementCancelled = routeApplied.length === beforeReplacementFrame;
+
+    frame(0, 0);
+    selectSearch("project-b-one");
+    const retainedCancelledFrame = canvasPorts().onFrameSizeChange;
+    flushSync(() => commandBar().onApplySavedView("saved-project-b"));
+    const beforeCancelledFrame = routeApplied.length;
+    flushSync(() => retainedCancelledFrame({ width: 900, height: 600 }));
+    await tick();
+    flushSync(() => fitRoute());
+    await tick();
+    const cancelledFrameDidNotPrimeFit = routeApplied.length === beforeCancelledFrame;
+    const matchingCancelledFitFrame = canvasPorts().onFrameSizeChange;
+    flushSync(() => matchingCancelledFitFrame({ width: 900, height: 600 }));
+    await tick();
+    const cancelledFrameNextFitApplied = routeApplied.length === beforeCancelledFrame + 1
+      && routeApplied.at(-1)?.source === "fit";
+
+    frame(0, 0);
+    selectSearch("project-b-one");
+    const retainedConsumedReplacementFrame = canvasPorts().onFrameSizeChange;
+    selectSearch("project-b-two");
+    const matchingConsumedReplacementFrame = canvasPorts().onFrameSizeChange;
+    flushSync(() => matchingConsumedReplacementFrame({ width: 900, height: 600 }));
+    await tick();
+    const afterConsumedReplacement = routeApplied.length;
+    flushSync(() => retainedConsumedReplacementFrame({ width: 0, height: 0 }));
+    await tick();
+    flushSync(() => fitRoute());
+    await tick();
+    const consumedReplacementFrameDidNotClearSize = routeApplied.length === afterConsumedReplacement + 1
+      && routeApplied.at(-1)?.source === "fit";
+    flushSync(() => commandBar().onApplySavedView("saved-project-b"));
+
+    frame(0, 0);
+    selectSearch("project-b-one");
+    const retainedNonPositiveFrame = canvasPorts().onFrameSizeChange;
+    selectSearch("project-b-two");
+    const matchingNonPositiveReplacementFrame = canvasPorts().onFrameSizeChange;
+    const beforeNonPositiveFrame = routeApplied.length;
+    const beforeNonPositiveRender = routeWorkspaceRenderCount;
+    flushSync(() => retainedNonPositiveFrame({ width: 0, height: 0 }));
+    await tick();
+    const nonPositiveStaleFrameDidNotMutate = routeWorkspaceRenderCount === beforeNonPositiveRender;
+    flushSync(() => matchingNonPositiveReplacementFrame({ width: 900, height: 600 }));
+    await tick();
+    const nonPositiveStaleFramePreservedReplacement = routeApplied.length === beforeNonPositiveFrame + 1
+      && routeApplied.at(-1)?.presentation.selection?.id === "project-b-two";
+
+    async function retainedSearchAcrossRevision(current, mutate) {
+      await renderRoute(current);
+      frame(0, 0);
+      selectSearch(current.architecture.elements[0].id);
+      const retained = canvasPorts().onFrameSizeChange;
+      const before = routeApplied.length;
+      const next = structuredClone(current);
+      mutate(next);
+      await renderRoute(next);
+      flushSync(() => retained({ width: 900, height: 600 }));
+      await tick();
+      return { next, applied: routeApplied.length - before };
+    }
+
+    const absentWorkspace = routeProject("project-revision");
+    delete absentWorkspace.canvasWorkspace;
+    const firstSavedViewResult = await retainedSearchAcrossRevision(absentWorkspace, (next) => {
+      next.canvasWorkspace = {
+        schemaVersion: 1, layouts: {}, groups: [], collapsedGroupIds: [], lockedObjectKeys: [],
+        savedViews: [savedView("first-project-revision", "First project-revision")],
+      };
+    });
+    const firstSavedViewPreservedPending = firstSavedViewResult.applied === 1;
+
+    const savedOnlyResult = await retainedSearchAcrossRevision(firstSavedViewResult.next, (next) => {
+      next.canvasWorkspace.savedViews.push(savedView("second-project-revision", "Second project-revision"));
+    });
+    const savedOnlyRevisionPreservedPending = savedOnlyResult.applied === 1;
+
+    const futureLensResult = await retainedSearchAcrossRevision(savedOnlyResult.next, (next) => {
+      next.canvasWorkspace.layouts.threats = { "item:item-1": { x: 800, y: 500 } };
+      next.canvasWorkspace.groups.push({
+        id: "future-group", lens: "threats", name: "Future group",
+        memberKeys: ["architectureElement:project-revision-one"],
+      });
+      next.canvasWorkspace.collapsedGroupIds.push("future-group");
+    });
+    const futureLensRevisionPreservedPending = futureLensResult.applied === 1;
+
+    async function realSystemRevisionCancels(current, mutate) {
+      const result = await retainedSearchAcrossRevision(current, mutate);
+      return { next: result.next, cancelled: result.applied === 0 };
+    }
+
+    const architectureRevision = await realSystemRevisionCancels(futureLensResult.next, (next) => {
+      next.architecture.elements[0].name = "Renamed System element";
+    });
+    const beforeArchitectureFit = routeApplied.length;
+    flushSync(() => fitRoute());
+    await tick();
+    const architectureRevisionDidNotPrimeFit = routeApplied.length === beforeArchitectureFit;
+    flushSync(() => canvasPorts().onFrameSizeChange({ width: 900, height: 600 }));
+    await tick();
+
+    const layoutRevision = await realSystemRevisionCancels(architectureRevision.next, (next) => {
+      next.canvasWorkspace.layouts.system = {
+        "architectureElement:project-revision-one": { x: 260, y: 190 },
+      };
+    });
+    const groupRevision = await realSystemRevisionCancels(layoutRevision.next, (next) => {
+      next.canvasWorkspace.groups.push({
+        id: "system-group", lens: "system", name: "System group",
+        memberKeys: ["architectureElement:project-revision-one"],
+      });
+    });
+    const lockRevision = await realSystemRevisionCancels(groupRevision.next, (next) => {
+      next.canvasWorkspace.lockedObjectKeys.push("architectureElement:project-revision-one");
+    });
+
+    await renderRoute(lockRevision.next);
+    frame(0, 0);
+    selectSearch("project-revision-one");
+    const retainedUnmountedFrame = canvasPorts().onFrameSizeChange;
+    const beforeUnmountedFrame = routeApplied.length;
+    const beforeUnmountedHistory = routeNavigationHistory.size();
     flushSync(() => routeRoot.unmount());
+    retainedUnmountedFrame({ width: 900, height: 600 });
+    await tick();
+    const unmountedRetainedFrameWasInert = routeApplied.length === beforeUnmountedFrame
+      && routeNavigationHistory.size() === beforeUnmountedHistory;
 
     document.getElementById("result").textContent = JSON.stringify({
       removeCalls,
@@ -368,6 +503,20 @@ try {
         globalUndoRevisionCancelled,
         globalRedoRevisionCancelled,
         sameProjectModelReplacementCancelled,
+        cancelledFrameDidNotPrimeFit,
+        cancelledFrameNextFitApplied,
+        consumedReplacementFrameDidNotClearSize,
+        nonPositiveStaleFrameDidNotMutate,
+        nonPositiveStaleFramePreservedReplacement,
+        firstSavedViewPreservedPending,
+        savedOnlyRevisionPreservedPending,
+        futureLensRevisionPreservedPending,
+        architectureRevisionCancelled: architectureRevision.cancelled,
+        architectureRevisionDidNotPrimeFit,
+        layoutRevisionCancelled: layoutRevision.cancelled,
+        groupRevisionCancelled: groupRevision.cancelled,
+        lockRevisionCancelled: lockRevision.cancelled,
+        unmountedRetainedFrameWasInert,
       },
     });
   `);
@@ -464,6 +613,20 @@ try {
     globalUndoRevisionCancelled: true,
     globalRedoRevisionCancelled: true,
     sameProjectModelReplacementCancelled: true,
+    cancelledFrameDidNotPrimeFit: true,
+    cancelledFrameNextFitApplied: true,
+    consumedReplacementFrameDidNotClearSize: true,
+    nonPositiveStaleFrameDidNotMutate: true,
+    nonPositiveStaleFramePreservedReplacement: true,
+    firstSavedViewPreservedPending: true,
+    savedOnlyRevisionPreservedPending: true,
+    futureLensRevisionPreservedPending: true,
+    architectureRevisionCancelled: true,
+    architectureRevisionDidNotPrimeFit: true,
+    layoutRevisionCancelled: true,
+    groupRevisionCancelled: true,
+    lockRevisionCancelled: true,
+    unmountedRetainedFrameWasInert: true,
   };
   if (JSON.stringify(result.routeLifecycle) !== JSON.stringify(expectedRouteLifecycle)) {
     throw new Error(`Architecture route lifecycle mismatch: ${JSON.stringify(result)}`);

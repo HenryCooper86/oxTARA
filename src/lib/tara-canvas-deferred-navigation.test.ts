@@ -1,5 +1,40 @@
 import { describe, expect, it } from "vitest";
-import { createDeferredCanvasFrameNavigation } from "./tara-canvas-deferred-navigation";
+import {
+  createCanvasFrameCallbackOwnership,
+  createDeferredCanvasFrameNavigation,
+} from "./tara-canvas-deferred-navigation";
+
+describe("committed canvas frame callback ownership", () => {
+  it("authorizes only a committed owner and invalidates it synchronously", () => {
+    const ownership = createCanvasFrameCallbackOwnership();
+    const owner = ownership.next("project-a");
+
+    expect(ownership.owns(owner)).toBe(false);
+    ownership.commit(owner);
+    expect(ownership.owns(owner)).toBe(true);
+
+    const replacement = ownership.next("project-a");
+    expect(ownership.owns(owner)).toBe(false);
+    expect(ownership.owns(replacement)).toBe(false);
+    ownership.commit(replacement);
+    expect(ownership.owns(replacement)).toBe(true);
+  });
+
+  it("does not let stale cleanup release a newer committed owner", () => {
+    const ownership = createCanvasFrameCallbackOwnership();
+    const first = ownership.next("project-a");
+    const replacement = ownership.next("project-a");
+
+    ownership.commit(first);
+    ownership.commit(replacement);
+    ownership.release(first);
+
+    expect(ownership.owns(first)).toBe(false);
+    expect(ownership.owns(replacement)).toBe(true);
+    ownership.release(replacement);
+    expect(ownership.owns(replacement)).toBe(false);
+  });
+});
 
 describe("deferred canvas frame navigation", () => {
   it("requires the exact scheduled token and leaves a replacement pending after an older same-project callback", () => {

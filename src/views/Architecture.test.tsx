@@ -43,6 +43,7 @@ import {
   ArchitectureRoute,
   type ArchitectureRouteCompositionAdapter,
   canvasConnectionCandidates,
+  canvasDeferredModelRevision,
   canvasModelFitBounds,
   dispatchArchitectureCanvasRequest,
   InspectorRenameField,
@@ -175,6 +176,99 @@ function routeApp(current: ReturnType<typeof newProject> | null): ReturnType<typ
     updateCanvasSavedViews: vi.fn(),
   } as unknown as ReturnType<typeof useApp>;
 }
+
+describe("deferred System model revision", () => {
+  it("equates an absent workspace with first saved-view materialization", () => {
+    const absent = routeFixture();
+    delete absent.canvasWorkspace;
+    const materialized = structuredClone(absent);
+    materialized.canvasWorkspace = {
+      schemaVersion: 1,
+      layouts: {},
+      groups: [],
+      collapsedGroupIds: [],
+      lockedObjectKeys: [],
+      savedViews: [{
+        id: "first-view",
+        name: "First view",
+        lens: "system",
+        viewport: { x: 10, y: 20, k: 1 },
+        layers: { ...DEFAULT_CANVAS_PREFERENCES.layers },
+        overlay: "none",
+        overlayLens: { stride: "all", focus: "all" },
+        collapsedGroupIds: [],
+      }],
+    };
+
+    expect(canvasDeferredModelRevision(materialized)).toBe(canvasDeferredModelRevision(absent));
+  });
+
+  it("ignores saved-view-only and future-lens-only workspace changes", () => {
+    const current = routeFixture();
+    const changed = structuredClone(current);
+    changed.canvasWorkspace!.savedViews.push({
+      id: "saved-only",
+      name: "Saved only",
+      lens: "system",
+      viewport: { x: 70, y: 30, k: 1.2 },
+      layers: { ...DEFAULT_CANVAS_PREFERENCES.layers, labels: false },
+      overlay: "coverage",
+      overlayLens: { stride: "all", focus: "all" },
+      collapsedGroupIds: [],
+    });
+    changed.canvasWorkspace!.layouts.threats = {
+      "item:item-1": { x: 800, y: 500 },
+    };
+    changed.canvasWorkspace!.groups.push({
+      id: "future-group",
+      lens: "threats",
+      name: "Future group",
+      memberKeys: ["architectureElement:ecu-2"],
+    });
+    changed.canvasWorkspace!.collapsedGroupIds.push("future-group");
+
+    expect(canvasDeferredModelRevision(changed)).toBe(canvasDeferredModelRevision(current));
+  });
+
+  it("changes when a stored System boundary becomes searchable even if its geometry matches the legacy projection", () => {
+    const legacy = routeFixture();
+    legacy.architecture!.elements[0].boundaries = ["Legacy zone"];
+    delete legacy.architecture!.boundaries;
+    const materialized = structuredClone(legacy);
+    materialized.architecture!.boundaries = [{
+      id: "derived:Legacy zone",
+      name: "Legacy zone",
+      x: 16,
+      y: 42,
+      width: 220,
+      height: 142,
+    }];
+
+    expect(canvasDeferredModelRevision(materialized)).not.toBe(canvasDeferredModelRevision(legacy));
+  });
+
+  it.each([
+    ["architecture", (project: ReturnType<typeof routeFixture>) => { project.architecture!.elements[0].name = "Renamed gateway"; }],
+    ["System layout", (project: ReturnType<typeof routeFixture>) => {
+      project.canvasWorkspace!.layouts.system = { "architectureElement:ecu-1": { x: 210, y: 180 } };
+    }],
+    ["System group", (project: ReturnType<typeof routeFixture>) => {
+      project.canvasWorkspace!.groups[0].name = "Renamed cluster";
+    }],
+    ["System collapse", (project: ReturnType<typeof routeFixture>) => {
+      project.canvasWorkspace!.collapsedGroupIds.push("group-1");
+    }],
+    ["System lock", (project: ReturnType<typeof routeFixture>) => {
+      project.canvasWorkspace!.lockedObjectKeys.push("architectureElement:ecu-1");
+    }],
+  ])("changes for a real %s change", (_label, mutate) => {
+    const current = routeFixture();
+    const changed = structuredClone(current);
+    mutate(changed);
+
+    expect(canvasDeferredModelRevision(changed)).not.toBe(canvasDeferredModelRevision(current));
+  });
+});
 
 describe("TARA Canvas route composition", () => {
   it("captures one clone-safe presentation and sanitizes saved-view capture/application", () => {
