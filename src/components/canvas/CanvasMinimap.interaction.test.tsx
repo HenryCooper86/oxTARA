@@ -3,7 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const harness = vi.hoisted(() => ({
   outerSize: undefined as { width: number; height: number } | undefined,
-  root: null as { getBoundingClientRect: () => { left: number; top: number; width: number; height: number } } | null,
+  root: null as {
+    getBoundingClientRect: () => { left: number; top: number; width: number; height: number };
+    clientWidth: number;
+    clientHeight: number;
+    clientLeft: number;
+    clientTop: number;
+  } | null,
   refCalls: 0,
 }));
 
@@ -23,6 +29,7 @@ vi.mock("react", () => ({
 
 import {
   CanvasMinimap,
+  minimapContentBox,
   minimapPointFromClient,
   minimapSurfaceMetrics,
 } from "./CanvasMinimap";
@@ -50,6 +57,14 @@ function rendered(props: Partial<Parameters<typeof CanvasMinimap>[0]> = {}) {
 }
 
 const compactRect = { left: 10, top: 20, width: 144, height: 92 };
+const compactRoot = {
+  getBoundingClientRect: () => compactRect,
+  clientWidth: 142,
+  clientHeight: 90,
+  clientLeft: 1,
+  clientTop: 1,
+};
+const compactContentBox = { left: 11, top: 21, width: 142, height: 90 };
 
 describe("CanvasMinimap interactions", () => {
   beforeEach(() => {
@@ -59,16 +74,19 @@ describe("CanvasMinimap interactions", () => {
     vi.unstubAllGlobals();
   });
 
-  it("maps compact outer coordinates to the full logical surface without clipping", () => {
-    const metrics = minimapSurfaceMetrics(compactRect);
-    expect(metrics).toEqual({ scale: 144 / 176, offsetX: 0, offsetY: (92 - 112 * 144 / 176) / 2 });
-    const point = minimapPointFromClient({ x: 154, y: 20 + metrics.offsetY + 112 * metrics.scale }, compactRect);
+  it("maps compact inner coordinates to the full logical surface without clipping", () => {
+    const metrics = minimapSurfaceMetrics(compactContentBox);
+    expect(minimapContentBox(compactRoot)).toEqual(compactContentBox);
+    expect(metrics.scale).toBeCloseTo(90 / 112);
+    expect(metrics.offsetX).toBeCloseTo((142 - 176 * 90 / 112) / 2);
+    expect(metrics.offsetY).toBe(0);
+    const point = minimapPointFromClient({ x: 11 + metrics.offsetX + 176 * metrics.scale, y: 111 }, compactContentBox);
     expect(point.x).toBeCloseTo(176);
     expect(point.y).toBeCloseTo(112);
   });
 
-  it("uses the observed border box for the compact surface and matching pointer inversion", () => {
-    harness.root = { getBoundingClientRect: () => compactRect };
+  it("uses the observed inner box for compact surface and click/drag coordinate mapping", () => {
+    harness.root = compactRoot;
     class Observer {
       constructor(private readonly callback: (entries: Array<{ contentRect: { width: number; height: number } }>) => void) {}
       observe() { this.callback([{ contentRect: { width: 142, height: 90 } }]); }
@@ -82,16 +100,42 @@ describe("CanvasMinimap interactions", () => {
     const surface = (root.props.children as ReactElement[])[2] as ReactElement<{ style: { transform: string; left: number; top: number } }>;
     const style = surface.props.style;
 
-    expect(style.transform).toBe(`scale(${144 / 176})`);
-    expect(style.left).toBe(0);
-    expect(style.top).toBeCloseTo((92 - 112 * 144 / 176) / 2);
+    expect(style.transform).toBe(`scale(${90 / 112})`);
+    expect(style.left).toBeCloseTo((142 - 176 * 90 / 112) / 2);
+    expect(style.top).toBe(0);
     root.props.onPointerDown({
-      button: 0, isPrimary: true, pointerId: 1, clientX: 82, clientY: 66,
+      button: 0, isPrimary: true, pointerId: 1, clientX: 91.64285714285714, clientY: 61.17857142857143,
       target: { dataset: {} },
-      currentTarget: { getBoundingClientRect: () => compactRect, setPointerCapture: vi.fn() },
+      currentTarget: { ...compactRoot, setPointerCapture: vi.fn() },
       preventDefault: vi.fn(),
     });
-    expect(onNavigate).toHaveBeenLastCalledWith({ x: -300, y: -130, k: 1 }, "minimap");
+    expect(onNavigate).toHaveBeenLastCalledWith({ x: -375, y: -92.5, k: 1 }, "minimap");
+
+    const capture = vi.fn();
+    root.props.onPointerDown({
+      button: 0, isPrimary: true, pointerId: 2, clientX: 35.392857142857146, clientY: 45.10714285714286,
+      target: { dataset: { minimapViewport: "true" } }, currentTarget: { ...compactRoot, setPointerCapture: capture }, preventDefault: vi.fn(),
+    });
+    root.props.onPointerMove({
+      pointerId: 2, clientX: 67.53571428571429, clientY: 69.21428571428572,
+      currentTarget: { ...compactRoot, setPointerCapture: capture },
+    });
+    expect(capture).toHaveBeenCalledWith(2);
+    const [dragViewport, source] = onNavigate.mock.lastCall!;
+    expect(dragViewport).toMatchObject({ x: -330, k: 1 });
+    expect(dragViewport.y).toBeCloseTo(-227.5);
+    expect(source).toBe("minimap");
+  });
+
+  it("measures the inner box immediately even when ResizeObserver is unavailable", () => {
+    harness.root = compactRoot;
+
+    rendered();
+    const root = rendered();
+    const surface = (root.props.children as ReactElement[])[2] as ReactElement<{ style: { transform: string; left: number; top: number } }>;
+
+    expect(surface.props.style.transform).toBe(`scale(${90 / 112})`);
+    expect(surface.props.style.left).toBeCloseTo((142 - 176 * 90 / 112) / 2);
   });
 
   it("jumps once on a compact-map click and starts navigation once", () => {
@@ -103,7 +147,7 @@ describe("CanvasMinimap interactions", () => {
     root.props.onPointerDown({
       button: 0, isPrimary: true, pointerId: 1, clientX: 82, clientY: 66,
       target: { dataset: {} },
-      currentTarget: { getBoundingClientRect: () => compactRect, setPointerCapture: capture },
+      currentTarget: { ...compactRoot, setPointerCapture: capture },
       preventDefault: vi.fn(),
     });
 
@@ -118,7 +162,7 @@ describe("CanvasMinimap interactions", () => {
     const onNavigationStart = vi.fn();
     const root = rendered({ onNavigate, onNavigationStart });
     const capture = vi.fn();
-    const currentTarget = { getBoundingClientRect: () => compactRect, setPointerCapture: capture };
+    const currentTarget = { ...compactRoot, setPointerCapture: capture };
 
     root.props.onPointerDown({
       button: 0, isPrimary: true, pointerId: 3, clientX: 32, clientY: 40,

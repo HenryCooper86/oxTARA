@@ -17,6 +17,29 @@ export interface MinimapOuterRect {
   height: number;
 }
 
+export interface MinimapContentRoot {
+  clientWidth: number;
+  clientHeight: number;
+  clientLeft: number;
+  clientTop: number;
+  getBoundingClientRect(): MinimapOuterRect;
+}
+
+function finite(value: number, fallback = 0): number {
+  return Number.isFinite(value) ? value : fallback;
+}
+
+/** The absolute child's containing block and pointer origin: root's inner box. */
+export function minimapContentBox(root: MinimapContentRoot): MinimapOuterRect {
+  const rect = root.getBoundingClientRect();
+  return {
+    left: finite(rect.left) + Math.max(0, finite(root.clientLeft)),
+    top: finite(rect.top) + Math.max(0, finite(root.clientTop)),
+    width: Math.max(0, finite(root.clientWidth)),
+    height: Math.max(0, finite(root.clientHeight)),
+  };
+}
+
 export function minimapSurfaceMetrics(size: Pick<MinimapOuterRect, "width" | "height">) {
   const width = Number.isFinite(size.width) && size.width > 0 ? size.width : MINIMAP_WIDTH;
   const height = Number.isFinite(size.height) && size.height > 0 ? size.height : MINIMAP_HEIGHT;
@@ -72,25 +95,24 @@ export function CanvasMinimap({ input, onNavigate, onFit, onNavigationStart }: C
   const instructionsId = useId();
   const viewportId = useId();
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const [outerSize, setOuterSize] = useState({ width: MINIMAP_WIDTH, height: MINIMAP_HEIGHT });
+  const [contentSize, setContentSize] = useState({ width: MINIMAP_WIDTH, height: MINIMAP_HEIGHT });
   const drag = useRef<{ pointerId: number; offset: Point } | null>(null);
-  const metrics = minimapSurfaceMetrics(outerSize);
+  const metrics = minimapSurfaceMetrics(contentSize);
   const toMapPoint = (event: { clientX: number; clientY: number; currentTarget: HTMLElement }): Point =>
-    minimapPointFromClient({ x: event.clientX, y: event.clientY }, event.currentTarget.getBoundingClientRect());
+    minimapPointFromClient({ x: event.clientX, y: event.clientY }, minimapContentBox(event.currentTarget));
 
   useLayoutEffect(() => {
     const root = rootRef.current;
-    if (!root || typeof ResizeObserver === "undefined") return;
-    // The observer's `contentRect` omits this border-box root's 1px chrome,
-    // while pointer events report its border box. Always measure the root
-    // through the latter so the painted scale and hit-test inverse share one
-    // coordinate space.
-    const updateOuterSize = () => {
-      const rect = root.getBoundingClientRect();
-      setOuterSize({ width: rect.width, height: rect.height });
+    if (!root) return;
+    // Absolute children position from the root's inner containing block, not
+    // its border box. Pointer conversion uses this same box and origin.
+    const updateContentSize = () => {
+      const box = minimapContentBox(root);
+      setContentSize({ width: box.width, height: box.height });
     };
-    const observer = new ResizeObserver(updateOuterSize);
-    updateOuterSize();
+    updateContentSize();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateContentSize);
     observer.observe(root);
     return () => observer.disconnect();
   }, []);
