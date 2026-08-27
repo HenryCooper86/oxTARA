@@ -103,6 +103,36 @@ describe("Analyst Command Deck components", () => {
     expect(markup).toContain("3 positions locked");
   });
 
+  it("renders separate canvas navigation controls and an active saved-view status", () => {
+    const markup = renderToStaticMarkup(
+      <>
+        <CanvasCommandBar
+          lens="system"
+          availableLenses={new Set(["system"])}
+          canUndo={false}
+          canRedo={false}
+          canNavigateBack
+          canNavigateForward={false}
+          validationCount={0}
+          focusMode={false}
+          inspectorOpen
+          onLensChange={noop}
+          onUndo={noop}
+          onRedo={noop}
+          onNavigateBack={noop}
+          onNavigateForward={noop}
+          onSearch={noop}
+          onToggleFocus={noop}
+          onToggleInspector={noop}
+        />
+        <CanvasStatusBar selectedCount={0} zoomPercent={125} validationLabel="Model valid" saveLabel="Ready" activeSavedViewName="Review" />
+      </>,
+    );
+    expect(markup).toContain('aria-label="Back in canvas navigation"');
+    expect(markup).toContain('aria-label="Forward in canvas navigation"');
+    expect(markup).toContain("Saved view: Review");
+  });
+
   it("keeps unavailable lenses visible with an accessible explanation", () => {
     const markup = renderWorkspace();
     expect(markup).toContain(">Assets &amp; Harm</button>");

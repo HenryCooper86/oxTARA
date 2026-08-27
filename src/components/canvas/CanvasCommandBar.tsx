@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowClockwiseIcon, ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, ArrowCounterClockwiseIcon, ArrowLeftIcon, ArrowRightIcon } from "@phosphor-icons/react";
 import type { TaraCanvasLens } from "../../lib/tara-canvas";
 import { TARA_CANVAS_LENSES } from "../../lib/tara-canvas";
 import type { CanvasSavedView } from "../../lib/types";
@@ -11,6 +11,8 @@ export interface CanvasCommandBarProps {
   availableLenses: ReadonlySet<TaraCanvasLens>;
   canUndo: boolean;
   canRedo: boolean;
+  canNavigateBack?: boolean;
+  canNavigateForward?: boolean;
   validationCount: number;
   focusMode: boolean;
   inspectorOpen: boolean;
@@ -18,6 +20,8 @@ export interface CanvasCommandBarProps {
   onLensChange: (lens: TaraCanvasLens) => void;
   onUndo: () => void;
   onRedo: () => void;
+  onNavigateBack?: () => void;
+  onNavigateForward?: () => void;
   onSearch: () => void;
   onToggleFocus: () => void;
   onToggleInspector: () => void;
@@ -30,6 +34,8 @@ export function CanvasCommandBar({
   availableLenses,
   canUndo,
   canRedo,
+  canNavigateBack = false,
+  canNavigateForward = false,
   validationCount,
   focusMode,
   inspectorOpen,
@@ -37,6 +43,8 @@ export function CanvasCommandBar({
   onLensChange,
   onUndo,
   onRedo,
+  onNavigateBack,
+  onNavigateForward,
   onSearch,
   onToggleFocus,
   onToggleInspector,
@@ -81,6 +89,12 @@ export function CanvasCommandBar({
       ) : null}
 
       <div className="tara-canvas-command-actions">
+        {onNavigateBack && onNavigateForward ? (
+          <>
+            <button type="button" aria-label="Back in canvas navigation" title="Back in canvas navigation" disabled={!canNavigateBack} onClick={onNavigateBack}><ArrowLeftIcon size={16} /></button>
+            <button type="button" aria-label="Forward in canvas navigation" title="Forward in canvas navigation" disabled={!canNavigateForward} onClick={onNavigateForward}><ArrowRightIcon size={16} /></button>
+          </>
+        ) : null}
         <button type="button" aria-label="Undo" title="Undo" disabled={!canUndo} onClick={onUndo}><ArrowCounterClockwiseIcon size={16} /></button>
         <button type="button" aria-label="Redo" title="Redo" disabled={!canRedo} onClick={onRedo}><ArrowClockwiseIcon size={16} /></button>
         <button type="button" className="tara-canvas-validation" aria-label={`${validationCount} canvas validation messages`} title="Canvas validation">

@@ -131,8 +131,22 @@ describe("SHORTCUTS", () => {
       { id: "canvas-lock", keys: "L", label: "Toggle position lock", group: "Architecture canvas" },
       { id: "canvas-context", keys: "Shift+F10", label: "Open context actions", group: "Architecture canvas" },
       { id: "canvas-cancel", keys: "Escape", label: "Cancel the active operation", group: "Architecture canvas" },
+      { id: "canvas-search", keys: "⌘F / Ctrl+F", label: "Search or jump in TARA Canvas", group: "Architecture canvas" },
+      { id: "canvas-minimap", keys: "Arrow keys / Home", label: "Pan or fit from the focused minimap", group: "Architecture canvas" },
+      { id: "canvas-nav-history", keys: "Canvas Back / Forward", label: "Return to the previous or next canvas location", group: "Architecture canvas" },
     ]);
     expect(canvasGroup.some((s) => /Alt\+Arrow/.test(s.keys) && /focused object/.test(s.label))).toBe(true);
+  });
+
+  it("keeps Phase 2B canvas discovery rows display-only", () => {
+    expect(matchShortcut(key({ key: "Home" }), "mac")).toBeUndefined();
+    expect(matchShortcut(key({ key: "f", metaKey: true }), "mac")).toBe("search");
+    expect(SHORTCUTS.find(({ id }) => id === "canvas-search")).toEqual({
+      id: "canvas-search",
+      keys: "⌘F / Ctrl+F",
+      label: "Search or jump in TARA Canvas",
+      group: "Architecture canvas",
+    });
   });
 
   // M7 (Phase 4 review): this row used to read "Move the selected element",

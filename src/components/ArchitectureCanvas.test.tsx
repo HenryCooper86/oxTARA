@@ -1679,4 +1679,35 @@ describe("ArchitectureCanvas viewport restoration", () => {
     expect(hiddenLayers).not.toContain("tara-canvas-minimap-region");
     expect(renderToStaticMarkup(<ArchitectureCanvas {...props} showMinimap={false} />)).not.toContain('aria-label="Canvas minimap"');
   });
+
+  it("applies layer visibility to the real canvas while retaining accessible hidden-label objects", () => {
+    const architecture = {
+      ...outOfOrderArchitecture(),
+      boundaries: [{ id: "zone", name: "Vehicle zone", x: 10, y: 20, width: 700, height: 560 }],
+    };
+    const hiddenObjects = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={architecture}
+        selected={null}
+        onSelect={() => {}}
+        layers={{ elements: false, flows: false, trustBoundaries: false, analystGroups: true, labels: true, warnings: true }}
+      />,
+    );
+    expect(hiddenObjects).not.toContain("architecture-node architecture-node-");
+    expect(hiddenObjects).not.toContain("architecture-flow-path");
+    expect(hiddenObjects).not.toContain("architecture-flow-label");
+    expect(hiddenObjects).not.toContain("architecture-boundary architecture-boundary-");
+
+    const hiddenLabels = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={architecture}
+        selected={null}
+        onSelect={() => {}}
+        layers={{ elements: true, flows: true, trustBoundaries: true, analystGroups: true, labels: false, warnings: true }}
+      />,
+    );
+    expect(hiddenLabels).toContain("are-labels-hidden");
+    expect(hiddenLabels).toContain('aria-label="Top left, Process / ECU"');
+    expect(hiddenLabels).toContain('aria-label="Data flow: Bottom to Top left, CAN"');
+  });
 });

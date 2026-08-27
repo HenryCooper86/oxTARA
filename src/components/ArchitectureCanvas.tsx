@@ -224,6 +224,8 @@ interface ArchitectureCanvasProps {
   layers?: CanvasLayerVisibility;
   /** Records one local-navigation entry before a minimap gesture changes the viewport. */
   onMinimapNavigationStart?: () => void;
+  /** Records one local-navigation entry before a fit command changes the viewport. */
+  onFitNavigationStart?: () => void;
   onCommand?: (command: SystemCanvasCommand) => void;
   onRequest?: (request: CanvasUiRequest) => void;
   onShortcutAction?: (action: CanvasShortcutAction) => void;
@@ -911,6 +913,7 @@ export function ArchitectureCanvas({
   showMinimap = false,
   layers,
   onMinimapNavigationStart,
+  onFitNavigationStart,
   onCommand,
   onRequest,
   onShortcutAction,
@@ -970,7 +973,12 @@ export function ArchitectureCanvas({
   // see `resolveRovingIndex` above for why a numeric position drifts out of
   // sync with the button that's actually DOM-focused the moment a nudge or
   // deletion re-sorts `order` out from under it.
-  const order = useMemo(() => focusOrder(architecture, resolvedGroups), [architecture, resolvedGroups]);
+  const order = useMemo(() => focusOrder(architecture, resolvedGroups).filter((item) => {
+    if (item.kind === "element") return layers?.elements !== false;
+    if (item.kind === "flow") return layers?.flows !== false;
+    if (item.kind === "boundary") return layers?.trustBoundaries !== false;
+    return layers?.analystGroups !== false;
+  }), [architecture, layers, resolvedGroups]);
   const orderIndexById = useMemo(() => {
     const map = new Map<string, number>();
     order.forEach((item, index) => map.set(focusKey(item), index));
@@ -1106,16 +1114,24 @@ export function ArchitectureCanvas({
 
   const byId = useMemo(() => new Map(architecture.elements.map((element) => [element.id, element])), [architecture.elements]);
   const visibleElements = useMemo(
-    () => architecture.elements.filter((element) => !resolvedGroups?.hiddenElementIds.has(element.id)),
-    [architecture.elements, resolvedGroups],
+    () => layers?.elements === false
+      ? []
+      : architecture.elements.filter((element) => !resolvedGroups?.hiddenElementIds.has(element.id)),
+    [architecture.elements, layers?.elements, resolvedGroups],
   );
   const visibleFlows = useMemo(
-    () => architecture.flows.filter((flow) => !resolvedGroups?.hiddenFlowIds.has(flow.id)),
-    [architecture.flows, resolvedGroups],
+    () => layers?.flows === false
+      ? []
+      : architecture.flows.filter((flow) => !resolvedGroups?.hiddenFlowIds.has(flow.id)),
+    [architecture.flows, layers?.flows, resolvedGroups],
+  );
+  const visibleGroups = useMemo(
+    () => layers?.analystGroups === false ? [] : resolvedGroups?.groups ?? [],
+    [layers?.analystGroups, resolvedGroups],
   );
   const collapsedGroups = useMemo(
-    () => resolvedGroups?.groups.filter((group) => group.collapsed) ?? [],
-    [resolvedGroups],
+    () => visibleGroups.filter((group) => group.collapsed),
+    [visibleGroups],
   );
   const groupPreviewRects = useMemo(() => new Map((resolvedGroups?.groups ?? []).map((group) => {
     const delta = activeDraft?.kind === "group" && activeDraft.id === group.id ? activeDraft.delta : { x: 0, y: 0 };
@@ -1136,6 +1152,10 @@ export function ArchitectureCanvas({
     if (activeDraft?.kind !== "boundary") return resolved;
     return resolved.map((region) => (region.id === activeDraft.id ? { ...region, ...activeDraft.geometry } : region));
   }, [architecture, positions, activeDraft]);
+  const visibleBoundaries = useMemo(
+    () => layers?.trustBoundaries === false ? [] : boundaries,
+    [boundaries, layers?.trustBoundaries],
+  );
   const boundaryDepth = useMemo(() => nestingDepth(boundaries), [boundaries]);
 
   const traceStep = useMemo(() => {
@@ -1241,8 +1261,8 @@ export function ArchitectureCanvas({
         && (compatibleSourceIds === undefined || compatibleSourceIds.has(target.sourceId)),
       elementIds: new Set(architecture.elements.map(({ id }) => id)),
       visibleElementIds: new Set(visibleElements.map(({ id }) => id)),
-      boundaryIds: new Set(boundaries.map(({ id }) => id)),
-      groups: new Map((resolvedGroups?.groups ?? []).map((group) => [group.id, {
+      boundaryIds: new Set(visibleBoundaries.map(({ id }) => id)),
+      groups: new Map(visibleGroups.map((group) => [group.id, {
         collapsed: group.collapsed,
         memberIds: group.memberIds,
       }])),
@@ -1253,8 +1273,8 @@ export function ArchitectureCanvas({
       setGuides({ vertical: [], horizontal: [] });
     }
   }, [
-    architecture.elements, boundaries, interactive, lockedObjectKeys, onBoundaries, onCommand,
-    onMove, onMoveMany, onMulti, onRequest, resolvedGroups, visibleElements,
+    architecture.elements, interactive, lockedObjectKeys, onBoundaries, onCommand,
+    onMove, onMoveMany, onMulti, onRequest, visibleBoundaries, visibleElements, visibleGroups,
   ]);
 
   const nodeRects = useMemo(() => [
@@ -1328,11 +1348,11 @@ export function ArchitectureCanvas({
     // routed clear of every node still lands on "VEHICLE PERIMETER" -- which
     // reads worse than covering a node, since a half-hidden zone name is easy
     // to misread as a different zone.
-    const zoneLabels = boundaries.map((region) => ({
+    const zoneLabels = visibleBoundaries.map((region) => ({
       x: region.x + 4, y: region.y + 2, width: 150, height: 24,
     }));
     return new Map(placeFlowLabels(anchors, [...nodeRects, ...zoneLabels]).map((placement) => [placement.id, placement]));
-  }, [visibleFlows, flowCurves, nodeRects, boundaries]);
+  }, [visibleFlows, flowCurves, nodeRects, visibleBoundaries]);
 
   // The world grows to hold its content plus slack to drag into, so the
   // diagram is never boxed in by a constant.
@@ -1352,22 +1372,22 @@ export function ArchitectureCanvas({
     world,
     frame: frameSize,
     viewport,
-    nodes: layers?.elements === false ? [] : visibleElements.map((element) => {
+    nodes: visibleElements.map((element) => {
       const position = positions.get(element.id)!;
       return {
         key: `architectureElement:${element.id}`,
         rect: { x: position.x, y: position.y, width: NODE_WIDTH, height: NODE_HEIGHT },
       };
     }),
-    lines: layers?.flows === false ? [] : visibleFlows.flatMap((flow) => {
+    lines: visibleFlows.flatMap((flow) => {
       const visual = visualFlows.get(flow.id);
       return visual ? [{ key: `dataFlow:${flow.id}`, source: visual.source, target: visual.target }] : [];
     }),
-    regions: layers?.trustBoundaries === false ? [] : boundaries.map((boundary) => ({
+    regions: visibleBoundaries.map((boundary) => ({
       key: `trustBoundary:${boundary.id}`,
       rect: { x: boundary.x, y: boundary.y, width: boundary.width, height: boundary.height },
     })),
-    proxies: layers?.analystGroups === false ? [] : collapsedGroups.map((group) => ({
+    proxies: collapsedGroups.map((group) => ({
       key: `group:${group.id}`,
       rect: {
         ...(collapsedGroupRects.get(group.id) ?? group.rect),
@@ -1375,7 +1395,7 @@ export function ArchitectureCanvas({
         height: (collapsedGroupRects.get(group.id) ?? group.rect).height ?? NODE_HEIGHT,
       },
     })),
-  }), [world, frameSize, viewport, layers, visibleElements, positions, visibleFlows, visualFlows, boundaries, collapsedGroups, collapsedGroupRects]);
+  }), [world, frameSize, viewport, visibleElements, positions, visibleFlows, visualFlows, visibleBoundaries, collapsedGroups, collapsedGroupRects]);
 
   useLayoutEffect(() => {
     const frame = frameRef.current;
@@ -1389,11 +1409,12 @@ export function ArchitectureCanvas({
     return () => observer.disconnect();
   }, [onFrameSizeChange]);
 
-  const fitToContent = useCallback(() => {
+  const fitToContent = useCallback((recordNavigation = false) => {
     const bounds = contentBounds(nodeRects);
     if (!bounds || !frameSize.width) return;
+    if (recordNavigation) onFitNavigationStart?.();
     commitViewport(fitViewport(bounds, frameSize.width, frameSize.height));
-  }, [nodeRects, frameSize, commitViewport]);
+  }, [nodeRects, frameSize, onFitNavigationStart, commitViewport]);
 
   // Fit once, when the canvas first has both a measured size and something to
   // show. Deliberately not on every change: re-fitting after each edit would
@@ -1403,7 +1424,7 @@ export function ArchitectureCanvas({
   useEffect(() => {
     if (hasFitted.current || !frameSize.width || nodeRects.length === 0) return;
     hasFitted.current = true;
-    fitToContent();
+    fitToContent(false);
   }, [frameSize, nodeRects, fitToContent]);
 
   // Wheel is attached by hand rather than via onWheel because React registers
@@ -1765,8 +1786,8 @@ export function ArchitectureCanvas({
         const visual = visualFlows.get(flow.id);
         return visual ? [{ id: flow.id, source: visual.source, target: visual.target }] : [];
       }),
-      boundaries,
-      groups: (resolvedGroups?.groups ?? []).map((group) => ({
+      boundaries: visibleBoundaries,
+      groups: visibleGroups.map((group) => ({
         id: group.id,
         x: group.rect.x,
         y: group.rect.y,
@@ -1775,6 +1796,7 @@ export function ArchitectureCanvas({
       })),
     });
     if (!bounds || !frameSize.width) return false;
+    onFitNavigationStart?.();
     commitViewport(fitViewport(bounds, frameSize.width, frameSize.height));
     return true;
   };
@@ -1828,13 +1850,15 @@ export function ArchitectureCanvas({
       onRequest({ kind: "paste-at", position: canvasWorldPosition(canvasCenterScreen(), frameOrigin(), viewport) });
       handled = true;
     } else if (effect.kind === "select-all" && (onSelectAll || onMulti)) {
-      const refs = visibleSelectableRefs(architecture, resolvedGroups, lockedObjectKeys);
+      const visibleKeys = new Set(order.map(focusKey));
+      const refs = visibleSelectableRefs(architecture, resolvedGroups, lockedObjectKeys)
+        .filter((ref) => visibleKeys.has(focusKey(ref)));
       if (onSelectAll) onSelectAll(refs);
       else onMulti?.(refs.filter((ref) => ref.kind === "element").map(({ id }) => id));
       handled = true;
     } else if (effect.kind === "fit-selection") handled = fitSelection(effective.selection, effectiveElementIds);
     else if (effect.kind === "fit-model") {
-      fitToContent();
+      fitToContent(true);
       handled = true;
     } else if (effect.kind === "toggle-lock" && onCommand && lockKeys.length > 0) {
       onCommand({ kind: "position.lock", keys: lockKeys, locked: !lockKeys.every((key) => lockedObjectKeys.has(key)) });
@@ -1852,7 +1876,7 @@ export function ArchitectureCanvas({
 
   return (
     <div
-      className={`architecture-canvas${compact ? " architecture-canvas-compact" : ""}${activeDraft?.kind === "node" || activeDraft?.kind === "group" ? " is-dragging" : ""}`}
+      className={`architecture-canvas${compact ? " architecture-canvas-compact" : ""}${layers?.labels === false ? " are-labels-hidden" : ""}${activeDraft?.kind === "node" || activeDraft?.kind === "group" ? " is-dragging" : ""}`}
       data-testid="architecture-canvas"
       // I4 (Phase 4 review): `aria-describedby` was landing on a plain
       // <div> -- no role (implicit `generic`), no tabIndex, never focused.
@@ -1943,7 +1967,7 @@ export function ArchitectureCanvas({
           transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.k})`,
         }}
       >
-      {boundaries.map((boundary, index) => {
+      {visibleBoundaries.map((boundary, index) => {
         const depth = boundaryDepth.get(boundary.id) ?? 0;
         const active = selected?.kind === "boundary" && selected.id === boundary.id;
         const orderPos = orderIndexById.get(`boundary:${boundary.id}`) ?? -1;
@@ -1963,7 +1987,7 @@ export function ArchitectureCanvas({
               top: boundary.y,
               width: boundary.width,
               height: boundary.height,
-              zIndex: -(boundaries.length + 1) + depth,
+              zIndex: -(visibleBoundaries.length + 1) + depth,
             }}
           >
             <button
@@ -2018,11 +2042,12 @@ export function ArchitectureCanvas({
         );
       })}
 
-      {resolvedGroups?.groups.map((group) => {
+      {visibleGroups.map((group) => {
         const active = selected?.kind === "group" && selected.id === group.id;
         const locked = group.memberKeys.some((key) => lockedObjectKeys.has(key));
         const movable = canStartGeometryDrag(interactive, Boolean(onCommand), group.memberKeys, lockedObjectKeys);
-        const warningCount = Math.max(0, Math.floor(groupWarningCounts?.get(group.id) ?? 0));
+        const visibleGroupWarningCounts = layers?.warnings === false ? undefined : groupWarningCounts;
+        const warningCount = Math.max(0, Math.floor(visibleGroupWarningCounts?.get(group.id) ?? 0));
         const warningLabel = `${warningCount} warning${warningCount === 1 ? "" : "s"}`;
         const orderPos = orderIndexById.get(`group:${group.id}`) ?? -1;
         const lockDescriptionId = `architecture-lock-group-${group.id}`;
@@ -2124,14 +2149,14 @@ export function ArchitectureCanvas({
             onKeyDown={(event) => onCanvasKeyDown(event, orderPos, undefined, undefined, movable ? group : undefined)}
             tabIndex={orderPos === effectiveRovingIndex ? 0 : -1}
             aria-pressed={active}
-            aria-label={`${group.name}, collapsed group, ${group.memberIds.length} elements${groupWarningCounts ? `, ${warningLabel}` : ""}${locked ? ", position locked" : ""}`}
+            aria-label={`${group.name}, collapsed group, ${group.memberIds.length} elements${visibleGroupWarningCounts ? `, ${warningLabel}` : ""}${locked ? ", position locked" : ""}`}
             aria-describedby={locked ? lockDescriptionId : undefined}
           >
             <span className="architecture-node-icon"><IconNetwork size={17} /></span>
             <span className="architecture-node-copy">
               <b>{group.name}</b>
               <small>{group.memberIds.length} elements</small>
-              {groupWarningCounts ? <span className="architecture-group-warning">{warningLabel}</span> : null}
+              {visibleGroupWarningCounts ? <span className="architecture-group-warning">{warningLabel}</span> : null}
             </span>
             {locked ? <IconLock className="architecture-lock-icon" size={14} aria-hidden="true" /> : null}
             {locked ? <span className="sr-only" id={lockDescriptionId}>{group.name} position is locked. Properties and relationships remain editable.</span> : null}
@@ -2408,7 +2433,7 @@ export function ArchitectureCanvas({
         <CanvasMinimap
           input={minimapInput}
           onNavigate={(next) => commitViewport(next)}
-          onFit={fitToContent}
+          onFit={() => fitToContent(false)}
           onNavigationStart={onMinimapNavigationStart}
         />
       ) : null}
@@ -2449,7 +2474,7 @@ export function ArchitectureCanvas({
         <button type="button" title="Zoom in" aria-label="Zoom in" onClick={() => zoomByButton(1.25)} disabled={viewport.k >= MAX_SCALE}>
           <IconZoomIn size={14} />
         </button>
-        <button type="button" title="Fit diagram" aria-label="Fit diagram to view" onClick={fitToContent} disabled={architecture.elements.length === 0}>
+        <button type="button" title="Fit diagram" aria-label="Fit diagram to view" onClick={() => fitToContent(true)} disabled={architecture.elements.length === 0}>
           <IconFit size={14} />
         </button>
         {interactive && (onCommand || onLayout) ? (

@@ -133,6 +133,9 @@ const CANVAS_DISPLAY_ONLY: { id: string; keys: string; label: string; group: str
   { id: "canvas-lock", keys: "L", label: "Toggle position lock", group: "Architecture canvas" },
   { id: "canvas-context", keys: "Shift+F10", label: "Open context actions", group: "Architecture canvas" },
   { id: "canvas-cancel", keys: "Escape", label: "Cancel the active operation", group: "Architecture canvas" },
+  { id: "canvas-search", keys: "⌘F / Ctrl+F", label: "Search or jump in TARA Canvas", group: "Architecture canvas" },
+  { id: "canvas-minimap", keys: "Arrow keys / Home", label: "Pan or fit from the focused minimap", group: "Architecture canvas" },
+  { id: "canvas-nav-history", keys: "Canvas Back / Forward", label: "Return to the previous or next canvas location", group: "Architecture canvas" },
 ];
 
 export const SHORTCUTS: { id: string; keys: string; label: string; group: string }[] = [
