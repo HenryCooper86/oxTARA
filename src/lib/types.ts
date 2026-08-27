@@ -152,6 +152,8 @@ export interface CanvasSavedView {
   overlayLens: { stride: StrideCat | "all"; focus: "all" | "unacceptable" | "unmitigated" };
   collapsedGroupIds: string[];
   selected?: CanvasObjectRef;
+  /** Ordered selection snapshot; the first entry is the inspector primary. */
+  selection?: CanvasObjectRef[];
 }
 
 export interface CanvasWorkspaceState {

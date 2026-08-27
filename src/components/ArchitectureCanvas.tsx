@@ -2217,7 +2217,7 @@ export function ArchitectureCanvas({
             data-canvas-selection-kind="flow"
             data-canvas-selection-id={flow.id}
             className={`architecture-flow-label${active ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${dimmed ? " is-dimmed" : ""}${traceClass("flow", flow.id)}`}
-            style={{ left: placement.x, top: placement.y }}
+            style={{ left: placement.x, top: placement.y, color: layers?.labels === false ? "transparent" : undefined }}
             onClick={(event) => { event.stopPropagation(); onSelect({ kind: "flow", id: flow.id }); }}
             onDoubleClick={(event) => {
               event.stopPropagation();

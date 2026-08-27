@@ -131,6 +131,16 @@ describe("Analyst Command Deck components", () => {
     expect(markup).toContain('aria-label="Back in canvas navigation"');
     expect(markup).toContain('aria-label="Forward in canvas navigation"');
     expect(markup).toContain("Saved view: Review");
+    for (const statusClass of [
+      "tara-canvas-status-selection",
+      "tara-canvas-status-zoom",
+      "tara-canvas-status-validation",
+      "tara-canvas-status-groups",
+      "tara-canvas-status-locks",
+      "tara-canvas-status-saved-view",
+      "tara-canvas-status-locality",
+      "tara-canvas-status-save",
+    ]) expect(markup).toContain(`class="${statusClass}"`);
   });
 
   it("keeps unavailable lenses visible with an accessible explanation", () => {

@@ -21,15 +21,15 @@ export function CanvasStatusBar({
 }: CanvasStatusBarProps) {
   return (
     <div className="tara-canvas-statusbar" aria-label="Canvas status">
-      <span>{selectedCount} selected</span>
-      <span>{zoomPercent}%</span>
-      <span><IconShield size={13} /> {validationLabel}</span>
-      <span>{groupCount} group{groupCount === 1 ? "" : "s"}</span>
-      <span>{lockedCount} position{lockedCount === 1 ? "" : "s"} locked</span>
-      {activeSavedViewName ? <span>Saved view: {activeSavedViewName}</span> : null}
+      <span className="tara-canvas-status-selection">{selectedCount} selected</span>
+      <span className="tara-canvas-status-zoom">{zoomPercent}%</span>
+      <span className="tara-canvas-status-validation"><IconShield size={13} /> {validationLabel}</span>
+      <span className="tara-canvas-status-groups">{groupCount} group{groupCount === 1 ? "" : "s"}</span>
+      <span className="tara-canvas-status-locks">{lockedCount} position{lockedCount === 1 ? "" : "s"} locked</span>
+      {activeSavedViewName ? <span className="tara-canvas-status-saved-view">Saved view: {activeSavedViewName}</span> : null}
       <span className="tara-canvas-status-spacer" />
-      <span>Local-first</span>
-      <span aria-live="polite" aria-atomic="true"><IconCheck size={13} /> {saveLabel}</span>
+      <span className="tara-canvas-status-locality">Local-first</span>
+      <span className="tara-canvas-status-save" aria-live="polite" aria-atomic="true"><IconCheck size={13} /> {saveLabel}</span>
     </div>
   );
 }

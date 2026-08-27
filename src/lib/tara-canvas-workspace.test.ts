@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { makeProject } from "./__fixtures__/project";
 import {
   emptyCanvasWorkspace,
+  pruneCanvasWorkspace,
   readCanvasWorkspace,
   sanitizeCanvasSavedViews,
   systemCanvasArchitecture,
@@ -128,6 +129,54 @@ describe("persisted TARA Canvas workspace", () => {
         selected: { kind: "asset", id: project.items[0].assets[0].id },
       },
     ]);
+  });
+
+  it("sanitizes and prunes ordered saved-view selections without losing the next primary", () => {
+    const project = makeProject({
+      architecture: {
+        ...architectureFixture(),
+        elements: [
+          architectureFixture().elements[0],
+          { id: "sensor", name: "Sensor", kind: "externalInteractor", description: "", boundaries: [], position: { x: 400, y: 160 } },
+        ],
+      },
+      canvasWorkspace: {
+        schemaVersion: 1,
+        layouts: {}, groups: [], collapsedGroupIds: [], lockedObjectKeys: [],
+        savedViews: [{
+          id: "review",
+          name: "Review",
+          lens: "system",
+          viewport: { x: 0, y: 0, k: 1 },
+          layers: { elements: true, flows: true, trustBoundaries: true, analystGroups: true, labels: true, warnings: true },
+          overlay: "none",
+          overlayLens: { stride: "all", focus: "all" },
+          collapsedGroupIds: [],
+          selected: { kind: "architectureElement", id: "sensor" },
+          selection: [
+            { kind: "architectureElement", id: "gateway" },
+            { kind: "architectureElement", id: "missing" },
+            { kind: "architectureElement", id: "sensor" },
+            { kind: "architectureElement", id: "gateway" },
+          ],
+        }],
+      },
+    });
+
+    expect(readCanvasWorkspace(project).savedViews[0]).toEqual(expect.objectContaining({
+      selected: { kind: "architectureElement", id: "gateway" },
+      selection: [
+        { kind: "architectureElement", id: "gateway" },
+        { kind: "architectureElement", id: "sensor" },
+      ],
+    }));
+
+    pruneCanvasWorkspace(project, [{ kind: "architectureElement", id: "gateway" }]);
+
+    expect(project.canvasWorkspace?.savedViews[0]).toEqual(expect.objectContaining({
+      selected: { kind: "architectureElement", id: "sensor" },
+    }));
+    expect(project.canvasWorkspace?.savedViews[0].selection).toBeUndefined();
   });
 
   it("preserves valid non-System groups for their owning lens", () => {

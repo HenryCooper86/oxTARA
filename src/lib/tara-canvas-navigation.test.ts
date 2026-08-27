@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { createCanvasNavigationHistory, type CanvasPresentationState } from "./tara-canvas-navigation";
+import { describe, expect, it, vi } from "vitest";
+import {
+  createCanvasNavigationHistory,
+  createCanvasPresentationNavigationController,
+  type CanvasPresentationState,
+} from "./tara-canvas-navigation";
 
 function presentation(id: string): CanvasPresentationState {
   return {
@@ -55,5 +59,54 @@ describe("canvas navigation history", () => {
     history.push(presentation("e"));
     expect(history.canForward()).toBe(false);
     expect(history.size()).toBeLessThanOrEqual(2);
+  });
+
+  it("clears an abandoned Forward branch even when the replacement push deduplicates", () => {
+    const history = createCanvasNavigationHistory();
+    history.push(presentation("a"));
+    history.push(presentation("b"));
+
+    expect(history.back(presentation("c"))?.selection).toEqual({ kind: "element", id: "b" });
+    expect(history.canForward()).toBe(true);
+
+    history.push(presentation("a"));
+
+    expect(history.canForward()).toBe(false);
+    expect(history.forward(presentation("a"))).toBeUndefined();
+  });
+
+  it("drives a stateful search, fit, saved-view, Back, Forward, branch, and project-transition session", () => {
+    const history = createCanvasNavigationHistory();
+    const clear = vi.spyOn(history, "clear");
+    const sources: string[] = [];
+    let current = presentation("a");
+    const controller = createCanvasPresentationNavigationController(history, {
+      current: () => current,
+      apply: (next, source) => {
+        current = next;
+        sources.push(source);
+      },
+    }, "project-a");
+
+    expect(controller.canBack()).toBe(false);
+    expect(controller.canForward()).toBe(false);
+    controller.navigate(presentation("b"), "search");
+    controller.navigate(presentation("c"), "fit");
+    controller.navigate(presentation("d"), "saved-view");
+    expect(controller.canBack()).toBe(true);
+    expect(controller.back()).toBe(true);
+    expect(controller.back()).toBe(true);
+    expect(controller.forward()).toBe(true);
+    expect(current.selection).toEqual({ kind: "element", id: "c" });
+    expect(sources).toEqual(["search", "fit", "saved-view", "back", "back", "forward"]);
+
+    controller.navigate(presentation("c"), "fit");
+    expect(controller.canForward()).toBe(false);
+    expect(controller.forward()).toBe(false);
+
+    expect(controller.syncProject("project-b")).toBe(true);
+    expect(controller.canBack()).toBe(false);
+    expect(controller.syncProject("project-a")).toBe(true);
+    expect(clear).toHaveBeenCalledTimes(2);
   });
 });

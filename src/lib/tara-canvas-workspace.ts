@@ -144,10 +144,15 @@ export function sanitizeCanvasSavedViews(project: Project, value: unknown): Canv
     const layers = sanitizeLayers(entry.layers);
     if (!layers) return [];
     ids.add(id);
+    const refExists = (ref: CanvasObjectRef) => entry.lens !== "system" || systemSavedViewRefExists(project, ref);
     const selected = entry.selected === undefined ? undefined : sanitizeRef(entry.selected);
-    const persistedSelected = selected && (entry.lens !== "system" || systemSavedViewRefExists(project, selected))
-      ? selected
-      : undefined;
+    const orderedSelection = Array.isArray(entry.selection)
+      ? [...new Map(entry.selection
+        .map(sanitizeRef)
+        .filter((ref): ref is CanvasObjectRef => Boolean(ref && refExists(ref)))
+        .map((ref) => [objectKey(ref), ref])).values()]
+      : [];
+    const persistedSelected = orderedSelection[0] ?? (selected && refExists(selected) ? selected : undefined);
     const validGroupIds = groupIdsByLens.get(entry.lens) ?? new Set<string>();
     return [{
       id,
@@ -162,6 +167,7 @@ export function sanitizeCanvasSavedViews(project: Project, value: unknown): Canv
       },
       collapsedGroupIds: uniqueStrings(entry.collapsedGroupIds).filter((groupId) => validGroupIds.has(groupId)),
       ...(persistedSelected ? { selected: persistedSelected } : {}),
+      ...(orderedSelection.length > 1 ? { selection: orderedSelection } : {}),
     }];
   });
 }
@@ -216,12 +222,16 @@ export function pruneCanvasWorkspace(project: Project, removedRefs: CanvasObject
   workspace.lockedObjectKeys = workspace.lockedObjectKeys.filter((key) => !removedKeys.has(key));
   workspace.collapsedGroupIds = workspace.collapsedGroupIds.filter((id) => !removedGroupIds.has(id));
   workspace.savedViews = workspace.savedViews.map((view) => {
-    const selectedKey = view.selected ? objectKey(view.selected) : undefined;
-    const { selected: _selected, ...withoutSelection } = view;
+    const remainingSelection = (view.selection ?? [])
+      .filter((ref) => !removedKeys.has(objectKey(ref)));
+    const persistedSelected = remainingSelection[0]
+      ?? (view.selected && !removedKeys.has(objectKey(view.selected)) ? view.selected : undefined);
+    const { selected: _selected, selection: _selection, ...withoutSelection } = view;
     return {
       ...withoutSelection,
       collapsedGroupIds: view.collapsedGroupIds.filter((id) => !removedGroupIds.has(id)),
-      ...(selectedKey && !removedKeys.has(selectedKey) ? { selected: view.selected } : {}),
+      ...(persistedSelected ? { selected: persistedSelected } : {}),
+      ...(remainingSelection.length > 1 ? { selection: remainingSelection } : {}),
     };
   });
 }

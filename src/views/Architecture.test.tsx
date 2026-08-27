@@ -224,6 +224,91 @@ describe("TARA Canvas route composition", () => {
     });
   });
 
+  it("captures and reapplies the complete ordered multi-selection with the primary first", () => {
+    const project = routeFixture();
+    const current = captureCanvasPresentation({
+      lens: "system",
+      viewport: { x: 12, y: -4, k: 1 },
+      layers: DEFAULT_CANVAS_PREFERENCES.layers,
+      overlay: "none",
+      overlayLens: { stride: "all", focus: "all" },
+      collapsedGroupIds: [],
+      selection: { kind: "elements", ids: ["ecu-2", "ecu-1"] },
+    });
+
+    const saved = captureCanvasSavedView(project, "multi", "Multi", current)!;
+
+    expect(saved).toEqual(expect.objectContaining({
+      selected: { kind: "architectureElement", id: "ecu-2" },
+      selection: [
+        { kind: "architectureElement", id: "ecu-2" },
+        { kind: "architectureElement", id: "ecu-1" },
+      ],
+    }));
+    expect(presentationFromCanvasSavedView(saved, { ...current, selection: null }).selection).toEqual({
+      kind: "elements",
+      ids: ["ecu-2", "ecu-1"],
+    });
+  });
+
+  it("does not report a multi-selection saved view as current when an object is missing", () => {
+    const project = routeFixture();
+    project.canvasWorkspace!.savedViews = [{
+      id: "multi",
+      name: "Multi",
+      lens: "system",
+      viewport: { x: 0, y: 0, k: 1 },
+      layers: { ...DEFAULT_CANVAS_PREFERENCES.layers },
+      overlay: "none",
+      overlayLens: { stride: "all", focus: "all" },
+      collapsedGroupIds: [],
+      selected: { kind: "architectureElement", id: "ecu-1" },
+      selection: [
+        { kind: "architectureElement", id: "ecu-1" },
+        { kind: "architectureElement", id: "ecu-2" },
+      ],
+    }];
+
+    const { workspaceProps } = renderArchitectureRouteBindings(routeApp(project), {
+      initialSelectionState: {
+        selection: { kind: "element", id: "ecu-1" },
+        multi: ["ecu-1"],
+        refs: [{ kind: "element", id: "ecu-1" }],
+      },
+    });
+    const status = workspaceProps.statusBar as React.ReactElement<React.ComponentProps<typeof CanvasStatusBar>>;
+    expect(status.props.activeSavedViewName).toBeUndefined();
+  });
+
+  it("does not report a saved view as current when the same selection has a different primary", () => {
+    const project = routeFixture();
+    project.canvasWorkspace!.savedViews = [{
+      id: "multi",
+      name: "Multi",
+      lens: "system",
+      viewport: { x: 0, y: 0, k: 1 },
+      layers: { ...DEFAULT_CANVAS_PREFERENCES.layers },
+      overlay: "none",
+      overlayLens: { stride: "all", focus: "all" },
+      collapsedGroupIds: [],
+      selected: { kind: "architectureElement", id: "ecu-1" },
+      selection: [
+        { kind: "architectureElement", id: "ecu-1" },
+        { kind: "architectureElement", id: "ecu-2" },
+      ],
+    }];
+
+    const { workspaceProps } = renderArchitectureRouteBindings(routeApp(project), {
+      initialSelectionState: {
+        selection: { kind: "element", id: "ecu-2" },
+        multi: ["ecu-1", "ecu-2"],
+        refs: [{ kind: "element", id: "ecu-1" }, { kind: "element", id: "ecu-2" }],
+      },
+    });
+    const status = workspaceProps.statusBar as React.ReactElement<React.ComponentProps<typeof CanvasStatusBar>>;
+    expect(status.props.activeSavedViewName).toBeUndefined();
+  });
+
   it("installs local platform-correct mod+F capture precedence and removes the same listener", () => {
     expect(canvasSearchShortcut({ key: "f", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, "mac")).toBe(true);
     expect(canvasSearchShortcut({ key: "f", metaKey: false, ctrlKey: true, altKey: false, shiftKey: false }, "other")).toBe(true);
@@ -238,6 +323,7 @@ describe("TARA Canvas route composition", () => {
     const removeEventListener = vi.fn();
     const order: string[] = [];
     let blocked = false;
+    const bubble = vi.fn(() => order.push("bubble"));
     const cleanup = installCanvasSearchShortcutListener({ addEventListener, removeEventListener }, {
       platform: "mac",
       isBlocked: () => blocked,
@@ -253,7 +339,30 @@ describe("TARA Canvas route composition", () => {
     expect(order).toEqual(["prevent", "stop", "open"]);
     blocked = true;
     listener?.(event);
-    expect(order).toEqual(["prevent", "stop", "open"]);
+    if (!order.includes("stop", 3)) bubble();
+    expect(order).toEqual(["prevent", "stop", "open", "prevent", "stop"]);
+    expect(bubble).not.toHaveBeenCalled();
+
+    blocked = false;
+    listener?.({
+      ...event,
+      target: { closest: (selector: string) => selector === '[role="dialog"]' ? {} : null },
+    } as unknown as KeyboardEvent);
+    expect(order.slice(-2)).toEqual(["prevent", "stop"]);
+    expect(order.filter((entry) => entry === "open")).toHaveLength(1);
+
+    for (const target of [
+      { closest: (selector: string) => selector.includes("input") ? {} : null },
+      { closest: (selector: string) => selector.includes("textarea") ? {} : null },
+      { closest: (selector: string) => selector.includes("select") ? {} : null },
+      { closest: (selector: string) => selector.includes("contenteditable") ? {} : null },
+    ]) {
+      const before = order.length;
+      listener?.({ ...event, target } as unknown as KeyboardEvent);
+      if (order.length === before) bubble();
+    }
+    expect(bubble).toHaveBeenCalledTimes(4);
+    expect(order.filter((entry) => entry === "open")).toHaveLength(1);
     cleanup();
     expect(removeEventListener).toHaveBeenCalledWith("keydown", listener, true);
   });
@@ -272,7 +381,7 @@ describe("TARA Canvas route composition", () => {
       selection: null,
     });
 
-    expect(canvasSearchNavigation(current, hit, resolveCanvasGroups(project), { width: 900, height: 600 })).toEqual({
+    expect(canvasSearchNavigation(current, hit, resolveCanvasGroups(project), { width: 900, height: 600 }, project.architecture!)).toEqual({
       mode: "design",
       inspectorOpen: true,
       presentation: {
@@ -302,11 +411,53 @@ describe("TARA Canvas route composition", () => {
       selection: null,
     });
 
-    expect(canvasSearchNavigation(current, hit, resolveCanvasGroups(project), { width: 900, height: 600 }).presentation)
+    expect(canvasSearchNavigation(current, hit, resolveCanvasGroups(project), { width: 900, height: 600 }, project.architecture!)!.presentation)
       .toEqual(expect.objectContaining({
         collapsedGroupIds: [],
         selection: { kind: "flow", id: "flow-1" },
       }));
+  });
+
+  it("reveals an internal flow through semantic endpoint ownership, not an overlapping group rectangle", () => {
+    const project = routeFixture();
+    project.architecture!.elements.push(
+      { id: "outer-left", name: "Outer left", kind: "process", description: "", boundaries: [], position: { x: 0, y: 0 } },
+      { id: "outer-right", name: "Outer right", kind: "process", description: "", boundaries: [], position: { x: 680, y: 220 } },
+    );
+    project.canvasWorkspace!.groups = [
+      { id: "overlap", lens: "system", name: "Overlapping bounds", memberKeys: ["architectureElement:outer-left", "architectureElement:outer-right"] },
+      { id: "endpoints", lens: "system", name: "Endpoint owners", memberKeys: ["architectureElement:ecu-1", "architectureElement:ecu-2"] },
+    ];
+    project.canvasWorkspace!.collapsedGroupIds = ["overlap", "endpoints"];
+    const hit = collectSystemCanvasHits(project, []).find(({ ref }) => ref.id === "flow-1")!;
+    const current = captureCanvasPresentation({
+      lens: "system",
+      viewport: { x: 0, y: 0, k: 1 },
+      layers: DEFAULT_CANVAS_PREFERENCES.layers,
+      overlay: "none",
+      overlayLens: { stride: "all", focus: "all" },
+      collapsedGroupIds: ["overlap", "endpoints"],
+      selection: null,
+    });
+
+    expect(canvasSearchNavigation(current, hit, resolveCanvasGroups(project), { width: 900, height: 600 }, project.architecture!)!.presentation.collapsedGroupIds)
+      .toEqual(["overlap"]);
+  });
+
+  it("does not synthesize or record an identity search viewport before the frame is measured", () => {
+    const project = routeFixture();
+    const hit = collectSystemCanvasHits(project, []).find(({ ref }) => ref.id === "ecu-1")!;
+    const current = captureCanvasPresentation({
+      lens: "system",
+      viewport: { x: -100, y: -50, k: 0.8 },
+      layers: { ...DEFAULT_CANVAS_PREFERENCES.layers, elements: false },
+      overlay: "none",
+      overlayLens: { stride: "all", focus: "all" },
+      collapsedGroupIds: [],
+      selection: null,
+    });
+
+    expect(canvasSearchNavigation(current, hit, resolveCanvasGroups(project), { width: 0, height: 0 }, project.architecture!)).toBeUndefined();
   });
 
   it("clears navigation on every rendered project transition, including A to B to A", () => {
@@ -432,6 +583,143 @@ describe("TARA Canvas route composition", () => {
     }]);
   });
 
+  it("limits context Select all to the layer-visible focus order", () => {
+    const selected = vi.fn();
+    const { commandSurfaceProps } = renderArchitectureRouteBindings(routeApp(routeFixture()), {
+      initialCanvasPreferences: routePreferences({
+        layers: {
+          elements: false,
+          flows: true,
+          trustBoundaries: false,
+          analystGroups: false,
+          labels: true,
+          warnings: true,
+        },
+      }),
+      initialContextMenu: {
+        kind: "context",
+        selection: null,
+        screen: { x: 20, y: 30 },
+        world: { x: 200, y: 300 },
+      },
+      onSelectionApplied: selected,
+    });
+
+    commandSurfaceProps.contextMenuItems.find(({ id }) => id === "select-all")?.onSelect();
+
+    expect(selected).toHaveBeenCalledOnce();
+    expect(selected).toHaveBeenCalledWith([{ kind: "flow", id: "flow-1" }]);
+  });
+
+  it("removes group warning counts from the inspector when the warnings layer is off", () => {
+    const project = routeFixture();
+    project.architecture!.flows[0].sourceId = "missing";
+    const { workspaceProps } = renderArchitectureRouteBindings(routeApp(project), {
+      initialSelectionState: {
+        selection: { kind: "group", id: "group-1" },
+        multi: [],
+        refs: [{ kind: "group", id: "group-1" }],
+      },
+      initialCanvasPreferences: routePreferences({
+        layers: { ...DEFAULT_CANVAS_PREFERENCES.layers, warnings: false },
+      }),
+    });
+    const inspector = workspaceProps.inspector as React.ReactElement<Record<string, unknown>>;
+    const markup = renderToStaticMarkup((inspector.type as (props: Record<string, unknown>) => ReactNode)(inspector.props));
+
+    expect(markup).not.toContain("Warnings");
+  });
+
+  it("defers route Fit without history until a positive frame measurement arrives", () => {
+    const history = createCanvasNavigationHistory();
+    const push = vi.spyOn(history, "push");
+    const applied: Array<{ next: CanvasPresentationState; source: string }> = [];
+    const { workspaceProps, commandSurfaceProps } = renderArchitectureRouteBindings(routeApp(routeFixture()), {
+      initialCanvasPreferences: routePreferences({ viewport: { x: -400, y: -200, k: 0.5 } }),
+      initialFrameSize: { width: 0, height: 0 },
+      initialContextMenu: {
+        kind: "context",
+        selection: null,
+        screen: { x: 20, y: 30 },
+        world: { x: 200, y: 300 },
+      },
+      navigationHistory: history,
+      onPresentationApplied: (next, source) => applied.push({ next, source }),
+    });
+    const design = workspaceProps.canvas as React.ReactElement<Record<string, unknown>>;
+    const canvas = findElementByType((design.type as (props: Record<string, unknown>) => ReactNode)(design.props), ArchitectureCanvas)!;
+
+    commandSurfaceProps.contextMenuItems.find(({ id }) => id === "fit-model")?.onSelect();
+    expect(push).not.toHaveBeenCalled();
+    expect(applied).toEqual([]);
+
+    (canvas.props.onFrameSizeChange as (size: { width: number; height: number }) => void)({ width: 900, height: 600 });
+    expect(push).toHaveBeenCalledOnce();
+    expect(applied).toEqual([{ source: "fit", next: expect.objectContaining({ viewport: expect.any(Object) }) }]);
+  });
+
+  it("defers search reveal, selection, framing, and history until a positive measurement arrives", () => {
+    const project = routeFixture();
+    project.canvasWorkspace!.collapsedGroupIds = ["group-1"];
+    const history = createCanvasNavigationHistory();
+    const push = vi.spyOn(history, "push");
+    const applied: Array<{ next: CanvasPresentationState; source: string }> = [];
+    const { workspaceProps, searchProps } = renderArchitectureRouteBindings(routeApp(project), {
+      initialCanvasPreferences: routePreferences({
+        layers: { ...DEFAULT_CANVAS_PREFERENCES.layers, elements: false },
+      }),
+      initialCollapsedGroupIds: ["group-1"],
+      initialFrameSize: { width: 0, height: 0 },
+      navigationHistory: history,
+      onPresentationApplied: (next, source) => applied.push({ next, source }),
+    });
+    const design = workspaceProps.canvas as React.ReactElement<Record<string, unknown>>;
+    const canvas = findElementByType((design.type as (props: Record<string, unknown>) => ReactNode)(design.props), ArchitectureCanvas)!;
+    const gateway = searchProps.hits.find(({ ref }) => ref.id === "ecu-1")!;
+
+    searchProps.onSelect(gateway);
+    expect(push).not.toHaveBeenCalled();
+    expect(applied).toEqual([]);
+
+    (canvas.props.onFrameSizeChange as (size: { width: number; height: number }) => void)({ width: 900, height: 600 });
+
+    expect(push).toHaveBeenCalledOnce();
+    expect(applied).toEqual([{
+      source: "search",
+      next: expect.objectContaining({
+        viewport: { x: 324, y: 182, k: 1 },
+        layers: expect.objectContaining({ elements: true }),
+        collapsedGroupIds: [],
+        selection: { kind: "element", id: "ecu-1" },
+      }),
+    }]);
+  });
+
+  it("does not record route Fit when there is no visible content to frame", () => {
+    const project = routeFixture();
+    project.architecture = { diagramName: "Empty", elements: [], flows: [], boundaries: [] };
+    project.canvasWorkspace!.groups = [];
+    const history = createCanvasNavigationHistory();
+    const push = vi.spyOn(history, "push");
+    const applied = vi.fn();
+    const { commandSurfaceProps } = renderArchitectureRouteBindings(routeApp(project), {
+      initialFrameSize: { width: 900, height: 600 },
+      initialContextMenu: {
+        kind: "context",
+        selection: null,
+        screen: { x: 20, y: 30 },
+        world: { x: 200, y: 300 },
+      },
+      navigationHistory: history,
+      onPresentationApplied: applied,
+    });
+
+    commandSurfaceProps.contextMenuItems.find(({ id }) => id === "fit-model")?.onSelect();
+
+    expect(push).not.toHaveBeenCalled();
+    expect(applied).not.toHaveBeenCalled();
+  });
+
   it("routes each saved-view CRUD action through exactly one narrow update", () => {
     const project = routeFixture();
     const original = {
@@ -539,6 +827,11 @@ describe("TARA Canvas route composition", () => {
     });
     expect(onCommand).toHaveBeenCalledTimes(1);
 
+    const analyzeViewport = { x: -30, y: 15, k: 1.4 };
+    const analyzeLayers = { ...DEFAULT_CANVAS_PREFERENCES.layers, labels: false, warnings: false };
+    const onFrameSizeChange = vi.fn();
+    const onMinimapNavigationStart = vi.fn();
+    const onFitNavigationStart = vi.fn();
     const analyze = findElementByType(ArchitectureAnalyzeCanvas({
       architecture,
       selection: null,
@@ -547,11 +840,56 @@ describe("TARA Canvas route composition", () => {
       overlay: "none",
       threatIndex: null,
       trace: null,
+      resolvedGroups: undefined,
+      groupWarningCounts: undefined,
+      viewport: analyzeViewport,
+      layers: analyzeLayers,
+      showMinimap: false,
+      onViewportChange,
+      onFrameSizeChange,
+      onMinimapNavigationStart,
+      onFitNavigationStart,
     }), ArchitectureCanvas);
-    expect(analyze?.props).toEqual(expect.objectContaining({ compact: true, onSelect }));
+    expect(analyze?.props).toEqual(expect.objectContaining({
+      compact: true,
+      onSelect,
+      viewport: analyzeViewport,
+      layers: analyzeLayers,
+      showMinimap: false,
+      onViewportChange,
+      onFrameSizeChange,
+      onMinimapNavigationStart,
+      onFitNavigationStart,
+    }));
     expect(analyze?.props.interactive).toBeUndefined();
     expect(analyze?.props.onCommand).toBeUndefined();
     expect(analyze?.props.onRequest).toBeUndefined();
+  });
+
+  it("composes Analyze over the same controlled presentation and navigation ports as Design", () => {
+    const preferences = routePreferences({
+      viewport: { x: -120, y: 30, k: 1.35 },
+      layers: { ...DEFAULT_CANVAS_PREFERENCES.layers, flows: false, labels: false },
+      minimapOpen: false,
+    });
+    const { workspaceProps } = renderArchitectureRouteBindings(routeApp(routeFixture()), {
+      initialMode: "analyze",
+      initialCanvasPreferences: preferences,
+      initialFrameSize: { width: 900, height: 600 },
+    });
+    const analyze = findElementByType(workspaceProps.canvas, ArchitectureAnalyzeCanvas);
+
+    expect(analyze).toBeDefined();
+    expect(analyze?.props).toEqual(expect.objectContaining({
+      viewport: preferences.viewport,
+      layers: preferences.layers,
+      showMinimap: false,
+      resolvedGroups: expect.any(Object),
+      onViewportChange: expect.any(Function),
+      onFrameSizeChange: expect.any(Function),
+      onMinimapNavigationStart: expect.any(Function),
+      onFitNavigationStart: expect.any(Function),
+    }));
   });
 
   it("drives a Design command through ArchitectureRoute into the store dispatcher", () => {
@@ -615,6 +953,36 @@ describe("TARA Canvas route composition", () => {
         }),
       }));
     }
+  });
+
+  it("routes keyboard Ungroup through the override-clearing command path", () => {
+    const project = routeFixture();
+    project.canvasWorkspace!.collapsedGroupIds = ["group-1"];
+    const app = routeApp(project);
+    vi.mocked(app.executeCanvasCommand).mockImplementation((command) => ({
+      status: "applied",
+      project,
+      label: "Ungroup canvas objects",
+      nextSelection: null,
+      announcement: "Visual group removed",
+      command,
+    } as CanvasCommandExecution));
+    const overrideCleared = vi.fn();
+    const { workspaceProps } = renderArchitectureRouteBindings(app, {
+      initialSelectionState: routeSelectionStateFromRefs([{ kind: "group", id: "group-1" }]),
+      initialCollapsedGroupIds: ["group-1"],
+      onCollapsedOverrideCleared: overrideCleared,
+    });
+    const design = workspaceProps.canvas as React.ReactElement<Record<string, unknown>>;
+    const canvas = findElementByType((design.type as (props: Record<string, unknown>) => ReactNode)(design.props), ArchitectureCanvas)!;
+
+    (canvas.props.onShortcutAction as (action: { kind: "ungroup"; groupId: string }) => void)({
+      kind: "ungroup",
+      groupId: "group-1",
+    });
+
+    expect(app.executeCanvasCommand).toHaveBeenCalledOnce();
+    expect(overrideCleared).toHaveBeenCalledOnce();
   });
 
   it("keeps Group labeled with an actionable disabled reason for an invalid context selection", () => {
@@ -844,9 +1212,9 @@ describe("TARA Canvas route composition", () => {
         { kind: "group", id: "group-1" },
       ],
     })).toEqual([
+      { kind: "flow", id: "flow-1" },
       { kind: "element", id: "ecu-1" },
       { kind: "element", id: "ecu-2" },
-      { kind: "flow", id: "flow-1" },
       { kind: "boundary", id: "zone-1" },
       { kind: "group", id: "group-1" },
     ]);

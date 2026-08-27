@@ -1709,5 +1709,23 @@ describe("ArchitectureCanvas viewport restoration", () => {
     expect(hiddenLabels).toContain("are-labels-hidden");
     expect(hiddenLabels).toContain('aria-label="Top left, Process / ECU"');
     expect(hiddenLabels).toContain('aria-label="Data flow: Bottom to Top left, CAN"');
+
+    const tracedHiddenLabels = renderToStaticMarkup(
+      <ArchitectureCanvas
+        architecture={architecture}
+        selected={null}
+        onSelect={() => {}}
+        layers={{ elements: true, flows: true, trustBoundaries: true, analystGroups: true, labels: false, warnings: true }}
+        trace={{
+          targetId: "top-left",
+          steps: [{ elementId: "bottom" }, { elementId: "top-left", viaFlowId: "f1" }],
+          elementIds: new Set(["bottom", "top-left"]),
+          flowIds: new Set(["f1"]),
+          entryId: "bottom",
+          derived: true,
+        }}
+      />,
+    );
+    expect(tracedHiddenLabels).toMatch(/class="architecture-flow-label is-traced"[^>]*style="[^"]*color:transparent/);
   });
 });

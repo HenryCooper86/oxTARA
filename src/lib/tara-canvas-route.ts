@@ -133,11 +133,11 @@ function refKey(ref: CanvasRouteObjectRef): string {
 
 export function selectedCanvasObjects(state: CanvasRouteSelectionState): CanvasRouteObjectRef[] {
   const selected = new Map<string, CanvasRouteObjectRef>();
+  if (state.selection) selected.set(refKey(state.selection), state.selection);
   state.multi.forEach((id) => {
     const ref = { kind: "element" as const, id };
     selected.set(refKey(ref), ref);
   });
-  if (state.selection) selected.set(refKey(state.selection), state.selection);
   state.refs.forEach((ref) => selected.set(refKey(ref), ref));
   return [...selected.values()];
 }

@@ -139,7 +139,10 @@ import {
 } from "../lib/tara-canvas-route";
 import {
   createCanvasNavigationHistory,
+  createCanvasPresentationNavigationController,
   type CanvasNavigationHistory,
+  type CanvasPresentationNavigationController,
+  type CanvasPresentationNavigationSource,
   type CanvasPresentationState,
 } from "../lib/tara-canvas-navigation";
 import {
@@ -151,7 +154,7 @@ import {
 import { detectPlatform } from "../lib/commands";
 import type { Platform } from "../lib/shortcuts";
 
-type ArchitectureMode = "design" | "analyze";
+export type ArchitectureMode = "design" | "analyze";
 type ArchitectureEditingState = {
   mode: "element" | "flow";
   initial?: ArchElement | DataFlow;
@@ -257,10 +260,21 @@ interface CanvasSearchListenerTarget {
   removeEventListener(type: string, listener: EventListener, options?: boolean | EventListenerOptions): void;
 }
 
-function canvasSearchTargetOwnsOverlay(target: EventTarget | null): boolean {
+function canvasSearchTargetMatches(target: EventTarget | null, selector: string): boolean {
   if (!target || typeof target !== "object") return false;
   const closest = (target as { closest?: (selector: string) => unknown }).closest;
-  return typeof closest === "function" && Boolean(closest.call(target, '[role="dialog"]'));
+  return typeof closest === "function" && Boolean(closest.call(target, selector));
+}
+
+function canvasSearchTargetOwnsOverlay(target: EventTarget | null): boolean {
+  return canvasSearchTargetMatches(target, '[role="dialog"]');
+}
+
+function canvasSearchTargetIsEditable(target: EventTarget | null): boolean {
+  return canvasSearchTargetMatches(
+    target,
+    'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]',
+  );
 }
 
 export function installCanvasSearchShortcutListener(
@@ -269,9 +283,10 @@ export function installCanvasSearchShortcutListener(
 ): () => void {
   const listener: EventListener = (rawEvent) => {
     const event = rawEvent as KeyboardEvent;
-    if (!canvasSearchShortcut(event, ports.platform) || ports.isBlocked() || canvasSearchTargetOwnsOverlay(event.target)) return;
+    if (!canvasSearchShortcut(event, ports.platform) || canvasSearchTargetIsEditable(event.target)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+    if (ports.isBlocked() || canvasSearchTargetOwnsOverlay(event.target)) return;
     ports.onOpen();
   };
   target.addEventListener("keydown", listener, true);
@@ -300,18 +315,23 @@ export function captureCanvasPresentation(input: CanvasPresentationCapture): Can
   };
 }
 
-function savedViewRefForSelection(selection: CanvasCommandSelection): CanvasObjectRef | undefined {
-  if (!selection) return undefined;
+function savedViewRefsForSelection(selection: CanvasCommandSelection): CanvasObjectRef[] {
+  if (!selection) return [];
   if (selection.kind === "elements") {
-    return selection.ids[0] ? { kind: "architectureElement", id: selection.ids[0] } : undefined;
+    return [...new Set(selection.ids)].map((id) => ({ kind: "architectureElement" as const, id }));
   }
-  if (selection.kind === "element") return { kind: "architectureElement", id: selection.id };
-  if (selection.kind === "flow") return { kind: "dataFlow", id: selection.id };
-  if (selection.kind === "boundary") return { kind: "trustBoundary", id: selection.id };
-  return undefined;
+  if (selection.kind === "element") return [{ kind: "architectureElement", id: selection.id }];
+  if (selection.kind === "flow") return [{ kind: "dataFlow", id: selection.id }];
+  if (selection.kind === "boundary") return [{ kind: "trustBoundary", id: selection.id }];
+  return [];
 }
 
-function commandSelectionForSavedViewRef(ref: CanvasObjectRef | undefined): CanvasCommandSelection {
+function commandSelectionForSavedView(view: Pick<CanvasSavedView, "selected" | "selection">): CanvasCommandSelection {
+  const refs = view.selection?.length ? view.selection : view.selected ? [view.selected] : [];
+  if (refs.length > 1 && refs.every(({ kind }) => kind === "architectureElement")) {
+    return { kind: "elements", ids: refs.map(({ id }) => id) };
+  }
+  const ref = refs[0];
   if (!ref) return null;
   if (ref.kind === "architectureElement") return { kind: "element", id: ref.id };
   if (ref.kind === "dataFlow") return { kind: "flow", id: ref.id };
@@ -325,7 +345,8 @@ export function captureCanvasSavedView(
   name: string,
   presentation: CanvasPresentationState,
 ): CanvasSavedView | undefined {
-  const selected = savedViewRefForSelection(presentation.selection);
+  const selection = savedViewRefsForSelection(presentation.selection);
+  const selected = selection[0];
   return sanitizeCanvasSavedViews(project, [{
     id,
     name: name.trim(),
@@ -336,6 +357,7 @@ export function captureCanvasSavedView(
     overlayLens: { ...presentation.overlayLens },
     collapsedGroupIds: [...presentation.collapsedGroupIds],
     ...(selected ? { selected } : {}),
+    ...(selection.length > 1 ? { selection } : {}),
   }])[0];
 }
 
@@ -374,7 +396,7 @@ export function presentationFromCanvasSavedView(
     overlay,
     overlayLens: { stride, focus },
     collapsedGroupIds: Array.isArray(view.collapsedGroupIds) ? view.collapsedGroupIds : current.collapsedGroupIds,
-    selection: commandSelectionForSavedViewRef(view.selected),
+    selection: commandSelectionForSavedView(view),
   });
 }
 
@@ -405,17 +427,20 @@ export function canvasSearchNavigation(
   hit: CanvasSearchHit,
   resolvedGroups: ResolvedCanvasGroups | undefined,
   frame: { width: number; height: number },
-): { mode: "design"; inspectorOpen: true; presentation: CanvasPresentationState } {
+  architecture: Pick<ArchitectureModel, "flows">,
+): { mode: "design"; inspectorOpen: true; presentation: CanvasPresentationState } | undefined {
+  if (!(frame.width > 0 && frame.height > 0)) return undefined;
+  const flow = hit.kind === "dataFlow"
+    ? architecture?.flows.find(({ id }) => id === hit.ref.id)
+    : undefined;
+  const sourceGroup = flow ? resolvedGroups?.groupByElementId.get(flow.sourceId) : undefined;
+  const targetGroup = flow ? resolvedGroups?.groupByElementId.get(flow.targetId) : undefined;
   const containingFlowGroupId = hit.kind === "dataFlow" && resolvedGroups?.hiddenFlowIds.has(hit.ref.id)
-    ? resolvedGroups.groups.find(({ collapsed, expandedRect }) => {
-      const right = expandedRect.x + (expandedRect.width ?? 0);
-      const bottom = expandedRect.y + (expandedRect.height ?? 0);
-      return collapsed
-        && hit.rect.x >= expandedRect.x
-        && hit.rect.y >= expandedRect.y
-        && hit.rect.x + hit.rect.width <= right
-        && hit.rect.y + hit.rect.height <= bottom;
-    })?.id
+    && sourceGroup !== undefined
+    && targetGroup !== undefined
+    && sourceGroup.id === targetGroup.id
+    && sourceGroup.collapsed
+    ? sourceGroup.id
     : undefined;
   const reveal = revealForCanvasHit(hit, {
     layers: current.layers,
@@ -913,7 +938,7 @@ function SelectionInspector({
           />
           <div className="architecture-inspector-grid">
             <div><span>Members</span><b>{group.memberIds.length}</b></div>
-            <div><span>Warnings</span><b>{groupWarningCounts?.get(group.id) ?? 0}</b></div>
+            {groupWarningCounts ? <div><span>Warnings</span><b>{groupWarningCounts.get(group.id) ?? 0}</b></div> : null}
             <div><span>State</span><b>{group.collapsed ? "Collapsed" : "Expanded"}</b></div>
           </div>
           <div className="tara-canvas-group-actions">
@@ -1019,7 +1044,7 @@ export interface ArchitectureDesignCanvasProps {
   lockedObjectKeys: ReadonlySet<string>;
   compatibleTargetIds: ReadonlySet<string>;
   compatibleSourceIds: ReadonlySet<string>;
-  groupWarningCounts: ReadonlyMap<string, number>;
+  groupWarningCounts?: ReadonlyMap<string, number>;
   shortcutsEnabled: boolean;
   overlay: OverlayMode;
   threatIndex: ThreatIndex | null;
@@ -1087,6 +1112,15 @@ export function ArchitectureAnalyzeCanvas({
   overlay,
   threatIndex,
   trace,
+  resolvedGroups,
+  groupWarningCounts,
+  viewport,
+  layers,
+  showMinimap,
+  onViewportChange,
+  onFrameSizeChange,
+  onMinimapNavigationStart,
+  onFitNavigationStart,
 }: {
   architecture: ArchitectureModel;
   selection: ArchitectureSelection;
@@ -1095,6 +1129,15 @@ export function ArchitectureAnalyzeCanvas({
   overlay: OverlayMode;
   threatIndex: ThreatIndex | null;
   trace: AttackTrace | null;
+  resolvedGroups?: ResolvedCanvasGroups;
+  groupWarningCounts?: ReadonlyMap<string, number>;
+  viewport?: Viewport;
+  layers?: CanvasLayerVisibility;
+  showMinimap?: boolean;
+  onViewportChange?: (viewport: Viewport) => void;
+  onFrameSizeChange?: (size: { width: number; height: number }) => void;
+  onMinimapNavigationStart?: () => void;
+  onFitNavigationStart?: () => void;
 }) {
   return (
     <ArchitectureCanvas
@@ -1106,6 +1149,15 @@ export function ArchitectureAnalyzeCanvas({
       overlay={overlay}
       threatIndex={threatIndex}
       trace={trace}
+      resolvedGroups={resolvedGroups}
+      groupWarningCounts={groupWarningCounts}
+      viewport={viewport}
+      layers={layers}
+      showMinimap={showMinimap}
+      onViewportChange={onViewportChange}
+      onFrameSizeChange={onFrameSizeChange}
+      onMinimapNavigationStart={onMinimapNavigationStart}
+      onFitNavigationStart={onFitNavigationStart}
     />
   );
 }
@@ -1170,6 +1222,7 @@ export interface ArchitectureRouteCompositionAdapter {
   CommandSurfaces?: React.ComponentType<React.ComponentProps<typeof ArchitectureCommandSurfaces>>;
   SearchDialog?: React.ComponentType<React.ComponentProps<typeof CanvasSearchDialog>>;
   initialSelectionState?: CanvasRouteSelectionState;
+  initialMode?: ArchitectureMode;
   initialContextMenu?: Extract<CanvasUiRequest, { kind: "context" }> | null;
   initialCanvasPreferences?: CanvasWorkspacePreferences;
   initialSearchOpen?: boolean;
@@ -1178,9 +1231,11 @@ export interface ArchitectureRouteCompositionAdapter {
   navigationHistory?: CanvasNavigationHistory;
   onSearchOpen?: () => void;
   onPresentationApplied?: (presentation: CanvasPresentationState, source: CanvasNavigationSource) => void;
+  onSelectionApplied?: (refs: ArchitectureObjectRef[]) => void;
+  onCollapsedOverrideCleared?: () => void;
 }
 
-export type CanvasNavigationSource = "search" | "fit" | "saved-view" | "back" | "forward";
+export type CanvasNavigationSource = CanvasPresentationNavigationSource;
 
 export function Architecture() {
   return <ArchitectureRoute app={useApp()} />;
@@ -1194,7 +1249,7 @@ export function ArchitectureRoute({ app, composition }: {
   const RouteWorkspace = composition?.Workspace ?? TaraCanvasWorkspace;
   const RouteCommandSurfaces = composition?.CommandSurfaces ?? ArchitectureCommandSurfaces;
   const RouteSearchDialog = composition?.SearchDialog ?? CanvasSearchDialog;
-  const [mode, setMode] = useState<ArchitectureMode>("design");
+  const [mode, setMode] = useState<ArchitectureMode>(composition?.initialMode ?? "design");
   const [overlay, setOverlay] = useState<OverlayMode>("none");
   const [lens, setLens] = useState<OverlayLens>(DEFAULT_LENS);
   const [traceTargetId, setTraceTargetId] = useState<string | null>(null);
@@ -1226,18 +1281,33 @@ export function ArchitectureRoute({ app, composition }: {
   );
   const [canvasSearchOpen, setCanvasSearchOpen] = useState(composition?.initialSearchOpen ?? false);
   const [canvasFrameSize, setCanvasFrameSize] = useState(composition?.initialFrameSize ?? { width: 0, height: 0 });
+  const pendingCanvasFrameActionRef = useRef<
+    | { kind: "search"; hit: CanvasSearchHit; previous: CanvasPresentationState }
+    | { kind: "fit"; previous: CanvasPresentationState }
+    | null
+  >(null);
   const [collapsedGroupOverride, setCollapsedGroupOverride] = useState<string[] | null>(
     composition?.initialCollapsedGroupIds ?? null,
   );
   const [, setNavigationVersion] = useState(0);
   const [clipboard] = useState(() => createCanvasClipboardSession(nativeCanvasClipboardAccess()));
   const navigationRef = useRef<CanvasNavigationHistory>(composition?.navigationHistory ?? createCanvasNavigationHistory());
-  const navigationProjectEpochRef = useRef<CanvasNavigationProjectEpoch>({ projectId: project?.id ?? null, epoch: 0 });
-  navigationProjectEpochRef.current = syncCanvasNavigationProject(
-    navigationRef.current,
-    navigationProjectEpochRef.current,
-    project?.id ?? null,
-  );
+  const navigationPortsRef = useRef<{
+    current: () => CanvasPresentationState;
+    apply: (next: CanvasPresentationState, source: CanvasNavigationSource) => void;
+  } | null>(null);
+  const navigationControllerRef = useRef<CanvasPresentationNavigationController | null>(null);
+  if (!navigationControllerRef.current) {
+    navigationControllerRef.current = createCanvasPresentationNavigationController(navigationRef.current, {
+      current: () => {
+        if (!navigationPortsRef.current) throw new Error("Canvas presentation is unavailable before route composition");
+        return navigationPortsRef.current.current();
+      },
+      apply: (next, source) => navigationPortsRef.current?.apply(next, source),
+      changed: () => setNavigationVersion((current) => current + 1),
+    }, project?.id ?? null);
+  }
+  const navigationController = navigationControllerRef.current;
   const mountedRef = useRef(true);
   const latestProjectRef = useRef(project);
   const latestAppRef = useRef(app);
@@ -1251,7 +1321,7 @@ export function ArchitectureRoute({ app, composition }: {
   latestAppRef.current = app;
   const canvasSearchBlockedRef = useRef(false);
   canvasSearchBlockedRef.current = Boolean(
-    canvasSearchOpen || editing || connectDraft || contextMenu || pendingImpact || externalPaste || app.overlay,
+    !project || canvasSearchOpen || editing || connectDraft || contextMenu || pendingImpact || externalPaste || app.overlay,
   );
   const openCanvasSearchRef = useRef<() => void>(() => {});
   openCanvasSearchRef.current = () => {
@@ -1283,11 +1353,13 @@ export function ArchitectureRoute({ app, composition }: {
   }, [canvasPlatform]);
 
   useEffect(() => {
+    navigationController.syncProject(project?.id ?? null);
+    pendingCanvasFrameActionRef.current = null;
     if (!project) return;
     setCanvasPreferences(systemCanvasPreferences(project.id));
     setCollapsedGroupOverride(null);
     setCanvasSearchOpen(false);
-  }, [project?.id]);
+  }, [navigationController, project?.id]);
 
   useEffect(() => {
     if (!project || typeof window === "undefined") return;
@@ -1608,29 +1680,22 @@ export function ArchitectureRoute({ app, composition }: {
     if (sanitized.selection) setMode("design");
     composition?.onPresentationApplied?.(sanitized, source);
   };
+  navigationPortsRef.current = { current: currentPresentation, apply: applyPresentation };
   const recordNavigationStart = (snapshot = currentPresentation()) => {
-    navigationRef.current.push(snapshot);
-    setNavigationVersion((current) => current + 1);
+    navigationController.recordStart(snapshot);
   };
   const navigateTo = (
     next: CanvasPresentationState,
-    source: CanvasNavigationSource,
+    source: Exclude<CanvasNavigationSource, "back" | "forward">,
     previous = currentPresentation(),
   ) => {
-    if (source !== "back" && source !== "forward") recordNavigationStart(previous);
-    applyPresentation(next, source);
+    navigationController.navigate(next, source, previous);
   };
   const goBack = () => {
-    const previous = navigationRef.current.back(currentPresentation());
-    if (!previous) return;
-    applyPresentation(previous, "back");
-    setNavigationVersion((current) => current + 1);
+    navigationController.back();
   };
   const goForward = () => {
-    const next = navigationRef.current.forward(currentPresentation());
-    if (!next) return;
-    applyPresentation(next, "forward");
-    setNavigationVersion((current) => current + 1);
+    navigationController.forward();
   };
   const savedViews = canvasWorkspace?.savedViews ?? [];
   const activeSavedView = savedViews.find((view) => canvasSavedViewMatchesPresentation(project, view, currentPresentation()));
@@ -1649,6 +1714,7 @@ export function ArchitectureRoute({ app, composition }: {
     setSelectionState(routeSelectionStateFromRefs(
       refs.map((ref) => ({ kind: ref.kind, id: ref.id } satisfies CanvasRouteObjectRef)),
     ));
+    composition?.onSelectionApplied?.(refs);
   };
 
   const clipboardObjects = (objects: readonly CanvasRouteObjectRef[]): CanvasRouteObjectRef[] => {
@@ -1714,6 +1780,11 @@ export function ArchitectureRoute({ app, composition }: {
     readCanvasWorkspace(project).groups,
   );
 
+  const clearCommandCollapsedOverride = () => {
+    setCollapsedGroupOverride(null);
+    composition?.onCollapsedOverrideCleared?.();
+  };
+
   const handleCanvasCommand = (command: SystemCanvasCommand) => {
     if (selectedObjects.length > 0 && (command.kind === "selection.remove" || command.kind === "group.remove" || command.kind === "position.lock")) {
       const routed = routeSelectionCommand(command, selectedObjects, routeLockKeys(selectedObjects), lockedObjectKeys);
@@ -1723,7 +1794,7 @@ export function ArchitectureRoute({ app, composition }: {
       }
       const result = runCanvasCommand(routed.command);
       if (result.status === "applied" && command.kind === "group.remove") {
-        setCollapsedGroupOverride(null);
+        clearCommandCollapsedOverride();
       }
       if (result.status === "applied" && command.kind === "selection.remove" && traceTargetId
         && selectedObjects.some((ref) => ref.kind === "element" && ref.id === traceTargetId)) {
@@ -1733,20 +1804,13 @@ export function ArchitectureRoute({ app, composition }: {
     }
     const result = runCanvasCommand(command);
     if (result.status === "applied" && (command.kind === "group.remove" || command.kind === "group.collapse")) {
-      setCollapsedGroupOverride(null);
+      clearCommandCollapsedOverride();
     }
   };
 
   const handleCanvasShortcut = (action: CanvasShortcutAction) => {
     if (action.kind === "ungroup") {
-      const routed = routeSelectionCommand(
-        { kind: "group.remove", id: action.groupId },
-        selectedObjects,
-        [],
-        lockedObjectKeys,
-      );
-      if (routed.status === "rejected") app.toast(routed.reason, "error");
-      else runCanvasCommand(routed.command);
+      handleCanvasCommand({ kind: "group.remove", id: action.groupId });
       return;
     }
     const actionSelection = action.kind === "copy" || action.kind === "duplicate" ? action.selection : null;
@@ -1800,7 +1864,12 @@ export function ArchitectureRoute({ app, composition }: {
 
   const selectCanvasSearchHit = (hit: CanvasSearchHit) => {
     const previous = currentPresentation();
-    const target = canvasSearchNavigation(previous, hit, resolvedGroups, canvasFrameSize);
+    const target = canvasSearchNavigation(previous, hit, resolvedGroups, canvasFrameSize, architecture);
+    if (!target) {
+      pendingCanvasFrameActionRef.current = { kind: "search", hit, previous };
+      setCanvasSearchOpen(false);
+      return;
+    }
     setMode(target.mode);
     navigateTo(target.presentation, "search", previous);
     setCanvasSearchOpen(false);
@@ -1862,10 +1931,54 @@ export function ArchitectureRoute({ app, composition }: {
           height: rect.height ?? NODE_HEIGHT,
         })) : []),
     ];
+    const bounds = contentBounds(nodes);
+    if (!bounds) return;
+    if (!(canvasFrameSize.width > 0 && canvasFrameSize.height > 0)) {
+      pendingCanvasFrameActionRef.current = { kind: "fit", previous };
+      return;
+    }
     navigateTo(captureCanvasPresentation({
       ...previous,
-      viewport: fitViewport(contentBounds(nodes), canvasFrameSize.width, canvasFrameSize.height),
+      viewport: fitViewport(bounds, canvasFrameSize.width, canvasFrameSize.height),
     }), "fit", previous);
+  };
+
+  const handleCanvasFrameSizeChange = (size: { width: number; height: number }) => {
+    setCanvasFrameSize(size);
+    if (!(size.width > 0 && size.height > 0)) return;
+    const pending = pendingCanvasFrameActionRef.current;
+    if (!pending) return;
+    pendingCanvasFrameActionRef.current = null;
+    if (pending.kind === "search") {
+      const target = canvasSearchNavigation(pending.previous, pending.hit, resolvedGroups, size, architecture);
+      if (!target) return;
+      setMode(target.mode);
+      navigateTo(target.presentation, "search", pending.previous);
+      return;
+    }
+    const positions = positionsFor(architecture);
+    const nodes = [
+      ...(pending.previous.layers.elements ? architecture.elements
+        .filter(({ id }) => !(resolvedGroups?.hiddenElementIds.has(id) ?? false))
+        .map(({ id }) => {
+          const position = positions.get(id)!;
+          return { x: position.x, y: position.y, width: NODE_WIDTH, height: NODE_HEIGHT };
+        }) : []),
+      ...(pending.previous.layers.analystGroups ? (resolvedGroups?.groups ?? [])
+        .filter(({ collapsed }) => collapsed)
+        .map(({ rect }) => ({
+          x: rect.x,
+          y: rect.y,
+          width: rect.width ?? NODE_WIDTH,
+          height: rect.height ?? NODE_HEIGHT,
+        })) : []),
+    ];
+    const bounds = contentBounds(nodes);
+    if (!bounds) return;
+    navigateTo(captureCanvasPresentation({
+      ...pending.previous,
+      viewport: fitViewport(bounds, size.width, size.height),
+    }), "fit", pending.previous);
   };
 
   const contextObjects = contextMenu?.selection
@@ -1952,7 +2065,17 @@ export function ArchitectureRoute({ app, composition }: {
   ] : [
     { id: "add", label: "Add object", icon: <IconPlus size={14} />, shortcut: "A", onSelect: () => setEditing({ mode: "element", position: contextMenu?.world }) },
     { id: "paste", label: "Paste", icon: <IconCopy size={14} />, shortcut: "⌘V", onSelect: () => { if (contextMenu) void pasteCanvasObjects(contextMenu.world); } },
-    { id: "select-all", label: "Select all", shortcut: "⌘A", onSelect: () => selectCanvasObjects(visibleSelectableRefs(architecture, resolvedGroups, lockedObjectKeys)) },
+    {
+      id: "select-all",
+      label: "Select all",
+      shortcut: "⌘A",
+      onSelect: () => selectCanvasObjects(visibleSelectableRefs(architecture, resolvedGroups, lockedObjectKeys).filter((ref) => {
+        if (ref.kind === "element") return canvasPreferences.layers.elements;
+        if (ref.kind === "flow") return canvasPreferences.layers.flows;
+        if (ref.kind === "boundary") return canvasPreferences.layers.trustBoundaries;
+        return canvasPreferences.layers.analystGroups;
+      })),
+    },
     { id: "fit-model", label: "Fit model", shortcut: "Shift+F", onSelect: fitCanvasModel },
   ];
 
@@ -2096,7 +2219,7 @@ export function ArchitectureRoute({ app, composition }: {
       lockedObjectKeys={lockedObjectKeys}
       compatibleTargetIds={compatibleTargetIds}
       compatibleSourceIds={compatibleSourceIds}
-      groupWarningCounts={canvasPreferences.layers.warnings ? groupWarningCounts : new Map()}
+      groupWarningCounts={canvasPreferences.layers.warnings ? groupWarningCounts : undefined}
       shortcutsEnabled={shortcutsEnabled}
       overlay={overlay}
       threatIndex={threatIndex}
@@ -2107,7 +2230,7 @@ export function ArchitectureRoute({ app, composition }: {
       layers={canvasPreferences.layers}
       showMinimap={canvasPreferences.minimapOpen}
       onViewportChange={handleViewportChange}
-      onFrameSizeChange={setCanvasFrameSize}
+      onFrameSizeChange={handleCanvasFrameSizeChange}
       onMinimapNavigationStart={recordNavigationStart}
       onFitNavigationStart={recordNavigationStart}
     />
@@ -2117,7 +2240,24 @@ export function ArchitectureRoute({ app, composition }: {
     <div className="architecture-analysis-workbench tara-canvas-analysis-content">
       <section className="architecture-analysis-canvas">
         <div className="architecture-analysis-canvas-head"><div><b>Interaction focus</b><span>{selectedThreat?.interaction.label ?? "Select a threat below"}</span></div><div className="architecture-legend"><span><i className="legend-source" /> Involved</span><span><i className="legend-flow" /> Threatened flow</span></div></div>
-        <ArchitectureAnalyzeCanvas architecture={architecture} selection={selection} selectedThreat={selectedThreat} onSelect={setSelection} overlay={overlay} threatIndex={threatIndex} trace={trace} />
+        <ArchitectureAnalyzeCanvas
+          architecture={architecture}
+          selection={selection}
+          selectedThreat={selectedThreat}
+          onSelect={setSelection}
+          overlay={overlay}
+          threatIndex={threatIndex}
+          trace={trace}
+          resolvedGroups={resolvedGroups}
+          groupWarningCounts={canvasPreferences.layers.warnings ? groupWarningCounts : undefined}
+          viewport={canvasPreferences.viewport}
+          layers={canvasPreferences.layers}
+          showMinimap={canvasPreferences.minimapOpen}
+          onViewportChange={handleViewportChange}
+          onFrameSizeChange={handleCanvasFrameSizeChange}
+          onMinimapNavigationStart={recordNavigationStart}
+          onFitNavigationStart={recordNavigationStart}
+        />
       </section>
       <section className="threat-review-list">
         <div className="threat-review-toolbar">
@@ -2169,8 +2309,8 @@ export function ArchitectureRoute({ app, composition }: {
             availableLenses={SYSTEM_LENSES}
             canUndo={app.canUndo}
             canRedo={app.canRedo}
-            canNavigateBack={navigationRef.current.canBack()}
-            canNavigateForward={navigationRef.current.canForward()}
+            canNavigateBack={navigationController.canBack()}
+            canNavigateForward={navigationController.canForward()}
             validationCount={messages.length}
             focusMode={focusMode}
             inspectorOpen={canvasPreferences.inspectorOpen}
@@ -2208,7 +2348,7 @@ export function ArchitectureRoute({ app, composition }: {
         )}
         canvas={mode === "design" ? designContent : analyzeContent}
         inspector={mode === "design"
-          ? <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} onRenameBoundary={renameBoundary} onDeleteBoundary={(id) => handleCanvasCommand({ kind: "selection.remove", refs: [{ kind: "trustBoundary", id }] })} onResizeBoundary={resizeBoundary} trace={trace} onTrace={setTraceTargetId} resolvedGroups={resolvedGroups} groupWarningCounts={groupWarningCounts} lockedObjectKeys={lockedObjectKeys} onGroupCommand={handleCanvasCommand} />
+          ? <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} onRenameBoundary={renameBoundary} onDeleteBoundary={(id) => handleCanvasCommand({ kind: "selection.remove", refs: [{ kind: "trustBoundary", id }] })} onResizeBoundary={resizeBoundary} trace={trace} onTrace={setTraceTargetId} resolvedGroups={resolvedGroups} groupWarningCounts={canvasPreferences.layers.warnings ? groupWarningCounts : undefined} lockedObjectKeys={lockedObjectKeys} onGroupCommand={handleCanvasCommand} />
           : <ThreatInspector threat={selectedThreat} importState={selectedImportState} canInsert={Boolean(effectiveTargetAsset)} onInsert={insertThreat} />}
         statusBar={<CanvasStatusBar selectedCount={selectedCount} zoomPercent={Math.round(canvasPreferences.viewport.k * 100)} validationLabel={validationLabel} saveLabel={saveLabel} groupCount={resolvedGroups?.groups.length ?? 0} lockedCount={lockedObjectKeys.size} activeSavedViewName={activeSavedView?.name} />}
       />
