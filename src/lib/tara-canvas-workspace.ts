@@ -156,7 +156,10 @@ export function sanitizeCanvasSavedViews(project: Project, value: unknown): Canv
       viewport: { x: entry.viewport.x, y: entry.viewport.y, k: clampScale(entry.viewport.k) },
       layers,
       overlay: entry.overlay as CanvasSavedView["overlay"],
-      overlayLens: entry.overlayLens as CanvasSavedView["overlayLens"],
+      overlayLens: {
+        stride: entry.overlayLens.stride as CanvasSavedView["overlayLens"]["stride"],
+        focus: entry.overlayLens.focus as CanvasSavedView["overlayLens"]["focus"],
+      },
       collapsedGroupIds: uniqueStrings(entry.collapsedGroupIds).filter((groupId) => validGroupIds.has(groupId)),
       ...(persistedSelected ? { selected: persistedSelected } : {}),
     }];

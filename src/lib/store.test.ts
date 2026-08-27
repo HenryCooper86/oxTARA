@@ -30,6 +30,7 @@ import type { SearchHit } from "./search";
 import { addGovernanceMember, ensureProjectGovernance } from "./governance";
 import { addBomComponent, ensureProjectContinuousAssurance } from "./continuous-assurance";
 import { newProject } from "./engine";
+import { readCanvasWorkspace } from "./tara-canvas-workspace";
 // The literal text of store.tsx, for the source-level applyCurrent guard
 // below -- Vite's `?raw` suffix imports a module's file content as a
 // plain string (typed via vite/client, referenced from src/vite-env.d.ts;
@@ -284,6 +285,47 @@ function harness() {
 }
 
 describe("commitCanvasSavedViewsVia", () => {
+  it("normalizes a malformed existing workspace before persisting saved views", () => {
+    const h = harness();
+    const current = projectWithWorkspace();
+    current.canvasWorkspace = {
+      schemaVersion: 0,
+      layouts: { system: { "architectureElement:gateway": { x: 10, y: 20 } } },
+      groups: [],
+      collapsedGroupIds: [],
+      lockedObjectKeys: [],
+      savedViews: [],
+    } as unknown as Project["canvasWorkspace"];
+    h.currentRef.current = current;
+
+    commitCanvasSavedViewsVia(h, () => [savedView("recovered")]);
+
+    expect(h.currentRef.current?.canvasWorkspace?.schemaVersion).toBe(1);
+    expect(readCanvasWorkspace(h.currentRef.current!)).toEqual(expect.objectContaining({
+      savedViews: [savedView("recovered")],
+    }));
+    expect(h.scheduleSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("owns nested saved-view presentation data after the transform returns", () => {
+    const h = harness();
+    h.currentRef.current = projectWithWorkspace();
+    const returned: CanvasSavedView[] = [{
+      ...savedView("owned"),
+      viewport: { x: 20, y: 10, k: 1 },
+      layers: { elements: true, flows: true, trustBoundaries: true, analystGroups: true, labels: true, warnings: true },
+      overlayLens: { stride: "all", focus: "all" },
+    }];
+
+    commitCanvasSavedViewsVia(h, () => returned);
+    returned[0].viewport.x = 999;
+    returned[0].layers.elements = false;
+    returned[0].overlayLens.stride = "tampering";
+
+    expect(h.currentRef.current?.canvasWorkspace?.savedViews).toEqual([savedView("owned")]);
+    expect(h.scheduleSave.mock.calls[0][0].canvasWorkspace?.savedViews).toEqual([savedView("owned")]);
+  });
+
   it("persists only sanitized saved views without changing analytical state or history", () => {
     const h = harness();
     const previous = projectWithWorkspace();

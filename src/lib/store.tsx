@@ -496,12 +496,8 @@ export function commitCanvasSavedViewsVia(
   const previous = ports.currentRef.current;
   if (!previous) return;
   const next = structuredClone(previous);
-  const existingWorkspace = next.canvasWorkspace;
-  const savedViews = existingWorkspace
-    ? existingWorkspace.savedViews
-    : ensureCanvasWorkspace(next).savedViews;
-  const transformed = transform(structuredClone(savedViews));
-  const workspace = next.canvasWorkspace!;
+  const workspace = ensureCanvasWorkspace(next);
+  const transformed = transform(structuredClone(workspace.savedViews));
   workspace.savedViews = sanitizeCanvasSavedViews(next, transformed);
   next.updatedAt = previous.updatedAt;
   if (previous.governance) next.governance = previous.governance;
