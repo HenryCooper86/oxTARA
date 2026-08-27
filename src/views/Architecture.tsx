@@ -1134,8 +1134,6 @@ export function ArchitectureRoute({ app }: { app: ReturnType<typeof useApp> }) {
 
   const renameBoundary = (id: string, name: string) => runCanvasCommand({ kind: "boundary.rename", id, name });
 
-  const removeBoundary = (id: string) => removeCanvasObjects([{ kind: "boundary", id }]);
-
   const chooseThreat = (threat: GeneratedThreat) => {
     setSelectedThreatId(threat.id);
     setSelection(threat.interaction.flowId ? { kind: "flow", id: threat.interaction.flowId } : { kind: "element", id: threat.interaction.sourceId });
@@ -1639,7 +1637,7 @@ export function ArchitectureRoute({ app }: { app: ReturnType<typeof useApp> }) {
         )}
         canvas={mode === "design" ? designContent : analyzeContent}
         inspector={mode === "design"
-          ? <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} onRenameBoundary={renameBoundary} onDeleteBoundary={removeBoundary} trace={trace} onTrace={setTraceTargetId} resolvedGroups={resolvedGroups} groupWarningCounts={groupWarningCounts} lockedObjectKeys={lockedObjectKeys} onGroupCommand={runCanvasCommand} />
+          ? <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} onRenameBoundary={renameBoundary} onDeleteBoundary={(id) => handleCanvasCommand({ kind: "selection.remove", refs: [{ kind: "trustBoundary", id }] })} trace={trace} onTrace={setTraceTargetId} resolvedGroups={resolvedGroups} groupWarningCounts={groupWarningCounts} lockedObjectKeys={lockedObjectKeys} onGroupCommand={handleCanvasCommand} />
           : <ThreatInspector threat={selectedThreat} importState={selectedImportState} canInsert={Boolean(effectiveTargetAsset)} onInsert={insertThreat} />}
         statusBar={<CanvasStatusBar selectedCount={selectedCount} zoomPercent={Math.round(canvasPreferences.viewport.k * 100)} validationLabel={validationLabel} saveLabel={saveLabel} groupCount={resolvedGroups?.groups.length ?? 0} lockedCount={lockedObjectKeys.size} />}
       />

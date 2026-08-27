@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { isValidElement, type ReactNode } from "react";
+import React, { isValidElement, type ReactNode } from "react";
 import {
   activateRouteSelection,
   canvasSelectionCapabilities,
@@ -22,6 +22,7 @@ import type { CanvasCommandExecution, SystemCanvasCommand } from "../lib/tara-ca
 import { newProject } from "../lib/engine";
 import type { useApp } from "../lib/store";
 import { ArchitectureCanvas } from "../components/ArchitectureCanvas";
+import { TaraCanvasWorkspace } from "../components/canvas";
 import {
   ArchitectureAnalyzeCanvas,
   ArchitectureCommandSurfaces,
@@ -53,6 +54,88 @@ function findElementByType(node: ReactNode, type: unknown): React.ReactElement<R
     if (found) return found;
   }
   return undefined;
+}
+
+function findElementByProp(node: ReactNode, name: string, value: unknown): React.ReactElement<Record<string, unknown>> | undefined {
+  if (!isValidElement<Record<string, unknown>>(node)) return undefined;
+  if (node.props[name] === value) return node;
+  const children = node.props.children;
+  const entries = Array.isArray(children) ? children : [children];
+  for (const child of entries) {
+    const found = findElementByProp(child, name, value);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function renderArchitectureRouteBindings(
+  app: ReturnType<typeof useApp>,
+  selectionState?: ReturnType<typeof routeSelectionStateFromRefs>,
+): React.ReactElement {
+  // This suite intentionally runs in the Node environment without a DOM
+  // renderer. Install only the dispatcher methods used by ArchitectureRoute
+  // for one initial composition, then restore React before invoking ports.
+  const internals = (React as unknown as {
+    __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: { H: unknown };
+  }).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+  const previous = internals.H;
+  internals.H = {
+    useState<S>(initial: S | (() => S)) {
+      const value = typeof initial === "function" ? (initial as () => S)() : initial;
+      const routed = value && typeof value === "object"
+        && "selection" in value && "multi" in value && "refs" in value
+        ? selectionState ?? value
+        : value;
+      return [routed, vi.fn()];
+    },
+    useRef<T>(initial: T) {
+      return { current: initial };
+    },
+    useEffect() {},
+    useMemo<T>(factory: () => T) {
+      return factory();
+    },
+    useCallback<T>(callback: T) {
+      return callback;
+    },
+  };
+  try {
+    return ArchitectureRoute({ app });
+  } finally {
+    internals.H = previous;
+  }
+}
+
+function routeWorkspace(route: React.ReactElement): React.ReactElement<Record<string, unknown>> {
+  const workspace = findElementByType(route, TaraCanvasWorkspace);
+  if (!workspace) throw new Error("ArchitectureRoute did not compose TaraCanvasWorkspace");
+  return workspace;
+}
+
+function routeFixture() {
+  const project = newProject({ id: "project-1", name: "Vehicle" });
+  project.architecture = {
+    diagramName: "Vehicle network",
+    elements: [
+      { id: "ecu-1", name: "Gateway", kind: "process", description: "", boundaries: [], position: { x: 40, y: 80 } },
+      { id: "ecu-2", name: "Cloud", kind: "externalInteractor", description: "", boundaries: [], position: { x: 320, y: 80 } },
+    ],
+    flows: [{ id: "flow-1", name: "Telemetry", sourceId: "ecu-1", targetId: "ecu-2", protocol: "TLS", crossesBoundary: true, authenticated: true, description: "" }],
+    boundaries: [{ id: "zone-1", name: "Vehicle", x: 10, y: 20, width: 540, height: 260 }],
+  };
+  project.canvasWorkspace = {
+    schemaVersion: 1,
+    layouts: {},
+    groups: [{ id: "group-1", lens: "system", name: "Gateway cluster", memberKeys: ["architectureElement:ecu-1"] }],
+    collapsedGroupIds: [],
+    lockedObjectKeys: [],
+    savedViews: [],
+  };
+  return project;
+}
+
+function rejectedProbe(command: SystemCanvasCommand): CanvasCommandExecution {
+  return { status: "rejected", command, affectedRefs: [], warnings: [], reason: "Probe rejection" };
 }
 
 function routeApp(current: ReturnType<typeof newProject> | null): ReturnType<typeof useApp> {
@@ -161,6 +244,106 @@ describe("TARA Canvas route composition", () => {
     expect(analyze?.props.interactive).toBeUndefined();
     expect(analyze?.props.onCommand).toBeUndefined();
     expect(analyze?.props.onRequest).toBeUndefined();
+  });
+
+  it("drives a Design command through ArchitectureRoute into the store dispatcher", () => {
+    const app = routeApp(routeFixture());
+    const command: SystemCanvasCommand = {
+      kind: "elements.move",
+      positions: { "ecu-1": { x: 96, y: 144 } },
+    };
+    vi.mocked(app.executeCanvasCommand).mockImplementation(rejectedProbe);
+    const workspace = routeWorkspace(renderArchitectureRouteBindings(app));
+    const design = workspace.props.canvas as React.ReactElement<Record<string, unknown>>;
+    const canvas = findElementByType(
+      (design.type as (props: Record<string, unknown>) => ReactNode)(design.props),
+      ArchitectureCanvas,
+    );
+
+    expect(canvas).toBeDefined();
+    (canvas?.props.onCommand as (value: SystemCanvasCommand) => void)(command);
+    expect(app.executeCanvasCommand).toHaveBeenCalledTimes(1);
+    expect(app.executeCanvasCommand).toHaveBeenCalledWith(command, undefined);
+    expect(app.mutateProject).not.toHaveBeenCalled();
+  });
+
+  it("routes boundary inspector deletion across the authoritative mixed selection", () => {
+    const app = routeApp(routeFixture());
+    vi.mocked(app.executeCanvasCommand).mockImplementation(rejectedProbe);
+    const selectionState = routeSelectionStateFromRefs([
+      { kind: "boundary", id: "zone-1" },
+      { kind: "flow", id: "flow-1" },
+    ]);
+    const workspace = routeWorkspace(renderArchitectureRouteBindings(app, selectionState));
+    const inspector = workspace.props.inspector as React.ReactElement<Record<string, unknown>>;
+    const tree = (inspector.type as (props: Record<string, unknown>) => ReactNode)(inspector.props);
+    const remove = findElementByProp(tree, "title", "Delete trust boundary");
+
+    expect(remove).toBeDefined();
+    (remove?.props.onClick as () => void)();
+    expect(app.executeCanvasCommand).toHaveBeenCalledWith({
+      kind: "selection.remove",
+      refs: [
+        { kind: "trustBoundary", id: "zone-1" },
+        { kind: "dataFlow", id: "flow-1" },
+      ],
+    }, undefined);
+  });
+
+  it("rejects boundary inspector deletion when select-all contains a visual group", () => {
+    const app = routeApp(routeFixture());
+    vi.mocked(app.executeCanvasCommand).mockImplementation(rejectedProbe);
+    const selectionState = {
+      selection: { kind: "boundary" as const, id: "zone-1" },
+      multi: ["ecu-1", "ecu-2"],
+      refs: [
+        { kind: "element" as const, id: "ecu-1" },
+        { kind: "element" as const, id: "ecu-2" },
+        { kind: "flow" as const, id: "flow-1" },
+        { kind: "boundary" as const, id: "zone-1" },
+        { kind: "group" as const, id: "group-1" },
+      ],
+    };
+    const workspace = routeWorkspace(renderArchitectureRouteBindings(app, selectionState));
+    const inspector = workspace.props.inspector as React.ReactElement<Record<string, unknown>>;
+    const tree = (inspector.type as (props: Record<string, unknown>) => ReactNode)(inspector.props);
+    const remove = findElementByProp(tree, "title", "Delete trust boundary");
+
+    expect(remove).toBeDefined();
+    (remove?.props.onClick as () => void)();
+    expect(app.executeCanvasCommand).not.toHaveBeenCalled();
+    expect(app.toast).toHaveBeenCalledWith("Every selected object must support removal.", "error");
+  });
+
+  it("rejects group inspector ungroup and lock when any authoritative member is incompatible", () => {
+    const app = routeApp(routeFixture());
+    vi.mocked(app.executeCanvasCommand).mockImplementation(rejectedProbe);
+    const selectionState = {
+      selection: { kind: "group" as const, id: "group-1" },
+      multi: ["ecu-1", "ecu-2"],
+      refs: [
+        { kind: "element" as const, id: "ecu-1" },
+        { kind: "element" as const, id: "ecu-2" },
+        { kind: "flow" as const, id: "flow-1" },
+        { kind: "boundary" as const, id: "zone-1" },
+        { kind: "group" as const, id: "group-1" },
+      ],
+    };
+    const workspace = routeWorkspace(renderArchitectureRouteBindings(app, selectionState));
+    const inspector = workspace.props.inspector as React.ReactElement<Record<string, unknown>>;
+    const tree = (inspector.type as (props: Record<string, unknown>) => ReactNode)(inspector.props);
+    const ungroup = findElementByProp(tree, "title", "Ungroup elements");
+    const lock = findElementByProp(tree, "children", "Lock positions");
+
+    expect(ungroup).toBeDefined();
+    (ungroup?.props.onClick as () => void)();
+    expect(app.executeCanvasCommand).not.toHaveBeenCalled();
+    expect(app.toast).toHaveBeenLastCalledWith("Every selected object must support removal.", "error");
+
+    expect(lock).toBeDefined();
+    (lock?.props.onClick as () => void)();
+    expect(app.executeCanvasCommand).not.toHaveBeenCalled();
+    expect(app.toast).toHaveBeenLastCalledWith("Position lock is unavailable while a data flow is selected.", "error");
   });
 
   it("commits inspector renames once from a meaningful draft and treats Escape/composition safely", () => {

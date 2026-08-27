@@ -237,3 +237,64 @@ The recovery audit additionally found and fixed an uncovered inspector-removal g
 - No known functional blocker or unresolved review finding.
 - The production build still reports the pre-existing Vite advisories for mixed static/dynamic Tauri imports and the existing chunk over 500 kB; this recovery introduced no new warning class.
 - No push was performed.
+
+## Fix round 2
+
+Date: 2026-08-27
+
+Starting HEAD: `a056503f021001e4896127d528808370246713c5`
+
+### Findings addressed
+
+1. **Boundary/group inspector actions now honor the authoritative mixed selection.** Trust-boundary deletion enters `handleCanvasCommand` as a typed `selection.remove`, so the route replaces the single target with the complete compatible authoritative selection or rejects the operation when any selected presentation ref is incompatible. The group inspector now sends ungroup and position-lock commands through the same handler; a select-all selection containing a visual group blocks removal, and one containing a data flow blocks position locking before the store dispatcher is called. Group rename/collapse continue through the handler's normal command-result path.
+2. **Live route-to-store composition is covered.** The amended route suite instantiates the actual `ArchitectureRoute`, follows its `TaraCanvasWorkspace` Design composition to the real `ArchitectureCanvas` command port, invokes an `elements.move` interaction, and asserts the exact `executeCanvasCommand(command, undefined)` store call plus absence of `mutateProject`. The same route harness invokes the real boundary/group inspector controls against authoritative selection fixtures. It uses a restored test-only React hook dispatcher, adding no runtime prop, dependency, or source-string assertion.
+
+### TDD and mutation evidence
+
+- Inspector RED:
+
+  `npm run test:run -- src/views/Architecture.test.tsx`
+
+  FAIL: 1 file; 2 failed and 26 passed. Boundary deletion dispatched only `trustBoundary:zone-1`, and group ungroup reached `executeCanvasCommand` instead of rejecting the incompatible mixed selection.
+
+- Route-binding mutation check: after the covering test existed, temporarily replacing the live Design `onCommand` with a no-op and running the same command produced 1 failed / 27 passed because `executeCanvasCommand` received zero calls. The real binding was restored immediately.
+
+- Focused GREEN:
+
+  `npm run test:run -- src/views/Architecture.test.tsx`
+
+  PASS: 1 file, 29 tests, 0 failed.
+
+### Complete verification
+
+- `npm run test:run` — PASS: 70 files, 1,487 tests, 0 failed.
+- `npx tsc --noEmit` — PASS.
+- `npm run build` — PASS: TypeScript and Vite production build completed; 4,679 modules transformed.
+- `npm run lint:styles` — PASS: `Styles OK.`
+- `git diff --check` — PASS.
+
+### Covering test files
+
+- `src/views/Architecture.test.tsx`
+
+No additional component test file was amended; all changed production behavior is route-owned and is exercised through the live route composition.
+
+### Files changed
+
+- `src/views/Architecture.tsx`
+- `src/views/Architecture.test.tsx`
+- `.superpowers/sdd/2026-08-26-unified-tara-canvas-phase-2a-power-editing/task-9-report.md`
+
+### Self-review
+
+- Confirmed element, flow, boundary, and group inspector destructive/lock entry paths now converge on the authoritative selection router where required; no inspector can directly bypass universal mixed-selection validity for these actions.
+- Confirmed compatible boundary+flow deletion dispatches both canonical refs exactly once, while boundary/group select-all removal, group select-all ungroup, and group select-all lock with a flow are rejected before `executeCanvasCommand`.
+- Confirmed the new composition test asserts the live `ArchitectureRoute` store spy and demonstrably fails under a wrong action-port mutation; it does not call `ArchitectureDesignCanvas` with test-supplied action spies.
+- Confirmed no raw source tests, new dependency, production test seam, direct nested System mutation, or unrelated Canvas/Architecture behavior was added.
+- Re-applied the React checklist: hook order is unchanged, the test dispatcher is restored in `finally`, and production event handlers retain one typed command-result path.
+
+### Concerns / advisories
+
+- No known functional blocker or open round-2 finding.
+- The production build retains the pre-existing Vite advisories for mixed static/dynamic Tauri imports and the existing chunk over 500 kB; no new warning class was introduced.
+- No push was performed.
