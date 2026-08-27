@@ -1,58 +1,45 @@
-# Canvas Grid Viewport Fix — Design QA
+# Unified TARA Canvas Phase 2A — Design QA
 
 ## Comparison target
 
-- Source visual truth: `docs/superpowers/qa/2026-08-26-canvas-grid-fix/reported-defect.png`
-- Rendered implementation: `docs/superpowers/qa/2026-08-26-canvas-grid-fix/implementation-full.png`
-- Focused canvas crop: `docs/superpowers/qa/2026-08-26-canvas-grid-fix/implementation-canvas.png`
-- Combined before/after input: `docs/superpowers/qa/2026-08-26-canvas-grid-fix/before-after-comparison.png`
+- Approved visual source: `docs/superpowers/specs/assets/2026-08-26-tara-canvas-analyst-command-deck.png`
+- Packaged implementation: `docs/superpowers/qa/2026-08-26-canvas-phase-2a/native-desktop-central-gateway-selected.png`
+- Required combined comparison: `docs/superpowers/qa/2026-08-26-canvas-phase-2a/combined-source-vs-native-1319x768.png`
+- Responsive implementation capture: `docs/superpowers/qa/2026-08-26-canvas-phase-2a/native-medium-central-gateway-selected.png`
 
 ## Viewport and state
 
-- Reported source: 2240 × 1672 px annotated canvas capture at 64% zoom.
-- Native implementation: 1228 × 768 px full-window capture; focused canvas crop is 788 × 447 px at 64% zoom.
-- Computer Use does not expose a browser `deviceScaleFactor` or CSS-pixel measurement for the native WebView, so no density assumption was used. Both sides were scaled proportionally and centered in equal 1000 × 700 comparison panels.
-- State: light theme, System lens, Design mode, Add rail open, inspector closed, 64% zoom.
-- The live project had one additional analyst-created element and trust zone compared with the reported screenshot. The QA judgment is deliberately limited to the reported grid/viewport defect; model-content differences were not treated as visual drift and user data was not modified for the comparison.
+The combined artifact places the approved source on the left and the packaged native implementation on the right. The source was top-aligned, aspect-cropped, and resized into a 1319 × 768 cell; the native capture is an unscaled 1319 × 768 cell. Both show the System / Design command-deck state with the central gateway selected and the add/inspector work surfaces visible. An 8 px divider makes the combined image 2646 × 768 without changing either comparison cell.
 
-## Evidence
+The second native capture exercises the restored 1228 × 768 window. At both native sizes, persistent controls remain contained and usable. The model world can extend beyond the medium viewport at 100% zoom by design; pan, zoom, and fit remain available, and the add rail and inspector do not collide.
 
-The combined image contains the actual reported screenshot on the left and the post-fix native canvas on the right. It shows the relevant full canvas region at a readable size. The focused implementation crop is the detail comparison; another crop was unnecessary because grid continuity, grid pitch, viewport edges, model placement, and the fixed zoom controls are all visible there.
+## Combined visual judgment
 
-## Findings
+No P0, P1, or P2 visual defect was found.
 
-### P0 — blocking
+- Spacing and hierarchy: the native command deck retains a regular compact rhythm, clear canvas priority, and contained rail/inspector surfaces. No persistent control overlaps or clips.
+- Typography: bundled Tara Sans/Mono preserves a readable hierarchy and compact metadata treatment. Long node names truncate intentionally in the canvas while their accessible names and inspector content remain available.
+- Colors and tokens: the warm neutral work surface, gold selection treatment, and blue trust-zone treatment are coherent and visibly distinct.
+- Selected, locked, and focus states: the selected gateway has a high-contrast outline and connection handle; the locked state adds an accessible locked description and status; menus, modals, and their focused rows expose focus through the native accessibility tree and visible treatment.
+- Menus and dialogs: empty-canvas and object menus, add/connect/external-paste/removal surfaces, and their actions stay inside the application window at the checked sizes.
+- Image and icon quality: no raster product imagery is required on these Phase 2A surfaces. Controls use the central Phosphor-backed icon family and render cleanly.
+- Copy: labels, status announcements, validation text, and removal consequences are concise and specific.
 
-None.
+The source visual describes a broader command deck with saved views, minimap, threat/weakness/harm/control objects, traceability, and richer linked-asset inspection. Those capabilities belong to later approved phases and are not treated as Phase 2A regressions. The source also uses blue handles and floating quick actions where the native product uses its established gold selection and dedicated connect handle; the native treatment remains legible and consistent with the existing design system.
 
-### P1 — major
+## Interaction, accessibility, and responsive evidence
 
-None remaining.
+The packaged macOS app was exercised with Computer Use against the restored reference project. Native observations cover add modal and keyboard entry, empty/object context menus, picker connection and a real pointer connection drag, incompatible-target feedback, leaf and impacted removal, copy/paste/duplicate, external JSON preview, lock/nudge, mixed-selection rejection, focus restoration, undo/redo announcements, autosave, focus mode, Analyze-mode regression, and desktop/medium responsive states.
 
-### P2 — material
+Computer Use could not synthesize WebView Shift+click, HTML5 rail drag, rail double-click, or an element-only multi-selection group seed. Those live gestures are not claimed as observed. Group/collapse/crossing-flow/ungroup behavior, stale-impact dispatch, and the unexercised shortcut branches are instead covered by the passing production-boundary suites (`ArchitectureCanvas.test.tsx`, `tara-canvas-groups.test.ts`, `shortcuts.test.ts`, and `Architecture.test.tsx`). The full JavaScript run passed 70 files / 1,487 tests.
 
-- Fixed: the grid was a child of the transformed 1000 × 500 model world. Fit zoom scaled that world to 64%, so the grid stopped at a smaller rectangle while the rest of the canvas was blank. The grid now fills the viewport as a sibling behind the transformed model world, and its background origin and major/minor pitch follow the active pan and zoom values.
+The reference project was restored after interaction QA and showed its original four elements and three flows with all changes saved. No failure-driven implementation or style change was required.
 
-### Required fidelity surfaces
+## Artifacts
 
-- Fonts and typography: unchanged; node, flow, boundary, and zoom-control typography retains the existing oxTARA hierarchy and truncation behavior.
-- Spacing and layout rhythm: corrected; the visual work surface now reaches every canvas edge instead of exposing a content-sized inner rectangle.
-- Colors and tokens: unchanged; the grid continues to use the existing strong/soft canvas-grid tokens and opacity.
-- Image quality and assets: no product imagery or new assets were introduced. Existing Phosphor controls remain sharp and fixed-size outside the transformed world.
-- Copy and content: unchanged. The correction affects only canvas rendering and background interaction geometry.
-
-## Comparison history
-
-1. Reported state — P2: at 64% zoom, the grid visibly ended at the scaled model-world bounds, leaving a large blank area inside the canvas.
-2. Post-fix state — passed: the 64% grid covers the full native canvas, retains consistent line spacing, and has no visible internal world boundary. The model world and viewport controls remain independently positioned.
-
-## Verification
-
-- Regression test proves the grid renders before the transformed world and derives its origin and pitch from `{ x, y, k }`.
-- `npm run test:run`: 60 files, 1265 tests passed.
-- `npm run lint:styles`: passed.
-- `npm run build`: passed.
-- `cargo test --manifest-path src-tauri/Cargo.toml`: 13 tests passed.
-- `npm run tauri -- build`: macOS app and DMG generated.
+- `combined-source-vs-native-1319x768.png` — required single side-by-side QA input, source left and native right.
+- `source-reference-normalized-1319x768.png` — normalized approved source cell used by the combined artifact.
+- `native-desktop-central-gateway-selected.png` — maximized packaged app, 1319 × 768.
+- `native-medium-central-gateway-selected.png` — restored packaged app, 1228 × 768.
 
 final result: passed
