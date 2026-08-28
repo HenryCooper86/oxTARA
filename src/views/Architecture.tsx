@@ -79,11 +79,9 @@ import {
 } from "../components/ui";
 import {
   IconBrain,
-  IconCar,
   IconCheck,
   IconCopy,
   IconEdit,
-  IconFile,
   IconFlow,
   IconLock,
   IconPlus,
@@ -93,6 +91,7 @@ import {
   IconTrash,
   IconWarning,
 } from "../components/icons";
+import { ArchitectureElementIcon } from "../components/ArchitectureElementIcon";
 import {
   DEFAULT_CANVAS_PREFERENCES,
   loadCanvasPreferences,
@@ -200,13 +199,6 @@ const STRIDE_OPTIONS: Array<{ value: "all" | StrideCat; label: string }> = [
   { value: "denialOfService", label: "Denial of service" },
   { value: "elevationOfPrivilege", label: "Elevation of privilege" },
 ];
-
-function kindIcon(kind: ElementKind) {
-  if (kind === "dataStore") return <IconFile size={15} />;
-  if (kind === "externalInteractor") return <IconFlow size={15} />;
-  if (kind === "trustBoundary") return <IconShield size={15} />;
-  return <IconCar size={15} />;
-}
 
 function initialPosition(index: number): CanvasPosition {
   const column = index % 4;
@@ -710,7 +702,7 @@ function StencilPalette({ architecture, onChoose }: {
             disabled={existingNames.has(suggestion.name.toLowerCase())}
             title={existingNames.has(suggestion.name.toLowerCase()) ? "Already on this diagram" : `Add ${suggestion.name}`}
           >
-            <span>{kindIcon(suggestion.kind)}</span>
+            <span><ArchitectureElementIcon name={suggestion.name} kind={suggestion.kind} size={15} /></span>
             <span><b>{suggestion.name}</b><small>{KIND_LABELS[suggestion.kind]}</small></span>
             <IconPlus size={13} />
           </button>
@@ -875,7 +867,7 @@ function SelectionInspector({
           <div><span>Element properties</span><b>{element.name}</b></div>
           <div className="row"><IconBtn icon={<IconEdit size={14} />} title="Edit element" onClick={() => onEdit(selection!)} /><IconBtn danger icon={<IconTrash size={14} />} title="Delete element" onClick={() => onDelete(selection!)} /></div>
         </div>
-        <div className="architecture-inspector-kind">{kindIcon(element.kind)}<span><b>{KIND_LABELS[element.kind]}</b><small>{element.description || "No description"}</small></span></div>
+        <div className="architecture-inspector-kind"><ArchitectureElementIcon name={element.name} kind={element.kind} size={15} /><span><b>{KIND_LABELS[element.kind]}</b><small>{element.description || "No description"}</small></span></div>
         <div className="architecture-inspector-section"><span>Trust zones</span><div className="row-wrap">{element.boundaries.length ? element.boundaries.map((boundary) => <Pill key={boundary}>{boundary}</Pill>) : <em>No boundary assigned</em>}</div></div>
         <div className="architecture-inspector-section">
           <span>Security profile</span>
@@ -2313,7 +2305,7 @@ export function ArchitectureRoute({ app, composition }: {
         <span>Elements · {architecture.elements.length}</span>
         {architecture.elements.map((element) => (
           <button key={element.id} type="button" className={selection?.kind === "element" && selection.id === element.id ? "active" : ""} aria-pressed={selection?.kind === "element" && selection.id === element.id} onClick={() => setSelection({ kind: "element", id: element.id })}>
-            {kindIcon(element.kind)}<span><b>{element.name}</b><small>{KIND_LABELS[element.kind]}</small></span>
+            <ArchitectureElementIcon name={element.name} kind={element.kind} size={15} /><span><b>{element.name}</b><small>{KIND_LABELS[element.kind]}</small></span>
           </button>
         ))}
       </section>

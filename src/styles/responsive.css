@@ -7,6 +7,15 @@
    media query. @media print stays in report.css: it is a print context, not
    a viewport breakpoint, and report.css importing before this file is fine
    for it. */
+@media (max-width: 1600px) {
+  .tara-canvas-workspace { grid-template-rows: auto minmax(0, 1fr) 34px; }
+  .tara-canvas-commandbar { min-height: 84px; align-items: stretch; flex-direction: column; gap: 4px; }
+  .tara-canvas-commandbar-lens-row { width: 100%; flex: 0 0 auto; }
+  .tara-canvas-lenses { width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  .tara-canvas-lenses button { flex: 0 0 auto; }
+  .tara-canvas-commandbar-control-row { width: 100%; flex: 0 0 auto; }
+}
+
 @media (max-width: 1450px) {
   .safety-workbench { grid-template-columns: 210px minmax(500px,1fr) 270px; }
   .safety-title-meta { min-width: 335px; }

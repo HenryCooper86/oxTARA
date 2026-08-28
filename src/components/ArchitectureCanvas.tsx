@@ -2,8 +2,9 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import type { Architecture, ArchElement, CanvasLayerVisibility, CanvasPosition, ElementKind, TrustBoundaryRegion } from "../lib/types";
 import type { GeneratedThreat } from "../lib/dfd";
 import {
-  IconCar, IconConnect, IconFile, IconFit, IconFlow, IconLayout, IconLock, IconNetwork, IconShield, IconZoomIn, IconZoomOut,
+  IconConnect, IconFit, IconFlow, IconLayout, IconLock, IconNetwork, IconZoomIn, IconZoomOut,
 } from "./icons";
+import { ArchitectureElementIcon } from "./ArchitectureElementIcon";
 import {
   defaultPosition,
   flowCurve,
@@ -575,13 +576,6 @@ function constrain(position: CanvasPosition): CanvasPosition {
     x: Math.max(18, Math.min(WORLD_MAX - NODE_WIDTH, Math.round(position.x))),
     y: Math.max(24, Math.min(WORLD_MAX - NODE_HEIGHT, Math.round(position.y))),
   };
-}
-
-function kindIcon(kind: ElementKind) {
-  if (kind === "dataStore") return <IconFile size={17} />;
-  if (kind === "externalInteractor") return <IconFlow size={17} />;
-  if (kind === "trustBoundary") return <IconShield size={17} />;
-  return <IconCar size={17} />;
 }
 
 // The boundary regions to draw: the project's own geometry once it has any,
@@ -2459,7 +2453,7 @@ export function ArchitectureCanvas({
               aria-label={`${element.name}, ${KIND_LABELS[element.kind]}${locked ? ", position locked" : ""}`}
               aria-describedby={locked ? lockDescriptionId : undefined}
             >
-              <span className="architecture-node-icon">{kindIcon(element.kind)}</span>
+              <span className="architecture-node-icon"><ArchitectureElementIcon name={element.name} kind={element.kind} size={17} /></span>
               <span className="architecture-node-copy">
                 <b>{element.name}</b>
                 <small>{KIND_LABELS[element.kind]}</small>

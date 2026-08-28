@@ -103,6 +103,19 @@ describe("Analyst Command Deck components", () => {
     expect(markup).toContain("3 positions locked");
   });
 
+  it("keeps lens navigation and canvas controls in separate ordered command rows", () => {
+    const markup = renderWorkspace();
+    const lensRowAt = markup.indexOf('class="tara-canvas-commandbar-lens-row"');
+    const controlRowAt = markup.indexOf('class="tara-canvas-commandbar-control-row"');
+    const searchAt = markup.indexOf('class="tara-canvas-search"');
+    const actionsAt = markup.indexOf('class="tara-canvas-command-actions"');
+
+    expect(lensRowAt).toBeGreaterThan(-1);
+    expect(controlRowAt).toBeGreaterThan(lensRowAt);
+    expect(searchAt).toBeGreaterThan(controlRowAt);
+    expect(actionsAt).toBeGreaterThan(searchAt);
+  });
+
   it("renders separate canvas navigation controls and an active saved-view status", () => {
     const markup = renderToStaticMarkup(
       <>

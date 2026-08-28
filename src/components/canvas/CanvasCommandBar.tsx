@@ -53,72 +53,76 @@ export function CanvasCommandBar({
 }: CanvasCommandBarProps) {
   return (
     <div className="tara-canvas-commandbar" aria-label="TARA Canvas commands">
-      <div className="tara-canvas-lenses" role="tablist" aria-label="TARA Canvas lenses">
-        {TARA_CANVAS_LENSES.map((entry) => {
-          const available = availableLenses.has(entry.id);
-          return (
-            <button
-              key={entry.id}
-              type="button"
-              role="tab"
-              aria-selected={lens === entry.id}
-              aria-disabled={!available}
-              disabled={!available}
-              className={lens === entry.id ? "active" : ""}
-              title={available ? entry.label : "Available in a later canvas phase"}
-              onClick={() => onLensChange(entry.id)}
-            >
-              {entry.label}
-            </button>
-          );
-        })}
+      <div className="tara-canvas-commandbar-lens-row">
+        <div className="tara-canvas-lenses" role="tablist" aria-label="TARA Canvas lenses">
+          {TARA_CANVAS_LENSES.map((entry) => {
+            const available = availableLenses.has(entry.id);
+            return (
+              <button
+                key={entry.id}
+                type="button"
+                role="tab"
+                aria-selected={lens === entry.id}
+                aria-disabled={!available}
+                disabled={!available}
+                className={lens === entry.id ? "active" : ""}
+                title={available ? entry.label : "Available in a later canvas phase"}
+                onClick={() => onLensChange(entry.id)}
+              >
+                {entry.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <button type="button" className="tara-canvas-search" aria-label="Search or jump in TARA Canvas" onClick={onSearch}>
-        <IconSearch size={15} />
-        <span>Search or jump…</span>
-        <kbd>⌘F</kbd>
-      </button>
+      <div className="tara-canvas-commandbar-control-row">
+        <button type="button" className="tara-canvas-search" aria-label="Search or jump in TARA Canvas" onClick={onSearch}>
+          <IconSearch size={15} />
+          <span>Search or jump…</span>
+          <kbd>⌘F</kbd>
+        </button>
 
-      {onApplySavedView ? (
-        <CanvasSavedViewSelector
-          views={savedViews}
-          availableLenses={availableLenses}
-          onApply={onApplySavedView}
-        />
-      ) : null}
-
-      <div className="tara-canvas-command-actions">
-        {onNavigateBack && onNavigateForward ? (
-          <>
-            <button type="button" aria-label="Back in canvas navigation" title="Back in canvas navigation" disabled={!canNavigateBack} onClick={onNavigateBack}><ArrowLeftIcon size={16} /></button>
-            <button type="button" aria-label="Forward in canvas navigation" title="Forward in canvas navigation" disabled={!canNavigateForward} onClick={onNavigateForward}><ArrowRightIcon size={16} /></button>
-          </>
+        {onApplySavedView ? (
+          <CanvasSavedViewSelector
+            views={savedViews}
+            availableLenses={availableLenses}
+            onApply={onApplySavedView}
+          />
         ) : null}
-        <button type="button" aria-label="Undo" title="Undo" disabled={!canUndo} onClick={onUndo}><ArrowCounterClockwiseIcon size={16} /></button>
-        <button type="button" aria-label="Redo" title="Redo" disabled={!canRedo} onClick={onRedo}><ArrowClockwiseIcon size={16} /></button>
-        <button type="button" className="tara-canvas-validation" aria-label={`${validationCount} canvas validation messages`} title="Canvas validation">
-          <IconShield size={16} /> <span>{validationCount ? `Validation ${validationCount}` : "Model valid"}</span>
-        </button>
-        {actions}
-        <button
-          type="button"
-          aria-label={inspectorOpen ? "Hide canvas inspector" : "Show canvas inspector"}
-          title={inspectorOpen ? "Hide inspector" : "Show inspector"}
-          aria-pressed={inspectorOpen}
-          onClick={onToggleInspector}
-        >
-          <IconSidebar size={16} mirrored />
-        </button>
-        <button
-          type="button"
-          aria-label={focusMode ? "Exit canvas focus mode" : "Enter canvas focus mode"}
-          title={focusMode ? "Exit focus mode" : "Focus mode"}
-          aria-pressed={focusMode}
-          onClick={onToggleFocus}
-        >
-          <IconFit size={16} />
-        </button>
+
+        <div className="tara-canvas-command-actions">
+          {onNavigateBack && onNavigateForward ? (
+            <>
+              <button type="button" aria-label="Back in canvas navigation" title="Back in canvas navigation" disabled={!canNavigateBack} onClick={onNavigateBack}><ArrowLeftIcon size={16} /></button>
+              <button type="button" aria-label="Forward in canvas navigation" title="Forward in canvas navigation" disabled={!canNavigateForward} onClick={onNavigateForward}><ArrowRightIcon size={16} /></button>
+            </>
+          ) : null}
+          <button type="button" aria-label="Undo" title="Undo" disabled={!canUndo} onClick={onUndo}><ArrowCounterClockwiseIcon size={16} /></button>
+          <button type="button" aria-label="Redo" title="Redo" disabled={!canRedo} onClick={onRedo}><ArrowClockwiseIcon size={16} /></button>
+          <button type="button" className="tara-canvas-validation" aria-label={`${validationCount} canvas validation messages`} title="Canvas validation">
+            <IconShield size={16} /> <span>{validationCount ? `Validation ${validationCount}` : "Model valid"}</span>
+          </button>
+          {actions}
+          <button
+            type="button"
+            aria-label={inspectorOpen ? "Hide canvas inspector" : "Show canvas inspector"}
+            title={inspectorOpen ? "Hide inspector" : "Show inspector"}
+            aria-pressed={inspectorOpen}
+            onClick={onToggleInspector}
+          >
+            <IconSidebar size={16} mirrored />
+          </button>
+          <button
+            type="button"
+            aria-label={focusMode ? "Exit canvas focus mode" : "Enter canvas focus mode"}
+            title={focusMode ? "Exit focus mode" : "Focus mode"}
+            aria-pressed={focusMode}
+            onClick={onToggleFocus}
+          >
+            <IconFit size={16} />
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -8,37 +8,66 @@ import {
   ArrowClockwiseIcon,
   ArrowLeftIcon,
   ArrowsOutSimpleIcon,
+  BatteryChargingIcon,
+  BookOpenTextIcon,
   BooksIcon,
   BrainIcon,
+  BroadcastIcon,
+  CameraIcon,
   CarProfileIcon,
   CaretDownIcon,
   CaretRightIcon,
+  CellTowerIcon,
+  ChargingStationIcon,
   CheckIcon,
+  ChartPieIcon,
+  CircuitryIcon,
+  CloudArrowDownIcon,
+  CloudIcon,
   ColumnsIcon,
   CopyIcon,
+  DatabaseIcon,
   DesktopIcon,
+  DeviceMobileIcon,
+  DiscIcon,
   DownloadSimpleIcon,
   FileTextIcon,
   FlowArrowIcon,
+  GaugeIcon,
   GearSixIcon,
+  GlobeHemisphereWestIcon,
+  HardDriveIcon,
+  HouseIcon,
+  KeyIcon,
   ListIcon,
   LockKeyIcon,
   MagnifyingGlassIcon,
   MagnifyingGlassMinusIcon,
   MagnifyingGlassPlusIcon,
   MoonIcon,
+  MapTrifoldIcon,
+  MonitorIcon,
   PaperPlaneTiltIcon,
   PencilSimpleIcon,
   PlusIcon,
+  PlugIcon,
   PlugsConnectedIcon,
+  PulseIcon,
+  ScalesIcon,
+  ScanIcon,
   SealCheckIcon,
   ShareNetworkIcon,
   ShieldCheckIcon,
+  ShieldWarningIcon,
   SidebarSimpleIcon,
   SparkleIcon,
   SquaresFourIcon,
+  SteeringWheelIcon,
   SunIcon,
+  TreeIcon,
   TrashIcon,
+  UserIcon,
+  UsersIcon,
   WarningIcon,
   XIcon,
   type IconProps,
@@ -83,6 +112,39 @@ export const IconSun = SunIcon;
 export const IconMoon = MoonIcon;
 export const IconSystemTheme = DesktopIcon;
 export const IconNetwork = ShareNetworkIcon;
+export const IconHome = HouseIcon;
+export const IconAnalysis = ChartPieIcon;
+export const IconCanvas = ShareNetworkIcon;
+export const IconSafety = ShieldWarningIcon;
+export const IconAssurance = SealCheckIcon;
+export const IconGovernance = ScalesIcon;
+export const IconProductAssurance = PulseIcon;
+export const IconGuidance = BookOpenTextIcon;
+export const IconReports = FileTextIcon;
+export const IconBattery = BatteryChargingIcon;
+export const IconBroadcast = BroadcastIcon;
+export const IconCamera = CameraIcon;
+export const IconCellTower = CellTowerIcon;
+export const IconChargingStation = ChargingStationIcon;
+export const IconCircuitry = CircuitryIcon;
+export const IconCloudDownload = CloudArrowDownIcon;
+export const IconCloud = CloudIcon;
+export const IconDatabase = DatabaseIcon;
+export const IconMobile = DeviceMobileIcon;
+export const IconDisc = DiscIcon;
+export const IconGauge = GaugeIcon;
+export const IconGlobe = GlobeHemisphereWestIcon;
+export const IconHardDrive = HardDriveIcon;
+export const IconKey = KeyIcon;
+export const IconMap = MapTrifoldIcon;
+export const IconMonitor = MonitorIcon;
+export const IconPlug = PlugIcon;
+export const IconScan = ScanIcon;
+export const IconSteering = SteeringWheelIcon;
+export const IconTree = TreeIcon;
+export const IconUser = UserIcon;
+export const IconUsers = UsersIcon;
+export const IconActuator = GearSixIcon;
 
 /** The supplied oxTARA artwork, used as an image rather than recreated in UI code. */
 export function IconOxTaraMark({ size = 24, className = "" }: { size?: number; className?: string }) {

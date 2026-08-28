@@ -14,9 +14,9 @@
 // once real key/focus events (not just render output) are involved.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AppProvider } from "../lib/store";
+import { AppProvider, type View } from "../lib/store";
 import { NAV } from "../lib/nav";
-import { dispatchShellShortcut, Shell, SidebarNav, SaveIndicator, nextNavIndex } from "./Shell";
+import { dispatchShellShortcut, navIconId, Shell, SidebarNav, SaveIndicator, nextNavIndex } from "./Shell";
 import type { AppContext } from "../lib/commands";
 // The literal text of Shell.tsx, for the source-level keydown-listener guard
 // below -- Vite's `?raw` suffix imports a module's file content as a plain
@@ -171,6 +171,34 @@ describe("SidebarNav", () => {
     advancedExpanded: false,
     onToggleAdvanced: () => {},
   };
+
+  it("assigns a distinct semantic icon identity to every workspace", () => {
+    const views: View[] = [
+      "dashboard",
+      "tara",
+      "architecture",
+      "safety",
+      "assurance",
+      "governance",
+      "continuousAssurance",
+      "library",
+      "reports",
+      "settings",
+    ];
+
+    expect(views.map(navIconId)).toEqual([
+      "home",
+      "analysis",
+      "canvas",
+      "safety",
+      "assurance",
+      "governance",
+      "product-assurance",
+      "guidance",
+      "reports",
+      "settings",
+    ]);
+  });
 
   it("collapses Advanced by default while keeping primary and utility destinations visible", () => {
     const markup = renderToStaticMarkup(<SidebarNav {...baseProps} activeView="dashboard" />);

@@ -9,26 +9,61 @@ import { detectPlatform, navTargetForShortcut, runShortcut, shouldSkipForTextEnt
 import { matchShortcut, type Platform, type ShortcutId } from "../lib/shortcuts";
 import { AppearanceControls } from "./AppearanceControls";
 import {
-  IconArrowLeft, IconBadgeCheck, IconBrain, IconCar, IconDashboard, IconFile, IconFlow,
-  IconLibrary, IconSettings, IconShield, IconSparkle, IconOxTaraMark, IconWarning,
-  IconChevronDown, IconChevronRight, IconRefresh, IconSidebar,
+  IconAnalysis, IconArrowLeft, IconAssurance, IconBrain, IconCanvas, IconChevronDown,
+  IconChevronRight, IconGovernance, IconGuidance, IconHome, IconOxTaraMark,
+  IconProductAssurance, IconReports, IconSafety, IconSettings, IconShield, IconSidebar,
+  IconSparkle, IconWarning, type IconProps,
 } from "./icons";
 
 // Icons are a rendering concern, not nav data -- src/lib/nav.ts (which
 // commands.ts also builds from) carries `id`/`label`/`projectRequired` only.
 // Keyed by `id` so it can't drift out of step with NAV's own order.
-const NAV_ICON: Record<View, React.ReactNode> = {
-  dashboard: <IconDashboard size={20} weight="duotone" />,
-  tara: <IconCar size={20} weight="duotone" />,
-  architecture: <IconFlow size={20} weight="duotone" />,
-  safety: <IconWarning size={20} weight="duotone" />,
-  assurance: <IconBadgeCheck size={20} weight="duotone" />,
-  governance: <IconShield size={20} weight="duotone" />,
-  continuousAssurance: <IconRefresh size={20} weight="duotone" />,
-  library: <IconLibrary size={20} weight="duotone" />,
-  reports: <IconFile size={20} weight="duotone" />,
-  settings: <IconSettings size={20} weight="duotone" />,
+export type NavIconId =
+  | "home"
+  | "analysis"
+  | "canvas"
+  | "safety"
+  | "assurance"
+  | "governance"
+  | "product-assurance"
+  | "guidance"
+  | "reports"
+  | "settings";
+
+const NAV_ICON_ID: Record<View, NavIconId> = {
+  dashboard: "home",
+  tara: "analysis",
+  architecture: "canvas",
+  safety: "safety",
+  assurance: "assurance",
+  governance: "governance",
+  continuousAssurance: "product-assurance",
+  library: "guidance",
+  reports: "reports",
+  settings: "settings",
 };
+
+const NAV_ICON_COMPONENT: Record<NavIconId, React.ComponentType<IconProps>> = {
+  home: IconHome,
+  analysis: IconAnalysis,
+  canvas: IconCanvas,
+  safety: IconSafety,
+  assurance: IconAssurance,
+  governance: IconGovernance,
+  "product-assurance": IconProductAssurance,
+  guidance: IconGuidance,
+  reports: IconReports,
+  settings: IconSettings,
+};
+
+export function navIconId(view: View): NavIconId {
+  return NAV_ICON_ID[view];
+}
+
+function NavIcon({ view, active }: { view: View; active: boolean }) {
+  const Icon = NAV_ICON_COMPONENT[navIconId(view)];
+  return <Icon size={21} weight={active ? "fill" : "regular"} aria-hidden="true" />;
+}
 
 const SIDEBAR_COLLAPSED_KEY = "oxtara.sidebar-collapsed";
 const ADVANCED_NAV_EXPANDED_KEY = "oxtara.advanced-nav-expanded";
@@ -175,7 +210,7 @@ export function SidebarNav({
         tabIndex={index === effectiveRovingIndex ? 0 : -1}
         title={disabled ? "Open a project to use this workspace" : collapsed ? item.label : undefined}
       >
-        <span className="nav-item-icon">{NAV_ICON[item.id]}</span>
+        <span className="nav-item-icon"><NavIcon view={item.id} active={activeView === item.id} /></span>
         <span className={collapsed ? "sr-only" : "nav-item-label"}>{item.label}</span>
         {item.id === "reports" && priorityRisks + pendingEvidence > 0 && (
           <span

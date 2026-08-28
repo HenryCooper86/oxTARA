@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import responsiveCss from "./responsive.css?raw";
 
 const compactRules = responsiveCss.slice(responsiveCss.indexOf("@media (max-width: 900px)"));
+const mediumCanvasRules = responsiveCss.slice(
+  responsiveCss.indexOf("@media (max-width: 1600px)"),
+  responsiveCss.indexOf("@media (max-width: 1450px)"),
+);
 const drawerRules = responsiveCss.slice(
   responsiveCss.indexOf("@media (max-width: 1180px)"),
   responsiveCss.indexOf("@media (max-width: 900px)"),
@@ -22,6 +26,14 @@ describe("compact TARA workspace", () => {
 });
 
 describe("responsive TARA Canvas", () => {
+  it("uses two stable command rows before the medium desktop toolbar can cramp", () => {
+    expect(responsiveCss).toContain("@media (max-width: 1600px)");
+    expect(mediumCanvasRules).toMatch(/\.tara-canvas-workspace\s*\{[^}]*grid-template-rows:\s*auto\s+minmax\(0,\s*1fr\)\s+34px/);
+    expect(mediumCanvasRules).toMatch(/\.tara-canvas-commandbar\s*\{[^}]*flex-direction:\s*column/);
+    expect(mediumCanvasRules).toMatch(/\.tara-canvas-lenses\s*\{[^}]*overflow-x:\s*auto/);
+    expect(mediumCanvasRules).toMatch(/\.tara-canvas-commandbar-control-row\s*\{[^}]*width:\s*100%/);
+  });
+
   it("moves the inspector into an anchored workspace drawer at 1180px", () => {
     expect(drawerRules).toMatch(/\.tara-canvas-inspector\s*\{[^}]*position:\s*absolute[^}]*right:\s*0/);
     expect(drawerRules).toMatch(/\.tara-canvas-grid\s*\{[^}]*position:\s*relative/);
