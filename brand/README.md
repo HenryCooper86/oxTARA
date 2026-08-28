@@ -1,8 +1,9 @@
 # oxTARA brand assets
 
-The current product identity uses a forward-facing geometric bull derived from the
-Charging Bull reference. The gold bull icon and gold `oxTARA` lockup are the active
-brand direction; the earlier shield/T artwork remains below as legacy source material.
+The current product identity uses a gold shield with a spear integrated into its
+center. The spear doubles as the shield's central spine, keeping the mark legible at
+small application-icon and navigation sizes. The earlier bull and shield/T artwork
+remain below as brand-history source material.
 
 ## Legacy shield/T mark
 
@@ -32,10 +33,14 @@ An angular shield carrying two horns and a `T`, both cut as negative space, draw
 | `oxtara-lockup-full.svg` | Mark + wordmark + descriptor. Report cover and splash. |
 | `oxtara-icon-1024.svg` | The app-icon artwork: glyph on a rounded-rect field. |
 | `oxtara-icon-1024.png` | Generated from the SVG. The app-icon master — see below. |
-| `oxtara-bull-icon-1024-v2.png` | Current 1024px bull app-icon master. |
-| `oxtara-bull-lockup-v2-light.png` | Bull lockup with a dark wordmark for light surfaces. |
-| `oxtara-bull-lockup-v2-dark.png` | Bull lockup with a light wordmark for dark surfaces. |
-| `oxtara-bull-lockup-v3-gold.png` | Approved all-gold bull + `oxTARA` lockup. |
+| `oxtara-shield-spear-icon-1024-v1.png` | Current 1024px shield-and-spear app-icon master. |
+| `oxtara-shield-spear-lockup-v1-light.png` | Shield-and-spear lockup with a dark wordmark for light surfaces. |
+| `oxtara-shield-spear-lockup-v1-dark.png` | Shield-and-spear lockup with a light wordmark for dark surfaces. |
+| `oxtara-shield-spear-lockup-v1-gold.png` | Shield-and-spear lockup with the approved gold wordmark. |
+| `oxtara-bull-icon-1024-v2.png` | Previous bull app-icon master, retained for brand history. |
+| `oxtara-bull-lockup-v2-light.png` | Previous bull lockup for light surfaces. |
+| `oxtara-bull-lockup-v2-dark.png` | Previous bull lockup for dark surfaces. |
+| `oxtara-bull-lockup-v3-gold.png` | Previous all-gold bull lockup. |
 
 `oxtara-mark.svg`, `oxtara-lockup.svg` and `oxtara-lockup-full.svg` use
 `fill="currentColor"`, so they inherit color from their embedding context. Opened
@@ -43,31 +48,33 @@ directly in a browser with no inherited color they render solid black — that i
 expected, not a defect. Use `oxtara-mark-color.svg` to see the brand gradient
 standalone.
 
-`oxtara-bull-icon-1024-v2.png` is the current master used to generate the platform icon
-set in `src-tauri/icons/` (see Regenerating the app icons, below). The earlier
-`oxtara-icon-1024.svg` and `oxtara-icon-1024.png` pair is retained for brand history.
+`oxtara-shield-spear-icon-1024-v1.png` is the current master used to generate the
+platform icon set in `src-tauri/icons/` (see Regenerating the app icons, below). It was
+created with OpenAI ImageGen from the selected "Sentinel Spine" direction: a centered
+gold spear integrated into a gold shield on a charcoal rounded-square field, without
+text.
 
-The app does not load these files at runtime. The in-app mark is `IconOxTaraMark` in
-`src/components/icons.tsx` — the same path, inlined — and the sidebar and report cover
-set the `oxTARA` wordmark in Inter rather than embedding a lockup. Change the path here
-and change it there too.
+The in-app `IconOxTaraMark` component in `src/components/icons.tsx` loads
+`public/icon-192.png`; regenerating the web icons therefore updates the mark used in
+the sidebar and other runtime placements. The lockup files are presentation and
+report-cover assets.
 
 ## Colors
 
-Gradient: `#DBC87A` to `#A18A3C`, along the mark's diagonal.
-App-icon field: `#0f0f0f` to `#1c1c1c`, vertical.
+The rendered metal ranges from deep bronze (`#6D4E1F`) through mid gold
+(`#CE9637`) to pale highlights (`#F8EB97`). The app-icon field is a near-black
+centered around `#0E0E10`.
 
-Both are steps of the accent gold the app itself uses (`--accent: #c8b560`
-in `src/styles/tokens.css`), on the same warm near-black the app's surfaces
-sit on. The palette is shared with oxfuzz so the two products read as one
-line — change it here and change it there.
+The existing lockup wordmarks and application accents continue to use the product
+gold (`--accent: #c8b560` in `src/styles/tokens.css`) so the new dimensional mark sits
+inside the established oxTARA palette.
 
 ## Regenerating the app icons
 
-Generate the platform set directly from the approved 1024px bull master:
+Generate the platform set directly from the approved 1024px shield-and-spear master:
 
 ```bash
-npx tauri icon brand/oxtara-bull-icon-1024-v2.png
+npx tauri icon brand/oxtara-shield-spear-icon-1024-v1.png
 ```
 
 This writes `src-tauri/icons/`. Record which tool you used in the commit message so
@@ -80,12 +87,13 @@ from the set `tauri icon` just generated rather than built separately, so the tw
 in sync:
 
 ```bash
-sips -z 180 180 brand/oxtara-bull-icon-1024-v2.png --out public/apple-touch-icon.png
-sips -z 192 192 brand/oxtara-bull-icon-1024-v2.png --out public/icon-192.png
-sips -z 512 512 brand/oxtara-bull-icon-1024-v2.png --out public/icon-512.png
+sips -z 180 180 brand/oxtara-shield-spear-icon-1024-v1.png --out public/apple-touch-icon.png
+sips -z 192 192 brand/oxtara-shield-spear-icon-1024-v1.png --out public/icon-192.png
+sips -z 512 512 brand/oxtara-shield-spear-icon-1024-v1.png --out public/icon-512.png
 cp src-tauri/icons/icon.ico public/favicon.ico
 ```
 
-(On Linux, substitute `magick brand/oxtara-bull-icon-1024-v2.png -resize NxN public/<name>.png`
-for each `sips` call.) `index.html` uses `icon-192.png` as the primary browser icon;
+(On Linux, substitute
+`magick brand/oxtara-shield-spear-icon-1024-v1.png -resize NxN public/<name>.png` for
+each `sips` call.) `index.html` uses `icon-192.png` as the primary browser icon;
 `favicon.ico` remains the compatibility fallback.
