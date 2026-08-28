@@ -14,7 +14,7 @@
 }
 .brand-logo img { display: block; width: 100%; height: 100%; }
 .brand-copy { min-width: 0; white-space: nowrap; }
-.brand-name { font-weight: 760; font-size: var(--text-md-size); letter-spacing: 1.2px; }
+.brand-name { color: var(--accent); font-weight: 760; font-size: var(--text-md-size); letter-spacing: 1.2px; }
 .brand-sub { font-size: var(--text-2xs-size); color: var(--text-tertiary); letter-spacing: 0.6px; text-transform: uppercase; }
 
 .sidebar-collapsed { width: 68px; min-width: 68px; padding-inline: 10px; }

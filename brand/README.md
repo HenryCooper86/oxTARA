@@ -1,6 +1,10 @@
 # oxTARA brand assets
 
-## The mark
+The current product identity uses a forward-facing geometric bull derived from the
+Charging Bull reference. The gold bull icon and gold `oxTARA` lockup are the active
+brand direction; the earlier shield/T artwork remains below as legacy source material.
+
+## Legacy shield/T mark
 
 An angular shield carrying two horns and a `T`, both cut as negative space, drawn on a
 24x24 grid.
@@ -28,6 +32,10 @@ An angular shield carrying two horns and a `T`, both cut as negative space, draw
 | `oxtara-lockup-full.svg` | Mark + wordmark + descriptor. Report cover and splash. |
 | `oxtara-icon-1024.svg` | The app-icon artwork: glyph on a rounded-rect field. |
 | `oxtara-icon-1024.png` | Generated from the SVG. The app-icon master — see below. |
+| `oxtara-bull-icon-1024-v2.png` | Current 1024px bull app-icon master. |
+| `oxtara-bull-lockup-v2-light.png` | Bull lockup with a dark wordmark for light surfaces. |
+| `oxtara-bull-lockup-v2-dark.png` | Bull lockup with a light wordmark for dark surfaces. |
+| `oxtara-bull-lockup-v3-gold.png` | Approved all-gold bull + `oxTARA` lockup. |
 
 `oxtara-mark.svg`, `oxtara-lockup.svg` and `oxtara-lockup-full.svg` use
 `fill="currentColor"`, so they inherit color from their embedding context. Opened
@@ -35,9 +43,9 @@ directly in a browser with no inherited color they render solid black — that i
 expected, not a defect. Use `oxtara-mark-color.svg` to see the brand gradient
 standalone.
 
-`oxtara-icon-1024.svg` is the app-icon artwork built from this mark, on a rounded-rect
-field. `oxtara-icon-1024.png` is rasterized from it and is the master used to generate
-the platform icon set in `src-tauri/icons/` (see Regenerating the app icons, below).
+`oxtara-bull-icon-1024-v2.png` is the current master used to generate the platform icon
+set in `src-tauri/icons/` (see Regenerating the app icons, below). The earlier
+`oxtara-icon-1024.svg` and `oxtara-icon-1024.png` pair is retained for brand history.
 
 The app does not load these files at runtime. The in-app mark is `IconOxTaraMark` in
 `src/components/icons.tsx` — the same path, inlined — and the sidebar and report cover
@@ -56,23 +64,10 @@ line — change it here and change it there.
 
 ## Regenerating the app icons
 
-The 1024px master is rasterized from `oxtara-icon-1024.svg`. Use the first tool
-available:
+Generate the platform set directly from the approved 1024px bull master:
 
 ```bash
-rsvg-convert -w 1024 -h 1024 brand/oxtara-icon-1024.svg -o brand/oxtara-icon-1024.png
-# or
-magick -background none brand/oxtara-icon-1024.svg -resize 1024x1024 brand/oxtara-icon-1024.png
-# or
-inkscape brand/oxtara-icon-1024.svg -w 1024 -h 1024 -o brand/oxtara-icon-1024.png
-# or, on macOS with no other tool installed
-qlmanage -t -s 1024 -o brand brand/oxtara-icon-1024.svg && mv brand/oxtara-icon-1024.svg.png brand/oxtara-icon-1024.png
-```
-
-Then generate the platform set:
-
-```bash
-npx tauri icon brand/oxtara-icon-1024.png
+npx tauri icon brand/oxtara-bull-icon-1024-v2.png
 ```
 
 This writes `src-tauri/icons/`. Record which tool you used in the commit message so
@@ -85,12 +80,12 @@ from the set `tauri icon` just generated rather than built separately, so the tw
 in sync:
 
 ```bash
-cp brand/oxtara-mark-color.svg public/favicon.svg
-sips -z 180 180 brand/oxtara-icon-1024.png --out public/apple-touch-icon.png
-sips -z 192 192 brand/oxtara-icon-1024.png --out public/icon-192.png
-sips -z 512 512 brand/oxtara-icon-1024.png --out public/icon-512.png
+sips -z 180 180 brand/oxtara-bull-icon-1024-v2.png --out public/apple-touch-icon.png
+sips -z 192 192 brand/oxtara-bull-icon-1024-v2.png --out public/icon-192.png
+sips -z 512 512 brand/oxtara-bull-icon-1024-v2.png --out public/icon-512.png
 cp src-tauri/icons/icon.ico public/favicon.ico
 ```
 
-(On Linux, substitute `magick brand/oxtara-icon-1024.png -resize NxN public/<name>.png`
-for each `sips` call.)
+(On Linux, substitute `magick brand/oxtara-bull-icon-1024-v2.png -resize NxN public/<name>.png`
+for each `sips` call.) `index.html` uses `icon-192.png` as the primary browser icon;
+`favicon.ico` remains the compatibility fallback.
