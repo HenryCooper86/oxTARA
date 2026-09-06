@@ -45,7 +45,7 @@ export type RiskBand = "unassessed" | "none" | "low" | "medium" | "high" | "crit
 
 export interface ObjectThreatFacts {
   threatCount: number;
-  /** Worst risk over the threats attributed here; null when there are none. */
+  /** Worst risk over attributed threats; null if none exist or any remains unassessed. */
   maxRisk: RiskValue | null;
   /** Threats neither mitigated nor ruled not-applicable. */
   unmitigated: number;
@@ -67,10 +67,10 @@ function isOpen(status: string | undefined): boolean {
   return status !== "mitigated" && status !== "notApplicable";
 }
 
-function accumulate(map: Map<string, ObjectThreatFacts>, id: string, risk: RiskValue, stride: StrideCat, open: boolean) {
+function accumulate(map: Map<string, ObjectThreatFacts>, id: string, risk: RiskValue | null, stride: StrideCat, open: boolean) {
   const current = map.get(id) ?? { threatCount: 0, maxRisk: null, unmitigated: 0, strides: [] };
+  current.maxRisk = current.threatCount === 0 ? risk : current.maxRisk === null || risk === null ? null : (Math.max(current.maxRisk, risk) as RiskValue);
   current.threatCount += 1;
-  current.maxRisk = current.maxRisk === null ? risk : (Math.max(current.maxRisk, risk) as RiskValue);
   if (open) current.unmitigated += 1;
   if (!current.strides.includes(stride)) current.strides.push(stride);
   map.set(id, current);

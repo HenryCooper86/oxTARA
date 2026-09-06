@@ -143,8 +143,8 @@ describe("attackPathRisk", () => {
 });
 
 describe("threatRisk", () => {
-  it("returns 1 for a threat with no attack paths", () => {
-    expect(threatRisk(makeAsset(), makeThreat({ attackPaths: [] }), "max")).toBe(1);
+  it("returns unassessed for a threat with no attack paths", () => {
+    expect(threatRisk(makeAsset(), makeThreat({ attackPaths: [] }), "max")).toBeNull();
   });
 
   it("returns the worst risk across the threat's attack paths", () => {
@@ -525,7 +525,7 @@ describe("feasibility method drives risk", () => {
     const low = attackPathRisk(asset, path, "average");
     // Not just "different": the max reading must be the more pessimistic one, because on
     // this scale 5 = easiest to mount = highest risk.
-    expect(high).toBeGreaterThan(low);
+    expect(high).toBeGreaterThan(low!);
     expect(high).toBe(riskValue(5, impactValue(asset.damageScenarios[0].impact)));
     expect(low).toBe(riskValue(2, impactValue(asset.damageScenarios[0].impact)));
   });
@@ -533,7 +533,7 @@ describe("feasibility method drives risk", () => {
   it("threatRisk carries the method through its worst-path aggregation", () => {
     const asset = makeAsset({ damageScenarios: [makeDamage({ impact: { safety: 3, financial: 0, operational: 0, privacy: 0 } })] });
     const threat = makeThreat({ attackPaths: [makeAttackPath({ feasibility: LOPSIDED })] });
-    expect(threatRisk(asset, threat, "max")).toBeGreaterThan(threatRisk(asset, threat, "average"));
+    expect(threatRisk(asset, threat, "max")).toBeGreaterThan(threatRisk(asset, threat, "average")!);
   });
 
   it("averaging discriminates where max saturates", () => {

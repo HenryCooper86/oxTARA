@@ -99,6 +99,7 @@
 .report-claim-marker { display: inline-flex; margin: 7px 4px 0 0; padding: 1px 5px; color: var(--report-brand-strong); background: var(--report-claim-bg); border: 1px solid var(--report-claim-border); border-radius: var(--radius-sm); font: var(--text-print-2xs-size) var(--font-mono); }
 .report-claim-marker:hover, .report-claim-marker.active { color: var(--report-on-accent); background: var(--report-accent); border-color: var(--report-accent); }
 .report-risk-summary { display: grid; grid-template-columns: repeat(5,1fr); gap: 7px; margin-top: 15px; }
+.report-risk-summary.has-unassessed { grid-template-columns: repeat(3,1fr); }
 .report-risk-stat { display: flex; flex-direction: column; padding: 10px; background: var(--report-card); border: 1px solid var(--report-risk-stat-border); border-top: 3px solid var(--report-risk-stat-accent); border-radius: var(--radius-sm); }
 .report-risk-stat > span { color: var(--report-slate); font-size: var(--text-print-2xs-size); font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
 .report-risk-stat b { margin-top: 3px; color: var(--report-label-strong); font-size: var(--text-lg-size); }

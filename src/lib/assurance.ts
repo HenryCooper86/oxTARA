@@ -6,7 +6,7 @@
 // supported by evidence and rationale. This module may import from `engine.ts` freely;
 // nothing in `engine.ts` may import from here (see the Phase 3 plan's constraint on not
 // adding a second import cycle).
-import { attackPathRisk, isRiskAcceptable, nowIso, threatRisk, uid } from "./engine";
+import { attackPathRisk, isRiskAcceptable, nowIso, uid } from "./engine";
 import { treatmentComplete } from "./treatment";
 // Type-only, so nothing is imported at runtime and no import cycle is created (search.ts
 // does not import this module, but the type-only form makes that impossible to regress).
@@ -271,7 +271,7 @@ function priorityThreats(project: Project, method: FeasibilityMethod): RatedThre
   for (const item of project.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
-        if (!isRiskAcceptable(threatRisk(asset, threat, method))) out.push({ asset, threat });
+        if (threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method); return risk !== null && !isRiskAcceptable(risk); })) out.push({ asset, threat });
       }
     }
   }
@@ -379,7 +379,8 @@ export function assuranceReadiness(project: Project, method: FeasibilityMethod):
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
         for (const path of threat.attackPaths) {
-          if (isRiskAcceptable(attackPathRisk(asset, path, method))) continue;
+          const initialRisk = attackPathRisk(asset, path, method);
+          if (initialRisk === null || isRiskAcceptable(initialRisk)) continue;
           treatmentRequired++;
           if (!treatmentComplete(path)) undecidedTreatmentPathIds.push(path.id);
         }

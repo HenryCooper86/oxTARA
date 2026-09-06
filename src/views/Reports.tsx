@@ -14,6 +14,7 @@ import { Button, Card, EmptyState, Pill, Tabs } from "../components/ui";
 import {
   attackFeasibility,
   assetMaxImpact,
+  assessmentGap,
   generateReport,
   impactValue,
   riskValue,
@@ -85,6 +86,7 @@ export function Reports() {
     if (project) {
       for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
         for (const path of threat.attackPaths) {
+          if (assessmentGap(asset, path)) continue;
           const feasibility = attackFeasibility(path.feasibility, app.feasibilityMethod);
           const damage = path.damageScenarioId ? asset.damageScenarios.find((entry) => entry.id === path.damageScenarioId) : undefined;
           const impact = damage ? impactValue(damage.impact) : assetMaxImpact(asset);
@@ -380,7 +382,7 @@ export function Reports() {
 
       {mode === "matrix" && (
         <div className="report-secondary-view">
-          <div className="report-secondary-heading"><div><span>Risk distribution</span><h2>Risk matrix heatmap</h2></div><p>Cell count shows attack paths at each feasibility and impact combination.</p></div>
+          <div className="report-secondary-heading"><div><span>Risk distribution</span><h2>Risk matrix heatmap</h2></div><p>Cell count shows assessed attack paths at each feasibility and impact combination. {summary?.unassessedThreatCount ? `${summary.unassessedThreatCount} threat scenario(s) still need assessment; paths without valid ratings are excluded.` : ""}</p></div>
           <Card className="report-matrix-card">
             <div className="report-matrix-row"><div className="report-matrix-axis">AF \ Impact</div>{[1, 2, 3, 4, 5].map((impact) => <div key={impact} className="report-matrix-label">{impact}</div>)}</div>
             {heat.map((row, feasibilityIndex) => (

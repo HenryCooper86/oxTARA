@@ -14,7 +14,8 @@ export function StridePill({ stride }: { stride: StrideCat }) {
   return <span className={`pill stride stride-${stride}`}>{STRIDE_LABELS[stride]}</span>;
 }
 
-export function RiskPill({ value, showLabel = true }: { value: RiskValue; showLabel?: boolean }) {
+export function RiskPill({ value, showLabel = true }: { value: RiskValue | null; showLabel?: boolean }) {
+  if (value === null) return <Pill tone="warn">Needs assessment</Pill>;
   return (
     <span className={`risk-pill risk-${RISK_LABELS[value]}`}>
       {showLabel ? RISK_NAMES[value] : value}

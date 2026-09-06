@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useApp, type AssetRecordKind, type AssetRecordSelection } from "../../lib/store";
 import {
   FEAS_METRIC_LABELS, HARA_LEVEL_LABELS, IMPACT_CATEGORY_LABELS, RISK_LABELS, THREAT_STATUS_LABELS, attackFeasibility,
-  attackPathRisk, assetMaxImpact, asilOf, damageAsil, impactValue, isSafetyRelevant, newAttackPath, newDamage, newThreat,
+  attackPathRisk, assessmentGap, validImpact, assetMaxImpact, asilOf, damageAsil, impactValue, isSafetyRelevant, newAttackPath, newDamage, newThreat,
   threatAsil, threatRisk, uid,
 } from "../../lib/engine";
 import type { Asset, Asil, AttackPath, DamageScenario, FeasibilityMetrics, HaraRating, ImpactRating, RiskValue, SafetyGoal, SecProp, StrideCat, ThreatScenario, ThreatStatus } from "../../lib/types";
@@ -542,7 +542,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
     setMitigationThreatId(null);
   };
 
-  const maxImpact = assetMaxImpact(asset);
+  const maxImpact = asset.damageScenarios.length && asset.damageScenarios.every((d) => validImpact(d.impact)) ? assetMaxImpact(asset) : "Needs assessment";
   const damageOptions = asset.damageScenarios.map((d) => ({ value: d.id, label: d.title }));
   const itemSafetyGoals = app.current?.items.find((i) => i.id === itemId)?.safetyGoals ?? [];
   const safetyGoalOptions = itemSafetyGoals.map((g: SafetyGoal) => ({ value: g.id, label: `${g.title} (ASIL ${g.asil})` }));
@@ -668,7 +668,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                           <b className="fs-sm">{ap.title}</b>
                           <Pill>{ap.vector}</Pill>
                           <RiskPill value={rv} showLabel={false} />
-                          <span className="muted-2 small">AF {af} · risk {rv}</span>
+                          <span className="muted-2 small">{rv === null ? assessmentGap(asset, ap) : `AF ${af} · risk ${rv}`}</span>
                         </div>
                         <div className="muted small">{ap.description}</div>
                         <div className="feas-grid-wrap">

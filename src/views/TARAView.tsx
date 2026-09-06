@@ -281,6 +281,7 @@ export function TARAView() {
             <div className="analysis-pulse-next">{readiness.nextAction}</div>
             <div className="analysis-pulse-stats">
               <span><b>{readiness.steps.filter((step) => step.complete).length}/{readiness.steps.length}</b> stages ready</span>
+              {summary.unassessedThreatCount > 0 && <Pill tone="warn">{summary.unassessedThreatCount} need assessment</Pill>}
               {(summary.riskCounts[5] ?? 0) + (summary.riskCounts[4] ?? 0) > 0 ? (
                 <Pill tone="danger"><IconWarning size={11} /> {(summary.riskCounts[5] ?? 0) + (summary.riskCounts[4] ?? 0)} priority</Pill>
               ) : (

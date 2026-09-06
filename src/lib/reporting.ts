@@ -1,6 +1,7 @@
 import { streamChat, type StreamHandlers } from "./ai";
 import { evidenceCounts, evidenceFingerprint } from "./evidence";
 import {
+  ASSESSMENT_MODEL_VERSION,
   attackPathRisk,
   isRiskAcceptable,
   projectReadiness,
@@ -24,7 +25,7 @@ import {
   assuranceState,
   assuranceSummary,
 } from "./assurance";
-import { CAL_QUALIFIER, CAL_TABLE, residualRisk, treatmentComplete, treatmentSummary } from "./treatment";
+import { CAL_QUALIFIER, CAL_TABLE, recordedResidualRisk, treatmentComplete, treatmentSummary } from "./treatment";
 import type {
   AiEvidenceAssurance,
   AiEvidenceProviderTrace,
@@ -103,10 +104,10 @@ export interface PriorityRiskRow {
   assetName: string;
   threatId: string;
   threatTitle: string;
-  risk: RiskValue;
+  risk: RiskValue | null;
   pathCount: number;
   mitigationCount: number;
-  treatmentState: "covered" | "gap" | "acceptable";
+  treatmentState: "covered" | "gap" | "acceptable" | "assessment";
 }
 
 export function reportStudioState(project: Project): ReportStudioState {
@@ -151,6 +152,7 @@ export function reportFingerprint(project: Project, method: FeasibilityMethod): 
       })),
     },
     method,
+    assessmentModelVersion: ASSESSMENT_MODEL_VERSION,
     // `name` is pinned to its pre-rebrand string rather than read from
     // REPORT_TEMPLATE. This object feeds the fingerprint, and the fingerprint is
     // what an approved report stores as its baseline -- so letting a
@@ -198,10 +200,10 @@ export function priorityRisks(project: Project, method: FeasibilityMethod): Prio
       risk,
       pathCount: threat.attackPaths.length,
       mitigationCount: threat.mitigations.length,
-      treatmentState: isRiskAcceptable(risk) ? "acceptable" : threat.mitigations.length ? "covered" : "gap",
+      treatmentState: risk === null ? "assessment" : isRiskAcceptable(risk) ? "acceptable" : threat.mitigations.length ? "covered" : "gap",
     });
   }
-  return rows.sort((a, b) => b.risk - a.risk || b.pathCount - a.pathCount || a.threatTitle.localeCompare(b.threatTitle));
+  return rows.sort((a, b) => (b.risk ?? 6) - (a.risk ?? 6) || b.pathCount - a.pathCount || a.threatTitle.localeCompare(b.threatTitle));
 }
 
 export interface TreatmentDecisionRow {
@@ -220,11 +222,8 @@ export interface TreatmentDecisionRow {
   decisionComplete: boolean;
   option?: RiskTreatmentOption;
   rationale?: string;
-  /** Computed via `residualRisk` regardless of `hasDecision` — it falls back to the initial
-   * ratings on its own, so this is always a real risk value, never a placeholder. Render it
-   * only when `hasDecision` is true; a residual shown before any decision exists would read
-   * as a decision that was never made. */
-  residualRisk: RiskValue;
+  /** Null until explicit valid residual ratings accompany a complete decision. */
+  residualRisk: RiskValue | null;
 }
 
 /**
@@ -242,7 +241,7 @@ export function treatmentDecisionRows(project: Project, method: FeasibilityMetho
       for (const threat of asset.threatScenarios) {
         for (const path of threat.attackPaths) {
           const initialRisk = attackPathRisk(asset, path, method);
-          if (isRiskAcceptable(initialRisk)) continue;
+          if (initialRisk === null || isRiskAcceptable(initialRisk)) continue;
           rows.push({
             itemId: item.id,
             itemName: item.name,
@@ -257,7 +256,7 @@ export function treatmentDecisionRows(project: Project, method: FeasibilityMetho
             decisionComplete: treatmentComplete(path),
             option: path.treatment?.option,
             rationale: path.treatment?.rationale,
-            residualRisk: residualRisk(asset, path, method),
+            residualRisk: recordedResidualRisk(asset, path, method),
           });
         }
       }
@@ -338,7 +337,8 @@ function assuranceCheckRefs(project: Project, check: AssuranceReadinessCheck): R
 export function reportReadiness(project: Project, method: FeasibilityMethod): ReportReadiness {
   const assets = project.items.flatMap((item) => item.assets);
   const threats = assets.flatMap((asset) => asset.threatScenarios.map((threat) => ({ asset, threat })));
-  const highWithoutTreatment = threats.filter(({ asset, threat }) => !isRiskAcceptable(threatRisk(asset, threat, method)) && threat.mitigations.length === 0);
+  const highWithoutTreatment = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method); return risk !== null && !isRiskAcceptable(risk); }) && threat.mitigations.length === 0);
+  const unassessed = threats.filter(({ asset, threat }) => threatRisk(asset, threat, method) === null);
   const withoutPaths = threats.filter(({ threat }) => threat.attackPaths.length === 0);
   const evidence = evidenceCounts(project);
   const architecture = project.architecture;
@@ -369,6 +369,12 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
 
   const checks: ReportReadinessCheck[] = [
     {
+      id: "assessment-quality", label: "Assessment quality",
+      detail: unassessed.length ? `${unassessed.length} threat scenario(s) have missing paths, missing damage evidence, broken damage links, or invalid ratings.` : "Every threat has valid impact and feasibility evidence.",
+      state: unassessed.length ? "blocking" : threats.length ? "passed" : "warning",
+      sourceRefs: unassessed.map(({ threat }) => ({ kind: "threat", id: threat.id, label: threat.title })),
+    },
+    {
       id: "scope",
       label: "Scope and item definition",
       detail: project.items.length && project.description.trim()
@@ -394,7 +400,7 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
     {
       id: "treatment",
       label: "Priority-risk treatment",
-      detail: highWithoutTreatment.length ? `${highWithoutTreatment.length} high or critical risk${highWithoutTreatment.length === 1 ? " has" : "s have"} no mitigation.` : "Every high and critical risk has a proposed treatment.",
+      detail: highWithoutTreatment.length ? `${highWithoutTreatment.length} risk${highWithoutTreatment.length === 1 ? " has" : "s have"} no mitigation.` : "Every assessed risk above the acceptance threshold has a proposed treatment.",
       state: highWithoutTreatment.length ? "blocking" : "passed",
       sourceRefs: highWithoutTreatment.map(({ threat }) => ({ kind: "threat", id: threat.id, label: threat.title })),
     },
@@ -512,7 +518,7 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
   const summary = summarizeProject(project, method);
   const readiness = projectReadiness(project, method);
   const risks = priorityRisks(project, method);
-  const priority = risks.filter((risk) => risk.risk >= 4);
+  const priority = risks.filter((risk) => risk.risk !== null && risk.risk >= 4);
   const functionalSafety = safetySummary(project);
   const safetyEvents = functionalSafetyState(project).hazardousEvents;
   const safetyRefs: ReportSourceRef[] = safetyEvents.map((event) => ({ kind: "hazardousEvent", id: event.id, label: `${event.title} (${effectiveAsil(event)})` }));
@@ -537,10 +543,10 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
     {
       id: "C-002",
       title: "Risk posture",
-      statement: `${priority.length} threat scenario${priority.length === 1 ? " is" : "s are"} rated high or critical; ${priority.length === 1 ? "it requires" : "they require"} an explicit treatment decision.`,
+      statement: `${priority.length} threat scenario${priority.length === 1 ? " is" : "s are"} rated high or critical${priority.length ? `; ${priority.length === 1 ? "it requires" : "they require"} an explicit treatment decision` : ""}.${summary.unassessedThreatCount ? ` ${summary.unassessedThreatCount} threat scenario${summary.unassessedThreatCount === 1 ? " needs" : "s need"} assessment before risk posture is complete.` : ""}`,
       kind: "risk",
       confidence: "deterministic",
-      sourceRefs: priority.map((risk) => ({ kind: "threat", id: risk.threatId, label: risk.threatTitle })),
+      sourceRefs: risks.filter((risk) => risk.risk === null || risk.risk >= 4).map((risk) => ({ kind: "threat", id: risk.threatId, label: risk.threatTitle })),
     },
     {
       id: "C-003",
@@ -617,7 +623,7 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
 export function deterministicNarrative(project: Project, audience: ReportAudience, method: FeasibilityMethod): string {
   const summary = summarizeProject(project, method);
   const risks = priorityRisks(project, method);
-  const priority = risks.filter((risk) => risk.risk >= 4);
+  const priority = risks.filter((risk) => risk.risk !== null && risk.risk >= 4);
   const gaps = priority.filter((risk) => risk.treatmentState === "gap");
   const assetLabel = `${summary.assetCount} asset${summary.assetCount === 1 ? "" : "s"}`;
   const threatLabel = `${summary.threatCount} threat scenario${summary.threatCount === 1 ? "" : "s"}`;
@@ -627,7 +633,8 @@ export function deterministicNarrative(project: Project, audience: ReportAudienc
   const safetyContext = safety.eventCount
     ? ` The functional-safety interface contains ${safety.eventCount} hazardous event${safety.eventCount === 1 ? "" : "s"}, with ${safety.acceptedCount} accepted ASIL classification${safety.acceptedCount === 1 ? "" : "s"} and ${safety.linkedCyberDamageCount} linked cybersecurity damage scenario${safety.linkedCyberDamageCount === 1 ? "" : "s"}.`
     : " No formal HARA hazardous event has been recorded, so functional-safety implications remain unassessed.";
-  const focus = top.length ? ` The most material scenarios are ${top.join(" and ")}.` : " No high or critical threat scenarios are currently recorded.";
+  const focus = (top.length ? ` The most material assessed scenarios are ${top.join(" and ")}.` : " No high or critical threat scenarios are currently recorded.")
+    + (summary.unassessedThreatCount ? ` ${summary.unassessedThreatCount} threat scenario(s) need assessment; risk posture remains incomplete.` : "");
   const action = gaps.length
     ? ` ${gaps.length} priority risk${gaps.length === 1 ? " lacks" : "s lack"} a proposed mitigation and should remain open for treatment.`
     : priority.length
@@ -763,6 +770,7 @@ export interface ReportExport {
     generatedAt: string;
     template: typeof REPORT_TEMPLATE;
     feasibilityMethod: FeasibilityMethod;
+    assessmentModelVersion: number;
     fingerprint: string;
   };
   project: Project;
@@ -775,14 +783,7 @@ export interface ReportExport {
     summary: AssuranceSummary;
     readiness: AssuranceReadiness;
   };
-  /**
-   * Same shape as `TreatmentDecisionRow`, except `residualRisk` is omitted entirely (not
-   * merely undefined-valued — the key itself is absent from the serialized JSON) when
-   * `hasDecision` is false. `TreatmentDecisionRow.residualRisk`'s own doc comment tells a
-   * *renderer* to gate display on `hasDecision`; a JSON consumer has no JSDoc to read, so
-   * the shape itself carries the rule instead of relying on every future consumer finding
-   * that comment.
-   */
+  /** Residual results are omitted when no validated, explicitly recorded result exists. */
   treatmentDecisions: (Omit<TreatmentDecisionRow, "residualRisk"> & { residualRisk?: RiskValue })[];
   calTable: {
     /** Rendered from the single exported `CAL_TABLE` constant (treatment.ts) — never a
@@ -807,6 +808,7 @@ export function reportExport(project: Project, method: FeasibilityMethod): Repor
       generatedAt: new Date().toISOString(),
       template: REPORT_TEMPLATE,
       feasibilityMethod: method,
+      assessmentModelVersion: ASSESSMENT_MODEL_VERSION,
       fingerprint: reportFingerprint(project, method),
     },
     project,
@@ -820,7 +822,7 @@ export function reportExport(project: Project, method: FeasibilityMethod): Repor
       readiness: assuranceReadiness(project, method),
     },
     treatmentDecisions: treatmentDecisionRows(project, method).map(({ residualRisk, ...row }) =>
-      row.hasDecision ? { ...row, residualRisk } : row,
+      residualRisk !== null ? { ...row, residualRisk } : row,
     ),
     calTable: {
       table: CAL_TABLE,

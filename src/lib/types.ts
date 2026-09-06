@@ -891,6 +891,7 @@ export interface ProjectMeta {
   threatCount?: number;
   attackPathCount?: number;
   mitigationCount?: number;
+  unassessedThreatCount?: number;
   highRiskCount?: number;
   criticalRiskCount?: number;
   openTreatmentCount?: number;
@@ -955,6 +956,7 @@ export interface ProjectSummary {
   attackPathCount: number;
   mitigationCount: number;
   riskCounts: RiskCounts;
+  unassessedThreatCount: number;
   worst: { threatTitle: string; assetName: string; risk: RiskValue }[];
   safetyGoalCount: number;
   safetyRelevantThreatCount: number; // threats linked to an ASIL C/D damage scenario

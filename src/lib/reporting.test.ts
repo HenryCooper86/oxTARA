@@ -100,10 +100,10 @@ describe("reportFingerprint", () => {
   // renders an absent field and an `undefined` one identically.
   // If this value changes, the hashed payload changed for legacy projects. That is a migration
   // event on already-signed reports, not a test to update casually.
-  it("is unchanged for a project written before the assurance case existed", () => {
+  it("requires a fresh report baseline when a legacy project uses the new assessment semantics", () => {
     const legacy = JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
     expect(legacy.assurance).toBeUndefined();
-    expect(reportFingerprint(legacy, "max")).toBe("fp1-9d4f83727b483f10");
+    expect(reportFingerprint(legacy, "max")).not.toBe("fp1-9d4f83727b483f10");
   });
 });
 
@@ -351,18 +351,18 @@ describe("priorityRisks", () => {
     const rows = priorityRisks(project, "max");
     expect(rows).toHaveLength(1);
     expect(rows[0].treatmentState).toBe("acceptable");
-    expect(rows.filter((row) => row.risk >= 4)).toEqual([]);
+    expect(rows.filter((row) => row.risk !== null && row.risk >= 4)).toEqual([]);
   });
 
   it("marks an unmitigated high risk as a treatment gap", () => {
     const project = completeProject();
     project.items[0].assets[0].threatScenarios[0].mitigations = [];
-    const gap = priorityRisks(project, "max").find((row) => row.risk >= 4);
+    const gap = priorityRisks(project, "max").find((row) => row.risk !== null && row.risk >= 4);
     expect(gap?.treatmentState).toBe("gap");
   });
 
   it("marks a mitigated high risk as covered", () => {
-    const covered = priorityRisks(completeProject(), "max").find((row) => row.risk >= 4);
+    const covered = priorityRisks(completeProject(), "max").find((row) => row.risk !== null && row.risk >= 4);
     expect(covered?.treatmentState).toBe("covered");
     expect(covered?.threatTitle).toBe("Firmware tampering");
   });
@@ -476,8 +476,8 @@ describe("treatmentDecisionRows", () => {
     expect(rows[0].initialRisk).toBe(5);
     expect(rows[0].hasDecision).toBe(false);
     expect(rows[0].decisionComplete).toBe(false);
-    // No treatment recorded — residualRisk falls back to the initial rating, per residualRisk's contract.
-    expect(rows[0].residualRisk).toBe(rows[0].initialRisk);
+    // No treatment recorded: a report cannot claim a residual assessment.
+    expect(rows[0].residualRisk).toBeNull();
   });
 
   it("excludes attack paths within the acceptable risk threshold", () => {
@@ -857,7 +857,7 @@ describe("the reporting layer respects the feasibility method", () => {
     const underAvg = reportExport(project, "average").priorityRisks;
     expect(underMax).toHaveLength(1);
     expect(underAvg).toHaveLength(1);
-    expect(underMax[0].risk).toBeGreaterThan(underAvg[0].risk);
+    expect(underMax[0].risk).toBeGreaterThan(underAvg[0].risk!);
   });
 
   it("carries the method into readiness, which gates publication", () => {

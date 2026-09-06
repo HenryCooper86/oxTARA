@@ -1,5 +1,5 @@
-import { attackPathRisk, isRiskAcceptable, RISK_NAMES, STRIDE_LABELS, FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS } from "./engine";
-import { residualRisk, treatmentComplete, TREATMENT_LABELS } from "./treatment";
+import { attackPathRisk, isRiskAcceptable, RISK_NAMES, STRIDE_LABELS, assessmentGap as findAssessmentGap, validImpact, validFeasibility } from "./engine";
+import { recordedResidualRisk, treatmentComplete, TREATMENT_LABELS } from "./treatment";
 import type { SearchHit } from "./search";
 import type { FeasibilityMethod, Project, RiskValue } from "./types";
 
@@ -29,30 +29,23 @@ export interface RiskRegisterRow {
 /** A read-only projection; missing evidence never becomes a calculated low risk. */
 export function buildRiskRegister(project: Project, method: FeasibilityMethod): RiskRegisterRow[] {
   const rows: RiskRegisterRow[] = [];
-  const valid = (value: number, min: number, max: number) => Number.isInteger(value) && value >= min && value <= max;
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
     for (const path of threat.attackPaths.length ? threat.attackPaths : [null]) {
       const linked = path?.damageScenarioId ? asset.damageScenarios.find((damage) => damage.id === path.damageScenarioId) : undefined;
-      const damageCandidates = linked ? [linked] : asset.damageScenarios;
-      const assessmentGap = !path ? "No attack path"
-        : path.damageScenarioId && !linked ? "Linked damage scenario is missing"
-        : !damageCandidates.length ? "No damage scenario"
-        : damageCandidates.some((damage) => IMPACT_CATEGORY_LABELS.some(({ key }) => !valid(damage.impact[key], 0, 4))) ? "Impact ratings need review"
-        : FEAS_METRIC_LABELS.some(({ key }) => !valid(path.feasibility[key], 1, 5)) ? "Feasibility ratings need review"
-        : null;
+      const assessmentGap = findAssessmentGap(asset, path);
       const risk = path && !assessmentGap ? attackPathRisk(asset, path, method) : null;
       const complete = path ? treatmentComplete(path) : false;
       const residualRatings = path?.treatment;
       const hasResidual = !!(residualRatings?.residualImpact || residualRatings?.residualFeasibility);
-      const validResidual = (!residualRatings?.residualImpact || IMPACT_CATEGORY_LABELS.every(({ key }) => valid(residualRatings.residualImpact![key], 0, 4)))
-        && (!residualRatings?.residualFeasibility || FEAS_METRIC_LABELS.every(({ key }) => valid(residualRatings.residualFeasibility![key], 1, 5)));
+      const validResidual = (!residualRatings?.residualImpact || validImpact(residualRatings.residualImpact))
+        && (!residualRatings?.residualFeasibility || validFeasibility(residualRatings.residualFeasibility));
       const status: RegisterStatus = risk === null ? "assessment" : complete ? "recorded" : isRiskAcceptable(risk) ? "acceptable" : "treatment";
       rows.push({
         id: `${item.id}/${asset.id}/${threat.id}/${path?.id ?? "unassessed"}`,
         method, item: item.name, asset: asset.name, threat: threat.title, path: path?.title ?? "No attack path",
         stride: STRIDE_LABELS[threat.stride],
         impactBasis: assessmentGap ?? (linked ? linked.title : "Maximum impact across asset damage scenarios"),
-        risk, residual: path && risk !== null && complete && hasResidual && validResidual ? residualRisk(asset, path, method) : null,
+        risk, residual: path ? recordedResidualRisk(asset, path, method) : null,
         residualNote: !validResidual ? "Ratings need review" : hasResidual && !complete ? "Decision incomplete" : "Not rated",
         status, assessmentGap, decision: path?.treatment ? TREATMENT_LABELS[path.treatment.option] : "Not recorded",
         target: { kind: path ? "attackPath" : "threat", id: path?.id ?? threat.id, label: path?.title ?? threat.title,

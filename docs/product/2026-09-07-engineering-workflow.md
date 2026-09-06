@@ -29,3 +29,9 @@ The CSV includes model IDs, impact basis, and feasibility method. User-authored 
 3. **Change-focused daily review.** Use existing provenance, saved views, baselines, and continuous-assurance records to show what changed since an engineer's last review, which decisions may be stale, and exactly which records require attention.
 
 Measure success with realistic multi-asset tasks: time to find incomplete paths, clicks to record a decision, consistency of risk/unknown states across views, and export traceability back to source records. Avoid feature-count targets.
+
+## Assessment consistency delivered
+
+Calculation model v2 now propagates unassessed risk through editors, portfolio metadata, analysis summaries, architecture overlays and report projections. Missing paths/damage, broken links and invalid ratings block report approval. A partially assessed threat remains unassessed overall; its valid individual paths remain actionable in the register and treatment workbench. Persisted residual results require explicit valid ratings and a complete decision; malformed residual drafts no longer crash the preview.
+
+Raw project records and the existing valid-input matrix are preserved. Report exports carry `assessmentModelVersion: 2`; report fingerprints deliberately change, requiring a new review of previously approved baselines. CAL verification remains outstanding because the table has not been compared with the licensed standard text.

@@ -26,7 +26,7 @@ const SEC_PROPS: SecProp[] = ["confidentiality", "integrity", "availability", "a
 const ATTACK_VECTORS: AttackVector[] = ["network", "adjacent", "local", "physical"];
 const CAL_ORDER: Cal[] = ["CAL1", "CAL2", "CAL3", "CAL4"];
 
-interface ThreatEntry { item: Item; asset: Asset; threat: ThreatScenario; risk: RiskValue }
+interface ThreatEntry { item: Item; asset: Asset; threat: ThreatScenario; risk: RiskValue | null }
 
 function collectThreatEntries(project: Project, method: FeasibilityMethod): ThreatEntry[] {
   const out: ThreatEntry[] = [];
@@ -258,7 +258,7 @@ function GoalEditor({ goal, threatEntries, uncoveredThreatIds, onDelete, mutateA
 
   const complete = goalComplete(goal);
   const linkedThreats = threatEntries.filter((entry) => goal.threatScenarioIds.includes(entry.threat.id));
-  const maxImpact = linkedThreats.length ? Math.max(...linkedThreats.map((entry) => threatImpactValue(entry.asset, entry.threat))) : null;
+  const maxImpact = linkedThreats.length && linkedThreats.every((entry) => entry.risk !== null) ? Math.max(...linkedThreats.map((entry) => threatImpactValue(entry.asset, entry.threat))) : null;
   const suggestedCal = maxImpact !== null && goal.attackVector ? calOf(maxImpact, goal.attackVector) : null;
 
   return (

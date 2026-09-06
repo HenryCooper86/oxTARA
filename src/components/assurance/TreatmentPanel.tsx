@@ -25,7 +25,7 @@
 import React, { useEffect, useState } from "react";
 import { useApp } from "../../lib/store";
 import { FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, attackFeasibility, attackPathRisk, formatDate, isRiskAcceptable, nowIso } from "../../lib/engine";
-import { TREATMENT_LABELS, residualRisk, treatmentComplete } from "../../lib/treatment";
+import { TREATMENT_LABELS, recordedResidualRisk, residualRisk, treatmentComplete } from "../../lib/treatment";
 import type {
   Asset, AttackPath, FeasibilityMetrics, ImpactRating, Item, Project, RiskTreatmentOption, RiskValue, FeasibilityMethod, ThreatScenario } from "../../lib/types";
 import { Button, EmptyState, Field, Pill, RiskPill, SegmentedControl, StridePill, TextArea, TextInput } from "../ui";
@@ -54,7 +54,7 @@ function collectTreatmentEntries(project: Project, method: FeasibilityMethod): T
       for (const threat of asset.threatScenarios) {
         for (const path of threat.attackPaths) {
           const risk = attackPathRisk(asset, path, method);
-          if (isRiskAcceptable(risk)) continue;
+          if (risk === null || isRiskAcceptable(risk)) continue;
           out.push({ item, asset, threat, path, risk });
         }
       }
@@ -63,13 +63,8 @@ function collectTreatmentEntries(project: Project, method: FeasibilityMethod): T
   return out;
 }
 
-/** True once the path's *persisted* decision carries a residual rating — distinct from a
- * draft being edited but not yet saved (see `TreatmentEditor`'s own live preview). */
-function hasPersistedResidual(path: AttackPath): boolean {
-  return !!(path.treatment?.residualImpact || path.treatment?.residualFeasibility);
-}
-
-function residualStatus(risk: RiskValue): { label: string; tone: "success" | "danger" } {
+function residualStatus(risk: RiskValue | null): { label: string; tone: "success" | "danger" | "warn" } {
+  if (risk === null) return { label: "Residual ratings need review", tone: "warn" };
   return isRiskAcceptable(risk)
     ? { label: "Residual risk acceptable", tone: "success" }
     : { label: "Residual risk still requires treatment", tone: "danger" };
@@ -272,8 +267,7 @@ export function TreatmentPanel({ project }: { project: Project }) {
                 const newAsset = !prev || prev.asset.id !== entry.asset.id;
                 const newThreat = newAsset || prev.threat.id !== entry.threat.id;
                 const complete = treatmentComplete(entry.path);
-                const showResidual = hasPersistedResidual(entry.path);
-                const residual = showResidual ? residualRisk(entry.asset, entry.path, app.feasibilityMethod) : null;
+                const residual = recordedResidualRisk(entry.asset, entry.path, app.feasibilityMethod);
                 const unsaved = hasUnsavedDraft(entry);
                 return (
                   <React.Fragment key={entry.path.id}>

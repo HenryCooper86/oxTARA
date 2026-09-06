@@ -35,9 +35,10 @@ const n = (value?: number) => value ?? 0;
 function projectStatus(project: ProjectMeta): { label: string; tone: "default" | "accent" | "success" | "warn" | "danger" } {
   if (n(project.criticalRiskCount) > 0) return { label: `${project.criticalRiskCount} critical`, tone: "danger" };
   if (n(project.highRiskCount) > 0) return { label: `${project.highRiskCount} high risk`, tone: "warn" };
+  if (n(project.unassessedThreatCount) > 0) return { label: `${project.unassessedThreatCount} need assessment`, tone: "warn" };
   if (n(project.threatCount) === 0) return { label: "Scoping", tone: "accent" };
   if (n(project.openTreatmentCount) > 0) return { label: "Treatment needed", tone: "warn" };
-  return { label: "Controlled", tone: "success" };
+  return { label: "Within threshold", tone: "success" };
 }
 
 export function Dashboard() {

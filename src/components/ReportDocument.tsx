@@ -1,7 +1,7 @@
 import React from "react";
 import { IconOxTaraMark } from "./icons";
 import { ArchitectureFigure } from "./ArchitectureFigure";
-import { ATTACK_VECTOR_LABELS, CLAIM_STATUS_LABELS, RISK_NAMES, summarizeProject, threatRisk } from "../lib/engine";
+import { ASSESSMENT_MODEL_VERSION, ATTACK_VECTOR_LABELS, CLAIM_STATUS_LABELS, RISK_NAMES, summarizeProject, threatRisk } from "../lib/engine";
 import {
   REPORT_EDITIONS,
   REPORT_TEMPLATE,
@@ -42,7 +42,8 @@ function ClaimMarker({ id, active, onSelect }: { id: string; active: boolean; on
   );
 }
 
-function RiskBand({ risk }: { risk: RiskValue }) {
+function RiskBand({ risk }: { risk: RiskValue | null }) {
+  if (risk === null) return <span className="report-risk-band">Needs assessment</span>;
   return <span className={`report-risk-band risk-${risk}`}>{RISK_NAMES[risk]}</span>;
 }
 
@@ -80,7 +81,7 @@ export function ReportDocument({
 }) {
   const summary = summarizeProject(project, method);
   const edition = REPORT_EDITIONS[studio.audience];
-  const priority = risks.filter((risk) => risk.risk >= 4);
+  const priority = risks.filter((risk) => risk.risk !== null && risk.risk >= 4);
   const riskCounts = ([5, 4, 3, 2, 1] as RiskValue[]).map((risk) => ({ risk, count: summary.riskCounts[risk] ?? 0 }));
   const visibleRisks = studio.audience === "executive" ? risks.slice(0, 5) : risks;
   const showEngineering = studio.audience === "engineering" || studio.audience === "audit";
@@ -148,7 +149,8 @@ export function ReportDocument({
           <ClaimMarker id="C-002" active={selectedClaimId === "C-002"} onSelect={onSelectClaim} />
           <ClaimMarker id="C-007" active={selectedClaimId === "C-007"} onSelect={onSelectClaim} />
         </div>
-        <div className="report-risk-summary">
+        <div className={`report-risk-summary ${summary.unassessedThreatCount ? "has-unassessed" : ""}`}>
+          {summary.unassessedThreatCount > 0 && <div className="report-risk-stat"><span>Needs assessment</span><b>{summary.unassessedThreatCount}</b><small>incomplete scenarios</small></div>}
           {riskCounts.map(({ risk, count }) => (
             <div key={risk} className={`report-risk-stat risk-${risk}`}>
               <span>{RISK_NAMES[risk]}</span>
@@ -157,10 +159,10 @@ export function ReportDocument({
             </div>
           ))}
         </div>
-        <div className={`report-decision-callout ${priority.length ? "needs-action" : "clear"}`}>
+        <div className={`report-decision-callout ${priority.length || summary.unassessedThreatCount ? "needs-action" : "clear"}`}>
           <div>
             <span>Decision signal</span>
-            <b>{priority.length ? `${priority.length} priority risk${priority.length === 1 ? " requires" : "s require"} treatment review` : "No high or critical scenarios recorded"}</b>
+            <b>{priority.length ? `${priority.length} priority risk${priority.length === 1 ? " requires" : "s require"} treatment review` : summary.unassessedThreatCount ? "Assessment incomplete — resolve missing evidence" : "No high or critical scenarios recorded"}</b>
           </div>
           <ClaimMarker id="C-002" active={selectedClaimId === "C-002"} onSelect={onSelectClaim} />
         </div>
@@ -223,7 +225,7 @@ export function ReportDocument({
                 <td><b>{risk.threatTitle}</b><small>{risk.itemName} / {risk.assetName}</small></td>
                 <td>{risk.pathCount}</td>
                 <td>{risk.mitigationCount}</td>
-                <td><span className={`report-treatment-state ${risk.treatmentState}`}>{risk.treatmentState === "gap" ? "Gap" : risk.treatmentState === "covered" ? "Proposed" : "Acceptable"}</span></td>
+                <td><span className={`report-treatment-state ${risk.treatmentState}`}>{risk.treatmentState === "assessment" ? "Needs assessment" : risk.treatmentState === "gap" ? "Gap" : risk.treatmentState === "covered" ? "Proposed" : "Acceptable"}</span></td>
               </tr>
             )) : <tr><td colSpan={5}>No threat scenarios are recorded.</td></tr>}
           </tbody>
@@ -382,7 +384,7 @@ export function ReportDocument({
                   <td><b>{row.threatTitle}</b><small>{row.pathTitle}</small></td>
                   <td>
                     <RiskBand risk={row.initialRisk} />
-                    {row.hasDecision && <><span className="report-treatment-arrow">→</span><RiskBand risk={row.residualRisk} /></>}
+                    {row.residualRisk !== null && <><span className="report-treatment-arrow">→</span><RiskBand risk={row.residualRisk} /></>}
                   </td>
                   <td>
                     {row.option
@@ -422,7 +424,7 @@ export function ReportDocument({
       )}
 
       <footer className="report-document-footer">
-        <span>oxTARA · {edition.short} · R{studio.revision}</span>
+        <span>oxTARA · {edition.short} · R{studio.revision} · Assessment model v{ASSESSMENT_MODEL_VERSION}</span>
         <span>{studio.status === "approved" ? "Approved assessment record" : "Engineering draft — not an approval or certification"}</span>
       </footer>
     </article>
