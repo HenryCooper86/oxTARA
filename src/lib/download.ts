@@ -14,11 +14,12 @@ export function slugify(name: string): string {
   return name.replace(/[^a-z0-9]+/gi, "-");
 }
 
-export type DownloadKind = "markdown" | "json";
+export type DownloadKind = "markdown" | "json" | "csv";
 
 const MIME_TYPES: Record<DownloadKind, string> = {
   markdown: "text/markdown",
   json: "application/json",
+  csv: "text/csv;charset=utf-8",
 };
 
 /**

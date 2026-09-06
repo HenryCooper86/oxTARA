@@ -199,7 +199,21 @@ export function treatmentDraftDiffers(draft: TreatmentDraft, path: AttackPath): 
 export function TreatmentPanel({ project }: { project: Project }) {
   const app = useApp();
   const entries = collectTreatmentEntries(project, app.feasibilityMethod);
-  const [selectedPathId, setSelectedPathId] = useState<string | null>(null);
+  const [selectedPathId, setSelectedPathId] = useState<string | null>(() => {
+    const hit = app.pendingSelection;
+    return hit?.kind === "attackPath" && hit.view === "assurance" ? hit.id : null;
+  });
+
+  useEffect(() => {
+    const hit = app.pendingSelection;
+    if (hit?.kind !== "attackPath" || hit.view !== "assurance") return;
+    const entry = entries.find((candidate) => candidate.path.id === hit.id
+      && candidate.item.id === hit.itemId && candidate.asset.id === hit.assetId && candidate.threat.id === hit.threatId);
+    if (entry) setSelectedPathId(entry.path.id);
+    app.consumePendingSelection();
+    // Navigation consumes a pending hit once; ordinary project edits keep the selection.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app.pendingSelection]);
   // Seeded from the module store, so a draft typed before a tab switch is still here.
   const [drafts, setDrafts] = useState<Record<string, TreatmentDraft>>(draftStore);
 

@@ -838,24 +838,10 @@ export function resolveAssetRecordSelection(pending: SearchHit | null): AssetRec
   }
 }
 
-/**
- * Assurance.tsx's tab-selection decision for a pending search hit, shared
- * between two call sites: the lazy `useState` initializer (so the right
- * panel -- GoalsPanel or ClaimsPanel -- mounts on Assurance's very first
- * render instead of a second one, avoiding a mount-then-immediately-unmount
- * flash between the two) and a mount+update effect that reacts to a hit
- * arriving while Assurance is already mounted (this task's fix -- Task 11
- * only handled a fresh navigation onto Assurance).
- *
- * Returns `null` when there's no tab-relevant pending hit: nothing pending
- * at all, or -- in practice, unreachable, since only `kind: "goal"` and
- * `kind: "claim"` ever carry `view: "assurance"` (search.ts's
- * `collectSearchHits`) -- some other kind. The effect leaves `tab` exactly
- * as the user left it on that `null`, rather than forcing a default; the
- * initializer instead folds the `null` case onto its own `"goals"` default
- * with `?? "goals"`, since `useState` always needs *some* initial value.
- */
-export function assuranceTabForPendingSelection(hit: SearchHit | null): "goals" | "claims" | null {
+/** Pick the Assurance panel before it mounts. Each panel consumes its own pending
+ * selection; a normal TARA attack-path hit must not redirect into treatment. */
+export function assuranceTabForPendingSelection(hit: SearchHit | null): "goals" | "claims" | "treatment" | null {
+  if (hit?.kind === "attackPath" && hit.view === "assurance") return "treatment";
   if (hit?.kind === "claim") return "claims";
   if (hit?.kind === "goal") return "goals";
   return null;

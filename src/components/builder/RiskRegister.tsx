@@ -1,0 +1,91 @@
+import { useMemo, useRef, useState } from "react";
+import { isTauri, useApp } from "../../lib/store";
+import { buildRiskRegister, filterRiskRegister, riskRegisterCsv, REGISTER_STATUS_LABELS, type RegisterFilter, type RegisterRiskFilter } from "../../lib/risk-register";
+import { isRiskAcceptable, RISK_NAMES } from "../../lib/engine";
+import { downloadInBrowser, slugify } from "../../lib/download";
+import type { SearchHit } from "../../lib/search";
+import type { FeasibilityMethod, Project } from "../../lib/types";
+import { Button, Pill, RiskPill, Select } from "../ui";
+import { IconDownload, IconSearch } from "../icons";
+
+export function RiskRegister({ project, method, onOpen }: { project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit) => void }) {
+  const app = useApp();
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<RegisterFilter>("all");
+  const [riskFilter, setRiskFilter] = useState<RegisterRiskFilter>("all");
+  const [exporting, setExporting] = useState(false);
+  const exportInFlight = useRef(false);
+  const rows = useMemo(() => buildRiskRegister(project, method), [project, method]);
+  const visible = useMemo(() => filterRiskRegister(rows, query, filter, riskFilter), [rows, query, filter, riskFilter]);
+  const counts = rows.reduce((result, row) => { result[row.status]++; return result; }, { assessment: 0, treatment: 0, recorded: 0, acceptable: 0 });
+
+  const exportCsv = async () => {
+    if (exportInFlight.current) return;
+    exportInFlight.current = true;
+    setExporting(true);
+    const filename = `${slugify(project.name)}-risk-register.csv`;
+    // Snapshot exactly the displayed rows before opening the asynchronous native dialog.
+    const content = "\uFEFF" + riskRegisterCsv(visible);
+    try {
+      if (isTauri()) {
+        const [{ save }, { invoke }] = await Promise.all([import("@tauri-apps/plugin-dialog"), import("@tauri-apps/api/core")]);
+        const path = await save({ defaultPath: filename, filters: [{ name: "CSV", extensions: ["csv"] }] });
+        if (!path) return;
+        await invoke("write_text_file", { path, content });
+      } else {
+        downloadInBrowser(filename, content, "csv");
+      }
+      app.toast("Risk register exported", "success");
+    } catch (error) {
+      app.toast(`Export failed: ${String(error)}`, "error");
+    } finally {
+      exportInFlight.current = false;
+      setExporting(false);
+    }
+  };
+
+  return (
+    <section className="risk-register" aria-labelledby="risk-register-heading">
+      <header className="risk-register-heading">
+        <div><span className="section-kicker">Across this analysis</span><h2 id="risk-register-heading">Risk register</h2><p>Review attack paths across every asset. Open a record to inspect its evidence.</p></div>
+        <Button variant="subtle" size="sm" icon={<IconDownload size={15} />} disabled={!visible.length || exporting} onClick={() => void exportCsv()}>{exporting ? "Exporting…" : "Export visible CSV"}</Button>
+      </header>
+      <div className="register-summary" aria-label="Register overview">
+        <div><b>{rows.length}</b><span>Assessment rows</span></div>
+        <div><b>{counts.assessment}</b><span>Need assessment</span></div>
+        <div><b>{counts.treatment}</b><span>Need a decision</span></div>
+        <div><b>{counts.recorded}</b><span>Decisions recorded</span></div>
+      </div>
+      <div className="register-toolbar">
+        <div className="register-search"><IconSearch size={16} /><input type="search" className="input" aria-label="Search risk register" placeholder="Find an asset, threat, attack path, or ID…" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+        <Select aria-label="Filter initial risk" value={riskFilter} onChange={(event) => setRiskFilter(event.target.value as RegisterRiskFilter)} options={[{ value: "all", label: "All risk levels" }, { value: "unassessed", label: "Unassessed" }, ...Object.entries(RISK_NAMES).reverse().map(([value, label]) => ({ value, label }))]} />
+        <Select aria-label="Filter risk register" value={filter} onChange={(event) => setFilter(event.target.value as RegisterFilter)} options={[{ value: "all", label: "All review states" }, ...Object.entries(REGISTER_STATUS_LABELS).map(([value, label]) => ({ value, label }))]} />
+      </div>
+      <div className="register-result-note"><span role="status">{visible.length} of {rows.length} rows</span><span>Feasibility: {method === "max" ? "maximum" : "average"} · Initial risk, highest first within each review state</span></div>
+      <div className="table-wrap register-table-wrap" tabIndex={0} role="region" aria-label="Risk register results">
+        <table className="table register-table">
+          <caption className="sr-only">Attack-path risks and assessment gaps across {project.name}</caption>
+          <thead><tr><th scope="col">Threat / attack path</th><th scope="col">Asset / boundary</th><th scope="col">Initial</th><th scope="col">Residual</th><th scope="col">Review state</th></tr></thead>
+          <tbody>
+            {visible.map((row) => (
+              <tr key={row.id}>
+                <td><button className="table-row-action register-record" onClick={() => onOpen(row.target)} aria-label={`Open ${row.target.kind === "threat" ? row.threat : row.path} for ${row.asset}`}><b>{row.threat}</b><span>{row.path}</span></button><small>{row.stride}</small></td>
+                <td><b>{row.asset}</b><small>{row.item}</small></td>
+                <td title={row.impactBasis}>{row.risk === null ? <Pill tone="warn">Unassessed</Pill> : <RiskPill value={row.risk} />}</td>
+                <td>{row.residual === null ? <span className="muted small">{row.residualNote}</span> : <RiskPill value={row.residual} />}</td>
+                <td><Pill tone={row.status === "assessment" || row.status === "treatment" ? "warn" : "default"}>{REGISTER_STATUS_LABELS[row.status]}</Pill><small>{row.assessmentGap ?? row.decision}</small>
+                  {row.risk !== null && !isRiskAcceptable(row.risk) && <Button variant="ghost" size="sm" className="register-treatment-action" ariaLabel={`${row.status === "recorded" ? "Review" : "Record"} decision for ${row.path}`} onClick={() => {
+                    app.setPendingSelection({ ...row.target, view: "assurance" });
+                    app.setView("assurance");
+                  }}>{row.status === "recorded" ? "Review decision" : "Record decision"}</Button>}
+                </td>
+              </tr>
+            ))}
+            {!visible.length && <tr className="table-empty-row"><td colSpan={5}><b>{rows.length ? "No matching assessment rows" : "No threats recorded yet"}</b><p>{rows.length ? "Try another search or review state." : "Add threat scenarios to an asset to build your risk register. Threats without paths will appear as unassessed."}</p>{rows.length > 0 && <Button variant="subtle" size="sm" onClick={() => { setQuery(""); setFilter("all"); setRiskFilter("all"); }}>Clear filters</Button>}</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <p className="register-footnote">One row per attack path; threats without paths remain visible. “Decision recorded” means an option and rationale exist, not that the residual risk is accepted. Residual risk appears only when explicit ratings are recorded.</p>
+    </section>
+  );
+}

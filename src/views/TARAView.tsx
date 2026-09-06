@@ -4,6 +4,7 @@ import { resolveAssetRecordSelection, resolveTaraSelectionOnEffect, useApp, type
 import { newItem, projectReadiness, summarizeProject } from "../lib/engine";
 import { buildGuidedJourney, type BoundaryExample, type BoundaryExampleId } from "../lib/guided-experience";
 import { ItemEditor } from "../components/builder/ItemEditor";
+import { RiskRegister } from "../components/builder/RiskRegister";
 import { AssetEditor } from "../components/builder/AssetEditor";
 import { FirstRunChecklist, GuidedStageBanner } from "../components/builder/GuidedJourney";
 import { Assistant, type AssistantContext } from "../components/Assistant";
@@ -23,6 +24,7 @@ export function treeRowDomId(kind: "item" | "asset", id: string): string {
 export function TARAView() {
   const app = useApp();
   const project = app.current;
+  const [showRegister, setShowRegister] = useState(false);
   // Seeded at mount from the *unconsumed* pending hit. `app.pendingSelection`
   // is a plain field read -- the same one the effect's dependency array below
   // already performs every render -- never `consumePendingSelection`, which
@@ -137,6 +139,7 @@ export function TARAView() {
     const pending = app.consumePendingSelection();
     const resolved = resolveTaraSelectionOnEffect(pending, projectChanged, project?.items[0]?.id ?? null);
     if (resolved) {
+      setShowRegister(false);
       setSelectedItemId(resolved.itemId);
       setSelectedAssetId(resolved.assetId);
       setAssetRecordSelection(resolveAssetRecordSelection(pending));
@@ -192,6 +195,7 @@ export function TARAView() {
   };
 
   const openBoundary = (example?: BoundaryExample) => {
+    setShowRegister(false);
     setItemName(example?.name ?? "");
     setItemDesc(example?.description ?? "");
     setSelectedBoundaryExampleId(example?.id ?? null);
@@ -199,6 +203,7 @@ export function TARAView() {
   };
 
   const selectAsset = (assetId: string) => {
+    setShowRegister(false);
     setSelectedAssetId(assetId);
     setAssetRecordSelection(null);
   };
@@ -239,6 +244,7 @@ export function TARAView() {
           <span className="section-title section-title-flush">Items</span>
           <Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => openBoundary()}>Boundary</Button>
         </div>
+        <button type="button" className={`btn btn-sm ${showRegister ? "btn-accent" : "btn-subtle"}`} aria-pressed={showRegister} onClick={() => setShowRegister((current) => !current)}>Risk register</button>
         <div className="tara-tree-list">
           {project.items.length === 0 && (
             <div className="muted small tara-tree-empty">No system boundaries yet.</div>
@@ -247,8 +253,8 @@ export function TARAView() {
             <div key={it.id}>
               <button
                 id={treeRowDomId("item", it.id)}
-                className={`tree-item ${selectedItemId === it.id && !selectedAssetId ? "active" : ""}`}
-                onClick={() => { setSelectedItemId(it.id); setSelectedAssetId(null); setAssetRecordSelection(null); }}
+                className={`tree-item ${selectedItemId === it.id && !selectedAssetId && !showRegister ? "active" : ""}`}
+                onClick={() => { setShowRegister(false); setSelectedItemId(it.id); setSelectedAssetId(null); setAssetRecordSelection(null); }}
               >
                 <IconCar size={15} />
                 <span className="tree-item-label truncate">{it.name}</span>
@@ -257,7 +263,7 @@ export function TARAView() {
                 <button
                   key={a.id}
                   id={treeRowDomId("asset", a.id)}
-                  className={`tree-item tree-asset ${selectedAssetId === a.id ? "active" : ""}`}
+                  className={`tree-item tree-asset ${selectedAssetId === a.id && !showRegister ? "active" : ""}`}
                   onClick={() => { setSelectedItemId(it.id); selectAsset(a.id); }}
                 >
                   <IconShield size={13} />
@@ -287,7 +293,14 @@ export function TARAView() {
 
       {/* center: editor */}
       <div className="tara-center">
-        {project.items.length === 0 ? (
+        {showRegister ? (
+          <RiskRegister project={project} method={app.feasibilityMethod} onOpen={(target) => {
+            setSelectedItemId(target.itemId ?? null);
+            setSelectedAssetId(target.assetId ?? null);
+            setAssetRecordSelection(resolveAssetRecordSelection(target));
+            setShowRegister(false);
+          }} />
+        ) : project.items.length === 0 ? (
           <FirstRunChecklist
             selectedExampleId={selectedBoundaryExampleId}
             onDefineBoundary={() => openBoundary()}

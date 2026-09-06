@@ -1269,3 +1269,31 @@
 .architecture-align-bar button:hover { background: var(--surface-raised); color: var(--text-primary); border-color: var(--border-default); }
 .architecture-align-bar button:disabled { cursor: not-allowed; opacity: .45; }
 .architecture-align-bar .architecture-arrangement-reason { flex-basis: 100%; margin: 2px 0; color: var(--status-warning-fg); line-height: 1.35; }
+
+/* Project-wide assessment register */
+.risk-register { min-width: 0; }
+.risk-register-heading { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: var(--space-4); margin-bottom: var(--space-5); }
+.risk-register-heading h2 { font-size: var(--text-xl-size); letter-spacing: -.4px; margin: 4px 0; }
+.risk-register-heading p { margin: 0; color: var(--text-secondary); font-size: var(--text-xs-size); }
+.register-summary { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); border: 1px solid var(--border-default); border-radius: var(--radius-lg); background: var(--surface-raised); margin-bottom: var(--space-4); }
+.register-summary > div { display: flex; flex-direction: column; gap: 4px; padding: var(--space-4); }
+.register-summary > div + div { border-left: 1px solid var(--border-default); }
+.register-summary b { font-size: var(--text-xl-size); font-variant-numeric: tabular-nums; }
+.register-summary span { font-size: var(--text-2xs-size); color: var(--text-secondary); }
+.register-toolbar { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.register-search { flex: 1 1 240px; position: relative; }
+.register-search > svg { position: absolute; top: 12px; left: 12px; color: var(--text-tertiary); }
+.register-search > input { padding-left: 36px; }
+.register-toolbar > select { width: auto; min-width: 170px; }
+.register-result-note { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); margin: 12px 0; color: var(--text-tertiary); font-size: var(--text-2xs-size); }
+.register-table { min-width: 720px; }
+.register-table td { vertical-align: top; padding-block: var(--space-4); }
+.register-table td:first-child { width: 34%; }
+.register-table td:nth-child(2) { width: 20%; }
+.register-table small, .register-record span { display: block; color: var(--text-secondary); font-size: var(--text-2xs-size); line-height: 1.5; margin-top: 5px; }
+.register-record b { font-weight: 600; }
+.register-record:hover b { color: var(--accent-text); text-decoration: underline; }
+.register-table td > b { font-weight: 500; }
+.register-footnote { color: var(--text-secondary); font-size: var(--text-2xs-size); line-height: 1.65; margin-top: var(--space-4); }
+
+.register-treatment-action { margin-top: 6px; padding-inline: 0; color: var(--accent-text); }
