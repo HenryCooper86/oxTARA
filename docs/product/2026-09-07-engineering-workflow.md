@@ -22,11 +22,11 @@ The register uses existing risk and treatment calculations. It does not modify p
 
 The CSV includes model IDs, impact basis, and feasibility method. User-authored formula prefixes are neutralized for spreadsheet use. Native export follows the existing save-dialog/write-file flow; browser export uses a CSV download.
 
-## Next priorities
+## Priority status
 
-1. **Consistent assessment quality across every surface.** The register explicitly distinguishes unknown risk; legacy summary/editor/report code still has numerical fallbacks for absent evidence. Align those semantics with a versioned model and compatibility tests before making stronger readiness claims. Independently validate methodology tables: `src/lib/treatment.ts` explicitly records that its CAL table is transcribed and unverified.
-2. **Context-correct threat reuse.** Verify template selection with realistic ECU names and descriptions. During browser QA, the zonal gateway reference produced infotainment-oriented threats through `draftAsset`; this deserves a separate catalog-selection investigation and regression fixtures.
-3. **Change-focused daily review.** Use existing provenance, saved views, baselines, and continuous-assurance records to show what changed since an engineer's last review, which decisions may be stale, and exactly which records require attention.
+1. **Consistent assessment quality across product surfaces — delivered.** Calculation model v2 and compatibility coverage are described below. Independent methodology-table validation remains open: `src/lib/treatment.ts` still identifies the CAL table as transcribed and unverified.
+2. **Context-correct threat reuse — delivered.** Template matching now respects whole terms and asset identity. Gateway and charging regressions are covered.
+3. **Change-focused daily review — delivered as baseline comparison.** Engineers can identify changed assessment records and potentially stale decisions using existing sealed baselines, with direct navigation into the existing editors and lifecycle workbench.
 
 Measure success with realistic multi-asset tasks: time to find incomplete paths, clicks to record a decision, consistency of risk/unknown states across views, and export traceability back to source records. Avoid feature-count targets.
 
@@ -41,3 +41,11 @@ Raw project records and the existing valid-input matrix are preserved. Report ex
 Template matching now uses complete words/phrases and ranks specific terms ahead of broad interface keywords. A recognized asset name takes precedence over neighboring systems in the description; opaque names fall back to description evidence. Charging-interface terms no longer select the BMS template. The reference gateway now produces gateway firewall/firmware scenarios and three gateway attack paths.
 
 Validation: ten new selection regressions; full suite 83 files / 1,690 tests passed; production build and style checks passed. Production-browser regeneration confirmed the gateway paths. No template ratings or existing saved assessments were rewritten.
+
+## Change-focused daily review delivered
+
+**Analysis → Risk register → Changes since baseline** compares the current engineering records with an existing sealed governance baseline. It lists added, changed and removed scope/threat/path records, identifies changed evidence groups and prioritizes unchanged treatment decisions whose supporting assessment changed. Engineers can filter those decisions and open the exact source path or treatment form. Deleted records retain their baseline identity without a broken live link.
+
+The comparison verifies baseline integrity and project identity, ignores save timestamps/report workflow/canvas layout, and follows linked damage and attributed architecture. It never marks a decision approved or rewrites review history. Existing open lifecycle change assessments are linked to their workbench. A baseline is an explicit checkpoint, not a claim about an individual's last review.
+
+Validation: nine comparison tests plus browser checks for baseline choice, filtering, source/decision navigation, removed records and the no-baseline state. Full suite: 84 files / 1,699 tests. Screenshots and limits are recorded in `artifacts/daily-review-2026-09-07/README.md`.

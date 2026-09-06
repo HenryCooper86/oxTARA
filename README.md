@@ -24,6 +24,8 @@ knowledge base — so it works fully offline too.
 - **Project-wide risk register** — review attack paths across every asset in **Analysis → Risk register**.
   Combine search, initial-risk and review-state filters; keep incomplete assessments visible; open
   source records or treatment decisions directly; and export the visible rows with traceable IDs to CSV.
+- **Daily change review** — compare assessment records with a sealed baseline, identify changed
+  supporting evidence and potentially stale treatment decisions, and jump to the affected record.
 - **ISO/SAE 21434 risk engine**
   - Impact rated per damage scenario across **Safety / Financial / Operational / Privacy** (0–4).
   - Attack feasibility from the five standard metrics: **elapsed time, specialist expertise,

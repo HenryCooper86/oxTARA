@@ -6,10 +6,12 @@ import { downloadInBrowser, slugify } from "../../lib/download";
 import type { SearchHit } from "../../lib/search";
 import type { FeasibilityMethod, Project } from "../../lib/types";
 import { Button, Pill, RiskPill, Select } from "../ui";
+import { AssessmentChanges } from "./AssessmentChanges";
 import { IconDownload, IconSearch } from "../icons";
 
 export function RiskRegister({ project, method, onOpen }: { project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit) => void }) {
   const app = useApp();
+  const [mode, setMode] = useState<"register" | "changes">("register");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<RegisterFilter>("all");
   const [riskFilter, setRiskFilter] = useState<RegisterRiskFilter>("all");
@@ -48,8 +50,13 @@ export function RiskRegister({ project, method, onOpen }: { project: Project; me
     <section className="risk-register" aria-labelledby="risk-register-heading">
       <header className="risk-register-heading">
         <div><span className="section-kicker">Across this analysis</span><h2 id="risk-register-heading">Risk register</h2><p>Review attack paths across every asset. Open a record to inspect its evidence.</p></div>
-        <Button variant="subtle" size="sm" icon={<IconDownload size={15} />} disabled={!visible.length || exporting} onClick={() => void exportCsv()}>{exporting ? "Exporting…" : "Export visible CSV"}</Button>
+        {mode === "register" && <Button variant="subtle" size="sm" icon={<IconDownload size={15} />} disabled={!visible.length || exporting} onClick={() => void exportCsv()}>{exporting ? "Exporting…" : "Export visible CSV"}</Button>}
       </header>
+      <div className="register-view-switch" role="group" aria-label="Risk register view">
+        <button type="button" aria-pressed={mode === "register"} onClick={() => setMode("register")}>All assessments</button>
+        <button type="button" aria-pressed={mode === "changes"} onClick={() => setMode("changes")}>Changes since baseline</button>
+      </div>
+      {mode === "changes" ? <AssessmentChanges project={project} method={method} onOpen={onOpen} /> : <>
       <div className="register-summary" aria-label="Register overview">
         <div><b>{rows.length}</b><span>Assessment rows</span></div>
         <div><b>{counts.assessment}</b><span>Need assessment</span></div>
@@ -86,6 +93,7 @@ export function RiskRegister({ project, method, onOpen }: { project: Project; me
         </table>
       </div>
       <p className="register-footnote">One row per attack path; threats without paths remain visible. “Decision recorded” means an option and rationale exist, not that the residual risk is accepted. Residual risk appears only when explicit ratings are recorded.</p>
+      </>}
     </section>
   );
 }
