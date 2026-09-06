@@ -35,3 +35,9 @@ Measure success with realistic multi-asset tasks: time to find incomplete paths,
 Calculation model v2 now propagates unassessed risk through editors, portfolio metadata, analysis summaries, architecture overlays and report projections. Missing paths/damage, broken links and invalid ratings block report approval. A partially assessed threat remains unassessed overall; its valid individual paths remain actionable in the register and treatment workbench. Persisted residual results require explicit valid ratings and a complete decision; malformed residual drafts no longer crash the preview.
 
 Raw project records and the existing valid-input matrix are preserved. Report exports carry `assessmentModelVersion: 2`; report fingerprints deliberately change, requiring a new review of previously approved baselines. CAL verification remains outstanding because the table has not been compared with the licensed standard text.
+
+## Context-correct reuse delivered
+
+Template matching now uses complete words/phrases and ranks specific terms ahead of broad interface keywords. A recognized asset name takes precedence over neighboring systems in the description; opaque names fall back to description evidence. Charging-interface terms no longer select the BMS template. The reference gateway now produces gateway firewall/firmware scenarios and three gateway attack paths.
+
+Validation: ten new selection regressions; full suite 83 files / 1,690 tests passed; production build and style checks passed. Production-browser regeneration confirmed the gateway paths. No template ratings or existing saved assessments were rewritten.

@@ -396,7 +396,7 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
 
   {
     name: "Battery Management System (BMS)",
-    keywords: ["battery", "bms", "battery management", "cell", "charging", "charger", "evse", "dc fast", "battery pack", "thermal"],
+    keywords: ["battery", "bms", "battery management", "cell", "battery pack", "thermal"],
     description: "High-voltage battery management and charging control system in electric vehicles.",
     securityProperties: ["integrity", "availability"],
     damage: [
@@ -661,12 +661,19 @@ const GENERIC_ASSET: AssetTemplate = {
 
 // ------------------------------------------------------------------ matching
 
+/** Match complete words/phrases, treating separators such as CAN-bus and CAN bus alike. */
+function normalizedTerms(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
 export function matchTemplates(text: string): AssetTemplate[] {
-  const t = text.toLowerCase();
-  const hits = ASSET_TEMPLATES.filter((a) => a.keywords.some((k) => t.includes(k.toLowerCase())));
-  const seen = new Set(hits.map((h) => h.name));
-  if (!seen.has(GENERIC_ASSET.name)) hits.push(GENERIC_ASSET);
-  return hits;
+  const terms = ` ${normalizedTerms(text)} `;
+  const ranked = ASSET_TEMPLATES.map((template) => {
+    const matches = template.keywords.map(normalizedTerms).filter((keyword) => terms.includes(` ${keyword} `));
+    // Specific phrases outrank broad interface words; equal scores retain catalog order.
+    return { template, score: matches.length ? Math.max(...matches.map((keyword) => keyword.length)) : 0 };
+  }).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score);
+  return [...ranked.map(({ template }) => template), GENERIC_ASSET];
 }
 
 const fill = (s: string, name: string) => s.split("{A}").join(name);
@@ -704,9 +711,9 @@ export function suggestAssetDrafts(itemName: string, itemDescription: string): A
   }));
 }
 
-export function templateFor(assetName: string): AssetTemplate {
-  const hits = matchTemplates(assetName);
-  return hits[0] ?? GENERIC_ASSET;
+export function templateFor(assetName: string, description = ""): AssetTemplate {
+  const named = matchTemplates(assetName)[0];
+  return named !== GENERIC_ASSET ? named : matchTemplates(description)[0];
 }
 
 export function suggestDamage(assetName: string): DamageDraft[] {
@@ -719,7 +726,7 @@ export function suggestDamage(assetName: string): DamageDraft[] {
 }
 
 export function suggestThreats(assetName: string, assetDescription: string): ThreatDraft[] {
-  const t = templateFor([assetName, assetDescription].join(" "));
+  const t = templateFor(assetName, assetDescription);
   return t.threats.map((th) => ({
     title: th.title,
     description: fill(th.description, assetName),
@@ -758,7 +765,7 @@ export function suggestMitigations(stride: StrideCat): string[] {
 }
 
 export function draftAsset(name: string, description: string): Asset {
-  const t = templateFor([name, description].join(" "));
+  const t = templateFor(name, description);
   const asset: Asset = {
     id: uid("ast"),
     name,
@@ -786,7 +793,7 @@ export function draftAsset(name: string, description: string): Asset {
 }
 
 export function draftDamage(name: string, description: string): DamageScenario[] {
-  const t = templateFor([name, description].join(" "));
+  const t = templateFor(name, description);
   return t.damage.map((d) => newDamage({
     title: d.title,
     description: fill(d.description, name),
@@ -795,7 +802,7 @@ export function draftDamage(name: string, description: string): DamageScenario[]
 }
 
 export function draftThreats(name: string, description: string): ThreatScenario[] {
-  const t = templateFor([name, description].join(" "));
+  const t = templateFor(name, description);
   return t.threats.map((th) => newThreat({
     title: th.title,
     description: fill(th.description, name),
