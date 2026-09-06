@@ -12,7 +12,7 @@ import {
 import { AnalysisSetupDialog } from "../components/AnalysisSetupForm";
 import { Button, Card, Pill, StatCard } from "../components/ui";
 import {
-  IconCar, IconChevronRight, IconFlow, IconLibrary, IconPlus, IconShield,
+  IconChevronRight, IconFlow, IconLibrary, IconPlus, IconShield,
   IconSparkle, IconTrash, IconWarning,
 } from "../components/icons";
 import type { ProjectMeta } from "../lib/types";
@@ -133,61 +133,54 @@ export function Dashboard() {
 
   return (
     <div className="dashboard-page">
-      <section className="hero command-hero">
-        <div className="hero-copy">
-          <div className="eyebrow"><span className="eyebrow-dot" /> Automotive cyber risk, in motion</div>
-          <h1>Turn vehicle architecture into defensible risk decisions.</h1>
-          <p>
-            Scope the system, surface credible attack paths and carry every material risk through treatment—
-            with ISO/SAE 21434 guidance and offline intelligence built into the workflow.
-          </p>
-          <div className="hero-actions">
-            <Button variant="primary" size="lg" icon={<IconPlus size={16} />} onClick={() => setShowNew(true)}>
-              Start an analysis
-            </Button>
-            <Button variant="subtle" size="lg" icon={<IconSparkle size={16} />} onClick={() => void createSample()} disabled={creatingSample}>
-              {creatingSample ? "Preparing…" : "Explore a reference TARA"}
-            </Button>
-            <Button variant="ghost" size="lg" icon={<IconLibrary size={16} />} onClick={() => app.setView("library")}>
-              Open threat intelligence
-            </Button>
-          </div>
+      <header className="workspace-heading">
+        <div>
+          <span className="section-kicker">Your workspace</span>
+          <h1>{projects.length ? "Analysis overview" : "Good decisions start with a clear picture."}</h1>
+          <p>{projects.length
+            ? "Track your assessments, review open risks, and keep the evidence moving."
+            : "A focused workspace for understanding and managing automotive cyber risk."}</p>
         </div>
-        <div className="hero-proof" aria-label="Product capabilities">
-          <div><IconShield size={17} /><span><b>21434 + 26262</b><small>Security meets safety</small></span></div>
-          <div><IconFlow size={17} /><span><b>STRIDE from flows</b><small>Architecture-led threats</small></span></div>
-          <div><IconSparkle size={17} /><span><b>Offline by design</b><small>Your analysis stays local</small></span></div>
-        </div>
-      </section>
+        <Button variant="primary" icon={<IconPlus size={16} />} onClick={() => setShowNew(true)}>
+          Start an analysis
+        </Button>
+      </header>
 
-      <section className="portfolio-stats" aria-label="Portfolio overview">
-        <StatCard label="Active analyses" value={projects.length} tone="accent" />
-        <StatCard label="Assets in scope" value={totals.assets} />
-        <StatCard label="Threat scenarios" value={totals.threats} />
-        <StatCard label="High + critical risks" value={totals.priority} tone={totals.priority ? "danger" : "default"} />
-        <StatCard label="Treatment gaps" value={totals.treatment} tone={totals.treatment ? "warn" : "default"} />
-      </section>
+      {projects.length > 0 && (
+        <section className="portfolio-stats" aria-label="Portfolio overview">
+          <StatCard label="Active analyses" value={projects.length} tone="accent" />
+          <StatCard label="Assets in scope" value={totals.assets} />
+          <StatCard label="Threat scenarios" value={totals.threats} />
+          <StatCard label="High + critical risks" value={totals.priority} tone={totals.priority ? "danger" : "default"} />
+          <StatCard label="Treatment gaps" value={totals.treatment} tone={totals.treatment ? "warn" : "default"} />
+        </section>
+      )}
 
       <div className="section-heading">
         <div>
-          <span className="section-kicker">Analysis portfolio</span>
-          <h2>{projects.length ? "Pick up where the evidence needs you" : "Your analyses will live here"}</h2>
+          <span className="section-kicker">{projects.length ? "Analysis portfolio" : "From scope to evidence"}</span>
+          <h2>{projects.length ? "Your analyses" : "A clear path through your first assessment"}</h2>
         </div>
-        {projects.length > 0 && <Button variant="subtle" icon={<IconPlus size={14} />} onClick={() => setShowNew(true)}>New analysis</Button>}
+        {projects.length > 0 && <span className="small muted">{projects.length} {projects.length === 1 ? "analysis" : "analyses"}</span>}
       </div>
 
       {projects.length === 0 ? (
-        <div className="kickoff-panel">
-          <div className="kickoff-icon"><IconCar size={23} /></div>
-          <div>
-            <h3>Start from a blank scope or a worked example.</h3>
-            <p>A reference TARA gives you realistic assets, threats, attack paths, controls and an architecture to explore.</p>
-          </div>
-          <div className="row row-wrap">
-            <Button variant="primary" icon={<IconPlus size={15} />} onClick={() => setShowNew(true)}>Create blank analysis</Button>
-            <Button variant="subtle" icon={<IconSparkle size={15} />} onClick={() => void createSample()}>Open reference TARA</Button>
-          </div>
-        </div>
+        <section className="getting-started" aria-label="Getting started">
+          <ol className="workspace-steps">
+            {[
+              { title: "Define the system", detail: "Set the boundary, interfaces, and assets that need protection.", icon: <IconFlow size={22} /> },
+              { title: "Understand the risk", detail: "Connect damage scenarios to threats and credible attack paths.", icon: <IconShield size={22} /> },
+              { title: "Build the evidence", detail: "Record treatment decisions and prepare a traceable assessment.", icon: <IconLibrary size={22} /> },
+            ].map((step, index) => (
+              <li key={step.title}>
+                <div className="workspace-step-top"><span className="workspace-step-icon">{step.icon}</span><span className="workspace-step-number">0{index + 1}</span></div>
+                <h3>{step.title}</h3>
+                <p>{step.detail}</p>
+              </li>
+            ))}
+          </ol>
+          <div className="workspace-start-note"><IconShield size={15} /><span>Saved locally. Built-in guidance is available without an API key.</span></div>
+        </section>
       ) : (
         <div className="project-grid">
           {projects.map((project) => {
@@ -201,13 +194,13 @@ export function Dashboard() {
                     <IconTrash size={15} />
                   </button>
                 </div>
-                <div className="project-title">{project.name}</div>
+                <h3 className="project-title">{project.name}</h3>
                 <div className="project-subtitle">{project.vehicleType || project.description || "Automotive cybersecurity analysis"}</div>
 
                 <div className="readiness-row">
                   <span>Analysis readiness</span><b>{readiness}%</b>
                 </div>
-                <div className="progress-track project-progress"><span style={{ width: `${readiness}%` }} /></div>
+                <div className="progress-track project-progress" role="progressbar" aria-label={`${project.name} analysis readiness`} aria-valuenow={readiness} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${readiness}%` }} /></div>
 
                 <div className="project-metrics">
                   <div><b>{n(project.itemCount)}</b><span>Items</span></div>
@@ -226,6 +219,22 @@ export function Dashboard() {
           })}
         </div>
       )}
+
+      <section className="workspace-reference" aria-labelledby="reference-heading">
+        <span className="workspace-reference-icon"><IconSparkle size={24} /></span>
+        <div className="workspace-reference-copy">
+          <span className="section-kicker">Learn by exploring</span>
+          <h2 id="reference-heading">See a worked example in context.</h2>
+          <p>Explore a zonal gateway with linked assets, threats, attack paths, and a vehicle architecture.</p>
+        </div>
+        <Button variant="subtle" icon={<IconChevronRight size={15} />} onClick={() => void createSample()} disabled={creatingSample}>
+          {creatingSample ? "Preparing example…" : "Explore a reference TARA"}
+        </Button>
+      </section>
+      <footer className="workspace-footer">
+        <span>Automotive cybersecurity · ISO/SAE 21434 workflow</span>
+        <Button variant="ghost" size="sm" icon={<IconLibrary size={14} />} onClick={() => app.setView("library")}>Browse threat library</Button>
+      </footer>
 
       <AnalysisSetupDialog
         open={showNew}

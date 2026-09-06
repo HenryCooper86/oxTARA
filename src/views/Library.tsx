@@ -17,14 +17,14 @@ export function Library() {
 
   const project = app.current;
   const items = project?.items ?? [];
-  const effectiveTarget = targetItem || items[0]?.id || "";
+  const effectiveTarget = items.find((item) => item.id === targetItem)?.id || items[0]?.id || "";
 
   const toggle = (name: string) => {
     setExpanded((s) => { const n = new Set(s); n.has(name) ? n.delete(name) : n.add(name); return n; });
   };
 
   const filtered = ASSET_TEMPLATES.filter((t) =>
-    !query.trim() || (t.name + " " + t.description).toLowerCase().includes(query.toLowerCase()),
+    !query.trim() || (t.name + " " + t.description).toLowerCase().includes(query.trim().toLowerCase()),
   );
 
   const addToProject = (tpl: (typeof ASSET_TEMPLATES)[number]) => {
@@ -39,16 +39,17 @@ export function Library() {
   };
 
   return (
-    <div>
+    <div className="library-page">
       <div className="library-titlebar">
         <div>
-          <h1>Threat Library</h1>
-          <p className="muted">Built-in automotive cybersecurity templates — use them as a starting point for your TARA.</p>
+          <span className="section-kicker">Built-in guidance</span>
+          <h1>Threat library</h1>
+          <p className="muted">Explore automotive threats and controls. Bring a relevant template into your analysis.</p>
         </div>
-        {project && (
+        {items.length > 0 && (
           <div className="row">
             <span className="small muted">Add to item:</span>
-            <Select className="library-target-select" value={effectiveTarget} onChange={(e) => setTargetItem(e.target.value)}
+            <Select aria-label="Target item" className="library-target-select" value={effectiveTarget} onChange={(e) => setTargetItem(e.target.value)}
               options={items.map((i) => ({ value: i.id, label: i.name }))} />
           </div>
         )}
@@ -65,57 +66,76 @@ export function Library() {
 
       {tab === "assets" && (
         <>
+          {(!project || !effectiveTarget) && (
+            <div className="library-context-note">
+              <IconShield size={17} />
+              <span>{!project ? "Browse freely. Open an analysis to add templates to your assessment." : "Define a system boundary before adding asset templates."}</span>
+              <Button variant="ghost" size="sm" onClick={() => app.setView(project ? "tara" : "dashboard")}>
+                {project ? "Define system boundary" : "Go to analyses"}
+              </Button>
+            </div>
+          )}
           <div className="row mb">
             <div className="row library-search-row">
               <IconSearch size={16} className="library-search-icon" />
-              <input className="input library-search-input" placeholder="Search assets (e.g. gateway, telematics, charging…)" value={query} onChange={(e) => setQuery(e.target.value)} />
+              <input className="input library-search-input" aria-label="Search asset templates" type="search" placeholder="Search assets (e.g. gateway, telematics, charging…)" value={query} onChange={(e) => setQuery(e.target.value)} />
             </div>
             <Pill tone="accent">{filtered.length} template{filtered.length === 1 ? "" : "s"}</Pill>
           </div>
 
+          {filtered.length === 0 && (
+            <div className="library-empty" role="status">
+              <IconSearch size={28} />
+              <h2>No matching templates</h2>
+              <p>Try a component such as gateway, telematics, or charging.</p>
+              <Button variant="subtle" onClick={() => setQuery("")}>Clear search</Button>
+            </div>
+          )}
           <div className="lib-grid">
             {filtered.map((t) => {
               const open = expanded.has(t.name);
               return (
                 <Card key={t.name} className="lib-card">
-                  <div className="card-head card-head-clickable" onClick={() => toggle(t.name)}>
-                    <div>
-                      <div className="card-title">{t.name}</div>
-                      <div className="card-subtitle">{t.description}</div>
-                    </div>
+                  <button type="button" className="card-head library-card-toggle" aria-expanded={open} aria-controls={`template-${ASSET_TEMPLATES.indexOf(t)}`} onClick={() => toggle(t.name)}>
+                    <span>
+                      <span className="card-title">{t.name}</span>
+                      <span className="card-subtitle">{t.description}</span>
+                    </span>
                     {open ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
-                  </div>
+                  </button>
                   <div className={`row row-wrap ${open ? "mb-10" : ""}`}>
                     {t.securityProperties.map((sp) => <Pill key={sp}>{SEC_PROP_LABELS[sp]}</Pill>)}
                   </div>
-                  {open && (
-                    <>
-                      <div className="small muted mb-6">{t.damage.length} damage scenario(s) · {t.threats.length} threat scenario(s)</div>
-                      <div className="threat-list">
-                        {t.threats.map((th) => (
-                          <div key={th.title} className="lib-threat">
-                            <div className="row row-wrap gap-7">
-                              <b className="fs-xs">{th.title}</b>
-                              <StridePill stride={th.stride} />
+                  <div id={`template-${ASSET_TEMPLATES.indexOf(t)}`} hidden={!open}>
+                    {open && (
+                      <>
+                        <div className="small muted mb-6">{t.damage.length} damage scenario(s) · {t.threats.length} threat scenario(s)</div>
+                        <div className="threat-list">
+                          {t.threats.map((th) => (
+                            <div key={th.title} className="lib-threat">
+                              <div className="row row-wrap gap-7">
+                                <b className="fs-xs">{th.title}</b>
+                                <StridePill stride={th.stride} />
+                              </div>
+                              <div className="muted small mt-4">{th.description}</div>
+                              <div className="muted-2 small mt-4">
+                                {th.attackPaths.length} attack path{th.attackPaths.length === 1 ? "" : "s"} · {th.mitigations.length} mitigation{th.mitigations.length === 1 ? "" : "s"}
+                              </div>
                             </div>
-                            <div className="muted small mt-4">{th.description}</div>
-                            <div className="muted-2 small mt-4">
-                              {th.attackPaths.length} attack path{th.attackPaths.length === 1 ? "" : "s"} · {th.mitigations.length} mitigation{th.mitigations.length === 1 ? "" : "s"}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                      <Button
-                        size="sm" variant="accent" icon={<IconPlus size={14} />}
-                        className="mt-10"
-                        disabled={!project}
-                        title={!project ? "Open a project first" : undefined}
-                        onClick={() => addToProject(t)}
-                      >
-                        Add to project
-                      </Button>
-                    </>
-                  )}
+                          ))}
+                        </div>
+                        <Button
+                          size="sm" variant="accent" icon={<IconPlus size={14} />}
+                          className="mt-10"
+                          disabled={!project || !effectiveTarget}
+                          title={!project ? "Open an analysis first" : !effectiveTarget ? "Define a system boundary first" : undefined}
+                          onClick={() => addToProject(t)}
+                        >
+                          Add to project
+                        </Button>
+                      </>
+                    )}
+                  </div>
                 </Card>
               );
             })}

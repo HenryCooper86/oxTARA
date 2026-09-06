@@ -11,7 +11,7 @@ import { AppearanceControls } from "./AppearanceControls";
 import {
   IconAnalysis, IconArrowLeft, IconAssurance, IconBrain, IconCanvas, IconChevronDown,
   IconChevronRight, IconGovernance, IconGuidance, IconHome, IconOxTaraMark,
-  IconProductAssurance, IconReports, IconSafety, IconSettings, IconShield, IconSidebar,
+  IconProductAssurance, IconReports, IconSafety, IconSearch, IconSettings, IconShield, IconSidebar,
   IconSparkle, IconWarning, type IconProps,
 } from "./icons";
 
@@ -550,6 +550,16 @@ export function Shell({ children }: { children: React.ReactNode }) {
               {app.current && app.view !== "dashboard" && <span className="topbar-project">{app.current.name}</span>}
             </div>
             <div className="topbar-spacer" />
+            <button
+              type="button"
+              className="workspace-command"
+              aria-label="Search commands"
+              aria-haspopup="dialog"
+              title="Search commands"
+              onClick={() => app.openOverlay("palette")}
+            >
+              <IconSearch size={15} /><span>Search commands</span><kbd>{detectPlatform() === "mac" ? "⌘ K" : "Ctrl K"}</kbd>
+            </button>
             <AppearanceControls compact />
             <SaveIndicator saveState={app.saveState} />
             {app.view === "tara" && (
