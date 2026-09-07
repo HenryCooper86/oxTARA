@@ -169,6 +169,8 @@
 .feas-cell { text-align: center; padding: 6px 4px; border-radius: var(--radius-md); background: var(--surface-canvas); border: 1px solid var(--border-subtle); }
 .feas-cell-select { padding: 2px; margin-top: 4px; font-size: var(--text-2xs-size); }
 .feas-grid-wrap { max-width: 360px; margin-top: 4px; }
+.rationale-line { color: var(--text-secondary); white-space: pre-wrap; }
+.rationale-missing { align-self: flex-start; }
 .asset-title { font-size: var(--text-md-size); }
 .threat-body-flex { flex: 1; min-width: 0; }
 .section-title-tight { margin: 6px 0 4px; }

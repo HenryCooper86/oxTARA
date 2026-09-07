@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useApp, type AssetRecordKind, type AssetRecordSelection } from "../../lib/store";
 import {
   FEAS_METRIC_LABELS, HARA_LEVEL_LABELS, IMPACT_CATEGORY_LABELS, RISK_LABELS, THREAT_STATUS_LABELS, attackFeasibility,
-  attackPathRisk, assessmentGap, validImpact, assetMaxImpact, asilOf, damageAsil, impactValue, isSafetyRelevant, newAttackPath, newDamage, newThreat,
+  attackPathRisk, assessmentGap, validImpact, assetMaxImpact, asilOf, damageAsil, hasRationale, impactValue, isSafetyRelevant, newAttackPath, newDamage, newThreat,
   threatAsil, threatRisk, uid,
 } from "../../lib/engine";
 import type { Asset, Asil, AttackPath, DamageScenario, FeasibilityMetrics, HaraRating, ImpactRating, RiskValue, SafetyGoal, SecProp, StrideCat, ThreatScenario, ThreatStatus } from "../../lib/types";
@@ -57,7 +57,7 @@ export function FeasGrid({ m, editable, onChange }: { m: FeasibilityMetrics; edi
 // decision vanished when its attack path was renamed.
 export function buildDamageRecord(
   initial: DamageScenario | undefined,
-  draft: { title: string; description: string; impact: ImpactRating; hara?: HaraRating; safetyGoalId: string },
+  draft: { title: string; description: string; impact: ImpactRating; hara?: HaraRating; safetyGoalId: string; impactRationale: string },
 ): DamageScenario {
   return {
     ...initial,
@@ -67,6 +67,7 @@ export function buildDamageRecord(
     impact: draft.impact,
     hara: draft.hara,
     safetyGoalId: draft.safetyGoalId || undefined,
+    impactRationale: draft.impactRationale.trim() || undefined,
   };
 }
 
@@ -87,7 +88,7 @@ export function buildThreatRecord(
 
 export function buildPathRecord(
   initial: AttackPath | undefined,
-  draft: { title: string; description: string; vector: string; damageScenarioId: string; feasibility: FeasibilityMetrics },
+  draft: { title: string; description: string; vector: string; damageScenarioId: string; feasibility: FeasibilityMetrics; feasibilityRationale: string },
 ): AttackPath {
   return {
     ...initial,
@@ -97,6 +98,7 @@ export function buildPathRecord(
     vector: draft.vector,
     damageScenarioId: draft.damageScenarioId || undefined,
     feasibility: draft.feasibility,
+    feasibilityRationale: draft.feasibilityRationale.trim() || undefined,
   };
 }
 
@@ -116,6 +118,7 @@ function DamageModal({ open, onClose, initial, onSave, safetyGoals }: {
   const [exp, setExp] = useState(initial?.hara?.exposure ?? 0);
   const [ctr, setCtr] = useState(initial?.hara?.controllability ?? 0);
   const [safetyGoalId, setSafetyGoalId] = useState(initial?.safetyGoalId ?? "");
+  const [impactRationale, setImpactRationale] = useState(initial?.impactRationale ?? "");
   React.useEffect(() => {
     if (open) {
       setTitle(initial?.title ?? "");
@@ -125,13 +128,14 @@ function DamageModal({ open, onClose, initial, onSave, safetyGoals }: {
       setExp(initial?.hara?.exposure ?? 0);
       setCtr(initial?.hara?.controllability ?? 0);
       setSafetyGoalId(initial?.safetyGoalId ?? "");
+      setImpactRationale(initial?.impactRationale ?? "");
     }
   }, [open, initial]);
   const asil = asilOf(sev, exp, ctr);
   const save = () => {
     if (!title.trim()) return;
     const hara: HaraRating | undefined = (sev > 0 || exp > 0 || ctr > 0) ? { severity: sev, exposure: exp, controllability: ctr } : undefined;
-    onSave(buildDamageRecord(initial, { title, description, impact, hara, safetyGoalId }));
+    onSave(buildDamageRecord(initial, { title, description, impact, hara, safetyGoalId, impactRationale }));
     onClose();
   };
   return (
@@ -147,6 +151,7 @@ function DamageModal({ open, onClose, initial, onSave, safetyGoals }: {
         ))}
       </div>
       <div className="muted small">Impact value: <b>{impactValue(impact)}</b></div>
+      <Field label="Impact rationale" hint="Why these ratings? Reviewers read this."><TextArea value={impactRationale} onChange={(e) => setImpactRationale(e.target.value)} /></Field>
 
       <div className="section-title section-title-tight">Functional safety (ISO 26262)</div>
       <div className="grid-3">
@@ -209,6 +214,7 @@ function PathModal({ open, onClose, initial, damageOptions, onSave }: {
   const [feas, setFeas] = useState<FeasibilityMetrics>(initial?.feasibility ?? {
     elapsedTime: 3, specialistExpertise: 3, knowledge: 3, windowOfOpportunity: 3, equipment: 3,
   });
+  const [feasibilityRationale, setFeasibilityRationale] = useState(initial?.feasibilityRationale ?? "");
   React.useEffect(() => {
     if (open) {
       setTitle(initial?.title ?? "");
@@ -216,11 +222,12 @@ function PathModal({ open, onClose, initial, damageOptions, onSave }: {
       setVector(initial?.vector ?? "remote");
       setDamageScenarioId(initial?.damageScenarioId ?? "");
       setFeas(initial?.feasibility ?? { elapsedTime: 3, specialistExpertise: 3, knowledge: 3, windowOfOpportunity: 3, equipment: 3 });
+      setFeasibilityRationale(initial?.feasibilityRationale ?? "");
     }
   }, [open, initial]);
   const save = () => {
     if (!title.trim()) return;
-    onSave(buildPathRecord(initial, { title, description, vector, damageScenarioId, feasibility: feas }));
+    onSave(buildPathRecord(initial, { title, description, vector, damageScenarioId, feasibility: feas, feasibilityRationale }));
     onClose();
   };
   return (
@@ -241,6 +248,7 @@ function PathModal({ open, onClose, initial, damageOptions, onSave }: {
       <Field label="Attack feasibility (1 = very low — hard to execute … 5 = very high — easy to execute)">
         <FeasGrid m={feas} editable onChange={setFeas} />
       </Field>
+      <Field label="Feasibility rationale" hint="Why these five ratings? Reviewers read this."><TextArea value={feasibilityRationale} onChange={(e) => setFeasibilityRationale(e.target.value)} /></Field>
     </Modal>
   );
 }
@@ -633,6 +641,9 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                   <span key={c.key} className="small"><span className="muted-2">{c.label[0]}</span> {d.impact[c.key]}</span>
                 ))}
               </div>
+              {hasRationale(d.impactRationale)
+                ? <div className="rationale-line small"><span className="muted-2">Rationale</span> {d.impactRationale}</div>
+                : <Pill tone="warn" className="rationale-missing">No rationale</Pill>}
             </div>
             <div className="row">
               <IconBtn icon={<IconEdit size={15} />} title="Edit" onClick={() => { setEditingDamage(d); setOpen("damage"); }} />
@@ -720,6 +731,9 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                         <div className="feas-grid-wrap">
                           <FeasGrid m={ap.feasibility} />
                         </div>
+                        {hasRationale(ap.feasibilityRationale)
+                          ? <div className="rationale-line small"><span className="muted-2">Rationale</span> {ap.feasibilityRationale}</div>
+                          : <Pill tone="warn" className="rationale-missing">No rationale</Pill>}
                       </div>
                       <div className="row">
                         <IconBtn icon={<IconEdit size={15} />} title="Edit" onClick={() => { setEditingPath({ path: ap, threatId: t.id }); setOpen("path"); }} />

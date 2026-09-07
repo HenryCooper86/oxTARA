@@ -434,14 +434,21 @@ describe("modal record builders preserve every field of the record being edited"
       id: "atk-1", title: "Old", description: "", vector: "remote", feasibility: FEAS(3),
       treatment: { option: "reduce", rationale: "Isolate", decidedBy: "H." },
     };
-    const saved = buildPathRecord(initial, { title: "New", description: "d", vector: "physical", damageScenarioId: "", feasibility: FEAS(2) });
+    const saved = buildPathRecord(initial, { title: "New", description: "d", vector: "physical", damageScenarioId: "", feasibility: FEAS(2), feasibilityRationale: "" });
     expect(saved).toEqual({ ...initial, title: "New", description: "d", vector: "physical", damageScenarioId: undefined, feasibility: FEAS(2) });
   });
 
   it("buildDamageRecord keeps unknown-to-the-modal fields and drops an all-zero HARA", () => {
     const initial: DamageScenario = { id: "dmg-1", title: "Old", description: "", impact: IMPACT(2), hara: { severity: 1, exposure: 1, controllability: 1 }, safetyGoalId: "sg-1" };
-    const saved = buildDamageRecord(initial, { title: "New", description: "", impact: IMPACT(3), hara: undefined, safetyGoalId: "" });
+    const saved = buildDamageRecord(initial, { title: "New", description: "", impact: IMPACT(3), hara: undefined, safetyGoalId: "", impactRationale: "" });
     expect(saved).toEqual({ ...initial, title: "New", impact: IMPACT(3), hara: undefined, safetyGoalId: undefined });
+  });
+
+  it("stores a trimmed rationale and drops a blank one", () => {
+    const damage = buildDamageRecord(undefined, { title: "D", description: "", impact: IMPACT(1), hara: undefined, safetyGoalId: "", impactRationale: "  Loss of braking on the highway  " });
+    expect(damage.impactRationale).toBe("Loss of braking on the highway");
+    const path = buildPathRecord(undefined, { title: "P", description: "", vector: "remote", damageScenarioId: "", feasibility: FEAS(3), feasibilityRationale: "   " });
+    expect(path.feasibilityRationale).toBeUndefined();
   });
 });
 
@@ -459,5 +466,17 @@ describe("record references in the asset editor", () => {
     for (const ref of ["AS-001", "DS-001", "TS-001", "AP-001"]) {
       expect(html).toContain(`<code class="record-ref">${ref}</code>`);
     }
+  });
+
+  it("shows the rationale when present and a warning pill when absent", () => {
+    const asset: Asset = {
+      id: "ast-ref", name: "Gateway", description: "", securityProperties: [],
+      damageScenarios: [{ id: "dmg-ref", title: "Loss of routing", description: "", impact: IMPACT(2), impactRationale: "Blocks all safety traffic" }],
+      threatScenarios: [{ id: "thr-ref", title: "Firewall bypass", description: "", stride: "tampering", mitigations: [],
+        attackPaths: [{ id: "atk-ref", title: "Debug port", description: "", vector: "physical", feasibility: FEAS(3) }] }],
+    };
+    const html = renderToStaticMarkup(<AssetEditor itemId="itm-1" asset={asset} assetRecordSelection={{ kind: "attackPath", id: "atk-ref", threatId: "thr-ref" }} />);
+    expect(html).toContain("Blocks all safety traffic");
+    expect(html).toContain("No rationale");
   });
 });

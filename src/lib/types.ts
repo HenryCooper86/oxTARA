@@ -259,6 +259,8 @@ export interface DamageScenario {
   impact: ImpactRating;
   hara?: HaraRating; // functional-safety classification
   safetyGoalId?: string; // link to a safety goal
+  /** Why the S/F/O/P ratings are what they are — what a reviewer reads. Optional; surfaced, never enforced. */
+  impactRationale?: string;
 }
 
 export type RiskTreatmentOption = "avoid" | "reduce" | "share" | "retain";
@@ -281,6 +283,8 @@ export interface AttackPath {
   damageScenarioId?: string; // optional link to a damage scenario (else max impact of asset)
   feasibility: FeasibilityMetrics;
   treatment?: RiskTreatmentDecision;
+  /** Why the five feasibility metrics are what they are. Optional; surfaced, never enforced. */
+  feasibilityRationale?: string;
 }
 
 export interface ThreatScenario {

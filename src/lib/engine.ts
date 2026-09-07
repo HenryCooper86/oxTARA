@@ -219,6 +219,11 @@ export function validImpact(impact: ImpactRating): boolean {
   return IMPACT_CATEGORY_LABELS.every(({ key }) => Number.isInteger(impact[key]) && impact[key] >= 0 && impact[key] <= 4);
 }
 
+/** A rationale counts only when it has visible text; whitespace is the same as absent. */
+export function hasRationale(text: string | undefined): boolean {
+  return !!text && text.trim().length > 0;
+}
+
 export function validFeasibility(metrics: FeasibilityMetrics): boolean {
   return FEAS_METRIC_LABELS.every(({ key }) => Number.isInteger(metrics[key]) && metrics[key] >= 1 && metrics[key] <= 5);
 }

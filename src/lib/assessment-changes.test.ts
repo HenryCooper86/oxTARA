@@ -104,6 +104,13 @@ describe("field-level baseline evidence", () => {
     ]);
   });
 
+  it("reports a rationale edit as a labelled field change", () => {
+    const { project, baseline, path } = fixture();
+    path.feasibilityRationale = "Requires bench access";
+    const [change] = compareAssessmentBaseline(project, baseline).changes;
+    expect(change.details).toContainEqual({ group: "Attack path", field: "Feasibility rationale", before: "Not recorded", after: "Requires bench access" });
+  });
+
   it("identifies damage records by ID when their order changes", () => {
     const { project, baseline, asset } = fixture();
     asset.damageScenarios.push(makeDamage({ id: "damage-2", title: "Fleet disruption", impact: IMPACT(1) }));

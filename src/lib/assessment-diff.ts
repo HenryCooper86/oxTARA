@@ -13,6 +13,7 @@ const FIELD_LABELS: Record<string, string> = {
   knowledge: "Knowledge of item", decidedBy: "Decided by", decidedAt: "Decided at",
   ruleId: "Rule ID", rulePackId: "Rule pack ID", flowId: "Flow ID", assetId: "Asset ID",
   sourceId: "Source ID", targetId: "Target ID", elementIds: "Element IDs", generatedThreatId: "Generated threat ID",
+  impactRationale: "Impact rationale", feasibilityRationale: "Feasibility rationale",
 };
 const label = (key: string) => FIELD_LABELS[key] ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (first) => first.toUpperCase());
 const objectValue = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
