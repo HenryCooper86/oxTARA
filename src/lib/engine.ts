@@ -5,6 +5,7 @@ import type {
   SecProp, StrideCat, ThreatScenario,
 } from "./types";
 import { evidenceReviewStatus, GEN_KIND_LABELS } from "./evidence";
+import { recordRef } from "./record-refs";
 import { CAL_TABLE, TREATMENT_LABELS, recordedResidualRisk, treatmentComplete, treatmentSummary } from "./treatment";
 
 // ---------- labels ----------
@@ -489,6 +490,8 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   const L: string[] = [];
   const push = (s = "") => L.push(s);
   const totalRisk = sum.threatCount || 1;
+  const refOf = (id: string) => recordRef(p, id) ?? "—";
+  const rationale = (text?: string) => (hasRationale(text) ? esc(text!.trim()) : "—");
 
   push(`# TARA Report — ${p.name}`);
   push();
@@ -567,10 +570,10 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
       if (asset.damageScenarios.length === 0) {
         push("_None defined._");
       } else {
-        push("| # | Scenario | S | F | O | P | Impact value | ASIL |");
-        push("|---|---|---|---|---|---|---|---|");
-        asset.damageScenarios.forEach((d, k) => {
-          push(`| ${k + 1} | ${esc(d.title)} | ${d.impact.safety} | ${d.impact.financial} | ${d.impact.operational} | ${d.impact.privacy} | ${impactValue(d.impact)} | ${damageAsil(d) ?? "—"} |`);
+        push("| Ref | Scenario | S | F | O | P | Impact value | ASIL | Rationale |");
+        push("|---|---|---|---|---|---|---|---|---|");
+        asset.damageScenarios.forEach((d) => {
+          push(`| ${refOf(d.id)} | ${esc(d.title)} | ${d.impact.safety} | ${d.impact.financial} | ${d.impact.operational} | ${d.impact.privacy} | ${impactValue(d.impact)} | ${damageAsil(d) ?? "—"} | ${rationale(d.impactRationale)} |`);
         });
       }
       push();
@@ -579,19 +582,19 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
       if (asset.threatScenarios.length === 0) {
         push("_None defined._");
       }
-      asset.threatScenarios.forEach((threat, k) => {
+      asset.threatScenarios.forEach((threat) => {
         const r = threatRisk(asset, threat, method);
         push();
-        push(`**T${k + 1}: ${threat.title}** (STRIDE: ${STRIDE_LABELS[threat.stride]}) — risk value **${r ?? "Needs assessment"}**${r === null ? "" : ` (${RISK_NAMES[r]}, priority ${TMT_PRIORITY_LABELS[r]})`}`);
+        push(`**${refOf(threat.id)}: ${threat.title}** (STRIDE: ${STRIDE_LABELS[threat.stride]}) — risk value **${r ?? "Needs assessment"}**${r === null ? "" : ` (${RISK_NAMES[r]}, priority ${TMT_PRIORITY_LABELS[r]})`}`);
         push();
         push(`_Description:_ ${threat.description || "—"}`);
         if (threat.attackMethod) push(`_Attack method:_ ${threat.attackMethod}`);
         if (threat.status) push(`_Status:_ ${THREAT_STATUS_LABELS[threat.status] || threat.status}${threat.justification ? " — " + threat.justification : ""}`);
         push();
         if (threat.attackPaths.length) {
-          push("| Attack path | Vector | ET | SE | KI | WO | EQ | AF | Impact | Risk |");
-          push("|---|---|---|---|---|---|---|---|---|---|");
-          threat.attackPaths.forEach((ap, m) => {
+          push("| Ref | Attack path | Vector | ET | SE | KI | WO | EQ | AF | Impact | Risk | Rationale |");
+          push("|---|---|---|---|---|---|---|---|---|---|---|---|");
+          threat.attackPaths.forEach((ap) => {
             const af = attackFeasibility(ap.feasibility, method);
             const imp = ap.damageScenarioId
               ? (() => {
@@ -601,7 +604,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
               : assetMaxImpact(asset);
             const rv = attackPathRisk(asset, ap, method);
             push(
-              `| ${m + 1}. ${esc(ap.title)} | ${esc(ap.vector)} | ${ap.feasibility.elapsedTime} | ${ap.feasibility.specialistExpertise} | ${ap.feasibility.knowledge} | ${ap.feasibility.windowOfOpportunity} | ${ap.feasibility.equipment} | ${rv === null ? "—" : af} | ${rv === null ? "—" : imp} | **${rv ?? "Needs assessment"}** |`,
+              `| ${refOf(ap.id)} | ${esc(ap.title)} | ${esc(ap.vector)} | ${ap.feasibility.elapsedTime} | ${ap.feasibility.specialistExpertise} | ${ap.feasibility.knowledge} | ${ap.feasibility.windowOfOpportunity} | ${ap.feasibility.equipment} | ${rv === null ? "—" : af} | ${rv === null ? "—" : imp} | **${rv ?? "Needs assessment"}** | ${rationale(ap.feasibilityRationale)} |`,
             );
           });
         }

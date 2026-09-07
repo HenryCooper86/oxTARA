@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   asilOf, asilRank, assetMaxImpact, attackFeasibility, attackPathRisk, clamp, countByStride, damageAsil,
-  impactValue, isRiskAcceptable, isSafetyRelevant, projectReadiness, riskValue, summarizeProject, threatAsil,
-  threatRisk,
+  generateReport, impactValue, isRiskAcceptable, isSafetyRelevant, projectReadiness, riskValue, summarizeProject,
+  threatAsil, threatRisk,
 } from "./engine";
+import { withRecordRefs } from "./record-refs";
 import {
   FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat,
 } from "./__fixtures__/project";
@@ -547,5 +548,27 @@ describe("feasibility method drives risk", () => {
     ];
     expect(grids.map((g) => attackFeasibility(g, "max"))).toEqual([5, 5, 5]);
     expect(grids.map((g) => attackFeasibility(g, "average"))).toEqual([2, 3, 5]);
+  });
+});
+
+describe("generateReport references and rationale", () => {
+  it("numbers records by reference and prints rationale columns", () => {
+    const path = makeAttackPath({ title: "Debug port", feasibility: FEAS(4), feasibilityRationale: "Bench access" });
+    const damage = makeDamage({ title: "Loss of routing", impact: IMPACT(3), impactRationale: "Blocks safety traffic" });
+    const project = withRecordRefs(makeProject({ items: [makeItem({ assets: [makeAsset({ damageScenarios: [damage], threatScenarios: [makeThreat({ title: "Bypass", attackPaths: [path] })] })] })] }));
+    const md = generateReport(project, "max");
+    expect(md).toContain("| Ref | Scenario | S | F | O | P | Impact value | ASIL | Rationale |");
+    expect(md).toContain("| DS-001 | Loss of routing | 3 | 0 | 0 | 0 | 4 | — | Blocks safety traffic |");
+    expect(md).toContain("**TS-001: Bypass**");
+    expect(md).toContain("| Ref | Attack path | Vector | ET | SE | KI | WO | EQ | AF | Impact | Risk | Rationale |");
+    expect(md).toContain("| AP-001 | Debug port |");
+    expect(md).toContain("| Bench access |");
+  });
+
+  it("prints a dash for a missing rationale and never fails without a reference map", () => {
+    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ damageScenarios: [makeDamage({ title: "D" })], threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ title: "P" })] })] })] })] });
+    const md = generateReport(project, "max");
+    expect(md).toContain("| — | D |");
+    expect(md).toContain("| — | P |");
   });
 });
