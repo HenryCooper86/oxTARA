@@ -10,16 +10,14 @@ import {
   IconX,
 } from "../components/icons";
 import { ReportDocument } from "../components/ReportDocument";
-import { Button, Card, EmptyState, Pill, Tabs } from "../components/ui";
+import { RiskModelEditor } from "../components/RiskModelEditor";
+import { Button, EmptyState, Pill, Tabs } from "../components/ui";
 import {
   attackFeasibility,
   assetMaxImpact,
   assessmentGap,
   generateReport,
   impactValue,
-  riskValue,
-  RISK_LABELS,
-  RISK_NAMES,
   summarizeProject,
   uid,
 } from "../lib/engine";
@@ -34,26 +32,12 @@ import {
   reportReadiness,
   reportStudioState,
 } from "../lib/reporting";
-import { riskModelOf } from "../lib/risk-model";
 import { useApp } from "../lib/store";
 import { PRINT_REPORT_EVENT } from "../lib/commands";
 import { slugify } from "../lib/download";
 import { saveTextFile } from "../lib/file-exchange";
 import { projectPackage, projectPackageFilename } from "../lib/project-file";
-import type { ReportAudience, ReportStudioState, ReportWorkflowStatus, RiskValue } from "../lib/types";
-
-// Was a hardcoded rgba map (a leftover the Task 8 CSS-only migration couldn't
-// reach — it lives in a .tsx file, not a .css file). Reuses the same themed
-// risk-ramp tokens the rest of the app draws its risk color from, so this
-// heatmap now follows the active theme instead of a fixed dark palette.
-// Uses the "-heat-bg" variant, not the plain "-bg" chip token: Task 10 found
-// the heatmap read too pale in light mode, but the plain -bg alpha is also
-// what risk pills/badges use elsewhere and those were already legible — so
-// the heatmap gets its own, more saturated, alpha instead of raising the
-// shared one (see tokens.css).
-function riskColor(risk: RiskValue): string {
-  return `var(--risk-${RISK_LABELS[risk]}-heat-bg)`;
-}
+import type { ReportAudience, ReportStudioState, ReportWorkflowStatus } from "../lib/types";
 
 function statusLabel(status: ReportWorkflowStatus): string {
   return status === "inReview" ? "In review" : status[0].toUpperCase() + status.slice(1);
@@ -81,7 +65,6 @@ export function Reports() {
     () => project ? generateReport(project, app.feasibilityMethod) : "",
     [project, app.feasibilityMethod],
   );
-  const model = useMemo(() => riskModelOf(project), [project]);
   const selectedClaim = claims.find((claim) => claim.id === selectedClaimId) ?? claims[0];
 
   const heat = useMemo(() => {
@@ -373,18 +356,7 @@ export function Reports() {
       {mode === "matrix" && (
         <div className="report-secondary-view">
           <div className="report-secondary-heading"><div><span>Risk distribution</span><h2>Risk matrix heatmap</h2></div><p>Cell count shows assessed attack paths at each feasibility and impact combination. {summary?.unassessedThreatCount ? `${summary.unassessedThreatCount} threat scenario(s) still need assessment; paths without valid ratings are excluded.` : ""}</p></div>
-          <Card className="report-matrix-card">
-            <div className="report-matrix-row"><div className="report-matrix-axis">AF \ Impact</div>{[1, 2, 3, 4, 5].map((impact) => <div key={impact} className="report-matrix-label">{impact}</div>)}</div>
-            {heat.map((row, feasibilityIndex) => (
-              <div key={feasibilityIndex} className="report-matrix-row">
-                <div className="report-matrix-axis">AF {feasibilityIndex + 1}</div>
-                {row.map((count, impactIndex) => {
-                  const risk = riskValue(feasibilityIndex + 1, impactIndex + 1, model);
-                  return <div key={impactIndex} className="report-matrix-cell" style={{ background: riskColor(risk) }}><b>{count || "—"}</b><span>{RISK_NAMES[risk]}</span></div>;
-                })}
-              </div>
-            ))}
-          </Card>
+          <RiskModelEditor project={project} heat={heat} />
         </div>
       )}
 
