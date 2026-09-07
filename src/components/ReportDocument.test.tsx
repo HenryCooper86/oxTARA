@@ -9,7 +9,7 @@ import { newClaim, newGoal } from "../lib/assurance";
 import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat } from "../lib/__fixtures__/project";
 import { withRecordRefs } from "../lib/record-refs";
 import { mitigationsFromTitles } from "../lib/mitigations";
-import type { Project } from "../lib/types";
+import type { Mitigation, Project } from "../lib/types";
 
 function renderReport(project: Project): string {
   // Only the "audit" edition renders section 07 (the assurance case), which is where the
@@ -212,5 +212,53 @@ describe("engineering edition detail tables", () => {
       />,
     );
     expect(executive).not.toContain("report-mitigation-list");
+  });
+});
+
+/** One asset with a single threat whose one attack path is high-risk (feasibility 5,
+ * impact 4 exceeds the acceptable threshold — see the existing "shows the attack
+ * path's own reference..." test above), carrying the given mitigations. */
+function highRiskThreatWithMitigations(mitigations: Mitigation[]): Project {
+  const path = makeAttackPath({ feasibility: FEAS(5) });
+  const damage = makeDamage({ impact: IMPACT(4) });
+  return withRecordRefs(makeProject({
+    items: [makeItem({ assets: [makeAsset({ damageScenarios: [damage], threatScenarios: [makeThreat({ attackPaths: [path], mitigations })] })] })],
+  }));
+}
+
+describe("priority-risk table mitigation coverage label", () => {
+  it("labels a covered high risk as Implemented and shows the implemented count when a mitigation is implemented", () => {
+    const project = highRiskThreatWithMitigations([
+      makeMitigation({ status: "implemented" }),
+      makeMitigation({ status: "proposed" }),
+    ]);
+    const html = renderReport(project);
+    expect(html).toContain('<span class="report-treatment-state covered">Implemented</span>');
+    expect(html).toContain("<small>1 implemented</small>");
+  });
+
+  it("labels a covered high risk as Proposed and omits the implemented count when no mitigation is implemented", () => {
+    const project = highRiskThreatWithMitigations([makeMitigation({ status: "proposed" })]);
+    const html = renderReport(project);
+    expect(html).toContain('<span class="report-treatment-state covered">Proposed</span>');
+    expect(html).not.toContain("implemented</small>");
+  });
+
+  it("keeps the per-threat mitigation list out of the supplier edition", () => {
+    const project = highRiskThreatWithMitigations([makeMitigation({ status: "implemented", owner: "Platform" })]);
+    const supplier = renderToStaticMarkup(
+      <ReportDocument
+        project={project}
+        method="max"
+        studio={{ ...reportStudioState(project), audience: "supplier" }}
+        readiness={reportReadiness(project, "max")}
+        claims={reportClaims(project, "max")}
+        risks={priorityRisks(project, "max")}
+        narrative="n"
+        selectedClaimId=""
+        onSelectClaim={() => {}}
+      />,
+    );
+    expect(supplier).not.toContain("report-mitigation-list");
   });
 });
