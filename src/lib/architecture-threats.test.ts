@@ -68,6 +68,19 @@ describe("refreshArchitectureThreat", () => {
     expect(refreshed.pendingControlTitles).toEqual([GENERATED.recommendation]);
   });
 
+  // The CURRENT recommendation is staged, not whatever an older run already staged -- a
+  // rule-pack update that reworded its recommendation must not leave the stale wording as
+  // the only thing offered for linking.
+  it("stages the current recommendation even when it differs from what was previously staged", () => {
+    const existing = materializeArchitectureThreat({ ...GENERATED, rulePackVersion: "1.0.0", id: "1.0.0:AUTO-T-001:flow:fl_1" });
+    existing.pendingControlTitles = ["An old, now-superseded recommendation"];
+    const updatedGenerated: GeneratedThreat = { ...GENERATED, recommendation: "Updated recommendation text." };
+
+    const refreshed = refreshArchitectureThreat(existing, [], updatedGenerated);
+
+    expect(refreshed.pendingControlTitles).toEqual(["An old, now-superseded recommendation", "Updated recommendation text."]);
+  });
+
   it("merges duplicate evidence and preserves a conflicting treatment as an extra path", () => {
     const primary = materializeArchitectureThreat({ ...GENERATED, rulePackVersion: "1.0.0", id: "1.0.0:AUTO-T-001:flow:fl_1" });
     primary.justification = "Primary review note";
@@ -166,5 +179,26 @@ describe("syncArchitectureThreat", () => {
     expect(reviewedAsset.threatScenarios[0].status).toBe("mitigated");
     expect(reviewedAsset.threatScenarios[0].attackPaths[0].treatment?.option).toBe("reduce");
     expect(reviewedAsset.threatScenarios[0].architectureSource?.rulePackVersion).toBe("1.1.0");
+  });
+
+  // preservationScore's own extraControls term, isolated: both duplicates are otherwise
+  // identical (same status, no justification, no treatment, one path each, same rule-pack
+  // version), so only the control-link count can decide which one survives. The
+  // fewer-links copy is placed first in document order deliberately -- primary only
+  // switches to the second candidate on a STRICT score improvement, so a preservationScore
+  // that dropped the extraControls term entirely would leave the first (fewer-links) copy
+  // as primary instead, a result this test would catch.
+  it("keeps the duplicate with more control links as the more engineer-enriched copy", () => {
+    const fewerLinks = materializeArchitectureThreat(GENERATED);
+    fewerLinks.controlLinks = [{ controlId: "ctl-x" }];
+    const moreLinks = materializeArchitectureThreat(GENERATED);
+    moreLinks.controlLinks = [{ controlId: "ctl-a" }, { controlId: "ctl-b" }, { controlId: "ctl-c" }];
+    const fewerLinksAsset = makeAsset({ threatScenarios: [fewerLinks] });
+    const moreLinksAsset = makeAsset({ threatScenarios: [moreLinks] });
+    const project = makeProject({ items: [makeItem({ assets: [fewerLinksAsset, moreLinksAsset] })] });
+
+    expect(syncArchitectureThreat(project, GENERATED)).toEqual({ kind: "consolidated", count: 2 });
+    expect(fewerLinksAsset.threatScenarios).toHaveLength(0);
+    expect(moreLinksAsset.threatScenarios).toHaveLength(1);
   });
 });

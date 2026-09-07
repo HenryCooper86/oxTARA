@@ -85,12 +85,15 @@ function recordSnapshotDetails(record: AssessmentRecord, removed: boolean): Asse
 
 export function compareAssessmentBaseline(project: Project, baseline: ProjectBaseline): { valid: boolean; changes: AssessmentChange[] } {
   if (baseline.snapshot.id !== project.id || !verifyProjectBaseline(baseline)) return { valid: false, changes: [] };
-  // A baseline sealed before the registry existed still holds legacy `mitigations` records on
-  // its snapshot; normalising it the same way store.tsx does before diffing means a project
-  // that has since migrated (but was never actually edited) compares as unchanged, instead of
-  // reading as every mitigation removed and every control added.
+  // Both sides must be normalised the same way, or an untouched threat reads as edited.
+  // A baseline sealed before the registry existed still holds legacy `mitigations` records
+  // on its snapshot; the live project may equally carry a threat added after load whose
+  // `controlLinks` is still `undefined` (`newThreat` never defaults it, and the store's
+  // per-edit choke point only resolves staged titles, not the full migration) -- either
+  // asymmetry, left unfixed on one side only, reads as every control removed or added even
+  // though nothing was actually edited.
   const before = assessmentRecords(ensureProjectControls(ensureProjectMitigations(baseline.snapshot)));
-  const after = assessmentRecords(project);
+  const after = assessmentRecords(ensureProjectControls(ensureProjectMitigations(project)));
   const changes: AssessmentChange[] = [];
   for (const [id, record] of after) {
     const previous = before.get(id);

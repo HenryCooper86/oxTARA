@@ -284,6 +284,18 @@ describe("reportReadiness", () => {
       expect(check(project, "treatment").state).toBe("blocking");
       expect(check({ ...project, riskModel: LENIENT_RISK_MODEL }, "treatment").state).toBe("passed");
     });
+
+    it("does not count a rejected-only control as treatment for the gate", () => {
+      const threat = makeThreat({
+        attackPaths: [makeAttackPath({ feasibility: FEAS(5) })],
+        controlLinks: [makeControlLink({ controlId: "ctl-rejected" })],
+      });
+      const project = makeProject({
+        controls: [makeControl({ id: "ctl-rejected", status: "rejected" })],
+        items: [makeItem({ assets: [makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })], threatScenarios: [threat] })] })],
+      });
+      expect(check(project, "treatment").state).toBe("blocking");
+    });
   });
 
   describe("cybersecurity assurance case", () => {

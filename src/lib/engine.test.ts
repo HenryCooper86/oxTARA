@@ -627,6 +627,25 @@ describe("control status semantics", () => {
     expect(md).toContain("- [MT-001] Deny-by-default firewall — Implemented · Platform team");
     expect(md).toContain("- [MT-002] Audit logging — Proposed");
   });
+
+  it("prints the treatment section's control count and implemented tally, or the no-controls warning", () => {
+    const withControls = makeThreat({
+      title: "Bypass A",
+      attackPaths: [makeAttackPath({ feasibility: FEAS(5) })],
+      controlLinks: [makeControlLink({ controlId: "ctl-imp" }), makeControlLink({ controlId: "ctl-proposed" })],
+    });
+    const withoutControls = makeThreat({ title: "Bypass B", attackPaths: [makeAttackPath({ feasibility: FEAS(5) })] });
+    const project = makeProject({
+      controls: [makeControl({ id: "ctl-imp", status: "implemented" }), makeControl({ id: "ctl-proposed", status: "proposed" })],
+      items: [makeItem({ assets: [makeAsset({
+        damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+        threatScenarios: [withControls, withoutControls],
+      })] })],
+    });
+    const md = generateReport(project, "max");
+    expect(md).toContain("controls defined (2, 1 implemented)");
+    expect(md).toContain("⚠ no controls");
+  });
 });
 
 describe("custom risk model", () => {

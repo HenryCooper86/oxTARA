@@ -7,16 +7,13 @@ import { ensureProjectControls } from "./controls";
 import { ensureProjectMitigations, mitigationsFromTitles } from "./mitigations";
 import type { Project, ProjectBaseline } from "./types";
 
+// Deliberately raw / un-migrated (never run through ensureProjectControls): compareAssessmentBaseline
+// normalises both sides itself now, so this fixture doubles as proof that it does -- see "compares
+// identically whether or not either side has already been through the registry migration" below.
 function fixture() {
   const path = makeAttackPath({ id: "path-1", feasibility: FEAS(5), treatment: { option: "reduce", rationale: "Isolate diagnostics" } });
-  const rawAsset = makeAsset({ damageScenarios: [makeDamage({ id: "damage-1", impact: IMPACT(4) })], threatScenarios: [makeThreat({ attackPaths: [path] })] });
-  // A live project reaching compareAssessmentBaseline is always already migrated -- the store
-  // boundary runs ensureProjectControls before anything else sees it (store.tsx). Starting the
-  // fixture from that same shape keeps a from-scratch comparison symmetric: skipping it would
-  // make an untouched threat's own `controlLinks` (undefined) diff against its sealed
-  // baseline's post-migration shape (`[]`) as a spurious "Controls" change.
-  const project = ensureProjectControls(makeProject({ items: [makeItem({ assets: [rawAsset] })] }));
-  const asset = project.items[0].assets[0];
+  const asset = makeAsset({ damageScenarios: [makeDamage({ id: "damage-1", impact: IMPACT(4) })], threatScenarios: [makeThreat({ attackPaths: [path] })] });
+  const project = makeProject({ items: [makeItem({ assets: [asset] })] });
   const snapshot = structuredClone(project);
   const baseline: ProjectBaseline = { id: "baseline-1", name: "Reviewed gateway", createdBy: "owner", createdAt: "2026-09-01T00:00:00Z", snapshot, digest: sha256(canonicalJson(snapshot)) };
   return { project, baseline, path, asset };
@@ -196,6 +193,32 @@ describe("field-level baseline evidence", () => {
     };
     const migrated = ensureProjectControls(ensureProjectMitigations(structuredClone(legacyProject)));
     expect(compareAssessmentBaseline(migrated, baseline).changes).toEqual([]);
+  });
+
+  // The live project needs normalising too, not just the baseline. A threat added after
+  // load (via `newThreat`/`makeThreat`, never re-run through `ensureProjectControls`) keeps
+  // `controlLinks: undefined` forever -- the store's per-edit choke point only resolves
+  // staged titles (a no-op here), never re-migrates. Sealing a baseline right after adding
+  // such a threat, then comparing against the still-unedited live project, must report no
+  // change; normalising only one side reproduces a spurious "Controls: Empty list → Not
+  // recorded" on this exact, never-edited threat.
+  it("compares identically whether or not either side has already been through the registry migration", () => {
+    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [makeThreat({ id: "t-fresh" })] })] })] });
+    expect(project.items[0].assets[0].threatScenarios[0].controlLinks).toBeUndefined();
+    const snapshot = structuredClone(project);
+    const baseline: ProjectBaseline = {
+      id: project.id, name: "Sealed right after the edit", createdBy: "owner", createdAt: "2026-09-01T00:00:00Z",
+      snapshot, digest: sha256(canonicalJson(snapshot)),
+    };
+    expect(compareAssessmentBaseline(project, baseline).changes).toEqual([]);
+  });
+
+  // `pendingControlTitles` is transient staging, never persisted content -- it must never
+  // itself read as an edit, even while it differs between the live copy and the baseline.
+  it("does not diff a producer's transient pendingControlTitles field", () => {
+    const { project, baseline, asset } = fixture();
+    asset.threatScenarios[0].pendingControlTitles = ["Secure boot"];
+    expect(compareAssessmentBaseline(project, baseline).changes).toEqual([]);
   });
 });
 
