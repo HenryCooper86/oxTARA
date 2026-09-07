@@ -236,6 +236,14 @@ describe("baseCommands", () => {
     expect(app.current).toBeNull();
   });
 
+  it("offers Import project… regardless of whether a project is open", () => {
+    const closed = findCommand(baseCommands(stubApp({ current: null })), "project:import");
+    expect(closed.label).toBe("Import project…");
+    expect(closed.enabled?.() ?? true).toBe(true);
+    const open = findCommand(baseCommands(stubApp({ current: makeProject() })), "project:import");
+    expect(open.enabled?.() ?? true).toBe(true);
+  });
+
   it("creates one open-project command per project, labeled with its name, and running it opens that project by id", () => {
     let openedId: string | null = null;
     const projects: ProjectMeta[] = [

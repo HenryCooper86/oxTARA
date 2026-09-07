@@ -14,7 +14,7 @@ import { newAsset, newAttackPath, newDamage, newThreat, generateReport } from ".
 import { reportStudioState } from "./reporting";
 import { slugify } from "./download";
 import { saveTextFile } from "./file-exchange";
-import { projectPackage, projectPackageFilename } from "./project-file";
+import { exportProjectFlow, importProjectFlow } from "./project-exchange";
 import { NAV, type NavDescriptor } from "./nav";
 import { isNativeUndoTarget, isShortcutEditingTarget, type Platform, type ShortcutId } from "./shortcuts";
 import type { Project } from "./types";
@@ -248,18 +248,24 @@ function firstThreatLocation(project: Project): { itemId: string; assetId: strin
   return null;
 }
 
-// Mirrors Reports.tsx's exportText: same filename/content shape (the JSON
-// branch shares project-file.ts's projectPackage/projectPackageFilename with
-// it, so the two can't drift on what a project package contains) and the
-// same save-dialog path, via file-exchange.ts's saveTextFile.
+// Mirrors Reports.tsx's exportText. The JSON branch delegates to
+// project-exchange.ts's exportProjectFlow -- the same flow the dashboard and
+// Report Studio call -- so all three write the same project package the same
+// way and can't drift on filename/content shape. The Markdown branch keeps
+// its own filename/content shape and the same save-dialog path, via
+// file-exchange.ts's saveTextFile.
 async function exportProject(app: AppContext, project: Project, kind: "markdown" | "json"): Promise<void> {
+  if (kind === "json") {
+    await exportProjectFlow(app, project);
+    return;
+  }
   const method = app.feasibilityMethod;
   const base = slugify(project.name);
-  const filename = kind === "markdown" ? `${base}-TARA-R${reportStudioState(project).revision}.md` : projectPackageFilename(project);
-  const content = kind === "markdown" ? generateReport(project, method) : projectPackage(project, method);
+  const filename = `${base}-TARA-R${reportStudioState(project).revision}.md`;
+  const content = generateReport(project, method);
   try {
-    const written = await saveTextFile(filename, content, kind, kind === "markdown" ? "Markdown" : "JSON");
-    if (written) app.toast(`${kind === "markdown" ? "Report" : "Project package"} exported`, "success");
+    const written = await saveTextFile(filename, content, kind, "Markdown");
+    if (written) app.toast("Report exported", "success");
   } catch (error) {
     app.toast(`Export failed: ${String(error)}`, "error");
   }
@@ -322,6 +328,13 @@ export function baseCommands(app: AppContext): Command[] {
     group: "Project",
     enabled: () => !!app.current,
     run: () => app.closeProject(),
+  });
+
+  commands.push({
+    id: "project:import",
+    label: "Import project…",
+    group: "Project",
+    run: () => { void importProjectFlow(app); },
   });
 
   commands.push({
