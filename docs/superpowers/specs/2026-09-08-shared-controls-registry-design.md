@@ -127,8 +127,9 @@ covers.
 - Status/owner edits from a threat row call `mutateProject` with labels "Update control status" /
   "Update control owner"; linking is "Link control", creating is "Add control", unlinking is
   "Unlink control".
-- Selection: `AssetRecordSelection.kind` "control" targets a link row (`id` = control id,
-  `threatId`); removal of the selected link clears the selection.
+- Selection: a control search hit selects its row in the Controls view (highlighted, scrolled into
+  view); the threat card highlights only damage, threat and attack-path rows. There is no
+  link-row selection: the Controls view's Threats column is the way from a control to a threat.
 
 ## 5. Effects and compatibility
 
