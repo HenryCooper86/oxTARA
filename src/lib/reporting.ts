@@ -9,7 +9,7 @@ import {
   threatRisk,
   uid,
 } from "./engine";
-import { activeMitigations, isImplemented } from "./mitigations";
+import { activeControls, controlsOf, isImplemented } from "./controls";
 import { activeProvider, OFFLINE_PROVIDER, providerCandidates } from "./providers";
 import { riskModelOf } from "./risk-model";
 import {
@@ -153,6 +153,10 @@ export function reportFingerprint(project: Project, method: FeasibilityMethod): 
       // a project that predates this feature hashes an identical payload to before and keeps its
       // exact pre-existing fingerprint.
       ...(project.riskModel ? { riskModel: project.riskModel } : {}),
+      // Control status/owner used to live inside `items` and were hashed there; the registry
+      // moves them out, so it is hashed here. Conditional on non-empty so a project without
+      // controls keeps its pre-registry fingerprint.
+      ...(project.controls?.length ? { controls: project.controls } : {}),
       aiEvidence: (project.aiEvidence ?? []).map((record) => ({
         id: record.id,
         outputFingerprint: record.outputFingerprint,
@@ -200,6 +204,7 @@ export function priorityRisks(project: Project, method: FeasibilityMethod): Prio
   const rows: PriorityRiskRow[] = [];
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
     const risk = threatRisk(asset, threat, method, model);
+    const linked = controlsOf(project, threat);
     rows.push({
       itemId: item.id,
       itemName: item.name,
@@ -209,9 +214,9 @@ export function priorityRisks(project: Project, method: FeasibilityMethod): Prio
       threatTitle: threat.title,
       risk,
       pathCount: threat.attackPaths.length,
-      mitigationCount: threat.mitigations.length,
-      implementedMitigationCount: threat.mitigations.filter(isImplemented).length,
-      treatmentState: risk === null ? "assessment" : isRiskAcceptable(risk, model) ? "acceptable" : activeMitigations(threat).length ? "covered" : "gap",
+      mitigationCount: linked.length,
+      implementedMitigationCount: linked.filter(({ control }) => isImplemented(control)).length,
+      treatmentState: risk === null ? "assessment" : isRiskAcceptable(risk, model) ? "acceptable" : activeControls(project, threat).length ? "covered" : "gap",
     });
   }
   return rows.sort((a, b) => (b.risk ?? 6) - (a.risk ?? 6) || b.pathCount - a.pathCount || a.threatTitle.localeCompare(b.threatTitle));
@@ -350,7 +355,7 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
   const model = riskModelOf(project);
   const assets = project.items.flatMap((item) => item.assets);
   const threats = assets.flatMap((asset) => asset.threatScenarios.map((threat) => ({ asset, threat })));
-  const highWithoutTreatment = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method, model); return risk !== null && !isRiskAcceptable(risk, model); }) && activeMitigations(threat).length === 0);
+  const highWithoutTreatment = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method, model); return risk !== null && !isRiskAcceptable(risk, model); }) && activeControls(project, threat).length === 0);
   const unassessed = threats.filter(({ asset, threat }) => threatRisk(asset, threat, method, model) === null);
   const withoutPaths = threats.filter(({ threat }) => threat.attackPaths.length === 0);
   const evidence = evidenceCounts(project);

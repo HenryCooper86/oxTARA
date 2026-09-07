@@ -1,5 +1,5 @@
 import { newAttackPath, newThreat } from "./engine";
-import { dedupeMitigations, mergeMitigationTitles, mitigationsFromTitles, pruneLinkedPaths } from "./mitigations";
+import { mergeControlLinks } from "./controls";
 import { architectureThreatIdentity, generatedThreatIdentity, type GeneratedThreat } from "./dfd";
 import type { AttackPath, Project, ThreatScenario } from "./types";
 
@@ -35,7 +35,7 @@ export function materializeArchitectureThreat(generated: GeneratedThreat): Threa
       description: generated.attackMethod,
       feasibility: generated.feasibility,
     })],
-    mitigations: mitigationsFromTitles([generated.recommendation]),
+    pendingControlTitles: [generated.recommendation],
     architectureSource: {
       generatedThreatId: generated.id,
       ruleId: generated.ruleId,
@@ -100,11 +100,10 @@ export function refreshArchitectureThreat(
   });
 
   const justifications = uniqueStrings(all.map((threat) => threat.justification));
-  // Every duplicate's mitigations are kept, but its equivalent attack path is not, so the
-  // merged records are pruned against the final path list -- otherwise a consolidated
-  // control keeps linking to a path that no longer exists on the threat it now belongs to.
+  // Every duplicate's control links are kept, but its equivalent attack path is not, so the
+  // merged links are pruned against the final path list -- otherwise a consolidated control
+  // keeps linking to a path that no longer exists on the threat it now belongs to.
   const attackPaths = [canonicalPath, ...preservedExtraPaths];
-  const mitigations = mergeMitigationTitles(dedupeMitigations(all.flatMap((threat) => threat.mitigations)), [generated.recommendation]);
   return {
     ...existing,
     title: template.title,
@@ -112,7 +111,8 @@ export function refreshArchitectureThreat(
     stride: template.stride,
     attackMethod: template.attackMethod,
     attackPaths,
-    mitigations: pruneLinkedPaths({ attackPaths, mitigations }),
+    controlLinks: mergeControlLinks(all.map((threat) => threat.controlLinks ?? []), attackPaths),
+    pendingControlTitles: uniqueStrings([...all.flatMap((threat) => threat.pendingControlTitles ?? []), generated.recommendation]),
     justification: justifications.length ? justifications.join("\n\n") : existing.justification,
     architectureSource: template.architectureSource,
   };
@@ -128,9 +128,9 @@ function preservationScore(ref: ImportedArchitectureThreatRef, currentVersion: s
   const rationale = threat.justification?.trim() ? 12 : 0;
   const treatmentDecisions = threat.attackPaths.filter((path) => path.treatment?.rationale.trim()).length * 8;
   const engineerPaths = Math.max(0, threat.attackPaths.length - 1) * 4;
-  const extraMitigations = Math.max(0, threat.mitigations.length - 1) * 2;
+  const extraControls = Math.max(0, (threat.controlLinks?.length ?? 0) - 1) * 2;
   const current = threat.architectureSource?.rulePackVersion === currentVersion ? 1 : 0;
-  return reviewedStatus + rationale + treatmentDecisions + engineerPaths + extraMitigations + current;
+  return reviewedStatus + rationale + treatmentDecisions + engineerPaths + extraControls + current;
 }
 
 /** Insert a new finding, update a stale one, or collapse old duplicate imports. */

@@ -10,6 +10,7 @@ import { assertGovernanceTransition, ensureProjectGovernance } from "./governanc
 import { assertContinuousAssuranceTransition, ensureProjectContinuousAssurance } from "./continuous-assurance";
 import { RECORD_REF_PREFIXES, withRecordRefs } from "./record-refs";
 import { ensureProjectMitigations } from "./mitigations";
+import { ensureProjectControls, resolvePendingControls } from "./controls";
 import {
   executeSystemCanvasCommand,
   prepareSystemCanvasCommand,
@@ -76,9 +77,15 @@ export const isTauri = (): boolean =>
 
 /** Additive storage-boundary migration for every protected subsystem, plus display references. */
 export function ensureProtectedProjectState(project: Project): Project {
-  // `ensureProjectMitigations` runs before `withRecordRefs`: a legacy string mitigation has
-  // no id, so references can only be assigned once every mitigation is a record.
-  return withRecordRefs(ensureProjectMitigations(ensureProjectContinuousAssurance(ensureProjectGovernance(project))));
+  // Order matters, inside out: strings -> records (`ensureProjectMitigations` turns a legacy
+  // bare-string mitigation into a record; a legacy record has no id, so nothing downstream
+  // can reference or link it yet) -> registry (`ensureProjectControls` folds every per-threat
+  // mitigation record into a project-wide control, remapping evidence and references as it
+  // goes) -> staged titles (`resolvePendingControls` turns a producer's staged titles, on a
+  // project that skipped this boundary until now, into registry links) -> references
+  // (`withRecordRefs` needs every record — including every registry control — to exist
+  // first, or it has nothing stable to number).
+  return withRecordRefs(resolvePendingControls(ensureProjectControls(ensureProjectMitigations(ensureProjectContinuousAssurance(ensureProjectGovernance(project))))));
 }
 
 const LS_PROJECTS = "tara-agent.projects.v1";
@@ -398,8 +405,11 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
     ports.syncHistoryFlags();
     // Every analytical edit lands here, so this is where a record created anywhere —
     // editor modal, catalog template, AI insertion, canvas command — gets its reference.
+    // `resolvePendingControls` runs first: a producer that pushed a threat with staged
+    // control titles is resolved into registry links on this very edit, before references
+    // are assigned, so `withRecordRefs` sees the registry control it needs to number.
     // Same object back when nothing new exists, so the cost is one walk of the tree.
-    const next = withRecordRefs(fn(prev));
+    const next = withRecordRefs(resolvePendingControls(fn(prev)));
     // Governance and continuous assurance have append-only commit paths. An
     // ordinary analytical edit may carry clones through `fn`, but it can
     // never replace either protected subsystem.

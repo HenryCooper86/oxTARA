@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   activeControls, controlsOf, controlUsage, ensureProjectControls, findControlByTitle, isImplemented,
-  linkControlsByTitle, linkedAttackPathIds, mergedStatus, newControl, resolvePendingControls,
+  linkControlsByTitle, linkedAttackPathIds, mergeControlLinks, mergedStatus, newControl, pruneControlLinks,
+  resolvePendingControls,
 } from "./controls";
 import { makeAsset, makeAttackPath, makeControl, makeControlLink, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
 import type { AiEvidenceRecord, Project } from "./types";
@@ -180,5 +181,17 @@ describe("resolver and producers", () => {
     const control = newControl({ title: "X" });
     expect(control).toMatchObject({ title: "X", status: "proposed" });
     expect(control.id.startsWith("ctl_")).toBe(true);
+  });
+});
+
+describe("link maintenance", () => {
+  it("prunes links to deleted paths and merges duplicate lists keeping the first link per control", () => {
+    const attackPaths = [makeAttackPath({ id: "p1" })];
+    const threat = makeThreat({ attackPaths, controlLinks: [{ controlId: "c1", attackPathIds: ["p1", "gone"] }, { controlId: "c2" }] });
+    const pruned = pruneControlLinks(threat);
+    expect(pruned).toEqual([{ controlId: "c1", attackPathIds: ["p1"] }, { controlId: "c2" }]);
+    expect(pruned[1]).toBe(threat.controlLinks![1]);
+    expect(mergeControlLinks([[{ controlId: "c1", attackPathIds: ["gone"] }], [{ controlId: "c1", attackPathIds: ["p1"] }, { controlId: "c3" }]], attackPaths))
+      .toEqual([{ controlId: "c1" }, { controlId: "c3" }]);
   });
 });

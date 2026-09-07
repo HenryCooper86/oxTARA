@@ -460,7 +460,7 @@ function builtInFallback(kind: GenKind, ctx: GenContext, trace: AiEvidenceProvid
             title: t.title, description: t.description, stride: t.stride,
             // Titles, not records: this payload lands in `GenResult.items` (`unknown[]`) and
             // is re-normalised by generation.ts's `toThreat`, which builds fresh records.
-            attackPaths: t.attackPaths, mitigations: t.mitigations.map((m) => m.title),
+            attackPaths: t.attackPaths, mitigations: t.pendingControlTitles ?? [],
           })),
         }],
         ...meta,

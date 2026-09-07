@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { makeAsset, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
+import { makeAsset, makeControl, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
 import {
   addVulnerability,
   assertContinuousAssuranceTransition,
@@ -235,9 +235,20 @@ describe("reusable attack knowledge", () => {
     }, "owner", T2, "knowledge-rev-2", "caudit-knowledge-2");
     expect(latestAttackKnowledgeRevisions(project.continuousAssurance!)[0].revision).toBe(2);
 
+    // Pre-seed a registry control with the same (normalised) title as one of the knowledge
+    // revision's mitigations, to prove the application reuses it instead of duplicating it.
+    const existingControl = makeControl({ id: "ctl-verify", title: "verify update signatures" });
+    project = { ...project, controls: [existingControl] };
+
     project = applyAttackKnowledge(project, "knowledge-rev-2", "threat-1", "owner", "Applied during update review", T3, "application-1", "caudit-apply");
-    expect(project.items[0].assets[0].threatScenarios[0].attackMethod).toBe("Deliver a forged firmware package");
-    expect(project.items[0].assets[0].threatScenarios[0].mitigations.map((m) => m.title)).toContain("Validate signing certificate lifetime");
+    const threat = project.items[0].assets[0].threatScenarios[0];
+    expect(threat.attackMethod).toBe("Deliver a forged firmware package");
+    expect(project.controls!.map((c) => c.title)).toEqual([
+      "verify update signatures", "Enforce anti-rollback counters", "Validate signing certificate lifetime",
+    ]);
+    expect(threat.controlLinks!.map((l) => l.controlId)).toEqual([
+      "ctl-verify", project.controls![1].id, project.controls![2].id,
+    ]);
     expect(project.continuousAssurance?.knowledgeApplications[0]).toMatchObject({
       threatId: "threat-1",
       revisionId: "knowledge-rev-2",

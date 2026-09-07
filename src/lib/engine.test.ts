@@ -5,9 +5,8 @@ import {
   threatAsil, threatRisk,
 } from "./engine";
 import { withRecordRefs } from "./record-refs";
-import { mitigationsFromTitles } from "./mitigations";
 import {
-  FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat,
+  FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat,
 } from "./__fixtures__/project";
 import type { FeasibilityMetrics, RiskModel } from "./types";
 
@@ -271,15 +270,17 @@ describe("summarizeProject", () => {
     expect(summary.attackPathCount).toBe(0);
   });
 
-  it("counts items, assets, threats, paths and mitigations across the tree", () => {
+  it("counts distinct registry controls across the tree, not the links pointing at them", () => {
     const project = makeProject({
+      controls: [makeControl({ id: "c1", status: "implemented" }), makeControl({ id: "c2" })],
       items: [
         makeItem({
           assets: [
             makeAsset({
               damageScenarios: [makeDamage({ impact: IMPACT(4) })],
               threatScenarios: [
-                makeThreat({ attackPaths: [makeAttackPath(), makeAttackPath()], mitigations: mitigationsFromTitles(["Sign firmware"]) }),
+                makeThreat({ attackPaths: [makeAttackPath(), makeAttackPath()], controlLinks: [makeControlLink({ controlId: "c1" })] }),
+                makeThreat({ controlLinks: [makeControlLink({ controlId: "c1" }), makeControlLink({ controlId: "c2" })] }),
               ],
             }),
             makeAsset(),
@@ -290,9 +291,12 @@ describe("summarizeProject", () => {
     const summary = summarizeProject(project, "max");
     expect(summary.itemCount).toBe(1);
     expect(summary.assetCount).toBe(2);
-    expect(summary.threatCount).toBe(1);
+    expect(summary.threatCount).toBe(2);
     expect(summary.attackPathCount).toBe(2);
-    expect(summary.mitigationCount).toBe(1);
+    // Two threats both link c1 (three links total across the tree), but only two distinct
+    // registry controls exist -- the count must not double-count a control shared this way.
+    expect(summary.mitigationCount).toBe(2);
+    expect(summary.implementedMitigationCount).toBe(1);
   });
 
   it("buckets threats into riskCounts by their computed risk value", () => {
@@ -349,14 +353,15 @@ describe("projectReadiness", () => {
     expect(projectReadiness(project, "max").openTreatmentCount).toBe(1);
   });
 
-  it("closes the treatment gap once a mitigation exists", () => {
+  it("closes the treatment gap once a control exists", () => {
     const project = makeProject({
+      controls: [makeControl({ id: "c1", title: "Secure boot with rollback protection" })],
       items: [makeItem({
         assets: [makeAsset({
           damageScenarios: [makeDamage({ impact: IMPACT(4) })],
           threatScenarios: [makeThreat({
             attackPaths: [makeAttackPath({ feasibility: FEAS(5) })],
-            mitigations: mitigationsFromTitles(["Secure boot with rollback protection"]),
+            controlLinks: [makeControlLink({ controlId: "c1" })],
           })],
         })],
       })],
@@ -375,12 +380,13 @@ describe("projectReadiness", () => {
     // a new one: same project as "closes the treatment gap once a mitigation exists"
     // above, checked against the exact pre-task-2 step values.
     const project = makeProject({
+      controls: [makeControl({ id: "c1", title: "Secure boot with rollback protection" })],
       items: [makeItem({
         assets: [makeAsset({
           damageScenarios: [makeDamage({ impact: IMPACT(4) })],
           threatScenarios: [makeThreat({
             attackPaths: [makeAttackPath({ feasibility: FEAS(5) })],
-            mitigations: mitigationsFromTitles(["Secure boot with rollback protection"]),
+            controlLinks: [makeControlLink({ controlId: "c1" })],
           })],
         })],
       })],
@@ -445,13 +451,14 @@ describe("projectReadiness — treatmentDecision step", () => {
           damageScenarios: [makeDamage({ impact: IMPACT(4) })],
           threatScenarios: [makeThreat({
             attackPaths: [makeAttackPath({ feasibility: FEAS(5) })],
-            mitigations: mitigationsFromTitles(["Secure boot with rollback protection"]),
+            controlLinks: [makeControlLink({ controlId: "c1" })],
           })],
         })],
       })],
+      controls: [makeControl({ id: "c1", title: "Secure boot with rollback protection" })],
     });
     const step = projectReadiness(project, "max").steps.find((s) => s.id === "treatmentDecision");
-    // Controls exist (mitigations above), so the pre-existing 'treatment' step would be
+    // Controls exist (linked above), so the pre-existing 'treatment' step would be
     // complete here — but no decision is recorded, so this new step must not be.
     expect(step?.complete).toBe(false);
   });
@@ -579,29 +586,44 @@ describe("generateReport references and rationale", () => {
   });
 });
 
-describe("mitigation status semantics", () => {
-  it("counts a threat as treated only when it has a non-rejected mitigation", () => {
+describe("control status semantics", () => {
+  it("counts a threat as treated only when it has a non-rejected control", () => {
     const high = makeAttackPath({ feasibility: FEAS(5) });
-    const rejectedOnly = makeThreat({ attackPaths: [high], mitigations: [makeMitigation({ status: "rejected" })] });
+    const rejectedOnly = makeThreat({ attackPaths: [high], controlLinks: [makeControlLink({ controlId: "c-rejected" })] });
     const asset = makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })], threatScenarios: [rejectedOnly] });
-    const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+    const project = makeProject({
+      controls: [makeControl({ id: "c-rejected", status: "rejected" }), makeControl({ id: "c-implemented", status: "implemented" })],
+      items: [makeItem({ assets: [asset] })],
+    });
     expect(projectReadiness(project, "max").openTreatmentCount).toBe(1);
-    rejectedOnly.mitigations.push(makeMitigation({ status: "planned" }));
+    rejectedOnly.controlLinks!.push(makeControlLink({ controlId: "c-implemented" }));
     expect(projectReadiness(project, "max").openTreatmentCount).toBe(0);
   });
 
-  it("reports implemented and verified mitigations in the summary", () => {
-    const threat = makeThreat({ mitigations: [makeMitigation({ status: "implemented" }), makeMitigation({ status: "verified" }), makeMitigation({ status: "proposed" })] });
-    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
+  it("reports implemented and verified controls in the summary", () => {
+    const threat = makeThreat({ controlLinks: [
+      makeControlLink({ controlId: "c1" }), makeControlLink({ controlId: "c2" }), makeControlLink({ controlId: "c3" }),
+    ] });
+    const project = makeProject({
+      controls: [makeControl({ id: "c1", status: "implemented" }), makeControl({ id: "c2", status: "verified" }), makeControl({ id: "c3", status: "proposed" })],
+      items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })],
+    });
     const summary = summarizeProject(project, "max");
     expect(summary.mitigationCount).toBe(3);
     expect(summary.implementedMitigationCount).toBe(2);
   });
 
-  it("prints mitigation references, status and owner in the Markdown report", () => {
-    const threat = makeThreat({ title: "Bypass", mitigations: [makeMitigation({ id: "mit-1", title: "Deny-by-default firewall", status: "implemented", owner: "Platform team" }), makeMitigation({ id: "mit-2", title: "Audit logging" })] });
-    const project = withRecordRefs(makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] }));
+  it("prints control references, status and owner in the Markdown report", () => {
+    const threat = makeThreat({ title: "Bypass", controlLinks: [makeControlLink({ controlId: "ctl-1" }), makeControlLink({ controlId: "ctl-2" })] });
+    const project = withRecordRefs(makeProject({
+      controls: [
+        makeControl({ id: "ctl-1", title: "Deny-by-default firewall", status: "implemented", owner: "Platform team" }),
+        makeControl({ id: "ctl-2", title: "Audit logging" }),
+      ],
+      items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })],
+    }));
     const md = generateReport(project, "max");
+    expect(md).toContain("_Controls:_");
     expect(md).toContain("- [MT-001] Deny-by-default firewall — Implemented · Platform team");
     expect(md).toContain("- [MT-002] Audit logging — Proposed");
   });

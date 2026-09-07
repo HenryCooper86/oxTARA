@@ -2,13 +2,21 @@ import { describe, expect, it } from "vitest";
 import { compareAssessmentBaseline } from "./assessment-changes";
 import { canonicalJson, sha256 } from "./governance";
 import { withRecordRefs } from "./record-refs";
-import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
-import type { ProjectBaseline } from "./types";
+import { FEAS, IMPACT, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
+import { ensureProjectControls } from "./controls";
+import { ensureProjectMitigations, mitigationsFromTitles } from "./mitigations";
+import type { Project, ProjectBaseline } from "./types";
 
 function fixture() {
   const path = makeAttackPath({ id: "path-1", feasibility: FEAS(5), treatment: { option: "reduce", rationale: "Isolate diagnostics" } });
-  const asset = makeAsset({ damageScenarios: [makeDamage({ id: "damage-1", impact: IMPACT(4) })], threatScenarios: [makeThreat({ attackPaths: [path] })] });
-  const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+  const rawAsset = makeAsset({ damageScenarios: [makeDamage({ id: "damage-1", impact: IMPACT(4) })], threatScenarios: [makeThreat({ attackPaths: [path] })] });
+  // A live project reaching compareAssessmentBaseline is always already migrated -- the store
+  // boundary runs ensureProjectControls before anything else sees it (store.tsx). Starting the
+  // fixture from that same shape keeps a from-scratch comparison symmetric: skipping it would
+  // make an untouched threat's own `controlLinks` (undefined) diff against its sealed
+  // baseline's post-migration shape (`[]`) as a spurious "Controls" change.
+  const project = ensureProjectControls(makeProject({ items: [makeItem({ assets: [rawAsset] })] }));
+  const asset = project.items[0].assets[0];
   const snapshot = structuredClone(project);
   const baseline: ProjectBaseline = { id: "baseline-1", name: "Reviewed gateway", createdBy: "owner", createdAt: "2026-09-01T00:00:00Z", snapshot, digest: sha256(canonicalJson(snapshot)) };
   return { project, baseline, path, asset };
@@ -164,15 +172,30 @@ describe("field-level baseline evidence", () => {
     expect(added.details.some((detail) => detail.group === "Scope")).toBe(false);
   });
 
-  it("shows a mitigation status change as a per-record field change", () => {
+  it("shows a threat gaining a registry control link as a per-record field change", () => {
     const { project, baseline, asset } = fixture();
-    const mitigation = makeMitigation({ id: "mit-1", title: "Secure boot" });
-    asset.threatScenarios[0].mitigations = [mitigation];
-    const sealedProject = structuredClone(project);
-    const sealed = { ...baseline, snapshot: structuredClone(sealedProject), digest: sha256(canonicalJson(structuredClone(sealedProject))) };
-    mitigation.status = "implemented";
-    const [change] = compareAssessmentBaseline(project, sealed).changes;
-    expect(change.details).toContainEqual(expect.objectContaining({ group: "Threat and controls", field: expect.stringContaining("Secure boot [mit-1]"), before: expect.stringContaining("proposed"), after: expect.stringContaining("implemented") }));
+    project.controls = [makeControl({ id: "ctl-1", title: "Secure boot" })];
+    asset.threatScenarios[0].controlLinks = [makeControlLink({ controlId: "ctl-1" })];
+    const [change] = compareAssessmentBaseline(project, baseline).changes;
+    expect(change.fields).toContain("Threat and controls");
+    expect(change.details).toContainEqual(expect.objectContaining({ group: "Threat and controls", field: "Controls" }));
+  });
+
+  // A baseline sealed before the registry existed still holds legacy `mitigations` records --
+  // comparing it as-is against a migrated live project would read as "every mitigation
+  // removed, every control added" even though nothing was actually edited. Normalising the
+  // baseline's own snapshot through the same migration before diffing is what prevents that.
+  it("reports no change comparing a legacy baseline against the same content after migration", () => {
+    const legacyThreat = makeThreat({ id: "t1", mitigations: mitigationsFromTitles(["Secure boot"]) });
+    const legacyAsset = makeAsset({ id: "a1", threatScenarios: [legacyThreat] });
+    const legacyProject: Project = makeProject({ id: "legacy-1", items: [makeItem({ id: "i1", assets: [legacyAsset] })] });
+    const snapshot = structuredClone(legacyProject);
+    const baseline: ProjectBaseline = {
+      id: "baseline-legacy", name: "Legacy baseline", createdBy: "owner", createdAt: "2026-09-01T00:00:00Z",
+      snapshot, digest: sha256(canonicalJson(snapshot)),
+    };
+    const migrated = ensureProjectControls(ensureProjectMitigations(structuredClone(legacyProject)));
+    expect(compareAssessmentBaseline(migrated, baseline).changes).toEqual([]);
   });
 });
 

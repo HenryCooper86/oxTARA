@@ -1,7 +1,7 @@
 import { createEvidenceEntityRef } from "./evidence";
 import { newAsset, newAttackPath, newDamage, newThreat } from "./engine";
 import { isRecord } from "./json";
-import { mergeMitigationTitles, mitigationEvidenceEntity, mitigationsFromTitles } from "./mitigations";
+import { controlEvidenceEntity, linkControlsByTitle } from "./controls";
 import type {
   AiEvidenceContext,
   AiEvidenceEntityRef,
@@ -73,13 +73,11 @@ function toThreat(value: unknown): ThreatScenario {
     // caller forwarding a real ThreatScenario). `String(record)` would silently write
     // "[object Object]" as the mitigation title, which is content, not an error -- it would
     // reach a signed report. Anything that is neither is dropped rather than stringified.
-    mitigations: mitigationsFromTitles(
-      Array.isArray(rec.mitigations)
-        ? rec.mitigations
-          .map((m) => (typeof m === "string" ? m : (m as { title?: unknown })?.title))
-          .filter((title): title is string => typeof title === "string")
-        : [],
-    ),
+    pendingControlTitles: Array.isArray(rec.mitigations)
+      ? rec.mitigations
+        .map((m) => (typeof m === "string" ? m : (m as { title?: unknown })?.title))
+        .filter((title): title is string => typeof title === "string")
+      : [],
   });
 }
 
@@ -156,10 +154,8 @@ export function applyGeneratedItems(
   } else if (kind === "mitigations") {
     const target = findThreat(project, context.threatId);
     if (!target) return { linkedEntities, count: 0 };
-    const before = target.mitigations.length;
-    target.mitigations = mergeMitigationTitles(target.mitigations, items.map(String));
-    const inserted = target.mitigations.slice(before);
-    linkedEntities.push(...inserted.map((m) => createEvidenceEntityRef("mitigation", mitigationEvidenceEntity(m), m.title, m.id, target.id)));
+    const inserted = linkControlsByTitle(project, target, items.map(String));
+    linkedEntities.push(...inserted.map((control) => createEvidenceEntityRef("mitigation", controlEvidenceEntity(control), control.title, control.id, target.id)));
   } else if (kind === "feasibility") {
     const target = findThreat(project, context.threatId);
     if (!target || !items[0]) return { linkedEntities, count: 0 };

@@ -142,6 +142,27 @@ export function resolvePendingControls(project: Project): Project {
   return registry;
 }
 
+/** Every link of `threat` with dangling path ids dropped; clean links come back by identity. */
+export function pruneControlLinks(threat: Pick<ThreatScenario, "attackPaths" | "controlLinks">): ControlLink[] {
+  return (threat.controlLinks ?? []).map((link) => {
+    const ids = linkedAttackPathIds(threat, link);
+    if (ids.length === (link.attackPathIds?.length ?? 0)) return link;
+    return ids.length ? { controlId: link.controlId, attackPathIds: ids } : { controlId: link.controlId };
+  });
+}
+
+/** Union of several link lists (first link per control wins), pruned against `attackPaths`. */
+export function mergeControlLinks(lists: readonly (readonly ControlLink[])[], attackPaths: ThreatScenario["attackPaths"]): ControlLink[] {
+  const seen = new Set<string>();
+  const merged: ControlLink[] = [];
+  for (const list of lists) for (const link of list) {
+    if (seen.has(link.controlId)) continue;
+    seen.add(link.controlId);
+    merged.push(link);
+  }
+  return pruneControlLinks({ attackPaths, controlLinks: merged });
+}
+
 // ------------------------------------------------------------------ migration
 
 /** An optional free-text field: anything that is not a string, and any blank, becomes absent. */

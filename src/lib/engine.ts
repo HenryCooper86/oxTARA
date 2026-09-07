@@ -5,7 +5,7 @@ import type {
   SecProp, StrideCat, ThreatScenario,
 } from "./types";
 import { evidenceReviewStatus, GEN_KIND_LABELS } from "./evidence";
-import { activeMitigations, isImplemented, MITIGATION_STATUS_LABELS } from "./mitigations";
+import { activeControls, controlsOf, CONTROL_STATUS_LABELS, isImplemented } from "./controls";
 import { recordRef } from "./record-refs";
 import { RISK_LABELS, RISK_NAMES, RISK_ORDER } from "./risk-labels";
 import { DEFAULT_RISK_MODEL, isDefaultRiskModel, riskModelOf } from "./risk-model";
@@ -250,8 +250,6 @@ export function summarizeProject(p: Project, method: FeasibilityMethod): Project
       for (const threat of asset.threatScenarios) {
         threatCount++;
         attackPathCount += threat.attackPaths.length;
-        mitigationCount += threat.mitigations.length;
-        implementedMitigationCount += threat.mitigations.filter(isImplemented).length;
         const r = threatRisk(asset, threat, method, model);
         if (r === null) unassessedThreatCount++;
         else {
@@ -263,6 +261,8 @@ export function summarizeProject(p: Project, method: FeasibilityMethod): Project
     }
   }
   worst.sort((a, b) => b.risk - a.risk);
+  mitigationCount = (p.controls ?? []).length;
+  implementedMitigationCount = (p.controls ?? []).filter(isImplemented).length;
   return {
     itemCount: p.items.length,
     assetCount,
@@ -296,7 +296,7 @@ export function projectReadiness(p: Project, method: FeasibilityMethod): Project
   // failed 11 tests, not one of them a readiness treatment-gate test). Same
   // divergence class already closed at treatment.ts:65.
   const treatmentRequired = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method, model); return risk !== null && !isRiskAcceptable(risk, model); }));
-  const treated = treatmentRequired.filter(({ threat }) => activeMitigations(threat).length > 0);
+  const treated = treatmentRequired.filter(({ threat }) => activeControls(p, threat).length > 0);
 
   const ratio = (done: number, total: number, empty = 0) => total > 0 ? done / total : empty;
   const itemQuality = ratio(items.filter((item) => item.description.trim().length > 0).length, items.length);
@@ -414,6 +414,8 @@ export function newThreat(partial: Partial<ThreatScenario> = {}): ThreatScenario
     stride: partial.stride ?? "tampering",
     attackPaths: partial.attackPaths ?? [],
     mitigations: partial.mitigations ?? [],
+    controlLinks: partial.controlLinks,
+    pendingControlTitles: partial.pendingControlTitles,
     status: partial.status,
     justification: partial.justification,
     attackMethod: partial.attackMethod,
@@ -605,12 +607,13 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
             );
           });
         }
-        if (threat.mitigations.length) {
+        const resolved = controlsOf(p, threat);
+        if (resolved.length) {
           push();
-          push("_Mitigations:_");
-          threat.mitigations.forEach((m) => {
-            const owner = m.owner?.trim() ? ` · ${esc(m.owner.trim())}` : "";
-            push(`- [${recordRef(p, m.id) ?? "—"}] ${esc(m.title)} — ${MITIGATION_STATUS_LABELS[m.status]}${owner}`);
+          push("_Controls:_");
+          resolved.forEach(({ control }) => {
+            const owner = control.owner?.trim() ? ` · ${esc(control.owner.trim())}` : "";
+            push(`- [${recordRef(p, control.id) ?? "—"}] ${esc(control.title)} — ${CONTROL_STATUS_LABELS[control.status]}${owner}`);
           });
         }
         push();
@@ -626,8 +629,9 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
       for (const threat of asset.threatScenarios) {
         const r = threatRisk(asset, threat, method, model);
         if (r !== null && !isRiskAcceptable(r, model)) {
+          const linked = controlsOf(p, threat);
           open.push(
-            `- **${RISK_NAMES[r]}** ${esc(item.name)} / ${esc(asset.name)} / ${esc(threat.title)} — ${threat.mitigations.length ? `mitigations defined (${threat.mitigations.length}, ${threat.mitigations.filter(isImplemented).length} implemented)` : "⚠ no mitigations defined yet"}`,
+            `- **${RISK_NAMES[r]}** ${esc(item.name)} / ${esc(asset.name)} / ${esc(threat.title)} — ${linked.length ? `controls defined (${linked.length}, ${linked.filter(({ control }) => isImplemented(control)).length} implemented)` : "⚠ no controls"}`,
           );
         }
       }

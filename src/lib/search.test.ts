@@ -3,14 +3,14 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { collectSearchHits, rankSearchHits, searchProject, SEARCH_KINDS, type SearchHit, type SearchKind } from "./search";
 import {
-  FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat,
+  FEAS, IMPACT, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat,
 } from "./__fixtures__/project";
 import { newGoal, newClaim } from "./assurance";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import type { Project } from "./types";
 import { GlobalSearch, optionId } from "../components/overlay/GlobalSearch";
 import { withRecordRefs } from "./record-refs";
-import { ensureProjectMitigations, mitigationsFromTitles } from "./mitigations";
+import { ensureProjectMitigations } from "./mitigations";
 
 /** Returns a fresh deep clone every call so no test can leak a mutation into another —
  *  same convention as assurance.test.ts/reporting.test.ts/treatment.test.ts's own
@@ -30,6 +30,11 @@ function loadPrePhase3Fixture(): Project {
 // silent gap this test file could independently drift out of sync with.
 const ALL_KINDS: SearchKind[] = [...SEARCH_KINDS];
 
+// "mitigation" stays a valid SearchKind (store.tsx's AssetRecordSelection still switches on
+// it, pending Task 5) but collectSearchHits no longer emits it -- control hits replace it.
+// This is the list of kinds a real project's hits can actually carry.
+const PRODUCED_KINDS = ALL_KINDS.filter((kind) => kind !== "mitigation");
+
 /** A project with at least one real record of every searchable kind
  *  spec §4.3 requires, each with a distinctive label so a query can target
  *  it specifically. Built by hand (not `makeProject`'s one-item-one-asset
@@ -38,12 +43,14 @@ const ALL_KINDS: SearchKind[] = [...SEARCH_KINDS];
 function fullProject(): {
   project: Project; item: ReturnType<typeof makeItem>; asset: ReturnType<typeof makeAsset>;
   damage: ReturnType<typeof makeDamage>; threat: ReturnType<typeof makeThreat>; attackPath: ReturnType<typeof makeAttackPath>;
+  control: ReturnType<typeof makeControl>;
 } {
   const attackPath = makeAttackPath({ title: "Rogue diagnostic session hijack", feasibility: FEAS(3) });
+  const control = makeControl({ title: "Mutual TLS on the diagnostic channel" });
   const threat = makeThreat({
     title: "Spoofed UDS diagnostic session",
     attackPaths: [attackPath],
-    mitigations: mitigationsFromTitles(["Mutual TLS on the diagnostic channel"]),
+    controlLinks: [makeControlLink({ controlId: control.id })],
   });
   const damage = makeDamage({ title: "Unauthorized ECU reflash", impact: IMPACT(2) });
   const asset = makeAsset({
@@ -54,6 +61,7 @@ function fullProject(): {
   const item = makeItem({ name: "Central Gateway", assets: [asset] });
 
   const project = makeProject({
+    controls: [control],
     items: [item],
     architecture: {
       elements: [
@@ -149,7 +157,7 @@ function fullProject(): {
     },
   });
 
-  return { project, item, asset, damage, threat, attackPath };
+  return { project, item, asset, damage, threat, attackPath, control };
 }
 
 describe("searchProject", () => {
@@ -157,17 +165,20 @@ describe("searchProject", () => {
     // Matching only `results.length > 0` here would pass even if most kinds
     // were silently missing — asserting the set pins the whole traversal.
     const kinds = new Set(searchProject(fullProject().project, "").map((hit) => hit.kind));
-    expect(kinds).toEqual(new Set(ALL_KINDS));
+    expect(kinds).toEqual(new Set(PRODUCED_KINDS));
   });
 
-  it.each(ALL_KINDS)("kind %s is reachable by a query that targets only it", (kind) => {
+  it.each(PRODUCED_KINDS)("kind %s is reachable by a query that targets only it", (kind) => {
     const queryByKind: Record<SearchKind, string> = {
       item: "Central Gateway",
       asset: "Gateway ECU Firmware",
       damage: "Unauthorized ECU reflash",
       threat: "Spoofed UDS diagnostic session",
       attackPath: "Rogue diagnostic session hijack",
-      mitigation: "Mutual TLS on the diagnostic channel",
+      // "mitigation" is never produced by collectSearchHits any more -- kept only so this
+      // Record<SearchKind, string> stays exhaustive; PRODUCED_KINDS never iterates it.
+      mitigation: "",
+      control: "Mutual TLS on the diagnostic channel",
       element: "Telematics Processor",
       flow: "OTA Update Channel",
       hazardousEvent: "Loss of braking torque request",
@@ -199,7 +210,7 @@ describe("searchProject", () => {
     expect(byKind.get("damage")?.view).toBe("tara");
     expect(byKind.get("threat")?.view).toBe("tara");
     expect(byKind.get("attackPath")?.view).toBe("tara");
-    expect(byKind.get("mitigation")?.view).toBe("tara");
+    expect(byKind.get("control")?.view).toBe("tara");
     expect(byKind.get("element")?.view).toBe("architecture");
     expect(byKind.get("flow")?.view).toBe("architecture");
     expect(byKind.get("hazardousEvent")?.view).toBe("safety");
@@ -233,15 +244,15 @@ describe("searchProject", () => {
     expect(byKind.get("damage")).toMatchObject({ itemId: item.id, assetId: asset.id });
     expect(byKind.get("threat")).toMatchObject({ itemId: item.id, assetId: asset.id, threatId: threat.id });
     expect(byKind.get("attackPath")).toMatchObject({ itemId: item.id, assetId: asset.id, threatId: threat.id });
-    expect(byKind.get("mitigation")).toMatchObject({ itemId: item.id, assetId: asset.id, threatId: threat.id });
     expect(byKind.get("hazardousEvent")).toMatchObject({ itemId: item.id });
 
-    // Architecture and the assurance case aren't scoped to a single item —
-    // no ancestor ids to carry.
+    // Architecture, the assurance case, and now registry controls (project-wide, not scoped
+    // to any one threat) aren't scoped to a single item — no ancestor ids to carry.
     expect(byKind.get("element")?.itemId).toBeUndefined();
     expect(byKind.get("flow")?.itemId).toBeUndefined();
     expect(byKind.get("goal")?.itemId).toBeUndefined();
     expect(byKind.get("claim")?.itemId).toBeUndefined();
+    expect(byKind.get("control")?.itemId).toBeUndefined();
   });
 
   it("does not throw on a project with no assurance case, and surfaces no goal/claim hits", () => {
@@ -513,12 +524,20 @@ describe("search by record reference", () => {
   });
 });
 
-describe("mitigation hits use record ids", () => {
-  it("names the mitigation by its own id and reference", () => {
-    const mitigation = makeMitigation({ id: "mit-search", title: "Secure boot" });
-    const threat = makeThreat({ id: "thr-search", mitigations: [mitigation] });
-    const project = withRecordRefs(makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] }));
-    const hit = collectSearchHits(project).find((h) => h.kind === "mitigation");
-    expect(hit).toMatchObject({ id: "mit-search", label: "Secure boot", threatId: "thr-search", ref: "MT-001" });
+describe("control hits use record ids", () => {
+  it("names the control by its own id and reference, and reports which threats link it", () => {
+    const control = makeControl({ id: "ctl-search", title: "Secure boot" });
+    const other = makeControl({ id: "ctl-other", title: "Unused control" });
+    const threat1 = makeThreat({ id: "thr-search-1", controlLinks: [makeControlLink({ controlId: "ctl-search" })] });
+    const threat2 = makeThreat({ id: "thr-search-2", controlLinks: [makeControlLink({ controlId: "ctl-search" })] });
+    const project = withRecordRefs(makeProject({
+      controls: [control, other],
+      items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat1, threat2] })] })],
+    }));
+    const hits = collectSearchHits(project).filter((h) => h.kind === "control");
+    expect(hits).toHaveLength(2);
+    expect(hits.find((h) => h.id === "ctl-search")).toMatchObject({ label: "Secure boot", ref: "MT-001", context: "TS-001 · TS-002" });
+    expect(hits.find((h) => h.id === "ctl-other")).toMatchObject({ label: "Unused control", ref: "MT-002", context: "Unlinked" });
+    expect(collectSearchHits(project).some((h) => h.kind === "mitigation")).toBe(false);
   });
 });

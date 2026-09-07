@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ReportDocument } from "./ReportDocument";
 import { priorityRisks, reportClaims, reportReadiness, reportStudioState } from "../lib/reporting";
 import { newClaim, newGoal } from "../lib/assurance";
-import { FEAS, IMPACT, LENIENT_RISK_MODEL, STRICT_RISK_MODEL, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat } from "../lib/__fixtures__/project";
+import { FEAS, IMPACT, LENIENT_RISK_MODEL, STRICT_RISK_MODEL, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeMitigation, makeProject, makeThreat } from "../lib/__fixtures__/project";
 import { withRecordRefs } from "../lib/record-refs";
 import { mitigationsFromTitles } from "../lib/mitigations";
 import type { Mitigation, Project } from "../lib/types";
@@ -217,12 +217,17 @@ describe("engineering edition detail tables", () => {
 
 /** One asset with a single threat whose one attack path is high-risk (feasibility 5,
  * impact 4 exceeds the acceptable threshold — see the existing "shows the attack
- * path's own reference..." test above), carrying the given mitigations. */
+ * path's own reference..." test above), carrying the given mitigations as registry
+ * controls linked to the threat -- `priorityRisks` (reporting.ts) reads the registry,
+ * not the legacy per-threat field, for the coverage label this describe block checks. */
 function highRiskThreatWithMitigations(mitigations: Mitigation[]): Project {
   const path = makeAttackPath({ feasibility: FEAS(5) });
   const damage = makeDamage({ impact: IMPACT(4) });
+  const controls = mitigations.map((m) => makeControl({ id: m.id, title: m.title, status: m.status, owner: m.owner }));
+  const controlLinks = controls.map((c) => makeControlLink({ controlId: c.id }));
   return withRecordRefs(makeProject({
-    items: [makeItem({ assets: [makeAsset({ damageScenarios: [damage], threatScenarios: [makeThreat({ attackPaths: [path], mitigations })] })] })],
+    controls,
+    items: [makeItem({ assets: [makeAsset({ damageScenarios: [damage], threatScenarios: [makeThreat({ attackPaths: [path], controlLinks })] })] })],
   }));
 }
 

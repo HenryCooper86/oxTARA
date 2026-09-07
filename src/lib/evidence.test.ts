@@ -3,8 +3,8 @@ import {
   createEvidenceEntityRef, evidenceCounts, evidenceFingerprint,
   evidenceReviewStatus, updateEvidenceDecision,
 } from "./evidence";
-import { makeAsset, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
-import { mitigationEvidenceEntity } from "./mitigations";
+import { makeAsset, makeControl, makeControlLink, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
+import { controlEvidenceEntity } from "./controls";
 import type { AiEvidenceRecord, Project } from "./types";
 
 describe("evidenceFingerprint", () => {
@@ -129,27 +129,28 @@ describe("evidenceCounts", () => {
   });
 });
 
-describe("mitigation evidence links", () => {
+describe("control evidence links", () => {
   it("stays accepted when only status or owner change, and reports edited when the title changes", () => {
-    const mitigation = makeMitigation({ id: "mit-1", title: "Secure boot" });
-    const threat = makeThreat({ id: "thr-1", mitigations: [mitigation] });
-    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
-    const ref = createEvidenceEntityRef("mitigation", mitigationEvidenceEntity(mitigation), mitigation.title, mitigation.id, threat.id);
+    const control = makeControl({ id: "c1", title: "Secure boot" });
+    const threat = makeThreat({ id: "t1", controlLinks: [makeControlLink({ controlId: "c1" })] });
+    const project = makeProject({ controls: [control], items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
+    const ref = createEvidenceEntityRef("mitigation", controlEvidenceEntity(control), control.title, control.id, threat.id);
     const record = { ...projectWithAcceptedEvidence().record, linkedEntities: [ref] }; // reuse this file's existing builder
     expect(evidenceReviewStatus(project, record)).toBe("accepted");
-    mitigation.status = "implemented"; mitigation.owner = "H.";
+    control.status = "implemented"; control.owner = "H.";
     expect(evidenceReviewStatus(project, record)).toBe("accepted");
-    mitigation.title = "Secure boot with measured boot";
+    control.title = "Secure boot with measured boot";
     expect(evidenceReviewStatus(project, record)).toBe("edited");
   });
 
-  it("keeps resolving legacy refs without an id by title", () => {
-    const threat = makeThreat({ id: "thr-1", mitigations: [makeMitigation({ title: "Secure boot" })] });
-    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
+  it("keeps resolving legacy refs without an id by title, through the threat's links", () => {
+    const control = makeControl({ id: "c1", title: "Secure boot" });
+    const threat = makeThreat({ id: "thr-1", controlLinks: [makeControlLink({ controlId: "c1" })] });
+    const project = makeProject({ controls: [control], items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
     const legacy = createEvidenceEntityRef("mitigation", "Secure boot", "Secure boot", undefined, "thr-1");
     const record = { ...projectWithAcceptedEvidence().record, linkedEntities: [legacy] };
     expect(evidenceReviewStatus(project, record)).toBe("accepted");
-    threat.mitigations = [];
+    threat.controlLinks = [];
     expect(evidenceReviewStatus(project, record)).toBe("edited");
   });
 });

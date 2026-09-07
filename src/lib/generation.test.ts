@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { applyGeneratedItems } from "./generation";
 import { generateStructured, type GenContext } from "./ai";
 import { DEFAULT_AI_SETTINGS } from "./providers";
-import { makeAsset, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
+import { makeAsset, makeControl, makeControlLink, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
 import { ASSET_TEMPLATES } from "./catalog";
 
 /** The offline path `generateStructured` takes when no LLM provider is configured. */
@@ -32,21 +32,19 @@ describe("applyGeneratedItems — the built-in draft payload", () => {
   // straight into `items`, and `toThreat` used to run `String(...)` over each mitigation.
   // Once a mitigation became a record that produced the literal text "[object Object]" as
   // the mitigation title -- accepted, referenced and reported like any other content.
-  it("inserts real mitigation titles rather than stringified records", async () => {
+  it("stages real mitigation titles rather than stringified records", async () => {
     const items = await builtInDraft(ASSET_TEMPLATES[0].name);
     const project = makeProject({ items: [makeItem({ id: "itm-1" })] });
 
     const applied = applyGeneratedItems(project, "draft", items, { itemId: "itm-1" });
 
     expect(applied.count).toBeGreaterThan(0);
-    const mitigations = project.items[0].assets.flatMap((asset) =>
-      asset.threatScenarios.flatMap((threat) => threat.mitigations));
-    expect(mitigations.length).toBeGreaterThan(0);
-    for (const mitigation of mitigations) {
-      expect(mitigation.title).not.toBe("[object Object]");
-      expect(mitigation.title.trim().length).toBeGreaterThan(0);
-      expect(mitigation.id).toMatch(/^mit_/);
-      expect(mitigation.status).toBe("proposed");
+    const titles = project.items[0].assets.flatMap((asset) =>
+      asset.threatScenarios.flatMap((threat) => threat.pendingControlTitles ?? []));
+    expect(titles.length).toBeGreaterThan(0);
+    for (const title of titles) {
+      expect(title).not.toBe("[object Object]");
+      expect(title.trim().length).toBeGreaterThan(0);
     }
   });
 
@@ -59,19 +57,20 @@ describe("applyGeneratedItems — the built-in draft payload", () => {
       mitigations: ["Secure boot", { title: "Signed updates" }, { id: "x" }, null, 7],
     }], { itemId: "itm-1", assetId: "ast-1" });
 
-    const titles = project.items[0].assets[0].threatScenarios[0].mitigations.map((m) => m.title);
-    expect(titles).toEqual(["Secure boot", "Signed updates"]);
+    expect(project.items[0].assets[0].threatScenarios[0].pendingControlTitles).toEqual(["Secure boot", "Signed updates"]);
   });
 });
 
 describe("applyGeneratedItems — mitigations", () => {
-  it("inserts records, skips titles already present, and links evidence by id", () => {
-    const threat = makeThreat({ id: "thr-1", mitigations: [makeMitigation({ title: "Secure boot" })] });
-    const project = makeProject({ items: [makeItem({ id: "itm-1", assets: [makeAsset({ id: "ast-1", threatScenarios: [threat] })] })] });
+  it("links registry controls, reusing an existing title, and links evidence by id", () => {
+    const control = makeControl({ id: "ctl-1", title: "Secure boot" });
+    const threat = makeThreat({ id: "thr-1", controlLinks: [makeControlLink({ controlId: "ctl-1" })] });
+    const project = makeProject({ controls: [control], items: [makeItem({ id: "itm-1", assets: [makeAsset({ id: "ast-1", threatScenarios: [threat] })] })] });
     const result = applyGeneratedItems(project, "mitigations", ["secure boot", "Audit logging"], { itemId: "itm-1", assetId: "ast-1", threatId: "thr-1" });
     expect(result.count).toBe(1);
-    expect(threat.mitigations.map((m) => m.title)).toEqual(["Secure boot", "Audit logging"]);
+    expect(project.controls!.map((c) => c.title)).toEqual(["Secure boot", "Audit logging"]);
+    expect(threat.controlLinks!.map((l) => l.controlId)).toEqual(["ctl-1", project.controls![1].id]);
     expect(result.linkedEntities).toHaveLength(1);
-    expect(result.linkedEntities[0]).toMatchObject({ kind: "mitigation", id: threat.mitigations[1].id, parentId: "thr-1", label: "Audit logging" });
+    expect(result.linkedEntities[0]).toMatchObject({ kind: "mitigation", id: project.controls![1].id, parentId: "thr-1", label: "Audit logging" });
   });
 });

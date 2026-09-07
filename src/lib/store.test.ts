@@ -53,17 +53,32 @@ describe("ensureProtectedProjectState", () => {
   });
 
   // Order-dependent wiring: a legacy mitigation is a bare string with no id, so it can
-  // only be numbered once ensureProjectMitigations has turned it into a record. Running
-  // withRecordRefs first leaves the reference map keyed on `undefined` instead, which no
-  // other test in the suite would notice.
-  it("wraps legacy string mitigations into records before assigning their references", () => {
+  // only be numbered once ensureProjectMitigations has turned it into a record, and that
+  // record can only be folded into the registry once ensureProjectControls has run.
+  // Running withRecordRefs first leaves the reference map keyed on `undefined` instead,
+  // which no other test in the suite would notice.
+  it("wraps legacy string mitigations into registry controls with references", () => {
     const threat = makeThreat();
     const legacy = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
     (threat as unknown as { mitigations: string[] }).mitigations = ["Secure boot"];
     const ensured = ensureProtectedProjectState(legacy);
-    const [mitigation] = ensured.items[0].assets[0].threatScenarios[0].mitigations;
-    expect(mitigation).toMatchObject({ title: "Secure boot", status: "proposed" });
-    expect(ensured.recordRefs?.byId[mitigation.id]).toBe("MT-001");
+    const [control] = ensured.controls!;
+    expect(control).toMatchObject({ title: "Secure boot", status: "proposed" });
+    expect(ensured.items[0].assets[0].threatScenarios[0].controlLinks).toEqual([{ controlId: control.id }]);
+    expect(ensured.recordRefs?.byId[control.id]).toBe("MT-001");
+  });
+
+  // The registry migration and the staged-titles resolver both run at this same boundary
+  // (in that order) -- a project imported/restored with a producer's staged titles still
+  // present must come out the other side fully linked, with the transient field gone.
+  it("resolves a staged pendingControlTitles into a link and drops the field", () => {
+    const threat = makeThreat({ pendingControlTitles: ["Secure boot"] });
+    const staged = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
+    const ensured = ensureProtectedProjectState(staged);
+    const resolvedThreat = ensured.items[0].assets[0].threatScenarios[0];
+    expect(resolvedThreat.pendingControlTitles).toBeUndefined();
+    expect(resolvedThreat.controlLinks).toEqual([{ controlId: ensured.controls![0].id }]);
+    expect(ensured.controls![0].title).toBe("Secure boot");
   });
 });
 
@@ -837,6 +852,25 @@ describe("createProjectMutators", () => {
       return clone;
     }, "Add threat scenario");
     expect(h.currentRef.current?.recordRefs?.byId["thr-new-2"]).toBe("TS-002");
+  });
+
+  // The second choke point (updateProject itself) resolves staged titles on the very edit
+  // that inserted them -- a producer never has to reach for the project's own registry to
+  // link by title; it stages titles and the store resolves them immediately.
+  it("resolves a producer's staged pendingControlTitles on the very edit that inserted it", () => {
+    const h = harness();
+    h.currentRef.current = withRecordRefs(makeProject());
+
+    h.mutators.updateProject((prev) => {
+      const clone = structuredClone(prev);
+      clone.items[0].assets[0].threatScenarios.push(makeThreat({ id: "thr-new", pendingControlTitles: ["Secure boot"] }));
+      return clone;
+    }, "Add threat scenario");
+
+    const threat = h.currentRef.current!.items[0].assets[0].threatScenarios[0];
+    expect(threat.pendingControlTitles).toBeUndefined();
+    expect(threat.controlLinks).toEqual([{ controlId: h.currentRef.current!.controls![0].id }]);
+    expect(h.currentRef.current!.controls![0].title).toBe("Secure boot");
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSET_TEMPLATES, draftAsset, suggestFeasibility, templateFor } from "./catalog";
+import { ASSET_TEMPLATES, draftAsset, draftThreats, suggestFeasibility, templateFor } from "./catalog";
 import { evidenceFingerprint } from "./evidence";
 import type { AttackPathTemplate } from "./catalog";
 import type { FeasibilityMetrics } from "./types";
@@ -181,10 +181,23 @@ describe("no rating is a flat tuple", () => {
 });
 
 describe("template instantiation", () => {
-  it("instantiates template mitigations as proposed records", () => {
+  it("stages draftAsset's template mitigations as pendingControlTitles, with no links yet", () => {
+    const template = templateFor(ASSET_TEMPLATES[0].name, "");
     const asset = draftAsset(ASSET_TEMPLATES[0].name, "");
-    const mitigations = asset.threatScenarios.flatMap((t) => t.mitigations);
-    expect(mitigations.length).toBeGreaterThan(0);
-    expect(mitigations.every((m) => typeof m.id === "string" && m.status === "proposed" && m.title.length > 0)).toBe(true);
+    expect(asset.threatScenarios.length).toBe(template.threats.length);
+    asset.threatScenarios.forEach((threat, i) => {
+      expect(threat.pendingControlTitles).toEqual(template.threats[i].mitigations);
+      expect(threat.controlLinks).toBeUndefined();
+    });
+  });
+
+  it("stages draftThreats' template mitigations as pendingControlTitles, with no links yet", () => {
+    const template = templateFor(ASSET_TEMPLATES[0].name, "");
+    const threats = draftThreats(ASSET_TEMPLATES[0].name, "");
+    expect(threats.length).toBe(template.threats.length);
+    threats.forEach((threat, i) => {
+      expect(threat.pendingControlTitles).toEqual(template.threats[i].mitigations);
+      expect(threat.controlLinks).toBeUndefined();
+    });
   });
 });

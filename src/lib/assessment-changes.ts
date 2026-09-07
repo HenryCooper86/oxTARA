@@ -1,5 +1,7 @@
 import { assessmentFieldChanges, type AssessmentFieldChange } from "./assessment-diff";
+import { ensureProjectControls } from "./controls";
 import { canonicalJson, verifyProjectBaseline } from "./governance";
+import { ensureProjectMitigations } from "./mitigations";
 import { recordRef } from "./record-refs";
 import type { SearchHit } from "./search";
 import type { Project, ProjectBaseline } from "./types";
@@ -45,7 +47,7 @@ function assessmentRecords(project: Project): Map<string, AssessmentRecord> {
       elements: project.architecture?.elements.filter((element) => elementIds.has(element.id))
         .map(({ position: _position, ...element }) => element).sort((a, b) => a.id.localeCompare(b.id)),
     } : undefined;
-    const { attackPaths: _paths, ...threatContent } = threat;
+    const { attackPaths: _paths, pendingControlTitles: _pending, ...threatContent } = threat;
     for (const path of [null, ...threat.attackPaths]) {
       const { treatment: _treatment, ...pathContent } = path ?? {};
       const damages = (path?.damageScenarioId ? asset.damageScenarios.filter((damage) => damage.id === path.damageScenarioId) : asset.damageScenarios)
@@ -83,7 +85,11 @@ function recordSnapshotDetails(record: AssessmentRecord, removed: boolean): Asse
 
 export function compareAssessmentBaseline(project: Project, baseline: ProjectBaseline): { valid: boolean; changes: AssessmentChange[] } {
   if (baseline.snapshot.id !== project.id || !verifyProjectBaseline(baseline)) return { valid: false, changes: [] };
-  const before = assessmentRecords(baseline.snapshot);
+  // A baseline sealed before the registry existed still holds legacy `mitigations` records on
+  // its snapshot; normalising it the same way store.tsx does before diffing means a project
+  // that has since migrated (but was never actually edited) compares as unchanged, instead of
+  // reading as every mitigation removed and every control added.
+  const before = assessmentRecords(ensureProjectControls(ensureProjectMitigations(baseline.snapshot)));
   const after = assessmentRecords(project);
   const changes: AssessmentChange[] = [];
   for (const [id, record] of after) {

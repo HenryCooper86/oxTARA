@@ -13,6 +13,7 @@ import type { View } from "./store";
 import type { ArchElement, Project } from "./types";
 import { fuzzyRank } from "./fuzzy";
 import { CHANGE_IMPACT_STATUS_LABELS, TEST_EVIDENCE_OUTCOME_LABELS, VEX_STATUS_LABELS } from "./continuous-assurance";
+import { controlUsage } from "./controls";
 import { parseRecordRefQuery, recordRef, recordRefMatches } from "./record-refs";
 
 export type SearchKind =
@@ -21,6 +22,7 @@ export type SearchKind =
   | "damage"
   | "threat"
   | "attackPath"
+  | "control"
   | "mitigation"
   | "element"
   | "flow"
@@ -48,7 +50,7 @@ export type SearchKind =
 // imports this array directly rather than hand-duplicating the list, so the
 // two can never drift apart either.
 export const SEARCH_KINDS = [
-  "item", "asset", "damage", "threat", "attackPath", "mitigation",
+  "item", "asset", "damage", "threat", "attackPath", "control", "mitigation",
   "element", "flow", "hazardousEvent", "goal", "claim",
   "component", "vulnerability", "vexStatement", "testEvidence", "changeImpact",
   "attackKnowledge", "importRecord", "monitor", "monitorFinding", "integration",
@@ -79,18 +81,20 @@ export interface SearchHit {
   view: View;
   /** Ancestor ids, present only where the record actually has that
    *  ancestor: set on every hit inside the item tree (item/asset/damage/
-   *  threat/attackPath/mitigation) and on hazardousEvent (itemId only,
-   *  from `HazardousEvent.itemId`); absent on architecture (element/flow)
-   *  and the assurance case (goal/claim), neither of which is scoped to a
-   *  single item. `collectSearchHits` already has every one of these in
-   *  scope at push time — this keeps them on the hit instead of discarding
-   *  them down to just the display breadcrumb in `context`, so record-level
-   *  selection doesn't have to re-derive ancestry this traversal already
-   *  knew. That selection shipped in Phase 4 Task 12 and reads these fields
-   *  directly: `itemId`/`assetId` route TARAView.tsx to the right item and
-   *  asset, and `threatId` is what tells AssetEditor.tsx which collapsed
-   *  threat card to expand before highlighting an attack path or mitigation
-   *  nested inside it (store.tsx's `resolveTaraSelectionOnEffect` and
+   *  threat/attackPath) and on hazardousEvent (itemId only, from
+   *  `HazardousEvent.itemId`); absent on architecture (element/flow), the
+   *  assurance case (goal/claim), and registry controls (a control is
+   *  project-wide, not scoped to any one item/asset/threat — see its own
+   *  `context` for which threats link it instead). `collectSearchHits`
+   *  already has every one of these in scope at push time — this keeps
+   *  them on the hit instead of discarding them down to just the display
+   *  breadcrumb in `context`, so record-level selection doesn't have to
+   *  re-derive ancestry this traversal already knew. That selection
+   *  shipped in Phase 4 Task 12 and reads these fields directly:
+   *  `itemId`/`assetId` route TARAView.tsx to the right item and asset,
+   *  and `threatId` is what tells AssetEditor.tsx which collapsed threat
+   *  card to expand before highlighting an attack path nested inside it
+   *  (store.tsx's `resolveTaraSelectionOnEffect` and
    *  `resolveAssetRecordSelection` are the two functions that read them).
    */
   itemId?: string;
@@ -106,6 +110,7 @@ export const SEARCH_KIND_LABELS: Record<SearchKind, string> = {
   damage: "Damage scenarios",
   threat: "Threat scenarios",
   attackPath: "Attack paths",
+  control: "Controls",
   mitigation: "Mitigations",
   element: "Architecture elements",
   flow: "Flows",
@@ -181,16 +186,17 @@ export function collectSearchHits(project: Project): SearchHit[] {
             itemId: item.id, assetId: asset.id, threatId: threat.id, ref: recordRef(project, path.id),
           });
         }
-
-        for (const mitigation of threat.mitigations) {
-          hits.push({
-            kind: "mitigation", id: mitigation.id, label: mitigation.title,
-            context: crumb(item.name, asset.name, threat.title), view: "tara",
-            itemId: item.id, assetId: asset.id, threatId: threat.id, ref: recordRef(project, mitigation.id),
-          });
-        }
       }
     }
+  }
+
+  const usage = controlUsage(project);
+  for (const control of project.controls ?? []) {
+    const threatRefs = (usage.get(control.id)?.threatIds ?? []).map((id) => recordRef(project, id)).filter((ref): ref is string => !!ref);
+    hits.push({
+      kind: "control", id: control.id, label: control.title,
+      context: threatRefs.length ? threatRefs.join(" · ") : "Unlinked", view: "tara", ref: recordRef(project, control.id),
+    });
   }
 
   const elements = project.architecture?.elements ?? [];

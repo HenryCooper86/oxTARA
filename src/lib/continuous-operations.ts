@@ -24,6 +24,7 @@ import type {
   IntegrationSyncReceipt,
   IntegrationSyncStatus,
   Project,
+  ThreatScenario,
   VulnerabilityRecord,
   VulnerabilitySeverity,
 } from "./types";
@@ -37,7 +38,7 @@ import {
   withContinuousAssuranceState,
 } from "./continuous-assurance";
 import { canonicalJson, sha256 } from "./governance";
-import { mergeMitigationTitles } from "./mitigations";
+import { linkControlsByTitle } from "./controls";
 
 export const ATTACK_KNOWLEDGE_KIND_LABELS: Record<AttackKnowledgeKind, string> = {
   attackPattern: "Attack pattern",
@@ -619,7 +620,8 @@ function updateThreatFromKnowledge(
   mitigations: string[],
 ): { project: Project; found: boolean } {
   let found = false;
-  const items = project.items.map((item) => ({
+  const registry: Project = { ...project, controls: [...(project.controls ?? [])] };
+  registry.items = project.items.map((item) => ({
     ...item,
     assets: item.assets.map((asset) => ({
       ...asset,
@@ -628,15 +630,13 @@ function updateThreatFromKnowledge(
         found = true;
         const existingAttackSteps = threat.attackMethod?.split("\n").map((step) => step.trim()).filter(Boolean) ?? [];
         const attackMethod = uniqueAssuranceValues([...existingAttackSteps, ...attackSteps]).join("\n");
-        return {
-          ...threat,
-          attackMethod: attackMethod || undefined,
-          mitigations: mergeMitigationTitles(threat.mitigations, mitigations),
-        };
+        const next: ThreatScenario = { ...threat, attackMethod: attackMethod || undefined, controlLinks: [...(threat.controlLinks ?? [])] };
+        linkControlsByTitle(registry, next, mitigations);
+        return next;
       }),
     })),
   }));
-  return { project: { ...project, items }, found };
+  return { project: registry, found };
 }
 
 export function applyAttackKnowledge(

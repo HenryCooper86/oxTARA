@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { materializeArchitectureThreat, refreshArchitectureThreat, syncArchitectureThreat } from "./architecture-threats";
 import type { GeneratedThreat } from "./dfd";
-import { FEAS, makeAsset, makeAttackPath, makeItem, makeMitigation, makeProject } from "./__fixtures__/project";
-import { mitigationsFromTitles } from "./mitigations";
+import { FEAS, makeAsset, makeAttackPath, makeItem, makeProject } from "./__fixtures__/project";
 
 const GENERATED: GeneratedThreat = {
   id: "1.1.0:AUTO-T-001:flow:fl_1",
@@ -31,6 +30,8 @@ describe("materializeArchitectureThreat", () => {
       elementIds: ["el_ext", "el_gateway"],
     });
     expect(threat.attackPaths[0].feasibility).toEqual(FEAS(4));
+    expect(threat.pendingControlTitles).toEqual([GENERATED.recommendation]);
+    expect(threat.controlLinks).toBeUndefined();
   });
 });
 
@@ -39,7 +40,7 @@ describe("refreshArchitectureThreat", () => {
     const existing = materializeArchitectureThreat({ ...GENERATED, rulePackVersion: "1.0.0", id: "1.0.0:AUTO-T-001:flow:fl_1", title: "Old title", feasibility: FEAS(1) });
     existing.status = "mitigated";
     existing.justification = "Reviewed by the gateway owner.";
-    existing.mitigations = mitigationsFromTitles(["Engineer-authored gateway control"]);
+    existing.controlLinks = [{ controlId: "ctl-engineer" }];
     existing.attackPaths[0] = {
       ...existing.attackPaths[0],
       damageScenarioId: "dmg_1",
@@ -61,25 +62,30 @@ describe("refreshArchitectureThreat", () => {
     expect(refreshed.attackPaths[0].damageScenarioId).toBe("dmg_1");
     expect(refreshed.attackPaths[0].treatment).toEqual({ option: "retain", rationale: "Accepted by the security board." });
     expect(refreshed.attackPaths[0].feasibility).toEqual(FEAS(4));
-    expect(refreshed.mitigations.map((m) => m.title)).toEqual(["Engineer-authored gateway control", GENERATED.recommendation]);
+    // The engineer's own link survives the refresh, and the current recommendation is staged
+    // (not linked directly -- refreshArchitectureThreat doesn't hold the project registry).
+    expect(refreshed.controlLinks).toEqual([{ controlId: "ctl-engineer" }]);
+    expect(refreshed.pendingControlTitles).toEqual([GENERATED.recommendation]);
   });
 
   it("merges duplicate evidence and preserves a conflicting treatment as an extra path", () => {
     const primary = materializeArchitectureThreat({ ...GENERATED, rulePackVersion: "1.0.0", id: "1.0.0:AUTO-T-001:flow:fl_1" });
     primary.justification = "Primary review note";
-    primary.mitigations = mitigationsFromTitles(["Primary mitigation"]);
+    primary.controlLinks = [{ controlId: "ctl-primary" }];
     primary.attackPaths[0].treatment = { option: "retain", rationale: "Primary decision" };
 
     const duplicate = materializeArchitectureThreat(GENERATED);
     duplicate.justification = "Duplicate review note";
-    duplicate.mitigations = mitigationsFromTitles(["Duplicate mitigation"]);
+    duplicate.controlLinks = [{ controlId: "ctl-duplicate" }];
     duplicate.attackPaths[0].treatment = { option: "reduce", rationale: "Conflicting decision" };
     duplicate.attackPaths.push(makeAttackPath({ title: "Engineer-added validation path" }));
 
     const refreshed = refreshArchitectureThreat(primary, [duplicate], GENERATED);
 
     expect(refreshed.justification).toBe("Primary review note\n\nDuplicate review note");
-    expect(refreshed.mitigations.map((m) => m.title)).toEqual(["Primary mitigation", "Duplicate mitigation", GENERATED.recommendation]);
+    // First link per control, in threat order (primary's list, then each duplicate's).
+    expect(refreshed.controlLinks).toEqual([{ controlId: "ctl-primary" }, { controlId: "ctl-duplicate" }]);
+    expect(refreshed.pendingControlTitles).toEqual([GENERATED.recommendation]);
     expect(refreshed.attackPaths.map((path) => path.id)).toEqual([
       primary.attackPaths[0].id,
       duplicate.attackPaths[1].id,
@@ -89,19 +95,21 @@ describe("refreshArchitectureThreat", () => {
   });
 
   // Consolidation keeps one canonical path and drops the duplicates' equivalent ones, but
-  // it keeps every duplicate's mitigations -- so a merged record could carry a link to a
+  // it keeps every duplicate's control links -- so a merged link could carry a reference to a
   // path that no longer exists on the threat it now belongs to.
-  it("drops mitigation links to attack paths the consolidation removed", () => {
+  it("drops control links to attack paths the consolidation removed", () => {
     const primary = materializeArchitectureThreat({ ...GENERATED, rulePackVersion: "1.0.0", id: "1.0.0:AUTO-T-001:flow:fl_1" });
-    primary.mitigations = [makeMitigation({ id: "mit-primary", title: "Primary mitigation", attackPathIds: [primary.attackPaths[0].id] })];
+    primary.controlLinks = [{ controlId: "ctl-primary", attackPathIds: [primary.attackPaths[0].id] }];
     const duplicate = materializeArchitectureThreat(GENERATED);
-    duplicate.mitigations = [makeMitigation({ id: "mit-duplicate", title: "Duplicate mitigation", attackPathIds: [duplicate.attackPaths[0].id] })];
+    duplicate.controlLinks = [{ controlId: "ctl-duplicate", attackPathIds: [duplicate.attackPaths[0].id] }];
 
     const refreshed = refreshArchitectureThreat(primary, [duplicate], GENERATED);
 
     expect(refreshed.attackPaths.map((path) => path.id)).toEqual([primary.attackPaths[0].id]);
-    expect(refreshed.mitigations.find((m) => m.id === "mit-primary")?.attackPathIds).toEqual([primary.attackPaths[0].id]);
-    expect(refreshed.mitigations.find((m) => m.id === "mit-duplicate")?.attackPathIds).toBeUndefined();
+    expect(refreshed.controlLinks).toEqual([
+      { controlId: "ctl-primary", attackPathIds: [primary.attackPaths[0].id] },
+      { controlId: "ctl-duplicate" },
+    ]);
   });
 });
 

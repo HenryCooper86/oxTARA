@@ -6,14 +6,15 @@ import {
 import { attackPathRisk, generateReport } from "./engine";
 import { assuranceState, newClaim, newGoal } from "./assurance";
 import { CAL_TABLE, residualRisk } from "./treatment";
-import { FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
+import { FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
-import { ensureProjectMitigations, mitigationsFromTitles } from "./mitigations";
+import { ensureProjectMitigations } from "./mitigations";
 import type { Project } from "./types";
 
 /** A project that should clear the basic publication gates. */
 function completeProject() {
   return makeProject({
+    controls: [makeControl({ id: "ctl-secure-boot", title: "Secure boot with rollback protection" })],
     items: [makeItem({
       assets: [makeAsset({
         name: "Central Gateway",
@@ -21,7 +22,7 @@ function completeProject() {
         threatScenarios: [makeThreat({
           title: "Firmware tampering",
           attackPaths: [makeAttackPath({ feasibility: FEAS(5) })],
-          mitigations: mitigationsFromTitles(["Secure boot with rollback protection"]),
+          controlLinks: [makeControlLink({ controlId: "ctl-secure-boot" })],
         })],
       })],
     })],
@@ -129,6 +130,20 @@ describe("reportFingerprint", () => {
     const before = reportFingerprint(project, "max");
     project.riskModel = STRICT_RISK_MODEL;
     expect(reportFingerprint(project, "max")).not.toBe(before);
+  });
+
+  // Registry control status/owner used to live inside `items` (on the mitigation record) and
+  // were hashed there implicitly; now the registry is a sibling field, hashed conditionally
+  // (see the golden-hash test above, whose legacy fixture has no `controls` field at all).
+  it("changes when a control's status changes, and hashes an empty registry the same as no registry at all", () => {
+    const project = completeProject();
+    const changed: Project = { ...project, controls: [{ ...project.controls![0], status: "implemented" }] };
+    expect(reportFingerprint(changed, "max")).not.toBe(reportFingerprint(project, "max"));
+
+    const withoutControls: Project = { ...project };
+    delete (withoutControls as { controls?: unknown }).controls;
+    const emptyControls: Project = { ...project, controls: [] };
+    expect(reportFingerprint(emptyControls, "max")).toBe(reportFingerprint(withoutControls, "max"));
   });
 });
 
@@ -414,7 +429,7 @@ describe("priorityRisks", () => {
 
   it("marks an unmitigated high risk as a treatment gap", () => {
     const project = completeProject();
-    project.items[0].assets[0].threatScenarios[0].mitigations = [];
+    project.items[0].assets[0].threatScenarios[0].controlLinks = [];
     const gap = priorityRisks(project, "max").find((row) => row.risk !== null && row.risk >= 4);
     expect(gap?.treatmentState).toBe("gap");
   });
@@ -974,10 +989,10 @@ describe("deterministicNarrative", () => {
       damageScenarios: [makeDamage({ impact: IMPACT(1) })],
       threatScenarios: [makeThreat({
         attackPaths: [makeAttackPath({ feasibility: FEAS(1) })],
-        mitigations: [makeMitigation()],
+        controlLinks: [makeControlLink({ controlId: "ctl-1" })],
       })],
     });
-    const project = makeProject({ items: [makeItem({ assets: [asset] })], riskModel: STRICT_RISK_MODEL });
+    const project = makeProject({ controls: [makeControl({ id: "ctl-1" })], items: [makeItem({ assets: [asset] })], riskModel: STRICT_RISK_MODEL });
     const narrative = deterministicNarrative(project, "engineering", "max");
     expect(narrative).toContain("Mitigations are recorded for every threat scenario above the acceptable risk threshold");
     expect(narrative).not.toContain("lack a proposed mitigation");
@@ -1081,13 +1096,17 @@ describe("the reporting layer respects the feasibility method", () => {
   });
 });
 
-describe("treatment state with mitigation status", () => {
+describe("treatment state with control status", () => {
   it("does not count a rejected-only threat as covered", () => {
     const high = makeAttackPath({ feasibility: FEAS(5) });
-    const threat = makeThreat({ attackPaths: [high], mitigations: [makeMitigation({ status: "rejected" })] });
-    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })], threatScenarios: [threat] })] })] });
+    const threat = makeThreat({ attackPaths: [high], controlLinks: [makeControlLink({ controlId: "ctl-rejected" })] });
+    const project = makeProject({
+      controls: [makeControl({ id: "ctl-rejected", status: "rejected" })],
+      items: [makeItem({ assets: [makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })], threatScenarios: [threat] })] })],
+    });
     expect(priorityRisks(project, "max")[0]).toMatchObject({ treatmentState: "gap", mitigationCount: 1, implementedMitigationCount: 0 });
-    threat.mitigations.push(makeMitigation({ status: "verified" }));
+    project.controls!.push(makeControl({ id: "ctl-verified", status: "verified" }));
+    threat.controlLinks!.push(makeControlLink({ controlId: "ctl-verified" }));
     expect(priorityRisks(project, "max")[0]).toMatchObject({ treatmentState: "covered", implementedMitigationCount: 1 });
   });
 });
