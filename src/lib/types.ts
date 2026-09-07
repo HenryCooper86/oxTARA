@@ -322,6 +322,24 @@ export interface Item {
   safetyGoals?: SafetyGoal[];
 }
 
+export type RecordRefPrefix = "IT" | "AS" | "DS" | "TS" | "AP";
+
+/**
+ * Project-scoped, human-readable references ("AP-007") for the five TARA record
+ * kinds. Kept in a sibling map rather than on the records: `reportFingerprint`
+ * hashes `project.items` wholesale and the baseline comparison walks the records,
+ * so a field on every record would demote every approved report and list a
+ * "Reference" change for every record against every existing baseline. See
+ * record-refs.ts for assignment; store.tsx applies it at load and on every edit.
+ */
+export interface RecordRefState {
+  schemaVersion: 1;
+  /** Next sequence number per prefix. Only ever grows, so a deleted number is never reused. */
+  next: Record<RecordRefPrefix, number>;
+  /** Record id -> reference. Pruned to records that still exist. */
+  byId: Record<string, string>;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -334,6 +352,8 @@ export interface Project {
   items: Item[];
   architecture?: Architecture;
   canvasWorkspace?: CanvasWorkspaceState;
+  /** Display references for items, assets, damage/threat scenarios and attack paths. */
+  recordRefs?: RecordRefState;
   aiEvidence?: AiEvidenceRecord[];
   reportStudio?: ReportStudioState;
   functionalSafety?: FunctionalSafetyState;
