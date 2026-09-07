@@ -1,0 +1,63 @@
+import { canonicalJson } from "./governance";
+
+export interface AssessmentFieldChange {
+  group: string;
+  field: string;
+  before: string;
+  after: string;
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  id: "Record ID", damageScenarioId: "Damage scenario ID", safetyGoalId: "Safety goal ID",
+  specialistExpertise: "Specialist expertise", windowOfOpportunity: "Window of opportunity",
+  knowledge: "Knowledge of item", decidedBy: "Decided by", decidedAt: "Decided at",
+  ruleId: "Rule ID", rulePackId: "Rule pack ID", flowId: "Flow ID", assetId: "Asset ID",
+  sourceId: "Source ID", targetId: "Target ID", elementIds: "Element IDs", generatedThreatId: "Generated threat ID",
+};
+const label = (key: string) => FIELD_LABELS[key] ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (first) => first.toUpperCase());
+const objectValue = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
+
+function displayValue(value: unknown): string {
+  if (value === undefined || value === null) return "Not recorded";
+  if (value === "") return "Blank";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (Array.isArray(value)) return value.length ? value.map(displayValue).join("\n") : "Empty list";
+  if (objectValue(value)) return Object.keys(value).length ? JSON.stringify(value, null, 2) : "Empty record";
+  return String(value);
+}
+
+/** Identity-aware comparison keeps reordered damage/architecture records paired correctly. */
+export function assessmentFieldChanges(group: string, before: unknown, after: unknown): AssessmentFieldChange[] {
+  const changes: AssessmentFieldChange[] = [];
+  const visit = (oldValue: unknown, newValue: unknown, path: string[]) => {
+    if (canonicalJson(oldValue) === canonicalJson(newValue)) return;
+    const oldArray = Array.isArray(oldValue) ? oldValue : [];
+    const newArray = Array.isArray(newValue) ? newValue : [];
+    const combined = [...oldArray, ...newArray];
+    if (combined.length && (oldValue === undefined || Array.isArray(oldValue)) && (newValue === undefined || Array.isArray(newValue))
+      && combined.every((entry) => objectValue(entry) && typeof entry.id === "string")
+      && new Set(oldArray.map((entry) => entry.id)).size === oldArray.length
+      && new Set(newArray.map((entry) => entry.id)).size === newArray.length) {
+      const previous = new Map(oldArray.map((entry) => [entry.id as string, entry as Record<string, unknown>]));
+      const current = new Map(newArray.map((entry) => [entry.id as string, entry as Record<string, unknown>]));
+      for (const id of [...new Set([...previous.keys(), ...current.keys()])].sort()) {
+        const record = current.get(id) ?? previous.get(id)!;
+        const name = record.title ?? record.name;
+        visit(previous.get(id), current.get(id), [...path, typeof name === "string" && name ? `${name} [${id}]` : id]);
+      }
+      return;
+    }
+    if ((oldValue === undefined || objectValue(oldValue)) && (newValue === undefined || objectValue(newValue))) {
+      const oldRecord = oldValue as Record<string, unknown> | undefined;
+      const newRecord = newValue as Record<string, unknown> | undefined;
+      const keys = [...new Set([...Object.keys(oldRecord ?? {}), ...Object.keys(newRecord ?? {})])].sort();
+      if (keys.length) {
+        for (const key of keys) visit(oldRecord?.[key], newRecord?.[key], [...path, label(key)]);
+        return;
+      }
+    }
+    changes.push({ group, field: path.join(" › ") || group, before: displayValue(oldValue), after: displayValue(newValue) });
+  };
+  visit(before, after, []);
+  return changes;
+}

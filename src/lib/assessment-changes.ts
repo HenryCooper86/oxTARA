@@ -1,3 +1,4 @@
+import { assessmentFieldChanges, type AssessmentFieldChange } from "./assessment-diff";
 import { canonicalJson, verifyProjectBaseline } from "./governance";
 import type { SearchHit } from "./search";
 import type { Project, ProjectBaseline } from "./types";
@@ -9,13 +10,14 @@ export interface AssessmentChange {
   label: string;
   context: string;
   fields: string[];
+  details: AssessmentFieldChange[];
   decisionNeedsReview: boolean;
   target: SearchHit | null;
 }
 interface AssessmentRecord {
   target: SearchHit;
-  groups: Record<string, string>;
-  decision: string;
+  groups: Record<string, unknown>;
+  decision: unknown;
   hasDecision: boolean;
 }
 
@@ -25,11 +27,11 @@ function assessmentRecords(project: Project): Map<string, AssessmentRecord> {
   for (const item of project.items) {
     records.set(`item/${item.id}`, {
       target: { kind: "item", id: item.id, label: item.name, context: project.name, view: "tara", itemId: item.id },
-      groups: { "Scope": canonicalJson({ name: item.name, description: item.description, components: item.components }) }, decision: "", hasDecision: false,
+      groups: { "Scope": { name: item.name, description: item.description, components: item.components } }, decision: undefined, hasDecision: false,
     });
     for (const asset of item.assets) records.set(`asset/${item.id}/${asset.id}`, {
       target: { kind: "asset", id: asset.id, label: asset.name, context: `${project.name} › ${item.name}`, view: "tara", itemId: item.id, assetId: asset.id },
-      groups: { "Scope": canonicalJson({ name: asset.name, description: asset.description, securityProperties: asset.securityProperties }) }, decision: "", hasDecision: false,
+      groups: { "Scope": { name: asset.name, description: asset.description, securityProperties: asset.securityProperties } }, decision: undefined, hasDecision: false,
     });
   }
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
@@ -53,19 +55,28 @@ function assessmentRecords(project: Project): Map<string, AssessmentRecord> {
       records.set(`${item.id}/${asset.id}/${threat.id}/${path?.id ?? "threat"}`, {
         target,
         groups: {
-          "Scope": canonicalJson({ project: { name: project.name, description: project.description, vehicleType: project.vehicleType, standard: project.standard, version: project.version }, item: { name: item.name, description: item.description, components: item.components }, asset: { name: asset.name, description: asset.description, securityProperties: asset.securityProperties } }),
-          "Threat and controls": canonicalJson(threatContent),
+          "Scope": { project: { name: project.name, description: project.description, vehicleType: project.vehicleType, standard: project.standard, version: project.version }, item: { name: item.name, description: item.description, components: item.components }, asset: { name: asset.name, description: asset.description, securityProperties: asset.securityProperties } },
+          "Threat and controls": threatContent,
           ...(path ? {
-            "Attack path": canonicalJson(pathContent),
-            "Damage evidence": canonicalJson(damages),
-            "Architecture evidence": canonicalJson(architecture),
-          } : { "Attack-path coverage": canonicalJson(threat.attackPaths.map((entry) => entry.id).sort()) }),
+            "Attack path": pathContent,
+            "Damage evidence": damages,
+            "Architecture evidence": architecture,
+          } : { "Attack-path coverage": threat.attackPaths.map((entry) => entry.id).sort() }),
         },
-        decision: canonicalJson(path?.treatment), hasDecision: !!path?.treatment,
+        decision: path?.treatment, hasDecision: !!path?.treatment,
       });
     }
   }
   return records;
+}
+
+/** New/deleted records have no counterpart; show their own fields, not borrowed ancestor evidence. */
+function recordSnapshotDetails(record: AssessmentRecord, removed: boolean): AssessmentFieldChange[] {
+  const groups = record.target.kind === "attackPath" ? ["Attack path"]
+    : record.target.kind === "threat" ? ["Threat and controls", "Attack-path coverage"] : ["Scope"];
+  const values = groups.map((group) => ({ group, value: record.groups[group] }));
+  if (record.hasDecision) values.push({ group: "Treatment decision", value: record.decision });
+  return values.flatMap(({ group, value }) => assessmentFieldChanges(group, removed ? value : undefined, removed ? undefined : value));
 }
 
 export function compareAssessmentBaseline(project: Project, baseline: ProjectBaseline): { valid: boolean; changes: AssessmentChange[] } {
@@ -75,16 +86,19 @@ export function compareAssessmentBaseline(project: Project, baseline: ProjectBas
   const changes: AssessmentChange[] = [];
   for (const [id, record] of after) {
     const previous = before.get(id);
-    const fields = previous ? Object.keys(record.groups).filter((key) => record.groups[key] !== previous.groups[key]) : [];
+    const fields = previous ? Object.keys(record.groups).filter((key) => canonicalJson(record.groups[key]) !== canonicalJson(previous.groups[key])) : [];
     const evidenceChanged = fields.length > 0;
-    const decisionChanged = previous !== undefined && record.decision !== previous.decision;
+    const decisionChanged = previous !== undefined && canonicalJson(record.decision) !== canonicalJson(previous.decision);
     if (decisionChanged) fields.push("Treatment decision");
     if (previous && !fields.length) continue;
+    const details = previous
+      ? [...Object.keys(record.groups).flatMap((group) => assessmentFieldChanges(group, previous.groups[group], record.groups[group])), ...assessmentFieldChanges("Treatment decision", previous.decision, record.decision)]
+      : recordSnapshotDetails(record, false);
     changes.push({ id, state: previous ? "changed" : "added", label: record.target.label, context: record.target.context,
-      fields, decisionNeedsReview: !!previous && evidenceChanged && record.hasDecision && !decisionChanged, target: record.target });
+      fields, details, decisionNeedsReview: !!previous && evidenceChanged && record.hasDecision && !decisionChanged, target: record.target });
   }
   for (const [id, record] of before) if (!after.has(id)) {
-    changes.push({ id, state: "removed", label: record.target.label, context: record.target.context, fields: [], decisionNeedsReview: false, target: null });
+    changes.push({ id, state: "removed", label: record.target.label, context: record.target.context, fields: [], details: recordSnapshotDetails(record, true), decisionNeedsReview: false, target: null });
   }
   return { valid: true, changes: changes.sort((a, b) => Number(b.decisionNeedsReview) - Number(a.decisionNeedsReview) || a.context.localeCompare(b.context) || a.label.localeCompare(b.label)) };
 }

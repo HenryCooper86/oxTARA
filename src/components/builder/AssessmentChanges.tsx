@@ -41,6 +41,20 @@ export function AssessmentChanges({ project, method, onOpen }: { project: Projec
             return <article className="assessment-change" key={change.id}>
               <div className="assessment-change-copy"><div className="row row-wrap gap-8"><Pill tone={change.state === "removed" ? "warn" : "default"}>{change.state === "added" ? "Added" : change.state === "removed" ? "Removed" : "Changed"}</Pill>{change.decisionNeedsReview && <Pill tone="warn">Decision may be stale</Pill>}</div><b>{change.label}</b><small>{change.context}</small><p>{change.state === "added" ? "New assessment record since this baseline." : change.state === "removed" ? "Present in the baseline; no longer in the current analysis." : `${change.fields.join(" · ")} changed.`}</p>{change.decisionNeedsReview && <small>The recorded decision is unchanged while its supporting assessment changed.</small>}</div>
               {change.target && <div className="assessment-change-actions"><Button variant="subtle" size="sm" ariaLabel={`Open changed record ${change.label}`} onClick={() => onOpen(change.target!)}>Open record</Button>{change.decisionNeedsReview && risk != null && !isRiskAcceptable(risk) && <Button variant="accent" size="sm" ariaLabel={`Review changed decision for ${change.label}`} onClick={() => { app.setPendingSelection({ ...change.target!, view: "assurance" }); app.setView("assurance"); }}>Review decision</Button>}</div>}
+              {change.details.length > 0 && <details className="assessment-change-details">
+                <summary aria-label={`View ${change.details.length} field comparisons for ${change.label}`}>View {change.details.length} field{change.details.length === 1 ? "" : "s"}</summary>
+                <div className="assessment-change-diff-wrap" role="region" aria-label={`Field comparison for ${change.label}`} tabIndex={0}>
+                  <table className="table assessment-change-diff">
+                    <caption className="sr-only">{change.label}: {baseline.name} compared with the current analysis</caption>
+                    <thead><tr><th scope="col">Field</th><th scope="col">Baseline</th><th scope="col">Current</th></tr></thead>
+                    <tbody>{change.details.map((detail, index) => <tr key={`${detail.group}/${detail.field}/${index}`}>
+                      <th scope="row"><small>{detail.group}</small><span>{detail.field}</span></th>
+                      <td><div className="assessment-change-value">{detail.before}</div></td>
+                      <td><div className="assessment-change-value">{detail.after}</div></td>
+                    </tr>)}</tbody>
+                  </table>
+                </div>
+              </details>}
             </article>;
           })}
           {!visible.length && <div className="assessment-changes-empty"><b>{onlyDecisions ? "No unchanged decisions flagged for review" : "No assessment changes since this baseline"}</b><p>{onlyDecisions ? "This comparison does not establish that decisions are approved or effective." : "Scope, threats, paths, damage evidence, linked architecture and treatment records match."}</p>{onlyDecisions && <Button variant="ghost" size="sm" onClick={() => setOnlyDecisions(false)}>Show all changes</Button>}</div>}

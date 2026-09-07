@@ -94,3 +94,54 @@ describe("assessment changes since a sealed baseline", () => {
     expect(compareAssessmentBaseline(project, baseline)).toMatchObject({ valid: false, changes: [] });
   });
 });
+
+describe("field-level baseline evidence", () => {
+  it("shows the exact baseline and current feasibility ratings without unchanged fields", () => {
+    const { project, baseline, path } = fixture();
+    path.feasibility.equipment = 1;
+    expect(compareAssessmentBaseline(project, baseline).changes[0].details).toEqual([
+      { group: "Attack path", field: "Feasibility › Equipment", before: "5", after: "1" },
+    ]);
+  });
+
+  it("identifies damage records by ID when their order changes", () => {
+    const { project, baseline, asset } = fixture();
+    asset.damageScenarios.push(makeDamage({ id: "damage-2", title: "Fleet disruption", impact: IMPACT(1) }));
+    baseline.snapshot = structuredClone(project);
+    baseline.digest = sha256(canonicalJson(baseline.snapshot));
+    asset.damageScenarios.reverse();
+    asset.damageScenarios.find((entry) => entry.id === "damage-2")!.impact.safety = 4;
+    expect(compareAssessmentBaseline(project, baseline).changes[0].details).toEqual([
+      { group: "Damage evidence", field: "Fleet disruption [damage-2] › Impact › Safety", before: "1", after: "4" },
+    ]);
+  });
+
+  it("preserves multiline rationale and distinguishes an absent value from a blank value", () => {
+    const { project, baseline, path } = fixture();
+    path.treatment!.rationale = "Bench review\nGateway rejects unauthenticated commands.";
+    path.treatment!.decidedBy = "";
+    expect(compareAssessmentBaseline(project, baseline).changes[0].details).toEqual(expect.arrayContaining([
+      { group: "Treatment decision", field: "Rationale", before: "Isolate diagnostics", after: "Bench review\nGateway rejects unauthenticated commands." },
+      { group: "Treatment decision", field: "Decided by", before: "Not recorded", after: "Blank" },
+    ]));
+  });
+
+  it("keeps removed record evidence readable after its live navigation target is gone", () => {
+    const { project, baseline, asset } = fixture();
+    asset.threatScenarios[0].attackPaths = [];
+    const removed = compareAssessmentBaseline(project, baseline).changes.find((change) => change.state === "removed")!;
+    expect(removed.target).toBeNull();
+    expect(removed.details).toEqual(expect.arrayContaining([
+      { group: "Attack path", field: "Feasibility › Equipment", before: "5", after: "Not recorded" },
+      { group: "Treatment decision", field: "Rationale", before: "Isolate diagnostics", after: "Not recorded" },
+    ]));
+  });
+
+  it("includes evidence for added records without inventing a baseline value", () => {
+    const { project, baseline, asset } = fixture();
+    asset.threatScenarios[0].attackPaths.push(makeAttackPath({ id: "new-path", title: "Service access" }));
+    const added = compareAssessmentBaseline(project, baseline).changes.find((change) => change.state === "added")!;
+    expect(added.details).toContainEqual({ group: "Attack path", field: "Title", before: "Not recorded", after: "Service access" });
+    expect(added.details.some((detail) => detail.group === "Scope")).toBe(false);
+  });
+});

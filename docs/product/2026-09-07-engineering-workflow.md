@@ -49,3 +49,9 @@ Validation: ten new selection regressions; full suite 83 files / 1,690 tests pas
 The comparison verifies baseline integrity and project identity, ignores save timestamps/report workflow/canvas layout, and follows linked damage and attributed architecture. It never marks a decision approved or rewrites review history. Existing open lifecycle change assessments are linked to their workbench. A baseline is an explicit checkpoint, not a claim about an individual's last review.
 
 Validation: nine comparison tests plus browser checks for baseline choice, filtering, source/decision navigation, removed records and the no-baseline state. Full suite: 84 files / 1,699 tests. Screenshots and limits are recorded in `artifacts/daily-review-2026-09-07/README.md`.
+
+## Field-level review and native packaging delivered
+
+Baseline review now includes expandable before/after fields. Engineers can inspect the exact feasibility, linked impact, architecture and treatment values that changed without leaving the comparison. Record identity preserves correct pairing when damage or architecture lists are reordered. Added and removed records show their own fields, while multiline decision text remains readable and missing values remain distinct from blank strings.
+
+Validation: 1,704 frontend tests and 13 Rust tests passed; production build, browser checks and macOS app/DMG packaging passed. The locally built app passes strict code-signature verification with the existing ad-hoc identity; it is not notarized. Evidence and package paths are recorded in `artifacts/field-comparison-2026-09-07/README.md`.
