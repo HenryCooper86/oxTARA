@@ -570,5 +570,10 @@ describe("generateReport references and rationale", () => {
     const md = generateReport(project, "max");
     expect(md).toContain("| — | D |");
     expect(md).toContain("| — | P |");
+    // Full rows, so the trailing Rationale cell's "—" (not just the leading Ref
+    // cell's) is actually proven: makeDamage's default impact is IMPACT(0) (impact
+    // value 1, no ASIL) and makeAttackPath defaults to FEAS(3) over "adjacent network".
+    expect(md).toContain("| — | D | 0 | 0 | 0 | 0 | 1 | — | — |");
+    expect(md).toContain("| — | P | adjacent network | 3 | 3 | 3 | 3 | 3 | 3 | 1 | **1** | — |");
   });
 });
