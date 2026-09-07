@@ -64,6 +64,17 @@ describe("withRecordRefs", () => {
     expect(repaired.recordRefs?.next.AP).toBe(2);
   });
 
+  it("reassigns an entry that wrongly holds another prefix's reference", () => {
+    const project = withRecordRefs(twoAssetProject());
+    const mismatched = {
+      ...project,
+      recordRefs: { ...project.recordRefs!, byId: { ...project.recordRefs!.byId, "thr-1": "AP-001" } },
+    };
+    const repaired = withRecordRefs(mismatched);
+    expect(repaired.recordRefs?.byId["thr-1"]).toBe("TS-002");
+    expect(repaired.recordRefs?.next.AP).toBe(3); // untouched: the wrong entry never consumed an AP number
+  });
+
   it("covers every record of the pre-phase-3 fixture deterministically", () => {
     const fixture = JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
     const a = withRecordRefs(fixture);

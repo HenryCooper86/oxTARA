@@ -4,7 +4,7 @@
 // RecordRefState doc in types.ts for why). `withRecordRefs` is the only writer and is
 // applied at the two existing choke points in store.tsx: the storage-boundary migration
 // (`ensureProtectedProjectState`) and `updateProject`. Everything else only reads.
-import type { Project, RecordRefPrefix, RecordRefState } from "./types";
+import type { Project, RecordRefPrefix } from "./types";
 
 export const RECORD_REF_PREFIXES: readonly RecordRefPrefix[] = ["IT", "AS", "DS", "TS", "AP"];
 
@@ -44,7 +44,10 @@ export function withRecordRefs(project: Project): Project {
   let changed = !existing;
   for (const [id, prefix] of recordIds(project)) {
     live.add(id);
-    if (byId[id]) continue;
+    // A stale entry that holds another prefix's reference (a wrong-prefix
+    // collision, e.g. from a corrupted or hand-edited map) is reassigned
+    // rather than trusted -- only a same-prefix match is left alone.
+    if (byId[id]?.startsWith(prefix)) continue;
     byId[id] = formatRecordRef(prefix, next[prefix]);
     next[prefix] += 1;
     changed = true;

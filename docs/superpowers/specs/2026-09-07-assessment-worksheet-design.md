@@ -89,8 +89,12 @@ comparison as "Impact rationale" / "Feasibility rationale" with no extra code, b
    the caller's function before `applyCurrent`/`scheduleSave`. Every analytical edit (editor modals,
    catalog insertion, AI generation, canvas commands, command palette) already goes through it, and
    nothing outside the store calls `updateProject`. Undo/redo restore snapshots that already carry
-   their own `recordRefs`, so a created-then-undone record's number is released with the undo — that
-   is the correct meaning of undo.
+   their own `recordRefs`, but `restoreWithProtectedState` (`src/lib/store.tsx`) treats the counters
+   (`recordRefs.next`) as protected state, the same way it treats governance and continuous
+   assurance: it takes the per-prefix max of the snapshot's and the current project's counters. So
+   undo still drops the mapping — the created record is gone, and its id has no reference again —
+   but the counter that minted its number does not roll back, and that number is never reused by a
+   later create even after the undo.
 
 **Guarantees.** A reference never changes once assigned. A number is never reused after deletion
 (counters only grow). References are unique per project. Baseline snapshots taken after this

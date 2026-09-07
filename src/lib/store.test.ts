@@ -805,9 +805,22 @@ describe("createProjectMutators", () => {
       return clone;
     }, "Add threat scenario");
     expect(h.currentRef.current?.recordRefs?.byId["thr-new"]).toBe("TS-001");
+    expect(h.currentRef.current?.recordRefs?.next.TS).toBe(2);
 
     h.mutators.undo();
+    // The mapping is released -- the record is gone -- but the counter that
+    // minted TS-001 must not roll back with it: a sealed baseline or export
+    // may already cite TS-001, so the next threat scenario has to be TS-002,
+    // never a second TS-001.
     expect(h.currentRef.current?.recordRefs?.byId["thr-new"]).toBeUndefined();
+    expect(h.currentRef.current?.recordRefs?.next.TS).toBe(2);
+
+    h.mutators.updateProject((prev) => {
+      const clone = structuredClone(prev);
+      clone.items[0].assets[0].threatScenarios.push(makeThreat({ id: "thr-new-2" }));
+      return clone;
+    }, "Add threat scenario");
+    expect(h.currentRef.current?.recordRefs?.byId["thr-new-2"]).toBe("TS-002");
   });
 });
 

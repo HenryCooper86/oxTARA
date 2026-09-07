@@ -8,7 +8,7 @@ import { DEFAULT_AI_SETTINGS, normalizeAiSettings, settingsWithoutPersistedSecre
 import { applyAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference, type ThemePreference } from "./theme";
 import { assertGovernanceTransition, ensureProjectGovernance } from "./governance";
 import { assertContinuousAssuranceTransition, ensureProjectContinuousAssurance } from "./continuous-assurance";
-import { withRecordRefs } from "./record-refs";
+import { RECORD_REF_PREFIXES, withRecordRefs } from "./record-refs";
 import {
   executeSystemCanvasCommand,
   prepareSystemCanvasCommand,
@@ -337,11 +337,30 @@ function preserveSavedViews(restored: Project, current: Project | null): Project
   return restored;
 }
 
+// Reference counters (recordRefs.next) are protected state, the same way
+// governance and continuous assurance are: undo/redo restores an older
+// snapshot whose counters may be behind, but a sealed baseline or export
+// taken *after* that snapshot can already cite a reference minted from
+// `current`'s counters. Rolling counters back on undo would let the next
+// create reuse that same reference. The byId map still comes from the
+// snapshot -- the record really is gone, so its mapping drops, same as any
+// other undone edit -- but `next` takes the per-prefix max of the two
+// maps, so a retired number is never reused even after an undo.
+function restoredRecordRefs(
+  snapshot: Project["recordRefs"], current: Project["recordRefs"] | undefined,
+): Project["recordRefs"] | undefined {
+  if (!snapshot || !current) return snapshot ?? current;
+  const next = { ...snapshot.next };
+  for (const prefix of RECORD_REF_PREFIXES) next[prefix] = Math.max(snapshot.next[prefix] ?? 0, current.next[prefix] ?? 0);
+  return { ...snapshot, next };
+}
+
 function restoreWithProtectedState(snapshot: Project, current: Project | null): Project {
   const restored = !current ? snapshot : {
     ...snapshot,
     governance: current.governance ?? snapshot.governance,
     continuousAssurance: current.continuousAssurance ?? snapshot.continuousAssurance,
+    recordRefs: restoredRecordRefs(snapshot.recordRefs, current.recordRefs),
   };
   return preserveSavedViews(restored, current);
 }

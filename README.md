@@ -20,8 +20,9 @@ knowledge base — so it works fully offline too.
   populated item, automotive asset, damage and threat scenarios, attack paths, mitigations and a
   multi-boundary vehicle architecture. It doubles as an interactive product tour.
 - **TARA workflow** — item definition → asset identification → damage scenarios → threat scenarios
-  (STRIDE) → attack paths → attack feasibility → risk values → mitigations. Every record carries a
-  stable reference (`AS-001`, `TS-002`, `AP-003`, …) shown in the editors, the register, exports
+  (STRIDE) → attack paths → attack feasibility → risk values → mitigations. Every item, asset,
+  damage scenario, threat scenario and attack path carries a stable reference (`AS-001`, `TS-002`,
+  `AP-003`, …) shown in the editors, the register, exports
   and search. Attack-path feasibility metrics are editable directly on the row, without opening a
   modal. Damage scenarios and attack paths accept an optional rating rationale, flagged in the
   register when missing. Editing a threat or attack path through its modal now preserves every
