@@ -1,5 +1,6 @@
 import { assessmentFieldChanges, type AssessmentFieldChange } from "./assessment-diff";
 import { canonicalJson, verifyProjectBaseline } from "./governance";
+import { recordRef } from "./record-refs";
 import type { SearchHit } from "./search";
 import type { Project, ProjectBaseline } from "./types";
 
@@ -13,6 +14,7 @@ export interface AssessmentChange {
   details: AssessmentFieldChange[];
   decisionNeedsReview: boolean;
   target: SearchHit | null;
+  ref?: string;
 }
 interface AssessmentRecord {
   target: SearchHit;
@@ -95,10 +97,10 @@ export function compareAssessmentBaseline(project: Project, baseline: ProjectBas
       ? [...Object.keys(record.groups).flatMap((group) => assessmentFieldChanges(group, previous.groups[group], record.groups[group])), ...assessmentFieldChanges("Treatment decision", previous.decision, record.decision)]
       : recordSnapshotDetails(record, false);
     changes.push({ id, state: previous ? "changed" : "added", label: record.target.label, context: record.target.context,
-      fields, details, decisionNeedsReview: !!previous && evidenceChanged && record.hasDecision && !decisionChanged, target: record.target });
+      fields, details, decisionNeedsReview: !!previous && evidenceChanged && record.hasDecision && !decisionChanged, target: record.target, ref: recordRef(project, record.target.id) });
   }
   for (const [id, record] of before) if (!after.has(id)) {
-    changes.push({ id, state: "removed", label: record.target.label, context: record.target.context, fields: [], details: recordSnapshotDetails(record, true), decisionNeedsReview: false, target: null });
+    changes.push({ id, state: "removed", label: record.target.label, context: record.target.context, fields: [], details: recordSnapshotDetails(record, true), decisionNeedsReview: false, target: null, ref: recordRef(baseline.snapshot, record.target.id) });
   }
   return { valid: true, changes: changes.sort((a, b) => Number(b.decisionNeedsReview) - Number(a.decisionNeedsReview) || a.context.localeCompare(b.context) || a.label.localeCompare(b.label)) };
 }

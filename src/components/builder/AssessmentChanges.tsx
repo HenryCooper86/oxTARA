@@ -5,7 +5,7 @@ import { buildRiskRegister } from "../../lib/risk-register";
 import { useApp } from "../../lib/store";
 import type { SearchHit } from "../../lib/search";
 import type { FeasibilityMethod, Project } from "../../lib/types";
-import { Button, Pill, Select } from "../ui";
+import { Button, Pill, RecordRef, Select } from "../ui";
 
 export function AssessmentChanges({ project, method, onOpen }: { project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit) => void }) {
   const app = useApp();
@@ -39,7 +39,7 @@ export function AssessmentChanges({ project, method, onOpen }: { project: Projec
           {visible.map((change) => {
             const risk = risks.get(change.id);
             return <article className="assessment-change" key={change.id}>
-              <div className="assessment-change-copy"><div className="row row-wrap gap-8"><Pill tone={change.state === "removed" ? "warn" : "default"}>{change.state === "added" ? "Added" : change.state === "removed" ? "Removed" : "Changed"}</Pill>{change.decisionNeedsReview && <Pill tone="warn">Decision may be stale</Pill>}</div><b>{change.label}</b><small>{change.context}</small><p>{change.state === "added" ? "New assessment record since this baseline." : change.state === "removed" ? "Present in the baseline; no longer in the current analysis." : `${change.fields.join(" · ")} changed.`}</p>{change.decisionNeedsReview && <small>The recorded decision is unchanged while its supporting assessment changed.</small>}</div>
+              <div className="assessment-change-copy"><div className="row row-wrap gap-8"><Pill tone={change.state === "removed" ? "warn" : "default"}>{change.state === "added" ? "Added" : change.state === "removed" ? "Removed" : "Changed"}</Pill>{change.decisionNeedsReview && <Pill tone="warn">Decision may be stale</Pill>}</div><b><RecordRef value={change.ref} /> {change.label}</b><small>{change.context}</small><p>{change.state === "added" ? "New assessment record since this baseline." : change.state === "removed" ? "Present in the baseline; no longer in the current analysis." : `${change.fields.join(" · ")} changed.`}</p>{change.decisionNeedsReview && <small>The recorded decision is unchanged while its supporting assessment changed.</small>}</div>
               {change.target && <div className="assessment-change-actions"><Button variant="subtle" size="sm" ariaLabel={`Open changed record ${change.label}`} onClick={() => onOpen(change.target!)}>Open record</Button>{change.decisionNeedsReview && risk != null && !isRiskAcceptable(risk) && <Button variant="accent" size="sm" ariaLabel={`Review changed decision for ${change.label}`} onClick={() => { app.setPendingSelection({ ...change.target!, view: "assurance" }); app.setView("assurance"); }}>Review decision</Button>}</div>}
               {change.details.length > 0 && <details className="assessment-change-details">
                 <summary aria-label={`View ${change.details.length} field comparisons for ${change.label}`}>View {change.details.length} field{change.details.length === 1 ? "" : "s"}</summary>

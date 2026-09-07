@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compareAssessmentBaseline } from "./assessment-changes";
 import { canonicalJson, sha256 } from "./governance";
+import { withRecordRefs } from "./record-refs";
 import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
 import type { ProjectBaseline } from "./types";
 
@@ -150,5 +151,18 @@ describe("field-level baseline evidence", () => {
     const added = compareAssessmentBaseline(project, baseline).changes.find((change) => change.state === "added")!;
     expect(added.details).toContainEqual({ group: "Attack path", field: "Title", before: "Not recorded", after: "Service access" });
     expect(added.details.some((detail) => detail.group === "Scope")).toBe(false);
+  });
+});
+
+describe("record references in the comparison", () => {
+  it("labels changes with the record reference, using the baseline's own map for removed records", () => {
+    const { project, baseline, asset } = fixture();
+    const sealedProject = withRecordRefs(project);
+    const sealed: ProjectBaseline = { ...baseline, snapshot: structuredClone(sealedProject), digest: sha256(canonicalJson(structuredClone(sealedProject))) };
+    // remove the original path, add a new one
+    asset.threatScenarios[0].attackPaths = [makeAttackPath({ id: "path-new", title: "New route" })];
+    const changes = compareAssessmentBaseline(withRecordRefs({ ...sealedProject, items: project.items }), sealed).changes;
+    expect(changes.find((change) => change.state === "removed")?.ref).toBe("AP-001");
+    expect(changes.find((change) => change.state === "added")?.ref).toBe("AP-002");
   });
 });
