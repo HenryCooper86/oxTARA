@@ -6,7 +6,7 @@ import {
 import { generateReport } from "./engine";
 import { assuranceState, newClaim, newGoal } from "./assurance";
 import { CAL_TABLE, residualRisk } from "./treatment";
-import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
+import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import { ensureProjectMitigations, mitigationsFromTitles } from "./mitigations";
 import type { Project } from "./types";
@@ -877,5 +877,16 @@ describe("the reporting layer respects the feasibility method", () => {
     expect(gate("max").state).toBe("blocking");
     expect(gate("average").state).toBe("passed");
     expect(gate("max").sourceRefs.length).toBeGreaterThan(gate("average").sourceRefs.length);
+  });
+});
+
+describe("treatment state with mitigation status", () => {
+  it("does not count a rejected-only threat as covered", () => {
+    const high = makeAttackPath({ feasibility: FEAS(5) });
+    const threat = makeThreat({ attackPaths: [high], mitigations: [makeMitigation({ status: "rejected" })] });
+    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })], threatScenarios: [threat] })] })] });
+    expect(priorityRisks(project, "max")[0]).toMatchObject({ treatmentState: "gap", mitigationCount: 1, implementedMitigationCount: 0 });
+    threat.mitigations.push(makeMitigation({ status: "verified" }));
+    expect(priorityRisks(project, "max")[0]).toMatchObject({ treatmentState: "covered", implementedMitigationCount: 1 });
   });
 });

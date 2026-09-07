@@ -7,7 +7,7 @@ import {
 import { withRecordRefs } from "./record-refs";
 import { mitigationsFromTitles } from "./mitigations";
 import {
-  FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat,
+  FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat,
 } from "./__fixtures__/project";
 import type { FeasibilityMetrics } from "./types";
 
@@ -576,5 +576,33 @@ describe("generateReport references and rationale", () => {
     // value 1, no ASIL) and makeAttackPath defaults to FEAS(3) over "adjacent network".
     expect(md).toContain("| — | D | 0 | 0 | 0 | 0 | 1 | — | — |");
     expect(md).toContain("| — | P | adjacent network | 3 | 3 | 3 | 3 | 3 | 3 | 1 | **1** | — |");
+  });
+});
+
+describe("mitigation status semantics", () => {
+  it("counts a threat as treated only when it has a non-rejected mitigation", () => {
+    const high = makeAttackPath({ feasibility: FEAS(5) });
+    const rejectedOnly = makeThreat({ attackPaths: [high], mitigations: [makeMitigation({ status: "rejected" })] });
+    const asset = makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })], threatScenarios: [rejectedOnly] });
+    const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+    expect(projectReadiness(project, "max").openTreatmentCount).toBe(1);
+    rejectedOnly.mitigations.push(makeMitigation({ status: "planned" }));
+    expect(projectReadiness(project, "max").openTreatmentCount).toBe(0);
+  });
+
+  it("reports implemented and verified mitigations in the summary", () => {
+    const threat = makeThreat({ mitigations: [makeMitigation({ status: "implemented" }), makeMitigation({ status: "verified" }), makeMitigation({ status: "proposed" })] });
+    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
+    const summary = summarizeProject(project, "max");
+    expect(summary.mitigationCount).toBe(3);
+    expect(summary.implementedMitigationCount).toBe(2);
+  });
+
+  it("prints mitigation references, status and owner in the Markdown report", () => {
+    const threat = makeThreat({ title: "Bypass", mitigations: [makeMitigation({ id: "mit-1", title: "Deny-by-default firewall", status: "implemented", owner: "Platform team" }), makeMitigation({ id: "mit-2", title: "Audit logging" })] });
+    const project = withRecordRefs(makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] }));
+    const md = generateReport(project, "max");
+    expect(md).toContain("- [MT-001] Deny-by-default firewall — Implemented · Platform team");
+    expect(md).toContain("- [MT-002] Audit logging — Proposed");
   });
 });

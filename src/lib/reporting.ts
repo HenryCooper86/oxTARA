@@ -9,6 +9,7 @@ import {
   threatRisk,
   uid,
 } from "./engine";
+import { activeMitigations, isImplemented } from "./mitigations";
 import { activeProvider, OFFLINE_PROVIDER, providerCandidates } from "./providers";
 import {
   effectiveAsil,
@@ -107,6 +108,7 @@ export interface PriorityRiskRow {
   risk: RiskValue | null;
   pathCount: number;
   mitigationCount: number;
+  implementedMitigationCount: number;
   treatmentState: "covered" | "gap" | "acceptable" | "assessment";
 }
 
@@ -200,7 +202,8 @@ export function priorityRisks(project: Project, method: FeasibilityMethod): Prio
       risk,
       pathCount: threat.attackPaths.length,
       mitigationCount: threat.mitigations.length,
-      treatmentState: risk === null ? "assessment" : isRiskAcceptable(risk) ? "acceptable" : threat.mitigations.length ? "covered" : "gap",
+      implementedMitigationCount: threat.mitigations.filter(isImplemented).length,
+      treatmentState: risk === null ? "assessment" : isRiskAcceptable(risk) ? "acceptable" : activeMitigations(threat).length ? "covered" : "gap",
     });
   }
   return rows.sort((a, b) => (b.risk ?? 6) - (a.risk ?? 6) || b.pathCount - a.pathCount || a.threatTitle.localeCompare(b.threatTitle));
@@ -337,7 +340,7 @@ function assuranceCheckRefs(project: Project, check: AssuranceReadinessCheck): R
 export function reportReadiness(project: Project, method: FeasibilityMethod): ReportReadiness {
   const assets = project.items.flatMap((item) => item.assets);
   const threats = assets.flatMap((asset) => asset.threatScenarios.map((threat) => ({ asset, threat })));
-  const highWithoutTreatment = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method); return risk !== null && !isRiskAcceptable(risk); }) && threat.mitigations.length === 0);
+  const highWithoutTreatment = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method); return risk !== null && !isRiskAcceptable(risk); }) && activeMitigations(threat).length === 0);
   const unassessed = threats.filter(({ asset, threat }) => threatRisk(asset, threat, method) === null);
   const withoutPaths = threats.filter(({ threat }) => threat.attackPaths.length === 0);
   const evidence = evidenceCounts(project);

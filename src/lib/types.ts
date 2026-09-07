@@ -996,6 +996,7 @@ export interface ProjectSummary {
   threatCount: number;
   attackPathCount: number;
   mitigationCount: number;
+  implementedMitigationCount: number;
   riskCounts: RiskCounts;
   unassessedThreatCount: number;
   worst: { threatTitle: string; assetName: string; risk: RiskValue }[];

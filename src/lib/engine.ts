@@ -5,6 +5,7 @@ import type {
   SecProp, StrideCat, ThreatScenario,
 } from "./types";
 import { evidenceReviewStatus, GEN_KIND_LABELS } from "./evidence";
+import { activeMitigations, isImplemented, MITIGATION_STATUS_LABELS } from "./mitigations";
 import { recordRef } from "./record-refs";
 import { uid } from "./uid";
 import { CAL_TABLE, TREATMENT_LABELS, recordedResidualRisk, treatmentComplete, treatmentSummary } from "./treatment";
@@ -259,7 +260,7 @@ export function threatRisk(asset: Asset, threat: ThreatScenario, method: Feasibi
 export function summarizeProject(p: Project, method: FeasibilityMethod): ProjectSummary {
   const riskCounts: { [k: number]: number } = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   const worst: { threatTitle: string; assetName: string; risk: RiskValue }[] = [];
-  let assetCount = 0, threatCount = 0, attackPathCount = 0, mitigationCount = 0, unassessedThreatCount = 0;
+  let assetCount = 0, threatCount = 0, attackPathCount = 0, mitigationCount = 0, implementedMitigationCount = 0, unassessedThreatCount = 0;
   let safetyGoalCount = 0, safetyRelevantThreatCount = 0;
   for (const item of p.items) {
     safetyGoalCount += item.safetyGoals?.length ?? 0;
@@ -269,6 +270,7 @@ export function summarizeProject(p: Project, method: FeasibilityMethod): Project
         threatCount++;
         attackPathCount += threat.attackPaths.length;
         mitigationCount += threat.mitigations.length;
+        implementedMitigationCount += threat.mitigations.filter(isImplemented).length;
         const r = threatRisk(asset, threat, method);
         if (r === null) unassessedThreatCount++;
         else {
@@ -286,6 +288,7 @@ export function summarizeProject(p: Project, method: FeasibilityMethod): Project
     threatCount,
     attackPathCount,
     mitigationCount,
+    implementedMitigationCount,
     riskCounts,
     unassessedThreatCount,
     worst: worst.slice(0, 8),
@@ -311,7 +314,7 @@ export function projectReadiness(p: Project, method: FeasibilityMethod): Project
   // failed 11 tests, not one of them a readiness treatment-gate test). Same
   // divergence class already closed at treatment.ts:65.
   const treatmentRequired = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method); return risk !== null && !isRiskAcceptable(risk); }));
-  const treated = treatmentRequired.filter(({ threat }) => threat.mitigations.length > 0);
+  const treated = treatmentRequired.filter(({ threat }) => activeMitigations(threat).length > 0);
 
   const ratio = (done: number, total: number, empty = 0) => total > 0 ? done / total : empty;
   const itemQuality = ratio(items.filter((item) => item.description.trim().length > 0).length, items.length);
@@ -613,7 +616,10 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
         if (threat.mitigations.length) {
           push();
           push("_Mitigations:_");
-          threat.mitigations.forEach((m) => push(`- ${esc(m.title)}`));
+          threat.mitigations.forEach((m) => {
+            const owner = m.owner?.trim() ? ` · ${esc(m.owner.trim())}` : "";
+            push(`- [${recordRef(p, m.id) ?? "—"}] ${esc(m.title)} — ${MITIGATION_STATUS_LABELS[m.status]}${owner}`);
+          });
         }
         push();
       });
@@ -629,7 +635,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
         const r = threatRisk(asset, threat, method);
         if (r !== null && !isRiskAcceptable(r)) {
           open.push(
-            `- **${RISK_NAMES[r]}** ${esc(item.name)} / ${esc(asset.name)} / ${esc(threat.title)} — ${threat.mitigations.length ? "mitigations defined (" + threat.mitigations.length + ")" : "⚠ no mitigations defined yet"}`,
+            `- **${RISK_NAMES[r]}** ${esc(item.name)} / ${esc(asset.name)} / ${esc(threat.title)} — ${threat.mitigations.length ? `mitigations defined (${threat.mitigations.length}, ${threat.mitigations.filter(isImplemented).length} implemented)` : "⚠ no mitigations defined yet"}`,
           );
         }
       }
