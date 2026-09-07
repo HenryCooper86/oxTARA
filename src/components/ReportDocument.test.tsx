@@ -414,6 +414,21 @@ describe("controls appendix", () => {
       />,
     );
     expect(executive).not.toContain("report-controls-table");
+
+    const supplier = renderToStaticMarkup(
+      <ReportDocument
+        project={project}
+        method="max"
+        studio={{ ...reportStudioState(project), audience: "supplier" }}
+        readiness={reportReadiness(project, "max")}
+        claims={reportClaims(project, "max")}
+        risks={priorityRisks(project, "max")}
+        narrative="n"
+        selectedClaimId=""
+        onSelectClaim={() => {}}
+      />,
+    );
+    expect(supplier).not.toContain("report-controls-table");
   });
 
   it("omits the appendix entirely when the project has no controls", () => {

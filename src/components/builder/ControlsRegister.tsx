@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../../lib/store";
-import { CONTROL_STATUSES, CONTROL_STATUS_LABELS, deleteControl, findControlByTitle, mergeControls, newControl } from "../../lib/controls";
+import { CONTROL_STATUSES, CONTROL_STATUS_LABELS, createControlByTitle, deleteControl, mergeControls } from "../../lib/controls";
 import { buildControlsRegister, controlsRegisterCsv, filterControlsRegister, threatJumpHit, type ControlsRow } from "../../lib/controls-register";
 import { slugify } from "../../lib/download";
 import { saveTextFile } from "../../lib/file-exchange";
@@ -30,13 +30,23 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
   const createControl = () => {
     const title = (newTitle ?? "").trim();
     if (!title) return;
-    app.mutateProject((p) => { p.controls ??= []; if (!findControlByTitle(p, title)) p.controls.push(newControl({ title })); }, "New control");
-    setNewTitle(null);
+    // A plain `let` captured and reassigned only inside the `mutateProject` callback stays
+    // narrowed to its initial `null` for TS's flow analysis at every read after the call
+    // (closures are invisible to the enclosing scope's control-flow graph) -- a boxed
+    // property sidesteps that: `box.value`'s type comes from the box's own declaration,
+    // not from tracking assignments across the closure boundary.
+    const box: { value: Control | null } = { value: null };
+    app.mutateProject((p) => { box.value = createControlByTitle(p, title); }, "New control");
+    if (box.value) {
+      setNewTitle(null);
+      app.toast(`Added ${box.value.title}`, "success");
+    }
   };
   const mergeInto = (row: ControlsRow, targetId: string) => {
     if (!targetId) return;
-    app.mutateProject((p) => { mergeControls(p, row.id, targetId); }, "Merge control");
-    app.toast(`Merged ${row.ref || row.title} into ${rows.find((r) => r.id === targetId)?.ref ?? "the selected control"}`, "success");
+    let merged = false;
+    app.mutateProject((p) => { merged = mergeControls(p, row.id, targetId); }, "Merge control");
+    if (merged) app.toast(`Merged ${row.ref || row.title} into ${rows.find((r) => r.id === targetId)?.ref ?? "the selected control"}`, "success");
   };
   const remove = (row: ControlsRow) => {
     if (row.threats.length && !window.confirm(`Delete ${row.ref} ${row.title}? It will be unlinked from ${row.threats.length} threat scenario${row.threats.length === 1 ? "" : "s"}: ${row.threats.map((t) => t.ref || t.title).join(", ")}.`)) return;
@@ -104,7 +114,7 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
                 <td><b><RecordRef value={row.ref} /> {row.title}</b>{row.linkedPaths > 0 && <small>{row.linkedPaths} linked attack path{row.linkedPaths === 1 ? "" : "s"}</small>}</td>
                 <td>
                   {row.threats.length ? (
-                    <div className="row row-wrap gap-6">
+                    <div className="row row-wrap gap-8">
                       {row.threats.map((t) => (
                         <button key={t.id} className="table-row-action" onClick={() => onOpen(threatJumpHit(t))} aria-label={`Open ${t.ref} ${t.title}`}>
                           <RecordRef value={t.ref} />
@@ -119,7 +129,7 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
                   options={CONTROL_STATUSES.map((s) => ({ value: s, label: CONTROL_STATUS_LABELS[s] }))} /></td>
                 <td><TextInput className="mitigation-owner" aria-label={`Owner of ${row.title}`} placeholder="Owner" value={row.owner}
                   onChange={(event) => editControl(row.id, (c) => { c.owner = event.target.value; }, "Update control owner")} /></td>
-                <td className="row gap-6">
+                <td className="row gap-8">
                   <Select aria-label={`Merge ${row.ref} ${row.title} into`} value="" onChange={(e) => mergeInto(row, e.target.value)}
                     options={[{ value: "", label: "Merge into…" }, ...rows.filter((r) => r.id !== row.id).map((r) => ({ value: r.id, label: `${r.ref} ${r.title}` }))]} />
                   <Button variant="ghost" size="sm" ariaLabel={`Delete control ${row.ref} ${row.title}`} onClick={() => remove(row)}>Delete</Button>

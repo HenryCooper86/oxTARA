@@ -177,6 +177,20 @@ export function mergeControlLinks(lists: readonly (readonly ControlLink[])[], at
 
 // ------------------------------------------------------------------ registry actions
 
+/** Creates and registers a control for a typed title: `null` for a blank title or one that
+ *  already matches a registry control by normalised title (`findControlByTitle`) -- a caller
+ *  that treats `null` as "nothing to add" gets create-or-reuse-by-title for free. Otherwise
+ *  mutates `project.controls` in place (initialising it if absent) and returns the new control. */
+export function createControlByTitle(project: Project, title: string): Control | null {
+  const trimmed = title.trim();
+  if (!trimmed) return null;
+  if (findControlByTitle(project, trimmed)) return null;
+  project.controls ??= [];
+  const control = newControl({ title: trimmed });
+  project.controls.push(control);
+  return control;
+}
+
 export function unlinkControl(threat: ThreatScenario, controlId: string): void {
   threat.controlLinks = (threat.controlLinks ?? []).filter((link) => link.controlId !== controlId);
 }
@@ -201,8 +215,8 @@ export function mergeControls(project: Project, sourceId: string, targetId: stri
       : links.map((link) => (link.controlId === sourceId ? { ...link, controlId: targetId } : link));
   }
   target.status = mergedStatus([target.status, source.status]);
-  target.description ??= source.description;
-  target.owner ??= source.owner;
+  if (!target.description?.trim()) target.description = source.description;
+  if (!target.owner?.trim()) target.owner = source.owner;
   project.controls = (project.controls ?? []).filter((control) => control.id !== sourceId);
   remapEvidence(project, sourceId, targetId);
   return true;

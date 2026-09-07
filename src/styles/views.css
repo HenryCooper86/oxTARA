@@ -1310,6 +1310,11 @@
 .register-table td { vertical-align: top; padding-block: var(--space-4); }
 .register-table td:first-child { width: 34%; }
 .register-table td:nth-child(2) { width: 20%; }
+/* The controls register adds a sixth (Actions) column carrying a select and a button --
+   the risk register's two-column percentage pins leave too little room for it, so this
+   table gets its own wider floor and lets every column size to its own content instead. */
+.controls-table { min-width: 980px; }
+.controls-table td:first-child, .controls-table td:nth-child(2) { width: auto; }
 .register-table small, .register-record span { display: block; color: var(--text-secondary); font-size: var(--text-2xs-size); line-height: 1.5; margin-top: 5px; }
 .register-record b { font-weight: 600; }
 .register-record:hover b { color: var(--accent-text); text-decoration: underline; }

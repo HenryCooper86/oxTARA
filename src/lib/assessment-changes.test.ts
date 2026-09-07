@@ -239,9 +239,14 @@ describe("record references in the comparison", () => {
 // its own status/owner/description edits must diff as their own record (`control/<id>`),
 // never folded into whichever threat happens to link it (or invisible when it links none).
 describe("registry control records in the comparison", () => {
+  // The fixture's control is linked from a real threat (not just present, unlinked, in the
+  // registry) so "no threat-level change" below is an assertion that could actually fail --
+  // a bug that folded the control's own edit into the linking threat's "Threat and controls"
+  // group too (or duplicated it there) would surface as a second change here.
   function controlFixture() {
     const control = makeControl({ id: "ctl-1", title: "Secure boot", status: "proposed" });
-    const project = makeProject({ controls: [control] });
+    const threat = makeThreat({ id: "t1", controlLinks: [makeControlLink({ controlId: "ctl-1" })] });
+    const project = makeProject({ controls: [control], items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
     const snapshot = structuredClone(project);
     const baseline: ProjectBaseline = { id: "baseline-ctl", name: "Sealed with one control", createdBy: "owner", createdAt: "2026-09-01T00:00:00Z", snapshot, digest: sha256(canonicalJson(snapshot)) };
     return { project, baseline };
@@ -253,6 +258,24 @@ describe("registry control records in the comparison", () => {
     const changes = compareAssessmentBaseline(project, baseline).changes;
     expect(changes).toHaveLength(1);
     expect(changes[0]).toMatchObject({ state: "changed", label: "Secure boot", fields: ["Control"], target: { kind: "control", id: "ctl-1" } });
+  });
+
+  it("flags a control's owner-only change as a Control field change", () => {
+    const { project, baseline } = controlFixture();
+    project.controls![0].owner = "Ada";
+    const changes = compareAssessmentBaseline(project, baseline).changes;
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({ state: "changed", fields: ["Control"], target: { kind: "control", id: "ctl-1" } });
+    expect(changes[0].details).toContainEqual(expect.objectContaining({ group: "Control", field: "Owner", before: "Not recorded", after: "Ada" }));
+  });
+
+  it("flags a control's description-only change as a Control field change", () => {
+    const { project, baseline } = controlFixture();
+    project.controls![0].description = "Verifies the signature chain before boot";
+    const changes = compareAssessmentBaseline(project, baseline).changes;
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({ state: "changed", fields: ["Control"], target: { kind: "control", id: "ctl-1" } });
+    expect(changes[0].details).toContainEqual(expect.objectContaining({ group: "Control", field: "Description", before: "Not recorded", after: "Verifies the signature chain before boot" }));
   });
 
   it("reports a newly added, unlinked registry control as added", () => {

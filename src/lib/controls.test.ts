@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  activeControls, controlsOf, controlUsage, deleteControl, ensureProjectControls, findControlByTitle, isImplemented,
+  activeControls, controlsOf, controlUsage, createControlByTitle, deleteControl, ensureProjectControls, findControlByTitle, isImplemented,
   linkControlsByTitle, linkedAttackPathIds, matchControls, mergeControlLinks, mergeControls, mergedStatus, newControl, pruneControlLinks,
   resolvePendingControls, unlinkControl,
 } from "./controls";
@@ -282,5 +282,45 @@ describe("registry actions", () => {
     }];
     mergeControls(project, "b", "a");
     expect(project.aiEvidence[0].linkedEntities[0].id).toBe("a");
+  });
+
+  it("treats a blank owner or description as unset when merging -- not merely undefined", () => {
+    // "a" sets both fields to the empty string (not undefined): a merge rule that only
+    // checked `??=` would read "" as already-set and never fall back to "b"'s values.
+    const project = makeProject({
+      controls: [makeControl({ id: "a", title: "A", owner: "", description: "" }), makeControl({ id: "b", title: "B", owner: "Ada", description: "desc-b" })],
+      items: [],
+    });
+    expect(mergeControls(project, "b", "a")).toBe(true);
+    expect(project.controls![0]).toMatchObject({ owner: "Ada", description: "desc-b" });
+  });
+});
+
+describe("createControlByTitle", () => {
+  it("creates and registers a control for a new, trimmed title", () => {
+    const project = makeProject({ controls: [] });
+    const control = createControlByTitle(project, "  Secure boot  ");
+    expect(control).toMatchObject({ title: "Secure boot", status: "proposed" });
+    expect(project.controls!.map((c) => c.id)).toEqual([control!.id]);
+  });
+
+  it("returns null and registers nothing for a blank title", () => {
+    const project = makeProject({ controls: [] });
+    expect(createControlByTitle(project, "   ")).toBeNull();
+    expect(project.controls).toEqual([]);
+  });
+
+  it("returns null and does not duplicate a control matching an existing title, case/space-insensitively", () => {
+    const project = makeProject({ controls: [makeControl({ id: "c1", title: "Secure boot" })] });
+    expect(createControlByTitle(project, " secure BOOT ")).toBeNull();
+    expect(project.controls!.length).toBe(1);
+  });
+
+  it("initialises an absent registry before pushing", () => {
+    const project = makeProject();
+    delete (project as { controls?: unknown }).controls;
+    const control = createControlByTitle(project, "New control");
+    expect(control).not.toBeNull();
+    expect(project.controls).toEqual([control]);
   });
 });

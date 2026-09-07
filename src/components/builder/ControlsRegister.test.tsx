@@ -90,6 +90,14 @@ describe("ControlsRegister — registry actions", () => {
     // Row A's select offers B; row B's select offers A -- neither offers itself.
     expect(html).toContain('<option value="b">MT-002 B</option>');
     expect(html).toContain('<option value="a">MT-001 A</option>');
+    // Scoped to each row's own select (not just "the option appears somewhere on the
+    // page" -- row B's select also legitimately contains an option with value="a"), so a
+    // regression that dropped the `r.id !== row.id` filter and let a row offer itself
+    // would fail this even though the two `toContain` checks above would still pass.
+    const rowASelect = html.slice(html.indexOf('aria-label="Merge MT-001 A into"'), html.indexOf("</select>", html.indexOf('aria-label="Merge MT-001 A into"')));
+    const rowBSelect = html.slice(html.indexOf('aria-label="Merge MT-002 B into"'), html.indexOf("</select>", html.indexOf('aria-label="Merge MT-002 B into"')));
+    expect(rowASelect).not.toContain('value="a"');
+    expect(rowBSelect).not.toContain('value="b"');
   });
 
   it("renders a Delete button per row naming the control's own reference and title", () => {
