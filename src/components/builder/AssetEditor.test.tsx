@@ -480,3 +480,17 @@ describe("record references in the asset editor", () => {
     expect(html).toContain("No rationale");
   });
 });
+
+describe("inline feasibility editing", () => {
+  it("renders an editable metric select per feasibility metric on every attack-path row", () => {
+    const asset: Asset = {
+      id: "ast-ref", name: "Gateway", description: "", securityProperties: [], damageScenarios: [{ id: "dmg-ref", title: "D", description: "", impact: IMPACT(2) }],
+      threatScenarios: [{ id: "thr-ref", title: "T", description: "", stride: "tampering", mitigations: [],
+        attackPaths: [{ id: "atk-ref", title: "Debug port", description: "", vector: "physical", feasibility: FEAS(3) }] }],
+    };
+    const html = renderToStaticMarkup(<AssetEditor itemId="itm-1" asset={asset} assetRecordSelection={{ kind: "attackPath", id: "atk-ref", threatId: "thr-ref" }} />);
+    expect(html).toContain('aria-label="Elapsed time — Debug port"');
+    expect(html).toContain('aria-label="Equipment — Debug port"');
+    expect((html.match(/feas-cell-select/g) ?? []).length).toBe(5);
+  });
+});

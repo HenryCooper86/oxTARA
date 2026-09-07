@@ -25,7 +25,9 @@ export function NumSelect({ value, max, onChange }: { value: number; max: number
   );
 }
 
-export function FeasGrid({ m, editable, onChange }: { m: FeasibilityMetrics; editable?: boolean; onChange?: (m: FeasibilityMetrics) => void }) {
+export function FeasGrid({ m, editable, onChange, ariaLabelPrefix }: {
+  m: FeasibilityMetrics; editable?: boolean; onChange?: (m: FeasibilityMetrics) => void; ariaLabelPrefix?: string;
+}) {
   return (
     <div className="feas-grid">
       {FEAS_METRIC_LABELS.map((f) => (
@@ -35,6 +37,7 @@ export function FeasGrid({ m, editable, onChange }: { m: FeasibilityMetrics; edi
           {editable && onChange && (
             <select
               className="input select feas-cell-select"
+              aria-label={ariaLabelPrefix ? `${f.label} — ${ariaLabelPrefix}` : f.label}
               value={m[f.key]}
               onChange={(e) => onChange({ ...m, [f.key]: Number(e.target.value) })}
             >
@@ -728,8 +731,18 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                           <span className="muted-2 small">{rv === null ? assessmentGap(asset, ap) : `AF ${af} · risk ${rv}`}</span>
                         </div>
                         <div className="muted small">{ap.description}</div>
+                        <div className="muted-2 small">1 = very low feasibility · 5 = very high</div>
                         <div className="feas-grid-wrap">
-                          <FeasGrid m={ap.feasibility} />
+                          <FeasGrid
+                            m={ap.feasibility}
+                            editable
+                            ariaLabelPrefix={ap.title}
+                            onChange={(next) => mutate((a) => {
+                              const th = a.threatScenarios.find((x) => x.id === t.id);
+                              const target = th?.attackPaths.find((x) => x.id === ap.id);
+                              if (target) target.feasibility = next;
+                            }, "Rate attack feasibility")}
+                          />
                         </div>
                         {hasRationale(ap.feasibilityRationale)
                           ? <div className="rationale-line small"><span className="muted-2">Rationale</span> {ap.feasibilityRationale}</div>
