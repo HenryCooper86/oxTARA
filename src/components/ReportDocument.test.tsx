@@ -152,6 +152,8 @@ describe("engineering edition detail tables", () => {
     expect(html).toContain("Bench access");
     expect(html).toContain("report-damage-table");
     expect(html).toContain("report-path-table");
+    // The threat line carries its own reference chip before the threat title.
+    expect(html).toContain('<b><code class="record-ref">TS-001</code> Bypass</b>');
   });
 
   it("marks a missing rationale and keeps the tables out of the executive edition", () => {
@@ -159,5 +161,27 @@ describe("engineering edition detail tables", () => {
     expect(renderEngineering(project)).toContain("No rationale");
     const executive = renderToStaticMarkup(<ReportDocument project={project} method="max" studio={{ ...reportStudioState(project), audience: "executive" }} readiness={reportReadiness(project, "max")} claims={reportClaims(project, "max")} risks={priorityRisks(project, "max")} narrative="n" selectedClaimId="" onSelectClaim={() => {}} />);
     expect(executive).not.toContain("report-damage-table");
+  });
+
+  it("shows the attack path's own reference on its risk treatment table row", () => {
+    // Feasibility 5 + impact 5 (IMPACT(4) => safety 4, impactValue = safety + 1) exceeds the
+    // acceptable risk threshold, so treatmentDecisionRows produces exactly one row for this path.
+    const path = makeAttackPath({ feasibility: FEAS(5) });
+    const damage = makeDamage({ impact: IMPACT(4) });
+    const project = withRecordRefs(makeProject({ items: [makeItem({ assets: [makeAsset({ damageScenarios: [damage], threatScenarios: [makeThreat({ attackPaths: [path] })] })] })] }));
+    const html = renderReport(project);
+    const section = html.slice(html.indexOf("Risk treatment decisions"));
+    expect(section).toContain('<code class="record-ref">AP-001</code>');
+  });
+
+  it("renders an unassessed attack path as a gap instead of a false rating", () => {
+    // damageScenarioId points at a record that doesn't exist on the asset, so
+    // assessmentGap is non-null and attackPathRisk returns null for this path.
+    const path = makeAttackPath({ damageScenarioId: "missing" });
+    const project = withRecordRefs(makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [makeThreat({ attackPaths: [path] })] })] })] }));
+    const html = renderEngineering(project);
+    expect(html).toContain('<span class="report-treatment-state gap">Needs assessment</span>');
+    // AF and Impact cells both fall back to the em-dash placeholder for an unassessed path.
+    expect(html).toContain("<td>—</td><td>—</td>");
   });
 });
