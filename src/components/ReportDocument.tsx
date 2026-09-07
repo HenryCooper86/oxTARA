@@ -24,7 +24,7 @@ import {
   type ReportReadiness,
 } from "../lib/reporting";
 import { assuranceState, goalComplete } from "../lib/assurance";
-import { CONTROL_STATUS_LABELS, controlsOf, isImplemented } from "../lib/controls";
+import { CONTROL_STATUS_LABELS, controlsOf, controlUsage, isImplemented } from "../lib/controls";
 import { recordRef } from "../lib/record-refs";
 import { riskModelOf, riskModelSummary } from "../lib/risk-model";
 import { CAL_QUALIFIER, CAL_TABLE, TREATMENT_LABELS } from "../lib/treatment";
@@ -120,6 +120,7 @@ export function ReportDocument({
   const assurance = assuranceState(project);
   const treatmentRows = treatmentDecisionRows(project, method);
   const refOf = (id: string) => recordRef(project, id);
+  const usage = controlUsage(project);
 
   return (
     <article className="report-document report-print-root" aria-label={`${edition.label} report preview`}>
@@ -372,6 +373,28 @@ export function ReportDocument({
               })}
             </div>
           ))}
+          {project.controls?.length ? (
+            <div className="report-controls">
+              <h3>Controls</h3>
+              <table className="report-risk-table report-controls-table">
+                <thead><tr><th>Ref</th><th>Control</th><th>Status</th><th>Owner</th><th>Threats</th></tr></thead>
+                <tbody>
+                  {project.controls.map((control) => {
+                    const threats = usage.get(control.id)?.threatIds.map((id) => refOf(id)).filter(Boolean) ?? [];
+                    return (
+                      <tr key={control.id}>
+                        <td><code className="record-ref">{refOf(control.id) ?? "—"}</code></td>
+                        <td>{control.title}</td>
+                        <td>{CONTROL_STATUS_LABELS[control.status]}</td>
+                        <td>{control.owner?.trim() || "—"}</td>
+                        <td>{threats.length ? threats.join(", ") : "Unlinked"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
         </section>
       )}
 

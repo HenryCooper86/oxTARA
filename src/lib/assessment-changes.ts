@@ -38,6 +38,10 @@ function assessmentRecords(project: Project): Map<string, AssessmentRecord> {
       groups: { "Scope": { name: asset.name, description: asset.description, securityProperties: asset.securityProperties } }, decision: undefined, hasDecision: false,
     });
   }
+  for (const control of project.controls ?? []) records.set(`control/${control.id}`, {
+    target: { kind: "control", id: control.id, label: control.title, context: "Controls registry", view: "tara", ref: recordRef(project, control.id) },
+    groups: { "Control": { title: control.title, description: control.description, status: control.status, owner: control.owner } }, decision: undefined, hasDecision: false,
+  });
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
     const source = threat.architectureSource;
     const flow = source?.flowId ? project.architecture?.flows.find((entry) => entry.id === source.flowId) : undefined;
@@ -77,7 +81,8 @@ function assessmentRecords(project: Project): Map<string, AssessmentRecord> {
 /** New/deleted records have no counterpart; show their own fields, not borrowed ancestor evidence. */
 function recordSnapshotDetails(record: AssessmentRecord, removed: boolean): AssessmentFieldChange[] {
   const groups = record.target.kind === "attackPath" ? ["Attack path"]
-    : record.target.kind === "threat" ? ["Threat and controls", "Attack-path coverage"] : ["Scope"];
+    : record.target.kind === "threat" ? ["Threat and controls", "Attack-path coverage"]
+    : record.target.kind === "control" ? ["Control"] : ["Scope"];
   const values = groups.map((group) => ({ group, value: record.groups[group] }));
   if (record.hasDecision) values.push({ group: "Treatment decision", value: record.decision });
   return values.flatMap(({ group, value }) => assessmentFieldChanges(group, removed ? value : undefined, removed ? undefined : value));

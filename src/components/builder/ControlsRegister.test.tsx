@@ -68,6 +68,42 @@ describe("ControlsRegister", () => {
   });
 });
 
+/** Two controls (A, B; refs MT-001/MT-002) with no threat links, so the actions bar and
+ *  the per-row Merge/Delete controls can be pinned without the Threats column's own markup
+ *  getting in the way. */
+function actionsProject() {
+  const controls = [makeControl({ id: "a", title: "A" }), makeControl({ id: "b", title: "B" })];
+  return withRecordRefs(makeProject({ controls }));
+}
+
+describe("ControlsRegister — registry actions", () => {
+  it("renders a New control button in the actions bar", () => {
+    const html = renderToStaticMarkup(<ControlsRegister project={actionsProject()} method="max" onOpen={() => {}} />);
+    expect(html).toContain(">New control</button>");
+  });
+
+  it("renders a Merge into… select per row, excluding the row's own control from the options", () => {
+    const html = renderToStaticMarkup(<ControlsRegister project={actionsProject()} method="max" onOpen={() => {}} />);
+    expect(html).toContain('aria-label="Merge MT-001 A into"');
+    expect(html).toContain('aria-label="Merge MT-002 B into"');
+    expect(html).toContain('<option value="" selected="">Merge into…</option>');
+    // Row A's select offers B; row B's select offers A -- neither offers itself.
+    expect(html).toContain('<option value="b">MT-002 B</option>');
+    expect(html).toContain('<option value="a">MT-001 A</option>');
+  });
+
+  it("renders a Delete button per row naming the control's own reference and title", () => {
+    const html = renderToStaticMarkup(<ControlsRegister project={actionsProject()} method="max" onOpen={() => {}} />);
+    expect(html).toContain('aria-label="Delete control MT-001 A"');
+    expect(html).toContain('aria-label="Delete control MT-002 B"');
+  });
+
+  it("adds an Actions column header", () => {
+    const html = renderToStaticMarkup(<ControlsRegister project={actionsProject()} method="max" onOpen={() => {}} />);
+    expect(html).toContain('<th scope="col">Actions</th>');
+  });
+});
+
 describe("threatJumpHit", () => {
   it("builds the threat search hit ControlsRegister opens, carrying every id TARAView.tsx needs to route to it", () => {
     const threat: ControlsRowThreat = { id: "thr-1", ref: "TS-001", title: "Bypass", assetName: "Gateway", itemName: "Vehicle", itemId: "itm-1", assetId: "ast-1", risk: 5 };

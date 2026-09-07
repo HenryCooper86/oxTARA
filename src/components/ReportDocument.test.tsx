@@ -378,3 +378,47 @@ describe("the decision-signal callout is keyed to the acceptable threshold, not 
     expect(html).toContain("1 scenario above the acceptable risk threshold (risk value &gt; 1) requires treatment review");
   });
 });
+
+describe("controls appendix", () => {
+  it("prints one row per registry control with its reference, title, status, owner and linked threats, engineering-only", () => {
+    const linkedThreat = makeThreat({ title: "Bypass", controlLinks: [makeControlLink({ controlId: "linked" })] });
+    const controls = [
+      makeControl({ id: "linked", title: "Harden bootloader", status: "implemented", owner: "Platform" }),
+      makeControl({ id: "unlinked", title: "Rotate keys", status: "proposed" }),
+    ];
+    const project = withRecordRefs(makeProject({ controls, items: [makeItem({ assets: [makeAsset({ threatScenarios: [linkedThreat] })] })] }));
+    const html = renderEngineering(project);
+    expect(html).toContain("report-controls-table");
+    const section = html.slice(html.indexOf("report-controls-table"));
+    expect(section).toContain("MT-001");
+    expect(section).toContain("Harden bootloader");
+    expect(section).toContain("Implemented");
+    expect(section).toContain("Platform");
+    expect(section).toContain("TS-001");
+    expect(section).toContain("MT-002");
+    expect(section).toContain("Rotate keys");
+    expect(section).toContain("Proposed");
+    expect(section).toContain("Unlinked");
+
+    const executive = renderToStaticMarkup(
+      <ReportDocument
+        project={project}
+        method="max"
+        studio={{ ...reportStudioState(project), audience: "executive" }}
+        readiness={reportReadiness(project, "max")}
+        claims={reportClaims(project, "max")}
+        risks={priorityRisks(project, "max")}
+        narrative="n"
+        selectedClaimId=""
+        onSelectClaim={() => {}}
+      />,
+    );
+    expect(executive).not.toContain("report-controls-table");
+  });
+
+  it("omits the appendix entirely when the project has no controls", () => {
+    const project = withRecordRefs(makeProject());
+    const html = renderEngineering(project);
+    expect(html).not.toContain("report-controls-table");
+  });
+});

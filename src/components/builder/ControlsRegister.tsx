@@ -1,19 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../../lib/store";
-import { CONTROL_STATUSES, CONTROL_STATUS_LABELS } from "../../lib/controls";
+import { CONTROL_STATUSES, CONTROL_STATUS_LABELS, deleteControl, findControlByTitle, mergeControls, newControl } from "../../lib/controls";
 import { buildControlsRegister, controlsRegisterCsv, filterControlsRegister, threatJumpHit, type ControlsRow } from "../../lib/controls-register";
 import { slugify } from "../../lib/download";
 import { saveTextFile } from "../../lib/file-exchange";
 import type { SearchHit } from "../../lib/search";
 import type { Control, ControlStatus, FeasibilityMethod, Project } from "../../lib/types";
 import { Button, Pill, RecordRef, RiskPill, Select, TextInput } from "../ui";
-import { IconDownload, IconSearch } from "../icons";
+import { IconDownload, IconPlus, IconSearch } from "../icons";
 
 export function ControlsRegister({ project, method, onOpen, highlightId }: { project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit) => void; highlightId?: string }) {
   const app = useApp();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<ControlStatus | "all">("all");
   const [exporting, setExporting] = useState(false);
+  const [newTitle, setNewTitle] = useState<string | null>(null);
   const exportInFlight = useRef(false);
   const rows = useMemo(() => buildControlsRegister(project, method), [project, method]);
   const visible = useMemo(() => filterControlsRegister(rows, query, status), [rows, query, status]);
@@ -25,6 +26,22 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
   // straight into `p.controls` -- there is no per-threat list to search first.
   const editControl = (id: string, mutate: (control: Control) => void, label: string) =>
     app.mutateProject((p) => { const control = p.controls?.find((c) => c.id === id); if (control) mutate(control); }, label);
+
+  const createControl = () => {
+    const title = (newTitle ?? "").trim();
+    if (!title) return;
+    app.mutateProject((p) => { p.controls ??= []; if (!findControlByTitle(p, title)) p.controls.push(newControl({ title })); }, "New control");
+    setNewTitle(null);
+  };
+  const mergeInto = (row: ControlsRow, targetId: string) => {
+    if (!targetId) return;
+    app.mutateProject((p) => { mergeControls(p, row.id, targetId); }, "Merge control");
+    app.toast(`Merged ${row.ref || row.title} into ${rows.find((r) => r.id === targetId)?.ref ?? "the selected control"}`, "success");
+  };
+  const remove = (row: ControlsRow) => {
+    if (row.threats.length && !window.confirm(`Delete ${row.ref} ${row.title}? It will be unlinked from ${row.threats.length} threat scenario${row.threats.length === 1 ? "" : "s"}: ${row.threats.map((t) => t.ref || t.title).join(", ")}.`)) return;
+    app.mutateProject((p) => { deleteControl(p, row.id); }, "Delete control");
+  };
 
   // Reveals the row a search hit named -- a control several statuses down a long register
   // otherwise highlights off-screen with nothing on screen showing why the view jumped here.
@@ -56,6 +73,17 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
   return (
     <section className="controls-register" aria-label="Controls register">
       <div className="controls-register-actions">
+        {newTitle === null ? (
+          <Button variant="subtle" size="sm" icon={<IconPlus size={15} />} onClick={() => setNewTitle("")}>New control</Button>
+        ) : (
+          <div className="row">
+            <input className="input" autoFocus aria-label="New control title" value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") createControl(); if (e.key === "Escape") setNewTitle(null); }}
+              placeholder="Control title…" />
+            <Button size="sm" onClick={createControl}>Add</Button>
+          </div>
+        )}
         <Button variant="subtle" size="sm" icon={<IconDownload size={15} />} disabled={!visible.length || exporting} onClick={() => void exportCsv()}>{exporting ? "Exporting…" : "Export visible CSV"}</Button>
       </div>
       <div className="register-summary" aria-label="Controls overview">
@@ -69,7 +97,7 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
       <div className="table-wrap register-table-wrap" tabIndex={0} role="region" aria-label="Controls register results">
         <table className="table register-table controls-table">
           <caption className="sr-only">Controls and their implementation status across {project.name}</caption>
-          <thead><tr><th scope="col">Control</th><th scope="col">Threats</th><th scope="col">Highest risk</th><th scope="col">Status</th><th scope="col">Owner</th></tr></thead>
+          <thead><tr><th scope="col">Control</th><th scope="col">Threats</th><th scope="col">Highest risk</th><th scope="col">Status</th><th scope="col">Owner</th><th scope="col">Actions</th></tr></thead>
           <tbody>
             {visible.map((row) => (
               <tr key={row.id} id={`control-row-${row.id}`} className={row.id === highlightId ? "is-selected" : undefined} aria-current={row.id === highlightId ? "true" : undefined}>
@@ -91,9 +119,14 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
                   options={CONTROL_STATUSES.map((s) => ({ value: s, label: CONTROL_STATUS_LABELS[s] }))} /></td>
                 <td><TextInput className="mitigation-owner" aria-label={`Owner of ${row.title}`} placeholder="Owner" value={row.owner}
                   onChange={(event) => editControl(row.id, (c) => { c.owner = event.target.value; }, "Update control owner")} /></td>
+                <td className="row gap-6">
+                  <Select aria-label={`Merge ${row.ref} ${row.title} into`} value="" onChange={(e) => mergeInto(row, e.target.value)}
+                    options={[{ value: "", label: "Merge into…" }, ...rows.filter((r) => r.id !== row.id).map((r) => ({ value: r.id, label: `${r.ref} ${r.title}` }))]} />
+                  <Button variant="ghost" size="sm" ariaLabel={`Delete control ${row.ref} ${row.title}`} onClick={() => remove(row)}>Delete</Button>
+                </td>
               </tr>
             ))}
-            {!visible.length && <tr className="table-empty-row"><td colSpan={5}><b>{rows.length ? "No matching controls" : "No controls recorded yet"}</b><p>{rows.length ? "Try another search or status." : "Add controls to a threat scenario to build your controls register."}</p>{rows.length > 0 && <Button variant="subtle" size="sm" onClick={() => { setQuery(""); setStatus("all"); }}>Clear filters</Button>}</td></tr>}
+            {!visible.length && <tr className="table-empty-row"><td colSpan={6}><b>{rows.length ? "No matching controls" : "No controls recorded yet"}</b><p>{rows.length ? "Try another search or status." : "Add controls to a threat scenario to build your controls register."}</p>{rows.length > 0 && <Button variant="subtle" size="sm" onClick={() => { setQuery(""); setStatus("all"); }}>Clear filters</Button>}</td></tr>}
           </tbody>
         </table>
       </div>

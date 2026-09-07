@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  activeControls, controlsOf, controlUsage, ensureProjectControls, findControlByTitle, isImplemented,
-  linkControlsByTitle, linkedAttackPathIds, matchControls, mergeControlLinks, mergedStatus, newControl, pruneControlLinks,
-  resolvePendingControls,
+  activeControls, controlsOf, controlUsage, deleteControl, ensureProjectControls, findControlByTitle, isImplemented,
+  linkControlsByTitle, linkedAttackPathIds, matchControls, mergeControlLinks, mergeControls, mergedStatus, newControl, pruneControlLinks,
+  resolvePendingControls, unlinkControl,
 } from "./controls";
 import { makeAsset, makeAttackPath, makeControl, makeControlLink, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
 import type { AiEvidenceRecord, Project } from "./types";
@@ -228,5 +228,59 @@ describe("matchControls", () => {
   it("returns nothing for a blank query", () => {
     const project = makeProject({ controls: [makeControl({ title: "Secure boot" })] });
     expect(matchControls(project, "   ", [], noRefs)).toEqual([]);
+  });
+});
+
+describe("registry actions", () => {
+  function registry(): Project {
+    const project = makeProject({
+      controls: [makeControl({ id: "a", title: "A", status: "implemented", owner: "Ada" }), makeControl({ id: "b", title: "B", status: "planned", description: "desc-b" })],
+      items: [makeItem({ assets: [makeAsset({ threatScenarios: [
+        makeThreat({ id: "t1", attackPaths: [makeAttackPath({ id: "p1" })], controlLinks: [{ controlId: "a", attackPathIds: ["p1"] }, { controlId: "b" }] }),
+        makeThreat({ id: "t2", controlLinks: [{ controlId: "b" }] }),
+      ] })] })],
+      aiEvidence: [],
+    });
+    return project;
+  }
+
+  it("merges the source into the target: links move, duplicates collapse, status is conservative, fields fill in", () => {
+    const project = registry();
+    expect(mergeControls(project, "b", "a")).toBe(true);
+    expect(project.controls!.map((c) => c.id)).toEqual(["a"]);
+    expect(project.controls![0]).toMatchObject({ status: "planned", owner: "Ada", description: "desc-b" });
+    const [t1, t2] = project.items[0].assets[0].threatScenarios;
+    expect(t1.controlLinks).toEqual([{ controlId: "a", attackPathIds: ["p1"] }]);
+    expect(t2.controlLinks).toEqual([{ controlId: "a" }]);
+    expect(mergeControls(project, "a", "a")).toBe(false);
+    expect(mergeControls(project, "zz", "a")).toBe(false);
+  });
+
+  it("deletes a control and every link to it", () => {
+    const project = registry();
+    expect(deleteControl(project, "b")).toBe(true);
+    expect(project.controls!.map((c) => c.id)).toEqual(["a"]);
+    expect(project.items[0].assets[0].threatScenarios.map((t) => t.controlLinks)).toEqual([[{ controlId: "a", attackPathIds: ["p1"] }], []]);
+    expect(deleteControl(project, "b")).toBe(false);
+  });
+
+  it("unlinks one threat without touching the registry", () => {
+    const project = registry();
+    unlinkControl(project.items[0].assets[0].threatScenarios[0], "b");
+    expect(project.items[0].assets[0].threatScenarios[0].controlLinks).toEqual([{ controlId: "a", attackPathIds: ["p1"] }]);
+    expect(project.controls!.length).toBe(2);
+  });
+
+  it("remaps AI-evidence references from the merged-away control to the survivor", () => {
+    const project = registry();
+    project.aiEvidence = [{
+      id: "ev-1", createdAt: "2026-01-01T00:00:00.000Z", generationKind: "mitigations", actionLabel: "x", source: "built-in",
+      provider: { id: "built-in", label: "Built-in", model: "n/a" } as never,
+      context: { itemId: "i", assetId: "a", threatId: "t1" } as never, promptVersion: "1", output: [], outputFingerprint: "f",
+      assurance: {} as never, durationMs: 0, decision: { status: "pending" } as never,
+      linkedEntities: [{ kind: "mitigation", id: "b", parentId: "t1", label: "B", snapshotFingerprint: "s" }],
+    }];
+    mergeControls(project, "b", "a");
+    expect(project.aiEvidence[0].linkedEntities[0].id).toBe("a");
   });
 });

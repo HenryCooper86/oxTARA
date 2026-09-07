@@ -175,6 +175,46 @@ export function mergeControlLinks(lists: readonly (readonly ControlLink[])[], at
   return pruneControlLinks({ attackPaths, controlLinks: merged });
 }
 
+// ------------------------------------------------------------------ registry actions
+
+export function unlinkControl(threat: ThreatScenario, controlId: string): void {
+  threat.controlLinks = (threat.controlLinks ?? []).filter((link) => link.controlId !== controlId);
+}
+
+function remapEvidence(project: Project, from: string, to: string): void {
+  for (const record of project.aiEvidence ?? []) {
+    for (const ref of record.linkedEntities) if (ref.kind === "mitigation" && ref.id === from) ref.id = to;
+  }
+}
+
+/** Folds `sourceId` into `targetId`: links move (a threat that had both keeps the target's), status follows the merge rule, empty fields fill in, the source is removed. */
+export function mergeControls(project: Project, sourceId: string, targetId: string): boolean {
+  if (sourceId === targetId) return false;
+  const source = findControl(project, sourceId);
+  const target = findControl(project, targetId);
+  if (!source || !target) return false;
+  for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
+    const links = threat.controlLinks ?? [];
+    if (!links.some((link) => link.controlId === sourceId)) continue;
+    threat.controlLinks = links.some((link) => link.controlId === targetId)
+      ? links.filter((link) => link.controlId !== sourceId)
+      : links.map((link) => (link.controlId === sourceId ? { ...link, controlId: targetId } : link));
+  }
+  target.status = mergedStatus([target.status, source.status]);
+  target.description ??= source.description;
+  target.owner ??= source.owner;
+  project.controls = (project.controls ?? []).filter((control) => control.id !== sourceId);
+  remapEvidence(project, sourceId, targetId);
+  return true;
+}
+
+export function deleteControl(project: Project, id: string): boolean {
+  if (!findControl(project, id)) return false;
+  for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) unlinkControl(threat, id);
+  project.controls = (project.controls ?? []).filter((control) => control.id !== id);
+  return true;
+}
+
 // ------------------------------------------------------------------ migration
 
 /** An optional free-text field: anything that is not a string, and any blank, becomes absent. */

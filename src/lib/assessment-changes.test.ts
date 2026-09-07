@@ -234,3 +234,33 @@ describe("record references in the comparison", () => {
     expect(changes.find((change) => change.state === "added")?.ref).toBe("AP-002");
   });
 });
+
+// A registry control is a project-wide record, independent of any threat that links it --
+// its own status/owner/description edits must diff as their own record (`control/<id>`),
+// never folded into whichever threat happens to link it (or invisible when it links none).
+describe("registry control records in the comparison", () => {
+  function controlFixture() {
+    const control = makeControl({ id: "ctl-1", title: "Secure boot", status: "proposed" });
+    const project = makeProject({ controls: [control] });
+    const snapshot = structuredClone(project);
+    const baseline: ProjectBaseline = { id: "baseline-ctl", name: "Sealed with one control", createdBy: "owner", createdAt: "2026-09-01T00:00:00Z", snapshot, digest: sha256(canonicalJson(snapshot)) };
+    return { project, baseline };
+  }
+
+  it("flags a control's status change as its own record, not a threat-level change", () => {
+    const { project, baseline } = controlFixture();
+    project.controls![0].status = "implemented";
+    const changes = compareAssessmentBaseline(project, baseline).changes;
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({ state: "changed", label: "Secure boot", fields: ["Control"], target: { kind: "control", id: "ctl-1" } });
+  });
+
+  it("reports a newly added, unlinked registry control as added", () => {
+    const { project, baseline } = controlFixture();
+    project.controls!.push(makeControl({ id: "ctl-2", title: "Rotate keys" }));
+    const changes = compareAssessmentBaseline(project, baseline).changes;
+    const added = changes.find((change) => change.target?.kind === "control" && change.target.id === "ctl-2");
+    expect(added).toMatchObject({ state: "added", label: "Rotate keys", target: { kind: "control", id: "ctl-2" } });
+    expect(added?.details).toContainEqual(expect.objectContaining({ group: "Control", field: "Title" }));
+  });
+});
