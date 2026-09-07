@@ -30,6 +30,7 @@ function* recordIds(project: Project): Generator<[string, RecordRefPrefix]> {
       }
     }
   }
+  for (const control of project.controls ?? []) yield [control.id, "MT"];
 }
 
 /**

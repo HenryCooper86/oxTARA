@@ -287,7 +287,7 @@ export interface AttackPath {
   feasibilityRationale?: string;
 }
 
-export type MitigationStatus = "proposed" | "planned" | "implemented" | "verified" | "rejected";
+export type MitigationStatus = ControlStatus;
 
 /**
  * A control recorded against a threat scenario. Was a bare string before the
@@ -304,6 +304,21 @@ export interface Mitigation {
   attackPathIds?: string[];
 }
 
+export type ControlStatus = "proposed" | "planned" | "implemented" | "verified" | "rejected";
+/** A project-wide cybersecurity control. One record, one status, however many threats link to it. */
+export interface Control {
+  id: string;                 // migrated records keep their mitigation id; new ones uid("ctl")
+  title: string;
+  description?: string;
+  status: ControlStatus;
+  owner?: string;
+}
+/** A threat's use of a registry control. Empty/absent attackPathIds means "the whole threat". */
+export interface ControlLink {
+  controlId: string;
+  attackPathIds?: string[];
+}
+
 export interface ThreatScenario {
   id: string;
   title: string;
@@ -311,6 +326,14 @@ export interface ThreatScenario {
   stride: StrideCat;
   attackPaths: AttackPath[];
   mitigations: Mitigation[];
+  /** Registry controls this threat relies on. Absent only on records written before the registry. */
+  controlLinks?: ControlLink[];
+  /**
+   * Transient: control titles a producer (catalog, AI, architecture rules, attack knowledge)
+   * staged for this threat. `resolvePendingControls` turns them into registry links at the
+   * store's write choke points and removes the field; it is never persisted or hashed.
+   */
+  pendingControlTitles?: string[];
   // Microsoft-TMT-style threat properties
   status?: ThreatStatus;
   justification?: string;
@@ -391,6 +414,8 @@ export interface Project {
   recordRefs?: RecordRefState;
   /** Risk rating policy. Absent means the ISO/SAE 21434-style default in risk-model.ts. */
   riskModel?: RiskModel;
+  /** The controls registry. Absent only on projects stored before it existed; the boundary adds it. */
+  controls?: Control[];
   aiEvidence?: AiEvidenceRecord[];
   reportStudio?: ReportStudioState;
   functionalSafety?: FunctionalSafetyState;

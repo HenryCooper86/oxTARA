@@ -363,6 +363,7 @@ export function newProject(partial: Partial<Project> = {}): Project {
     createdAt: partial.createdAt ?? t,
     updatedAt: t,
     items: partial.items ?? [],
+    controls: partial.controls ?? [],
     architecture: partial.architecture ?? { elements: [], flows: [] },
     aiEvidence: partial.aiEvidence ?? [],
   };

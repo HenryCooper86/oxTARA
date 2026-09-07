@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { formatRecordRef, parseRecordRefQuery, recordRef, recordRefMatches, withRecordRefs } from "./record-refs";
-import { makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
+import { makeAsset, makeAttackPath, makeControl, makeDamage, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
+import { ensureProjectControls } from "./controls";
 import { ensureProjectMitigations } from "./mitigations";
 import type { Project } from "./types";
 
@@ -154,5 +155,17 @@ describe("mitigation references", () => {
     const project = withRecordRefs(makeProject({ items: [makeItem({ id: "itm-1", assets: [makeAsset({ id: "ast-1", threatScenarios: [threat] })] })] }));
     const legacy = { ...project, recordRefs: { schemaVersion: 1 as const, next: { IT: 2, AS: 2, DS: 1, TS: 2, AP: 1 } as never, byId: { "itm-1": "IT-001", "ast-1": "AS-001", "thr-1": "TS-001" } } };
     expect(withRecordRefs(legacy).recordRefs?.byId["mit-1"]).toBe("MT-001");
+  });
+
+  it("numbers registry controls MT after the item tree and keeps a migrated control's number", () => {
+    const project = withRecordRefs(makeProject({ controls: [makeControl({ id: "c1" }), makeControl({ id: "c2" })] }));
+    expect(project.recordRefs!.byId.c1).toBe("MT-001");
+    expect(project.recordRefs!.byId.c2).toBe("MT-002");
+    const migrated = withRecordRefs(ensureProjectControls(withRecordRefs(makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [
+      makeThreat({ mitigations: [makeMitigation({ id: "m1", title: "Same" })] }), makeThreat({ mitigations: [makeMitigation({ id: "m2", title: "same" })] }),
+    ] })] })] }))));
+    expect(migrated.recordRefs!.byId.m1).toBe("MT-001");
+    expect(migrated.recordRefs!.byId.m2).toBeUndefined();
+    expect(migrated.recordRefs!.next.MT).toBe(3);
   });
 });

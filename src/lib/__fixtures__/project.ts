@@ -1,9 +1,10 @@
 // Deterministic builders for tests. Never assert on generated ids or timestamps.
+import { newControl } from "../controls";
 import { newAsset, newAttackPath, newDamage, newItem, newProject, newThreat } from "../engine";
 import { newMitigation } from "../mitigations";
 import { DEFAULT_RISK_MATRIX } from "../risk-model";
 import type {
-  Asset, AttackPath, DamageScenario, FeasibilityMetrics, ImpactRating, Item, Mitigation, Project, RiskModel, ThreatScenario,
+  Asset, AttackPath, Control, ControlLink, DamageScenario, FeasibilityMetrics, ImpactRating, Item, Mitigation, Project, RiskModel, ThreatScenario,
 } from "../types";
 
 /** Feasibility where every metric is the same value — makes `max` and `average` agree. */
@@ -66,6 +67,14 @@ export function makeThreat(over: Partial<ThreatScenario> = {}): ThreatScenario {
 
 export function makeMitigation(over: Partial<Mitigation> = {}): Mitigation {
   return { ...newMitigation({ title: "Fixture mitigation" }), ...over };
+}
+
+export function makeControl(over: Partial<Control> = {}): Control {
+  return { ...newControl({ title: "Fixture control" }), ...over };
+}
+
+export function makeControlLink(over: Partial<ControlLink> & Pick<ControlLink, "controlId">): ControlLink {
+  return { ...over };
 }
 
 export function makeDamage(over: Partial<DamageScenario> = {}): DamageScenario {

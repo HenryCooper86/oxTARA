@@ -1,0 +1,126 @@
+import { describe, expect, it } from "vitest";
+import {
+  activeControls, controlsOf, controlUsage, ensureProjectControls, findControlByTitle, isImplemented,
+  linkControlsByTitle, linkedAttackPathIds, mergedStatus, newControl, resolvePendingControls,
+} from "./controls";
+import { makeAsset, makeAttackPath, makeControl, makeControlLink, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
+import type { AiEvidenceRecord, Project } from "./types";
+
+function twoThreatProject(): Project {
+  // T1 has A (planned, owner Ada, linked to p1) and B; T2 has A again (implemented, no owner) and C (rejected).
+  const p1 = makeAttackPath({ id: "p1" });
+  const t1 = makeThreat({ id: "t1", attackPaths: [p1], mitigations: [
+    makeMitigation({ id: "m-a1", title: "Signed firmware", status: "planned", owner: "Ada", attackPathIds: ["p1", "gone"] }),
+    makeMitigation({ id: "m-b", title: "Secure boot", status: "proposed" }),
+  ] });
+  const t2 = makeThreat({ id: "t2", mitigations: [
+    makeMitigation({ id: "m-a2", title: "signed firmware ", status: "implemented", description: "HSM-backed" }),
+    makeMitigation({ id: "m-c", title: "Debug lock", status: "rejected" }),
+  ] });
+  const evidence: AiEvidenceRecord = {
+    id: "ev-1", createdAt: "2026-01-01T00:00:00.000Z", generationKind: "mitigations", actionLabel: "x", source: "built-in",
+    provider: { id: "built-in", label: "Built-in", model: "n/a" } as unknown as AiEvidenceRecord["provider"],
+    context: { itemId: "i", assetId: "a", threatId: "t2" } as AiEvidenceRecord["context"], promptVersion: "1", output: [], outputFingerprint: "f",
+    assurance: {} as AiEvidenceRecord["assurance"], durationMs: 0, decision: { status: "pending" } as AiEvidenceRecord["decision"],
+    linkedEntities: [{ kind: "mitigation", id: "m-a2", parentId: "t2", label: "signed firmware ", snapshotFingerprint: "s" }],
+  };
+  const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [t1, t2] })] })], aiEvidence: [evidence] });
+  delete (project as { controls?: unknown }).controls;
+  project.recordRefs = { schemaVersion: 1, next: { IT: 2, AS: 2, DS: 1, TS: 3, AP: 2, MT: 5 }, byId: { "m-a1": "MT-001", "m-b": "MT-002", "m-a2": "MT-003", "m-c": "MT-004" } };
+  return project;
+}
+
+describe("mergedStatus", () => {
+  it("keeps the least advanced non-rejected status and rejects only when all are rejected", () => {
+    expect(mergedStatus(["implemented", "planned"])).toBe("planned");
+    expect(mergedStatus(["verified", "rejected"])).toBe("verified");
+    expect(mergedStatus(["rejected", "rejected"])).toBe("rejected");
+    expect(mergedStatus([])).toBe("proposed");
+  });
+});
+
+describe("ensureProjectControls", () => {
+  it("turns every mitigation into a registry control and a link, merging exact-title duplicates", () => {
+    const migrated = ensureProjectControls(twoThreatProject());
+    expect(migrated.controls!.map((c) => c.id)).toEqual(["m-a1", "m-b", "m-c"]);
+    const a = migrated.controls!.find((c) => c.id === "m-a1")!;
+    expect(a).toMatchObject({ title: "Signed firmware", status: "planned", owner: "Ada", description: "HSM-backed" });
+    const [t1, t2] = migrated.items[0].assets[0].threatScenarios;
+    expect(t1.controlLinks).toEqual([{ controlId: "m-a1", attackPathIds: ["p1"] }, { controlId: "m-b" }]);
+    expect(t2.controlLinks).toEqual([{ controlId: "m-a1" }, { controlId: "m-c" }]);
+    expect(t1.mitigations).toEqual([]);
+  });
+  it("remaps evidence references and retires the merged id's reference number", () => {
+    const migrated = ensureProjectControls(twoThreatProject());
+    expect(migrated.aiEvidence![0].linkedEntities[0].id).toBe("m-a1");
+    expect(migrated.recordRefs!.byId).toEqual({ "m-a1": "MT-001", "m-b": "MT-002", "m-c": "MT-004" });
+    expect(migrated.recordRefs!.next.MT).toBe(5);
+  });
+  it("returns the same object when the project is already clean", () => {
+    const clean = makeProject({ controls: [makeControl({ id: "c1" })], items: [makeItem({ assets: [makeAsset({ threatScenarios: [makeThreat({ controlLinks: [makeControlLink({ controlId: "c1" })] })] })] })] });
+    expect(ensureProjectControls(clean)).toBe(clean);
+  });
+  it("adds an empty registry to a project without one and repairs dangling or duplicate links", () => {
+    const threat = makeThreat({ attackPaths: [makeAttackPath({ id: "p1" })], controlLinks: [{ controlId: "missing" }, { controlId: "c1", attackPathIds: ["p1", "gone"] }, { controlId: "c1" }] });
+    const project = makeProject({ controls: [makeControl({ id: "c1" }), { id: "c2", title: "Odd", status: "nope" } as never], items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
+    const migrated = ensureProjectControls(project);
+    expect(migrated.items[0].assets[0].threatScenarios[0].controlLinks).toEqual([{ controlId: "c1", attackPathIds: ["p1"] }]);
+    expect(migrated.controls!.find((c) => c.id === "c2")!.status).toBe("proposed");
+    const bare = makeProject(); delete (bare as { controls?: unknown }).controls;
+    expect(ensureProjectControls(bare).controls).toEqual([]);
+  });
+  it("does not mutate its input", () => {
+    const input = twoThreatProject();
+    const snapshot = JSON.stringify(input);
+    ensureProjectControls(input);
+    expect(JSON.stringify(input)).toBe(snapshot);
+  });
+});
+
+describe("resolver and producers", () => {
+  it("resolves links in order, skipping controls that no longer exist, and filters rejected ones", () => {
+    const project = makeProject({ controls: [makeControl({ id: "c1" }), makeControl({ id: "c2", status: "rejected" })] });
+    const threat = makeThreat({ controlLinks: [{ controlId: "c2" }, { controlId: "gone" }, { controlId: "c1" }] });
+    expect(controlsOf(project, threat).map((r) => r.control.id)).toEqual(["c2", "c1"]);
+    expect(activeControls(project, threat).map((r) => r.control.id)).toEqual(["c1"]);
+    expect(isImplemented(makeControl({ status: "verified" }))).toBe(true);
+  });
+  it("keeps only linked ids that still name an attack path of the threat", () => {
+    const threat = makeThreat({ attackPaths: [makeAttackPath({ id: "p1" })] });
+    expect(linkedAttackPathIds(threat, { controlId: "c", attackPathIds: ["p1", "gone"] })).toEqual(["p1"]);
+    expect(linkedAttackPathIds(threat, { controlId: "c" })).toEqual([]);
+  });
+  it("links by title, reusing a registry control anywhere in the project and creating the rest once", () => {
+    const project = makeProject({ controls: [makeControl({ id: "c1", title: "Secure boot" })] });
+    const threat = makeThreat({ id: "t" });
+    const added = linkControlsByTitle(project, threat, [" secure BOOT", "Fuzzing", "", "fuzzing"]);
+    expect(added.map((c) => c.title)).toEqual(["Secure boot", "Fuzzing"]);
+    expect(project.controls!.length).toBe(2);
+    expect(threat.controlLinks!.map((l) => l.controlId)).toEqual(["c1", project.controls![1].id]);
+    expect(linkControlsByTitle(project, threat, ["Secure boot"])).toEqual([]);
+    expect(findControlByTitle(project, "FUZZING")!.id).toBe(project.controls![1].id);
+  });
+  it("resolves staged titles into links and drops the transient field; same object when nothing is staged", () => {
+    const staged = makeThreat({ id: "t", pendingControlTitles: ["Secure boot"] });
+    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [staged] })] })] });
+    const resolved = resolvePendingControls(project);
+    const threat = resolved.items[0].assets[0].threatScenarios[0];
+    expect(threat.pendingControlTitles).toBeUndefined();
+    expect(threat.controlLinks).toEqual([{ controlId: resolved.controls![0].id }]);
+    expect(resolved.controls![0].title).toBe("Secure boot");
+    expect(resolvePendingControls(resolved)).toBe(resolved);
+    expect(project.items[0].assets[0].threatScenarios[0].pendingControlTitles).toEqual(["Secure boot"]);
+  });
+  it("reports which threats use each control", () => {
+    const project = makeProject({ controls: [makeControl({ id: "c1" }), makeControl({ id: "c2" })], items: [makeItem({ assets: [makeAsset({ threatScenarios: [
+      makeThreat({ id: "t1", controlLinks: [{ controlId: "c1" }] }), makeThreat({ id: "t2", controlLinks: [{ controlId: "c1" }] }),
+    ] })] })] });
+    expect(controlUsage(project).get("c1")!.threatIds).toEqual(["t1", "t2"]);
+    expect(controlUsage(project).get("c2")!.threatIds).toEqual([]);
+  });
+  it("creates proposed controls with a generated id", () => {
+    const control = newControl({ title: "X" });
+    expect(control).toMatchObject({ title: "X", status: "proposed" });
+    expect(control.id.startsWith("ctl_")).toBe(true);
+  });
+});
