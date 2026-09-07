@@ -12,9 +12,10 @@ import {
 import { AnalysisSetupDialog } from "../components/AnalysisSetupForm";
 import { Button, Card, Pill, StatCard } from "../components/ui";
 import {
-  IconChevronRight, IconFlow, IconLibrary, IconPlus, IconShield,
+  IconChevronRight, IconDownload, IconFile, IconFlow, IconLibrary, IconPlus, IconShield,
   IconSparkle, IconTrash, IconWarning,
 } from "../components/icons";
+import { exportProjectByIdFlow, importProjectFlow } from "../lib/project-exchange";
 import type { ProjectMeta } from "../lib/types";
 
 function timeAgo(iso: string): string {
@@ -142,9 +143,12 @@ export function Dashboard() {
             ? "Track your assessments, review open risks, and keep the evidence moving."
             : "A focused workspace for understanding and managing automotive cyber risk."}</p>
         </div>
-        <Button variant="primary" icon={<IconPlus size={16} />} onClick={() => setShowNew(true)}>
-          Start an analysis
-        </Button>
+        <div className="row gap-8">
+          <Button variant="subtle" icon={<IconFile size={15} />} onClick={() => void importProjectFlow(app)}>Import project…</Button>
+          <Button variant="primary" icon={<IconPlus size={16} />} onClick={() => setShowNew(true)}>
+            Start an analysis
+          </Button>
+        </div>
       </header>
 
       {projects.length > 0 && (
@@ -191,9 +195,14 @@ export function Dashboard() {
               <Card key={project.id} className="project-card" onClick={() => app.openProject(project.id)} actionLabel={`Open ${project.name}`}>
                 <div className="project-card-top">
                   <Pill tone={status.tone}>{status.tone === "danger" || status.tone === "warn" ? <IconWarning size={11} /> : <IconShield size={11} />}{status.label}</Pill>
-                  <button className="icon-btn icon-btn-danger" title="Delete project" aria-label={`Delete ${project.name}`} onClick={(event) => { event.stopPropagation(); void remove(project.id, project.name); }}>
-                    <IconTrash size={15} />
-                  </button>
+                  <div className="row gap-4">
+                    <button className="icon-btn" title="Export project" aria-label={`Export ${project.name}`} onClick={(event) => { event.stopPropagation(); void exportProjectByIdFlow(app, project.id); }}>
+                      <IconDownload size={15} />
+                    </button>
+                    <button className="icon-btn icon-btn-danger" title="Delete project" aria-label={`Delete ${project.name}`} onClick={(event) => { event.stopPropagation(); void remove(project.id, project.name); }}>
+                      <IconTrash size={15} />
+                    </button>
+                  </div>
                 </div>
                 <h3 className="project-title">{project.name}</h3>
                 <div className="project-subtitle">{project.vehicleType || project.description || "Automotive cybersecurity analysis"}</div>
