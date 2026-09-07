@@ -25,7 +25,7 @@
 // config is the *imperative* half of the effect -- `requestAnimationFrame`
 // plus `document.getElementById(...)?.scrollIntoView()` -- which has no DOM
 // to act on. That was verified visually instead (see task-12-report.md).
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   AssetEditor,
@@ -43,8 +43,28 @@ import {
 } from "./AssetEditor";
 import type { AssetRecordSelection } from "../../lib/store";
 import type { Asset, AttackPath, DamageScenario, FeasibilityMetrics, ThreatScenario } from "../../lib/types";
-import { FEAS, IMPACT, makeAttackPath, makeMitigation } from "../../lib/__fixtures__/project";
+import { FEAS, IMPACT, STRICT_RISK_MODEL, makeAttackPath, makeMitigation } from "../../lib/__fixtures__/project";
 import { mitigationsFromTitles, pruneLinkedPaths } from "../../lib/mitigations";
+
+// `mockCurrent` is a `vi.hoisted` mutable holder, not a plain module-scope `let`: `vi.mock`
+// factories run before this file's own top-level code (vitest hoists them above every
+// import), so a factory that closes over an ordinary `let` declared below it would close
+// over a binding that does not exist yet. Routing both the getter and setter through
+// `vi.hoisted` keeps the mock's `current` live -- one test can swap in a project carrying
+// `riskModel: STRICT_RISK_MODEL` and the next `useApp()` call (inside the very same render)
+// sees it -- without ever reassigning the mock factory itself.
+const { getMockCurrent, setMockCurrent, DEFAULT_MOCK_CURRENT } = vi.hoisted(() => {
+  const DEFAULT_MOCK_CURRENT = {
+    items: [] as unknown[],
+    recordRefs: { schemaVersion: 1, next: { IT: 1, AS: 2, DS: 2, TS: 2, AP: 2, MT: 2 }, byId: { "ast-ref": "AS-001", "dmg-ref": "DS-001", "thr-ref": "TS-001", "atk-ref": "AP-001", "mit-ref": "MT-001" } },
+  };
+  let current: Record<string, unknown> = DEFAULT_MOCK_CURRENT;
+  return {
+    DEFAULT_MOCK_CURRENT,
+    getMockCurrent: () => current,
+    setMockCurrent: (next: Record<string, unknown>) => { current = next; },
+  };
+});
 
 // Hoisted by vitest above the imports above. `feasibilityMethod` is the only
 // `app` member the render path reads (AssetEditor's FeasGrid row calls
@@ -52,17 +72,19 @@ import { mitigationsFromTitles, pruneLinkedPaths } from "../../lib/mitigations";
 // is captured by the edit/delete handlers but never called by a static render.
 // `current` carries a project whose `recordRefs` map is what `refOf` (backed
 // by `recordRef` from lib/record-refs) reads to render each row's reference
-// chip.
+// chip, and whose `riskModel` (absent by default) is what `riskModelOf`
+// reads to rate threats and attack paths.
 vi.mock("../../lib/store", () => ({
   useApp: () => ({
     feasibilityMethod: "max",
     mutateProject: () => {},
-    current: {
-      items: [],
-      recordRefs: { schemaVersion: 1, next: { IT: 1, AS: 2, DS: 2, TS: 2, AP: 2, MT: 2 }, byId: { "ast-ref": "AS-001", "dmg-ref": "DS-001", "thr-ref": "TS-001", "atk-ref": "AP-001", "mit-ref": "MT-001" } },
-    },
+    get current() { return getMockCurrent(); },
   }),
 }));
+
+afterEach(() => {
+  setMockCurrent(DEFAULT_MOCK_CURRENT);
+});
 
 describe("threatIdToExpandFor", () => {
   it("a threat selection expands itself", () => {
@@ -509,5 +531,34 @@ describe("mitigation rows", () => {
     expect(html).toContain('aria-label="Status of Secure boot"');
     expect(html).toContain('aria-label="Owner of Secure boot"');
     expect(html).toContain('value="planned"');
+  });
+});
+
+describe("attack-path risk uses the project's own risk model", () => {
+  // FEAS(1) + a single unlinked damage scenario rated IMPACT(4) (asset max impact, since
+  // the path carries no damageScenarioId): risk 2 under the ISO/SAE 21434 default matrix,
+  // risk 5 under `STRICT_RISK_MODEL` -- see that fixture's own doc comment.
+  function assetWithFeas1Impact4(): Asset {
+    return {
+      id: "ast-ref", name: "Gateway", description: "", securityProperties: [],
+      damageScenarios: [{ id: "dmg-ref", title: "Loss of routing", description: "", impact: IMPACT(4) }],
+      threatScenarios: [{ id: "thr-ref", title: "Firewall bypass", description: "", stride: "tampering", mitigations: [],
+        attackPaths: [{ id: "atk-ref", title: "Debug port", description: "", vector: "physical", feasibility: FEAS(1) }] }],
+    };
+  }
+
+  function renderPathRow(): string {
+    return renderToStaticMarkup(
+      <AssetEditor itemId="itm-1" asset={assetWithFeas1Impact4()} assetRecordSelection={{ kind: "attackPath", id: "atk-ref", threatId: "thr-ref" }} />,
+    );
+  }
+
+  it("rates the path risk 2 under the project's default risk model", () => {
+    expect(renderPathRow()).toContain("AF 1 · risk 2");
+  });
+
+  it("rates the same path risk 5 once the project carries the strict risk model", () => {
+    setMockCurrent({ ...DEFAULT_MOCK_CURRENT, riskModel: STRICT_RISK_MODEL });
+    expect(renderPathRow()).toContain("AF 1 · risk 5");
   });
 });

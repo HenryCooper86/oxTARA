@@ -34,6 +34,7 @@ import {
   reportReadiness,
   reportStudioState,
 } from "../lib/reporting";
+import { riskModelOf } from "../lib/risk-model";
 import { useApp } from "../lib/store";
 import { PRINT_REPORT_EVENT } from "../lib/commands";
 import { slugify } from "../lib/download";
@@ -80,6 +81,7 @@ export function Reports() {
     () => project ? generateReport(project, app.feasibilityMethod) : "",
     [project, app.feasibilityMethod],
   );
+  const model = useMemo(() => riskModelOf(project), [project]);
   const selectedClaim = claims.find((claim) => claim.id === selectedClaimId) ?? claims[0];
 
   const heat = useMemo(() => {
@@ -377,7 +379,7 @@ export function Reports() {
               <div key={feasibilityIndex} className="report-matrix-row">
                 <div className="report-matrix-axis">AF {feasibilityIndex + 1}</div>
                 {row.map((count, impactIndex) => {
-                  const risk = riskValue(feasibilityIndex + 1, impactIndex + 1);
+                  const risk = riskValue(feasibilityIndex + 1, impactIndex + 1, model);
                   return <div key={impactIndex} className="report-matrix-cell" style={{ background: riskColor(risk) }}><b>{count || "—"}</b><span>{RISK_NAMES[risk]}</span></div>;
                 })}
               </div>

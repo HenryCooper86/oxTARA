@@ -1,11 +1,12 @@
 // Asset detail editor: damage scenarios, threat scenarios, attack paths, mitigations, risk
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useApp, type AssetRecordKind, type AssetRecordSelection } from "../../lib/store";
 import {
   FEAS_METRIC_LABELS, HARA_LEVEL_LABELS, IMPACT_CATEGORY_LABELS, RISK_LABELS, THREAT_STATUS_LABELS, attackFeasibility,
   attackPathRisk, assessmentGap, validImpact, assetMaxImpact, asilOf, damageAsil, hasRationale, impactValue, isSafetyRelevant, newAttackPath, newDamage, newThreat,
   threatAsil, threatRisk, uid,
 } from "../../lib/engine";
+import { riskModelOf } from "../../lib/risk-model";
 import type { Asset, Asil, AttackPath, DamageScenario, FeasibilityMetrics, HaraRating, ImpactRating, Mitigation, MitigationStatus, RiskValue, SafetyGoal, SecProp, StrideCat, ThreatScenario, ThreatStatus } from "../../lib/types";
 import { Button, Card, Field, IconBtn, Modal, Pill, RecordRef, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
 import { IconChevronDown, IconChevronRight, IconEdit, IconPlus, IconTrash, IconWarning } from "../icons";
@@ -479,6 +480,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
 }) {
   const app = useApp();
   const refOf = (id: string) => recordRef(app.current, id);
+  const model = useMemo(() => riskModelOf(app.current), [app.current]);
   const [open, setOpen] = useState<string | null>(null); // null | "damage" | "threat" | "path"
   const [editingDamage, setEditingDamage] = useState<DamageScenario | null>(null);
   const [editingThreat, setEditingThreat] = useState<ThreatScenario | null>(null);
@@ -704,7 +706,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
         <Card><div className="muted small">No threat scenarios yet. Add one manually, or use the AI assistant to draft them.</div></Card>
       )}
       {asset.threatScenarios.map((t) => {
-        const risk = threatRisk(asset, t, app.feasibilityMethod);
+        const risk = threatRisk(asset, t, app.feasibilityMethod, model);
         const tAsil = threatAsil(asset, t);
         const expanded = expandedThreats.has(t.id);
         return (
@@ -761,7 +763,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
 
                 {t.attackPaths.map((ap) => {
                   const af = attackFeasibility(ap.feasibility, app.feasibilityMethod);
-                  const rv = attackPathRisk(asset, ap, app.feasibilityMethod);
+                  const rv = attackPathRisk(asset, ap, app.feasibilityMethod, model);
                   return (
                     <div key={ap.id} id={recordDomId("attackPath", ap.id)} className={recordRowClass("path-row", isRecordSelected(assetRecordSelection, "attackPath", ap.id))}>
                       <div className="col flex-1 gap-4">

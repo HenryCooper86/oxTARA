@@ -25,9 +25,10 @@
 import React, { useEffect, useState } from "react";
 import { useApp } from "../../lib/store";
 import { FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, attackFeasibility, attackPathRisk, formatDate, isRiskAcceptable, nowIso } from "../../lib/engine";
+import { riskModelOf } from "../../lib/risk-model";
 import { TREATMENT_LABELS, recordedResidualRisk, residualRisk, treatmentComplete } from "../../lib/treatment";
 import type {
-  Asset, AttackPath, FeasibilityMetrics, ImpactRating, Item, Project, RiskTreatmentOption, RiskValue, FeasibilityMethod, ThreatScenario } from "../../lib/types";
+  Asset, AttackPath, FeasibilityMetrics, ImpactRating, Item, Project, RiskModel, RiskTreatmentOption, RiskValue, FeasibilityMethod, ThreatScenario } from "../../lib/types";
 import { Button, EmptyState, Field, Pill, RiskPill, SegmentedControl, StridePill, TextArea, TextInput } from "../ui";
 import { FeasGrid, NumSelect } from "../builder/AssetEditor";
 import { IconCheck, IconChevronRight, IconWarning } from "../icons";
@@ -48,13 +49,14 @@ interface TreatmentEntry {
  * order — the same order the nav list groups by, so consecutive entries sharing an asset
  * or threat are always adjacent. */
 function collectTreatmentEntries(project: Project, method: FeasibilityMethod): TreatmentEntry[] {
+  const model = riskModelOf(project);
   const out: TreatmentEntry[] = [];
   for (const item of project.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
         for (const path of threat.attackPaths) {
-          const risk = attackPathRisk(asset, path, method);
-          if (risk === null || isRiskAcceptable(risk)) continue;
+          const risk = attackPathRisk(asset, path, method, model);
+          if (risk === null || isRiskAcceptable(risk, model)) continue;
           out.push({ item, asset, threat, path, risk });
         }
       }
@@ -63,9 +65,9 @@ function collectTreatmentEntries(project: Project, method: FeasibilityMethod): T
   return out;
 }
 
-function residualStatus(risk: RiskValue | null): { label: string; tone: "success" | "danger" | "warn" } {
+function residualStatus(risk: RiskValue | null, model: RiskModel): { label: string; tone: "success" | "danger" | "warn" } {
   if (risk === null) return { label: "Residual ratings need review", tone: "warn" };
-  return isRiskAcceptable(risk)
+  return isRiskAcceptable(risk, model)
     ? { label: "Residual risk acceptable", tone: "success" }
     : { label: "Residual risk still requires treatment", tone: "danger" };
 }
@@ -193,6 +195,7 @@ export function treatmentDraftDiffers(draft: TreatmentDraft, path: AttackPath): 
 
 export function TreatmentPanel({ project }: { project: Project }) {
   const app = useApp();
+  const model = riskModelOf(project);
   const entries = collectTreatmentEntries(project, app.feasibilityMethod);
   const [selectedPathId, setSelectedPathId] = useState<string | null>(() => {
     const hit = app.pendingSelection;
@@ -267,7 +270,7 @@ export function TreatmentPanel({ project }: { project: Project }) {
                 const newAsset = !prev || prev.asset.id !== entry.asset.id;
                 const newThreat = newAsset || prev.threat.id !== entry.threat.id;
                 const complete = treatmentComplete(entry.path);
-                const residual = recordedResidualRisk(entry.asset, entry.path, app.feasibilityMethod);
+                const residual = recordedResidualRisk(entry.asset, entry.path, app.feasibilityMethod, model);
                 const unsaved = hasUnsavedDraft(entry);
                 return (
                   <React.Fragment key={entry.path.id}>
@@ -354,10 +357,13 @@ function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
   const af = treatmentAttackFeasibility(path, app.feasibilityMethod);
   const complete = treatmentComplete(path);
   const canSave = rationale.trim().length > 0;
+  // `entry` (and everything it carries) comes from the project TreatmentPanel was passed,
+  // but this component only has `app` in scope -- `app.current` is that same project.
+  const model = riskModelOf(app.current);
 
-  const draftRisk = residualRisk(asset, { ...path, treatment: { option, rationale, decidedBy, residualFeasibility, residualImpact } }, app.feasibilityMethod);
+  const draftRisk = residualRisk(asset, { ...path, treatment: { option, rationale, decidedBy, residualFeasibility, residualImpact } }, app.feasibilityMethod, model);
   const draftHasResidual = !!(residualFeasibility || residualImpact);
-  const draftStatus = residualStatus(draftRisk);
+  const draftStatus = residualStatus(draftRisk, model);
 
   const mutatePath = (mutate: (target: AttackPath) => void, label: string) => {
     app.mutateProject((p) => {

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { compareAssessmentBaseline } from "../../lib/assessment-changes";
-import { formatDate, isRiskAcceptable } from "../../lib/engine";
+import { formatDate } from "../../lib/engine";
 import { buildRiskRegister } from "../../lib/risk-register";
 import { useApp } from "../../lib/store";
 import type { SearchHit } from "../../lib/search";
@@ -14,7 +14,11 @@ export function AssessmentChanges({ project, method, onOpen }: { project: Projec
   const [onlyDecisions, setOnlyDecisions] = useState(false);
   const baseline = baselines.find((entry) => entry.id === baselineId) ?? baselines[0];
   const result = useMemo(() => baseline ? compareAssessmentBaseline(project, baseline) : null, [project, baseline]);
-  const risks = useMemo(() => new Map(buildRiskRegister(project, method).map((row) => [row.id, row.risk])), [project, method]);
+  // Rows keyed by id, not just their risk value: the "Review decision" action below needs
+  // `acceptable` too, and both come from the same `buildRiskRegister` row that already
+  // rates the project's own risk model -- reading it here means this component never
+  // imports `isRiskAcceptable` (or a model) itself.
+  const registerRows = useMemo(() => new Map(buildRiskRegister(project, method).map((row) => [row.id, row])), [project, method]);
   const changes = result?.changes ?? [];
   const decisions = changes.filter((change) => change.decisionNeedsReview).length;
   const visible = onlyDecisions ? changes.filter((change) => change.decisionNeedsReview) : changes;
@@ -37,10 +41,10 @@ export function AssessmentChanges({ project, method, onOpen }: { project: Projec
         <p className="register-result-note" role="status">{visible.length} changed records shown · Baseline: {baseline.name}</p>
         <div className="assessment-change-list">
           {visible.map((change) => {
-            const risk = risks.get(change.id);
+            const row = registerRows.get(change.id);
             return <article className="assessment-change" key={change.id}>
               <div className="assessment-change-copy"><div className="row row-wrap gap-8"><Pill tone={change.state === "removed" ? "warn" : "default"}>{change.state === "added" ? "Added" : change.state === "removed" ? "Removed" : "Changed"}</Pill>{change.decisionNeedsReview && <Pill tone="warn">Decision may be stale</Pill>}</div><b><RecordRef value={change.ref} /> {change.label}</b><small>{change.context}</small><p>{change.state === "added" ? "New assessment record since this baseline." : change.state === "removed" ? "Present in the baseline; no longer in the current analysis." : `${change.fields.join(" · ")} changed.`}</p>{change.decisionNeedsReview && <small>The recorded decision is unchanged while its supporting assessment changed.</small>}</div>
-              {change.target && <div className="assessment-change-actions"><Button variant="subtle" size="sm" ariaLabel={`Open changed record ${change.label}`} onClick={() => onOpen(change.target!)}>Open record</Button>{change.decisionNeedsReview && risk != null && !isRiskAcceptable(risk) && <Button variant="accent" size="sm" ariaLabel={`Review changed decision for ${change.label}`} onClick={() => { app.setPendingSelection({ ...change.target!, view: "assurance" }); app.setView("assurance"); }}>Review decision</Button>}</div>}
+              {change.target && <div className="assessment-change-actions"><Button variant="subtle" size="sm" ariaLabel={`Open changed record ${change.label}`} onClick={() => onOpen(change.target!)}>Open record</Button>{change.decisionNeedsReview && row?.risk != null && !row.acceptable && <Button variant="accent" size="sm" ariaLabel={`Review changed decision for ${change.label}`} onClick={() => { app.setPendingSelection({ ...change.target!, view: "assurance" }); app.setView("assurance"); }}>Review decision</Button>}</div>}
               {change.details.length > 0 && <details className="assessment-change-details">
                 <summary aria-label={`View ${change.details.length} field comparisons for ${change.label}`}>View {change.details.length} field{change.details.length === 1 ? "" : "s"}</summary>
                 <div className="assessment-change-diff-wrap" role="region" aria-label={`Field comparison for ${change.label}`} tabIndex={0}>

@@ -134,6 +134,17 @@
 .report-treatment-state { display: inline-flex; padding: 2px 6px; border-radius: var(--radius-sm); color: var(--report-slate); background: var(--report-band-default-bg); font-size: var(--text-print-2xs-size); }.report-treatment-state.gap { color: var(--report-swatch-red-fg); background: var(--report-treatment-gap-bg); }.report-treatment-state.covered { color: var(--report-swatch-green-fg); background: var(--report-treatment-covered-bg); }
 .report-table-note { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 8px; color: var(--report-muted); font-size: var(--text-print-2xs-size); }
 .report-table-note > span { margin-right: auto; }
+/* ---------- risk model (section 03) ---------- */
+.report-risk-model { margin-top: 14px; }
+.report-risk-model-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.report-risk-model-head h3 { margin: 0; color: var(--report-copy-heading); font-size: var(--text-2xs-size); }
+.report-risk-model-head p { margin: 0; color: var(--report-muted); font-size: var(--text-print-2xs-size); }
+.report-risk-model-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.report-risk-model-table th { padding: 5px 6px; color: var(--report-caption); text-align: center; text-transform: uppercase; letter-spacing: .45px; background: var(--report-table-head-bg); border-bottom: 1px solid var(--report-table-head-line); font-size: var(--text-print-2xs-size); }
+.report-risk-model-table th:first-child { text-align: left; width: 90px; }
+.report-risk-model-table th[scope="row"] { color: var(--report-caption); background: var(--report-table-head-bg); border-bottom: 1px solid var(--report-table-head-line); text-align: left; text-transform: none; }
+.report-risk-model-table td { padding: 6px; color: var(--report-band-default-fg); background: var(--report-band-default-bg); border: 1px solid var(--report-table-body-line); text-align: center; font-size: var(--text-print-2xs-size); font-weight: 700; text-transform: uppercase; }
+.report-risk-model-table td.risk-5 { color: var(--report-swatch-red-fg); background: var(--report-swatch-red-bg); }.report-risk-model-table td.risk-4 { color: var(--report-swatch-orange-fg); background: var(--report-swatch-orange-bg); }.report-risk-model-table td.risk-3 { color: var(--report-swatch-amber-fg); background: var(--report-swatch-amber-bg); }.report-risk-model-table td.risk-2 { color: var(--report-swatch-green-fg); background: var(--report-swatch-green-bg); }
 .report-asset-block { padding: 13px 0; border-top: 1px solid var(--report-hairline); }.report-asset-block:first-of-type { border-top: 0; padding-top: 0; }
 .report-asset-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 15px; }.report-asset-heading span { color: var(--report-accent); font-size: var(--text-print-2xs-size); text-transform: uppercase; }.report-asset-heading h3 { margin: 1px 0 0; color: var(--report-copy-heading); font-size: var(--text-xs-size); }.report-asset-heading small { color: var(--report-muted); font-size: var(--text-print-2xs-size); }
 .report-asset-block > p { margin: 5px 0 9px; color: var(--report-asset-copy); font-size: var(--text-print-xs-size); }
@@ -288,7 +299,7 @@
   .report-paper-section { padding: 10mm 7mm; break-inside: auto; }
   .report-control-section { break-after: page; }
   .report-page-break { break-before: page; }
-  .report-asset-block, .report-assurance-row, .report-risk-table tr, .report-control-grid, .report-safety-summary { break-inside: avoid; }
+  .report-asset-block, .report-assurance-row, .report-risk-table tr, .report-control-grid, .report-safety-summary, .report-risk-model { break-inside: avoid; }
   .report-goal-row, .report-claim-row, .report-treatment-table tr, .report-cal-derivation-table tr, .report-detail-table tr { break-inside: avoid; }
   /* Keeps the CAL table's own heading and qualifier note glued to the table body — without
      this, a page boundary can land between the heading and the first data row, which is

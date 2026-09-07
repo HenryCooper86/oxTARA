@@ -15,9 +15,22 @@ export const IMPACT = (safety: number): ImpactRating => ({
   safety, financial: 0, operational: 0, privacy: 0,
 });
 
-/** FEAS(1)+IMPACT(4) is risk 2 (acceptable) by default and risk 5 under this model. */
+/**
+ * FEAS(1)+IMPACT(4) is risk 2 (acceptable) by default and risk 5 under this model.
+ *
+ * Deep-frozen — rows included — mirroring `freezeMatrix` in risk-model.ts: this object is
+ * shared by every test file that imports it, so an in-place edit anywhere (a test mutating
+ * `.matrix[0][0]` instead of copying first) would silently corrupt the fixture for every
+ * other test in the same run.
+ */
+const STRICT_RISK_MATRIX: RiskModel["matrix"] = [
+  [1, 2, 3, 4, 5], [2, 2, 3, 4, 5], [3, 3, 3, 4, 5], [4, 4, 4, 4, 5], [5, 5, 5, 5, 5],
+];
+STRICT_RISK_MATRIX.forEach((row) => Object.freeze(row));
+Object.freeze(STRICT_RISK_MATRIX);
+
 export const STRICT_RISK_MODEL: RiskModel = Object.freeze<RiskModel>({
-  matrix: [[1, 2, 3, 4, 5], [2, 2, 3, 4, 5], [3, 3, 3, 4, 5], [4, 4, 4, 4, 5], [5, 5, 5, 5, 5]],
+  matrix: STRICT_RISK_MATRIX,
   acceptableMax: 1,
 });
 

@@ -17,6 +17,7 @@ import { useApp } from "../../lib/store";
 import { assuranceReadiness, assuranceState, consumeAssuranceSelection, goalComplete, newGoal } from "../../lib/assurance";
 import { CAL_QUALIFIER, calOf } from "../../lib/treatment";
 import { ATTACK_VECTOR_LABELS, SEC_PROP_LABELS, assetMaxImpact, impactValue, nowIso, threatRisk } from "../../lib/engine";
+import { riskModelOf } from "../../lib/risk-model";
 import type {
   Asset, AssuranceState, AttackVector, Cal, CybersecurityGoal, Item, Project, RiskValue, SecProp, FeasibilityMethod, ThreatScenario } from "../../lib/types";
 import { Banner, Button, EmptyState, Field, IconBtn, Pill, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
@@ -29,11 +30,12 @@ const CAL_ORDER: Cal[] = ["CAL1", "CAL2", "CAL3", "CAL4"];
 interface ThreatEntry { item: Item; asset: Asset; threat: ThreatScenario; risk: RiskValue | null }
 
 function collectThreatEntries(project: Project, method: FeasibilityMethod): ThreatEntry[] {
+  const model = riskModelOf(project);
   const out: ThreatEntry[] = [];
   for (const item of project.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
-        out.push({ item, asset, threat, risk: threatRisk(asset, threat, method) });
+        out.push({ item, asset, threat, risk: threatRisk(asset, threat, method, model) });
       }
     }
   }

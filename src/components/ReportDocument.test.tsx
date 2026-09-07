@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ReportDocument } from "./ReportDocument";
 import { priorityRisks, reportClaims, reportReadiness, reportStudioState } from "../lib/reporting";
 import { newClaim, newGoal } from "../lib/assurance";
-import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat } from "../lib/__fixtures__/project";
+import { FEAS, IMPACT, STRICT_RISK_MODEL, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat } from "../lib/__fixtures__/project";
 import { withRecordRefs } from "../lib/record-refs";
 import { mitigationsFromTitles } from "../lib/mitigations";
 import type { Mitigation, Project } from "../lib/types";
@@ -260,5 +260,49 @@ describe("priority-risk table mitigation coverage label", () => {
       />,
     );
     expect(supplier).not.toContain("report-mitigation-list");
+  });
+});
+
+/** One attack path rated FEAS(1) against a damage scenario rated IMPACT(4): risk 2
+ * (acceptable) under the ISO/SAE 21434 default matrix, risk 5 under `STRICT_RISK_MODEL` —
+ * see that fixture's own doc comment. Passing `riskModel` threads it onto the project. */
+function projectWithFeas1Impact4(riskModel?: Project["riskModel"]): Project {
+  const damage = makeDamage({ impact: IMPACT(4) });
+  const path = makeAttackPath({ feasibility: FEAS(1), damageScenarioId: damage.id });
+  return makeProject({
+    ...(riskModel ? { riskModel } : {}),
+    items: [makeItem({ assets: [makeAsset({ damageScenarios: [damage], threatScenarios: [makeThreat({ attackPaths: [path] })] })] })],
+  });
+}
+
+describe("the project's risk model prints on the report", () => {
+  it("prints the ISO/SAE 21434 default summary and threshold, and keeps a risk-2 path out of the priority count", () => {
+    const html = renderReport(projectWithFeas1Impact4());
+    expect(html).toContain("ISO/SAE 21434 default");
+    expect(html).toContain("risk value &gt; 2");
+    // The threat's own risk band reads risk 2 ("Low"), not risk 5 ("Critical") -- see the
+    // strict-model case below for the same path rated the other way.
+    expect(html).toContain('class="report-risk-band risk-2"');
+    expect(html).not.toContain('class="report-risk-band risk-5"');
+    expect(html).toContain("No high or critical scenarios recorded");
+  });
+
+  it("prints the custom-matrix summary, threshold and risk-model table for a strict project, counting the same path as a priority risk", () => {
+    const html = renderReport(projectWithFeas1Impact4(STRICT_RISK_MODEL));
+    expect(html).toContain("Custom matrix · acceptable up to none (1)");
+    expect(html).toContain("risk value &gt; 1");
+    // Same FEAS(1)/IMPACT(4) path as the default-model case above, now risk 5 ("Critical")
+    // and counted as a priority risk -- absent from that count under the default model.
+    expect(html).toContain('class="report-risk-band risk-5"');
+    expect(html).not.toContain('class="report-risk-band risk-2"');
+    expect(html).toContain("1 priority risk requires treatment review");
+
+    // The compact risk-model table: 5x5, cell text is RISK_NAMES of the matrix cell.
+    const tableStart = html.indexOf('class="report-risk-model-table"');
+    expect(tableStart).toBeGreaterThan(-1);
+    const table = html.slice(tableStart, html.indexOf("</table>", tableStart));
+    const cellTexts = [...table.matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map((match) => match[1]);
+    expect(cellTexts).toHaveLength(25);
+    expect(cellTexts.slice(0, 5)).toEqual(["None", "Low", "Medium", "High", "Critical"]);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_RISK_MODEL, isDefaultRiskModel, riskModelOf, riskModelSummary, validateRiskModel } from "./risk-model";
-import { makeProject } from "./__fixtures__/project";
+import { makeProject, STRICT_RISK_MODEL } from "./__fixtures__/project";
 import type { RiskModel } from "./types";
 
 const custom = (): RiskModel => ({ matrix: DEFAULT_RISK_MODEL.matrix.map((row) => [...row]), acceptableMax: 3 });
@@ -51,6 +51,14 @@ describe("the default model is frozen", () => {
     copy.matrix[0][0] = 5;
     expect(copy.matrix[0][0]).toBe(5);
     expect(DEFAULT_RISK_MODEL.matrix[0][0]).toBe(1);
+  });
+});
+
+describe("the shared strict fixture is frozen the same way", () => {
+  it("cannot be edited in place by a test that forgot to copy it first", () => {
+    expect(Object.isFrozen(STRICT_RISK_MODEL)).toBe(true);
+    expect(Object.isFrozen(STRICT_RISK_MODEL.matrix)).toBe(true);
+    expect(Object.isFrozen(STRICT_RISK_MODEL.matrix[0])).toBe(true);
   });
 });
 

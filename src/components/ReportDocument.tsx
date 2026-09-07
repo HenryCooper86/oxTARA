@@ -25,6 +25,7 @@ import {
 import { assuranceState, goalComplete } from "../lib/assurance";
 import { MITIGATION_STATUS_LABELS, isImplemented } from "../lib/mitigations";
 import { recordRef } from "../lib/record-refs";
+import { riskModelOf, riskModelSummary } from "../lib/risk-model";
 import { CAL_QUALIFIER, CAL_TABLE, TREATMENT_LABELS } from "../lib/treatment";
 import type { FeasibilityMethod, Project, ReportStudioState, RiskValue } from "../lib/types";
 import {
@@ -98,6 +99,7 @@ export function ReportDocument({
   onSelectClaim: (id: string) => void;
 }) {
   const summary = summarizeProject(project, method);
+  const model = riskModelOf(project);
   const edition = REPORT_EDITIONS[studio.audience];
   const priority = risks.filter((risk) => risk.risk !== null && risk.risk >= 4);
   const riskCounts = ([5, 4, 3, 2, 1] as RiskValue[]).map((risk) => ({ risk, count: summary.riskCounts[risk] ?? 0 }));
@@ -254,6 +256,32 @@ export function ReportDocument({
           <ClaimMarker id="C-003" active={selectedClaimId === "C-003"} onSelect={onSelectClaim} />
           <ClaimMarker id="C-007" active={selectedClaimId === "C-007"} onSelect={onSelectClaim} />
         </div>
+        {/* Always printed, regardless of edition: every risk band on this sheet (this
+            table, the priority-risk table, the engineering detail tables) is read
+            against this exact matrix and threshold, so a reader needs it in view even
+            when the assurance-only treatment-decision table (section 07) is not shown. */}
+        <div className="report-risk-model">
+          <div className="report-risk-model-head">
+            <h3>Risk model</h3>
+            <p>{riskModelSummary(model)}</p>
+          </div>
+          <table className="report-risk-model-table">
+            <thead>
+              <tr>
+                <th>AF \ Impact</th>
+                {[1, 2, 3, 4, 5].map((impact) => <th key={impact}>{impact}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {model.matrix.map((row, af) => (
+                <tr key={af}>
+                  <th scope="row">{af + 1}</th>
+                  {row.map((cell, impact) => <td key={impact} className={`risk-${cell}`}>{RISK_NAMES[cell]}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       {showEngineering && (
@@ -288,7 +316,7 @@ export function ReportDocument({
               {asset.threatScenarios.map((threat) => (
                 <div key={threat.id}>
                   <div className="report-threat-line">
-                    <RiskBand risk={threatRisk(asset, threat, method)} />
+                    <RiskBand risk={threatRisk(asset, threat, method, model)} />
                     <div><b><code className="record-ref">{refOf(threat.id) ?? "—"}</code> {threat.title}</b><span>{threat.attackPaths.length} attack path{threat.attackPaths.length === 1 ? "" : "s"} · {threat.mitigations.length} mitigation{threat.mitigations.length === 1 ? "" : "s"} · {threat.mitigations.filter(isImplemented).length} implemented</span></div>
                     <code>{threat.architectureSource?.ruleId ?? threat.stride}</code>
                   </div>
@@ -297,7 +325,7 @@ export function ReportDocument({
                       <thead><tr><th>Ref</th><th>Attack path</th><th>Vector</th><th>ET</th><th>SE</th><th>KI</th><th>WO</th><th>EQ</th><th>AF</th><th>Impact</th><th>Risk</th><th>Rationale</th></tr></thead>
                       <tbody>
                         {threat.attackPaths.map((path) => {
-                          const risk = attackPathRisk(asset, path, method);
+                          const risk = attackPathRisk(asset, path, method, model);
                           const linked = path.damageScenarioId ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId) : undefined;
                           const impact = risk === null ? "—" : linked ? impactValue(linked.impact) : assetMaxImpact(asset);
                           const f = path.feasibility;
@@ -468,7 +496,7 @@ export function ReportDocument({
             </tbody>
           </table>
           <div className="report-table-note">
-            <span>Every risk requiring treatment (risk value &gt; 2) needs an explicit avoid / reduce / share / retain decision with rationale.</span>
+            <span>Every risk requiring treatment (risk value &gt; {model.acceptableMax}) needs an explicit avoid / reduce / share / retain decision with rationale.</span>
             <ClaimMarker id="C-008" active={selectedClaimId === "C-008"} onSelect={onSelectClaim} />
           </div>
 

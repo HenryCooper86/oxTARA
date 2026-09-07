@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useApp } from "../../lib/store";
 import { buildRiskRegister, filterRiskRegister, riskRegisterCsv, REGISTER_STATUS_LABELS, type RegisterFilter, type RegisterRiskFilter } from "../../lib/risk-register";
-import { isRiskAcceptable, RISK_NAMES } from "../../lib/engine";
+import { RISK_NAMES } from "../../lib/engine";
 import { slugify } from "../../lib/download";
 import { saveTextFile } from "../../lib/file-exchange";
 import type { SearchHit } from "../../lib/search";
@@ -80,7 +80,7 @@ export function RiskRegister({ project, method, onOpen }: { project: Project; me
                 <td title={row.impactBasis}>{row.risk === null ? <Pill tone="warn">Unassessed</Pill> : <RiskPill value={row.risk} />}{row.rationaleGaps.length > 0 && <small className="register-gap">No {row.rationaleGaps.join(" or ")} rationale</small>}</td>
                 <td>{row.residual === null ? <span className="muted small">{row.residualNote}</span> : <RiskPill value={row.residual} />}</td>
                 <td><Pill tone={row.status === "assessment" || row.status === "treatment" ? "warn" : "default"}>{REGISTER_STATUS_LABELS[row.status]}</Pill><small>{row.assessmentGap ?? row.decision}</small>
-                  {row.risk !== null && !isRiskAcceptable(row.risk) && <Button variant="ghost" size="sm" className="register-treatment-action" ariaLabel={`${row.status === "recorded" ? "Review" : "Record"} decision for ${row.path}`} onClick={() => {
+                  {row.risk !== null && !row.acceptable && <Button variant="ghost" size="sm" className="register-treatment-action" ariaLabel={`${row.status === "recorded" ? "Review" : "Record"} decision for ${row.path}`} onClick={() => {
                     app.setPendingSelection({ ...row.target, view: "assurance" });
                     app.setView("assurance");
                   }}>{row.status === "recorded" ? "Review decision" : "Record decision"}</Button>}
