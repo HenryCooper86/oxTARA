@@ -114,6 +114,10 @@ interface AppCtx {
   closeProject: () => void;
   createProject: (data: { name: string; vehicleType: string; description: string }) => Promise<Project | null>;
   deleteProject: (id: string) => Promise<boolean>;
+  /** Reads a stored project without opening it (dashboard export, import conflict checks). */
+  loadProject: (id: string) => Promise<Project | null>;
+  /** Persists a project read from a file under its own id and opens it. Replaces a same-id project. */
+  importProject: (project: Project) => Promise<Project | null>;
   updateProject: (fn: (p: Project) => Project, label?: string) => void;
   /** Persists presentation-only saved views without creating analytical history. */
   updateCanvasSavedViews: (transform: (views: CanvasSavedView[]) => CanvasSavedView[]) => void;
@@ -1365,31 +1369,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [applyCurrent, scheduleSave],
   );
 
-  const openProject = useCallback(async (id: string) => {
-    let p: Project | null = null;
+  const loadProject = useCallback(async (id: string): Promise<Project | null> => {
     if (isTauri()) {
       try {
         const stored = await invoke<StoredLoadResult<Project>>("load_project", { id });
-        p = ensureProtectedProjectState(stored.data);
         notifyStorageWarning(stored.warning, stored.recovered);
+        return ensureProtectedProjectState(stored.data);
       } catch (error) {
         notifyStorageWarning(persistenceErrorMessage("Project could not be opened", error));
-        return;
+        return null;
       }
     }
-    if (!isTauri()) {
-      const stored = webStore().load(id);
-      p = stored ? ensureProtectedProjectState(stored) : null;
-    }
-    if (p) {
-      clearHistory();
-      applyCurrent(p);
-      // Persist additive protected schemas immediately when an older project
-      // is opened, instead of waiting for an unrelated analytical edit.
-      void persistProject(p);
-      setView("tara");
-    }
-  }, [clearHistory, applyCurrent, notifyStorageWarning, persistProject]);
+    const stored = webStore().load(id);
+    return stored ? ensureProtectedProjectState(stored) : null;
+  }, [notifyStorageWarning]);
+
+  const openProject = useCallback(async (id: string) => {
+    const p = await loadProject(id);
+    if (!p) return;
+    clearHistory();
+    applyCurrent(p);
+    // Persist additive protected schemas immediately when an older project
+    // is opened, instead of waiting for an unrelated analytical edit.
+    void persistProject(p);
+    setView("tara");
+  }, [loadProject, clearHistory, applyCurrent, persistProject]);
+
+  const importProject = useCallback(async (incoming: Project): Promise<Project | null> => {
+    // A pending autosave for the project being replaced must not write the old copy
+    // back after the import -- the same hazard deleteProject guards against.
+    if (saveTimer.current && currentRef.current?.id === incoming.id) { window.clearTimeout(saveTimer.current); saveTimer.current = null; }
+    const p = ensureProtectedProjectState(incoming);
+    if (!await persistProject(p)) return null;
+    await refreshProjects();
+    clearHistory();
+    applyCurrent(p);
+    setView("tara");
+    return p;
+  }, [persistProject, refreshProjects, clearHistory, applyCurrent]);
 
   const closeProject = useCallback(() => {
     if (saveTimer.current) { window.clearTimeout(saveTimer.current); saveTimer.current = null; }
@@ -1484,7 +1501,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const ctx: AppCtx = {
     view, setView,
     projects, refreshProjects,
-    current, openProject, closeProject, createProject, deleteProject,
+    current, openProject, closeProject, createProject, deleteProject, loadProject, importProject,
     updateProject, updateCanvasSavedViews, previewCanvasCommand, executeCanvasCommand, mutateProject, commitGovernance, commitContinuousAssurance, undo, redo, canUndo, canRedo, saveNow, saveState,
     settings, updateSettings, saveSettingsNow,
     feasibilityMethod, setFeasibilityMethod,

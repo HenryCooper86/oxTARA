@@ -124,6 +124,8 @@ describe("Shell (rendered inside AppProvider)", () => {
 describe("Shell global shortcut dispatch", () => {
   const app = (openOverlay: (overlay: "palette" | "search" | "shortcuts") => void) => ({
     openOverlay,
+    loadProject: async () => null,
+    importProject: async () => null,
   } as unknown as AppContext);
 
   it("keeps editable Mod+F native without opening Shell search", () => {

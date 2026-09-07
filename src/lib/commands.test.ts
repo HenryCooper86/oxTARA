@@ -47,6 +47,8 @@ function stubApp(overrides: Partial<AppContext> = {}): AppContext {
     closeProject: () => { app.current = null; },
     createProject: async () => makeProject(),
     deleteProject: async () => true,
+    loadProject: async () => null,
+    importProject: async () => null,
     updateProject: () => {},
     updateCanvasSavedViews: () => {},
     previewCanvasCommand: (command) => ({
