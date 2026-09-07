@@ -3,14 +3,25 @@
 // whether there is engineer-authored content that would be lost if the draft were dropped —
 // so it has to notice a change in every field the editor can write, including one metric
 // inside either optional residual rating.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
+  TreatmentPanel,
   draftKey, pruneDrafts, treatmentAttackFeasibility, treatmentDraftDiffers, treatmentDraftFromPath,
   type TreatmentDraft,
 } from "./TreatmentPanel";
 import { attackFeasibility } from "../../lib/engine";
-import { FEAS, IMPACT, makeAsset, makeAttackPath, makeItem, makeProject, makeThreat } from "../../lib/__fixtures__/project";
+import { FEAS, IMPACT, STRICT_RISK_MODEL, makeAsset, makeAttackPath, makeItem, makeProject, makeThreat } from "../../lib/__fixtures__/project";
 import type { AttackPath, Project } from "../../lib/types";
+
+// A static render never reaches an effect (no attack paths need treatment below, so
+// `TreatmentEditor` never mounts either), so this only needs the handful of `app` members
+// TreatmentPanel's own render path touches: `feasibilityMethod` (folded into
+// `collectTreatmentEntries`), and `pendingSelection` (read by a lazy `useState` initializer,
+// which — unlike an effect — SSR does run).
+vi.mock("../../lib/store", () => ({
+  useApp: () => ({ feasibilityMethod: "max", pendingSelection: null, consumePendingSelection: () => {}, mutateProject: () => {}, toast: () => {}, current: null }),
+}));
 
 /** A path carrying a fully specified recorded decision, residual ratings included. */
 function decidedPath(): AttackPath {
@@ -191,5 +202,20 @@ describe("pruneDrafts", () => {
     const { project, pathId } = projectWithPath();
     const drafts = { [draftKey(project.id, pathId)]: treatmentDraftFromPath(makeAttackPath()) };
     expect(pruneDrafts(drafts, project)).toBe(drafts);
+  });
+});
+
+describe("empty-state hints name the project's own acceptable threshold, not a hardcoded one", () => {
+  // `makeProject()` has one item/asset and no threat scenarios, so `collectTreatmentEntries`
+  // is always empty here — both empty-state hints (the nav aside and the main pane) render
+  // in the same markup.
+  it("reads 'risk value 2 or below' under the ISO/SAE 21434 default model", () => {
+    const html = renderToStaticMarkup(<TreatmentPanel project={makeProject()} />);
+    expect(html).toContain("risk value 2 or below");
+  });
+
+  it("reads 'risk value 1 or below' once the project carries the strict risk model", () => {
+    const html = renderToStaticMarkup(<TreatmentPanel project={makeProject({ riskModel: STRICT_RISK_MODEL })} />);
+    expect(html).toContain("risk value 1 or below");
   });
 });

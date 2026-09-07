@@ -261,7 +261,7 @@ export function TreatmentPanel({ project }: { project: Project }) {
             <EmptyState
               icon={<IconCheck size={24} />}
               title="No treatment required"
-              hint="Every attack path in this analysis is within the acceptable risk threshold (risk value 2 or below)."
+              hint={`Every attack path in this analysis is within the acceptable risk threshold (risk value ${model.acceptableMax} or below).`}
             />
           ) : (
             <div className="treatment-list">
@@ -317,7 +317,7 @@ export function TreatmentPanel({ project }: { project: Project }) {
             title={entries.length ? "Select an attack path" : "No attack paths require treatment"}
             hint={entries.length
               ? "Choose a path from the list to record its avoid / reduce / share / retain decision."
-              : "Every attack path in scope is already within the acceptable risk threshold (risk value 2 or below)."}
+              : `Every attack path in scope is already within the acceptable risk threshold (risk value ${model.acceptableMax} or below).`}
           />
         ) : (
           <TreatmentEditor

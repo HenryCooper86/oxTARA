@@ -260,6 +260,9 @@ describe("priority-risk table mitigation coverage label", () => {
       />,
     );
     expect(supplier).not.toContain("report-mitigation-list");
+    // The risk-model block is always printed -- unlike the mitigation list just checked
+    // above, it carries no audience gate, so it must still be present in this edition.
+    expect(supplier).toContain("report-risk-model-table");
   });
 });
 
@@ -304,5 +307,25 @@ describe("the project's risk model prints on the report", () => {
     const cellTexts = [...table.matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map((match) => match[1]);
     expect(cellTexts).toHaveLength(25);
     expect(cellTexts.slice(0, 5)).toEqual(["None", "Low", "Medium", "High", "Critical"]);
+  });
+
+  it("pins the table's row/column orientation -- rows are attack feasibility, columns are impact", () => {
+    // `DEFAULT_RISK_MATRIX` and `STRICT_RISK_MODEL.matrix` are both symmetric, so a
+    // transposed render (`model.matrix[impact][af]` instead of `model.matrix[af][impact]`)
+    // would satisfy every assertion above without anyone noticing. This model breaks that
+    // symmetry: rows AF 1-4 are all None, row AF 5 is all Critical -- a transposed render
+    // would instead print column 5 (impact 5) as all Critical and the rest as None.
+    const asymmetric: Project["riskModel"] = {
+      matrix: [[1, 1, 1, 1, 1], [1, 1, 1, 1, 1], [1, 1, 1, 1, 1], [1, 1, 1, 1, 1], [5, 5, 5, 5, 5]],
+      acceptableMax: 1,
+    };
+    const html = renderReport(makeProject({ riskModel: asymmetric }));
+    const tableStart = html.indexOf('class="report-risk-model-table"');
+    expect(tableStart).toBeGreaterThan(-1);
+    const table = html.slice(tableStart, html.indexOf("</table>", tableStart));
+    const cellTexts = [...table.matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map((match) => match[1]);
+    expect(cellTexts).toHaveLength(25);
+    expect(cellTexts[4]).toBe("None");
+    expect(cellTexts.slice(20, 25)).toEqual(["Critical", "Critical", "Critical", "Critical", "Critical"]);
   });
 });

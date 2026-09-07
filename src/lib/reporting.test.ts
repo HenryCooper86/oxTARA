@@ -517,7 +517,7 @@ describe("reportClaims", () => {
       // in completeProject() stays uncovered, and the goal itself carries no claim.
       project.assurance = { goals: [newGoal({ statement: "Untargeted goal", threatScenarioIds: [] })], claims: [] };
       const claim = reportClaims(project, "max").find((c) => c.id === "C-009")!;
-      expect(claim.statement).toContain("1 high or critical threat scenario");
+      expect(claim.statement).toContain("1 threat scenario above the acceptable risk threshold");
       expect(claim.statement).toContain("still lacks a covering goal");
       expect(claim.statement).toContain("1 goal still lacks a supporting claim");
     });

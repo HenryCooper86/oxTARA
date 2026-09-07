@@ -162,7 +162,7 @@ export function GoalsPanel({ project }: { project: Project }) {
         <div className="assurance-nav-body">
           {uncoveredThreats.length > 0 && (
             <Banner tone="danger" icon={<IconWarning size={14} />}>
-              <b>{uncoveredThreats.length}</b> high or critical threat scenario{uncoveredThreats.length === 1 ? "" : "s"}{" "}
+              <b>{uncoveredThreats.length}</b> threat scenario{uncoveredThreats.length === 1 ? "" : "s"} above the acceptable risk threshold{" "}
               {uncoveredThreats.length === 1 ? "has" : "have"} no covering cybersecurity goal:{" "}
               {uncoveredThreats.slice(0, 3).map((entry) => entry.threat.title).join(", ")}
               {uncoveredThreats.length > 3 ? `, +${uncoveredThreats.length - 3} more` : ""}.
@@ -306,7 +306,7 @@ function GoalEditor({ goal, threatEntries, uncoveredThreatIds, onDelete, mutateA
       </section>
 
       <section className="assurance-record-section">
-        <div className="assurance-record-section-title"><span>02</span><div><b>Linked threat scenarios</b><small>Every high or critical threat scenario should be covered by at least one goal.</small></div></div>
+        <div className="assurance-record-section-title"><span>02</span><div><b>Linked threat scenarios</b><small>Every threat scenario above the acceptable risk threshold should be covered by at least one goal.</small></div></div>
         {threatEntries.length === 0 ? (
           <p className="muted small">No threat scenarios exist yet — build the TARA first.</p>
         ) : (
