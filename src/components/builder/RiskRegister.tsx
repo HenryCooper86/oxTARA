@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from "react";
-import { isTauri, useApp } from "../../lib/store";
+import { useApp } from "../../lib/store";
 import { buildRiskRegister, filterRiskRegister, riskRegisterCsv, REGISTER_STATUS_LABELS, type RegisterFilter, type RegisterRiskFilter } from "../../lib/risk-register";
 import { isRiskAcceptable, RISK_NAMES } from "../../lib/engine";
-import { downloadInBrowser, slugify } from "../../lib/download";
+import { slugify } from "../../lib/download";
+import { saveTextFile } from "../../lib/file-exchange";
 import type { SearchHit } from "../../lib/search";
 import type { FeasibilityMethod, Project } from "../../lib/types";
 import { Button, Pill, RecordRef, RiskPill, Select } from "../ui";
@@ -30,15 +31,8 @@ export function RiskRegister({ project, method, onOpen }: { project: Project; me
     // Snapshot exactly the displayed rows before opening the asynchronous native dialog.
     const content = "\uFEFF" + riskRegisterCsv(visible);
     try {
-      if (isTauri()) {
-        const [{ save }, { invoke }] = await Promise.all([import("@tauri-apps/plugin-dialog"), import("@tauri-apps/api/core")]);
-        const path = await save({ defaultPath: filename, filters: [{ name: "CSV", extensions: ["csv"] }] });
-        if (!path) return;
-        await invoke("write_text_file", { path, content });
-      } else {
-        downloadInBrowser(filename, content, "csv");
-      }
-      app.toast("Risk register exported", "success");
+      const written = await saveTextFile(filename, content, "csv", "CSV");
+      if (written) app.toast("Risk register exported", "success");
     } catch (error) {
       app.toast(`Export failed: ${String(error)}`, "error");
     } finally {

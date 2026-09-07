@@ -30,14 +30,15 @@ import {
   REPORT_EDITIONS,
   REPORT_TEMPLATE,
   reportClaims,
-  reportExport,
   reportFingerprint,
   reportReadiness,
   reportStudioState,
 } from "../lib/reporting";
-import { isTauri, useApp } from "../lib/store";
+import { useApp } from "../lib/store";
 import { PRINT_REPORT_EVENT } from "../lib/commands";
-import { downloadInBrowser, slugify } from "../lib/download";
+import { slugify } from "../lib/download";
+import { saveTextFile } from "../lib/file-exchange";
+import { projectPackage, projectPackageFilename } from "../lib/project-file";
 import type { ReportAudience, ReportStudioState, ReportWorkflowStatus, RiskValue } from "../lib/types";
 
 // Was a hardcoded rgba map (a leftover the Task 8 CSS-only migration couldn't
@@ -148,24 +149,11 @@ export function Reports() {
 
   const exportText = async (kind: "markdown" | "json") => {
     setExporting(true);
-    const base = slugify(project.name);
-    const filename = kind === "markdown" ? `${base}-TARA-R${studio.revision}.md` : `${base}-TARA-R${studio.revision}.json`;
-    const content = kind === "markdown" ? report : JSON.stringify(reportExport(project, app.feasibilityMethod), null, 2);
+    const filename = kind === "markdown" ? `${slugify(project.name)}-TARA-R${studio.revision}.md` : projectPackageFilename(project);
+    const content = kind === "markdown" ? report : projectPackage(project, app.feasibilityMethod);
     try {
-      if (isTauri()) {
-        const [{ save }, { invoke }] = await Promise.all([
-          import("@tauri-apps/plugin-dialog"),
-          import("@tauri-apps/api/core"),
-        ]);
-        const path = await save({
-          defaultPath: filename,
-          filters: [{ name: kind === "markdown" ? "Markdown" : "JSON", extensions: [kind === "markdown" ? "md" : "json"] }],
-        });
-        if (path) await invoke("write_text_file", { path, content });
-      } else {
-        downloadInBrowser(filename, content, kind);
-      }
-      app.toast(`${kind === "markdown" ? "Report" : "Project package"} exported`, "success");
+      const written = await saveTextFile(filename, content, kind, kind === "markdown" ? "Markdown" : "JSON");
+      if (written) app.toast(`${kind === "markdown" ? "Report" : "Project package"} exported`, "success");
     } catch (error) {
       app.toast(`Export failed: ${String(error)}`, "error");
     } finally {

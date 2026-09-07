@@ -10,10 +10,11 @@
 // shape of the store's context without a type error, and never needs to touch
 // store.tsx to get it (store.tsx already exports `useApp`; that's enough).
 import type { useApp, View } from "./store";
-import { isTauri } from "./store";
 import { newAsset, newAttackPath, newDamage, newThreat, generateReport } from "./engine";
-import { reportExport, reportStudioState } from "./reporting";
-import { downloadInBrowser, slugify } from "./download";
+import { reportStudioState } from "./reporting";
+import { slugify } from "./download";
+import { saveTextFile } from "./file-exchange";
+import { projectPackage, projectPackageFilename } from "./project-file";
 import { NAV, type NavDescriptor } from "./nav";
 import { isNativeUndoTarget, isShortcutEditingTarget, type Platform, type ShortcutId } from "./shortcuts";
 import type { Project } from "./types";
@@ -247,39 +248,18 @@ function firstThreatLocation(project: Project): { itemId: string; assetId: strin
   return null;
 }
 
-// Mirrors Reports.tsx's exportText: same Tauri-save-dialog-vs-browser-download
-// branch, same filename/content shape (reportStudioState/reportExport/
-// generateReport are pure and shared with it), reimplemented here rather than
-// imported because that logic is a local closure in Reports.tsx, not an
-// exported interface -- see the "don't rewrite interfaces already in place"
-// rule; this only *consumes* the exported pure functions Reports.tsx also
-// consumes, so the two can't drift on what a report actually contains. The
-// browser-download fallback itself (object URL + anchor click) is NOT
-// reimplemented -- it's shared via src/lib/download.ts, which is what let
-// this stop being a third copy of that glue.
+// Mirrors Reports.tsx's exportText: same filename/content shape (the JSON
+// branch shares project-file.ts's projectPackage/projectPackageFilename with
+// it, so the two can't drift on what a project package contains) and the
+// same save-dialog path, via file-exchange.ts's saveTextFile.
 async function exportProject(app: AppContext, project: Project, kind: "markdown" | "json"): Promise<void> {
   const method = app.feasibilityMethod;
-  const studio = reportStudioState(project);
   const base = slugify(project.name);
-  const filename = kind === "markdown" ? `${base}-TARA-R${studio.revision}.md` : `${base}-TARA-R${studio.revision}.json`;
-  const content = kind === "markdown"
-    ? generateReport(project, method)
-    : JSON.stringify(reportExport(project, method), null, 2);
+  const filename = kind === "markdown" ? `${base}-TARA-R${reportStudioState(project).revision}.md` : projectPackageFilename(project);
+  const content = kind === "markdown" ? generateReport(project, method) : projectPackage(project, method);
   try {
-    if (isTauri()) {
-      const [{ save }, { invoke }] = await Promise.all([
-        import("@tauri-apps/plugin-dialog"),
-        import("@tauri-apps/api/core"),
-      ]);
-      const path = await save({
-        defaultPath: filename,
-        filters: [{ name: kind === "markdown" ? "Markdown" : "JSON", extensions: [kind === "markdown" ? "md" : "json"] }],
-      });
-      if (path) await invoke("write_text_file", { path, content });
-    } else {
-      downloadInBrowser(filename, content, kind);
-    }
-    app.toast(`${kind === "markdown" ? "Report" : "Project package"} exported`, "success");
+    const written = await saveTextFile(filename, content, kind, kind === "markdown" ? "Markdown" : "JSON");
+    if (written) app.toast(`${kind === "markdown" ? "Report" : "Project package"} exported`, "success");
   } catch (error) {
     app.toast(`Export failed: ${String(error)}`, "error");
   }

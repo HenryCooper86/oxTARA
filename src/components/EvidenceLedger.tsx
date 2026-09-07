@@ -2,7 +2,8 @@ import React, { useMemo, useState } from "react";
 import { useApp } from "../lib/store";
 import { evidenceCounts, evidenceReviewStatus, GEN_KIND_LABELS, updateEvidenceDecision } from "../lib/evidence";
 import { applyGeneratedItems, generationTargetError } from "../lib/generation";
-import { downloadInBrowser, slugify } from "../lib/download";
+import { slugify } from "../lib/download";
+import { saveTextFile } from "../lib/file-exchange";
 import { formatDate } from "../lib/engine";
 import type { AiEvidenceRecord, AiEvidenceReviewStatus, Project } from "../lib/types";
 import { Button, EmptyState, Modal, Pill } from "./ui";
@@ -44,17 +45,11 @@ export function EvidenceLedger({ project }: { project: Project }) {
     }, null, 2);
     const filename = `${slugify(project.name)}-AI-evidence.json`;
     try {
-      const [{ save }, { invoke }] = await Promise.all([
-        import("@tauri-apps/plugin-dialog"),
-        import("@tauri-apps/api/core"),
-      ]);
-      const path = await save({ defaultPath: filename, filters: [{ name: "JSON", extensions: ["json"] }] });
-      if (!path) return;
-      await invoke("write_text_file", { path, content });
-    } catch {
-      downloadInBrowser(filename, content, "json");
+      const written = await saveTextFile(filename, content, "json", "JSON");
+      if (written) app.toast("AI evidence ledger exported", "success");
+    } catch (error) {
+      app.toast(`Export failed: ${String(error)}`, "error");
     }
-    app.toast("AI evidence ledger exported", "success");
   };
 
   const rejectRecord = (record: AiEvidenceRecord) => {

@@ -1,0 +1,43 @@
+// oxTARA — file dialogs. The one module that knows whether a text file is written
+// through Tauri's native save dialog or a browser download, and read through the native
+// open dialog or a hidden <input type="file">. Everything else passes filename + content.
+import { downloadInBrowser, type DownloadKind } from "./download";
+import { isTauri } from "./store";
+
+/** Writes `content`; false only when the user cancelled the native dialog. */
+export async function saveTextFile(filename: string, content: string, kind: DownloadKind, filterName: string): Promise<boolean> {
+  if (isTauri()) {
+    const [{ save }, { invoke }] = await Promise.all([import("@tauri-apps/plugin-dialog"), import("@tauri-apps/api/core")]);
+    const extension = filename.split(".").pop() ?? kind;
+    const path = await save({ defaultPath: filename, filters: [{ name: filterName, extensions: [extension] }] });
+    if (!path) return false;
+    await invoke("write_text_file", { path, content });
+    return true;
+  }
+  downloadInBrowser(filename, content, kind);
+  return true;
+}
+
+/** Lets the user pick one text file; null when cancelled. */
+export async function pickTextFile(filterName: string, extensions: string[]): Promise<{ name: string; text: string } | null> {
+  if (isTauri()) {
+    const [{ open }, { invoke }] = await Promise.all([import("@tauri-apps/plugin-dialog"), import("@tauri-apps/api/core")]);
+    const selected = await open({ multiple: false, directory: false, filters: [{ name: filterName, extensions }] });
+    const path = Array.isArray(selected) ? selected[0] : selected;
+    if (!path) return null;
+    const text = await invoke<string>("read_text_file", { path });
+    return { name: path.split(/[\\/]/).pop() ?? path, text };
+  }
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = extensions.map((extension) => `.${extension}`).join(",");
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      resolve(file ? { name: file.name, text: await file.text() } : null);
+    };
+    // No cancel event reaches us reliably in every browser; a cancelled picker simply never resolves,
+    // which is harmless because nothing awaits it except the flow that started it.
+    input.click();
+  });
+}
