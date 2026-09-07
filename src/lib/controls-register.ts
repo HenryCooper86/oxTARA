@@ -77,6 +77,18 @@ export function filterControlsRegister(rows: ControlsRow[], query: string, statu
       || [row.title, row.owner, row.description, row.ref, ...row.threats.flatMap((t) => [t.title, t.ref, t.assetName, t.itemName])].some((value) => value.toLocaleLowerCase().includes(normalized))));
 }
 
+/** The search hit `ControlsRegister.tsx` opens when a threat button on a control row is
+ *  clicked -- pulled out as a pure function (rather than an inline object literal at the
+ *  render site) so the jump target's shape (`threatId`/`itemId`/`assetId` all carried, so
+ *  TARAView.tsx can route straight to that threat) is directly testable without needing to
+ *  click anything under `renderToStaticMarkup`. */
+export function threatJumpHit(threat: ControlsRowThreat): SearchHit {
+  return {
+    kind: "threat", id: threat.id, label: threat.title, context: `${threat.itemName} › ${threat.assetName}`,
+    view: "tara", itemId: threat.itemId, assetId: threat.assetId, threatId: threat.id, ref: threat.ref,
+  };
+}
+
 /** Quote every field and neutralize spreadsheet formulas in user-authored text. */
 export function controlsRegisterCsv(rows: ControlsRow[]): string {
   const headers = ["Ref", "Control", "Status", "Owner", "Threats", "Highest threat risk", "Linked attack paths", "Description", "Control ID"];

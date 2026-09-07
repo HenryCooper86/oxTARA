@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../../lib/store";
 import { CONTROL_STATUSES, CONTROL_STATUS_LABELS } from "../../lib/controls";
-import { buildControlsRegister, controlsRegisterCsv, filterControlsRegister, type ControlsRow } from "../../lib/controls-register";
+import { buildControlsRegister, controlsRegisterCsv, filterControlsRegister, threatJumpHit, type ControlsRow } from "../../lib/controls-register";
 import { slugify } from "../../lib/download";
 import { saveTextFile } from "../../lib/file-exchange";
 import type { SearchHit } from "../../lib/search";
@@ -25,6 +25,15 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
   // straight into `p.controls` -- there is no per-threat list to search first.
   const editControl = (id: string, mutate: (control: Control) => void, label: string) =>
     app.mutateProject((p) => { const control = p.controls?.find((c) => c.id === id); if (control) mutate(control); }, label);
+
+  // Reveals the row a search hit named -- a control several statuses down a long register
+  // otherwise highlights off-screen with nothing on screen showing why the view jumped here.
+  // Guarded on `document` for this repo's node-environment test run, same as every other
+  // reveal effect in the app (AssetEditor.tsx's own, TARAView.tsx's tree-row scroll).
+  useEffect(() => {
+    if (!highlightId || typeof document === "undefined") return;
+    document.getElementById(`control-row-${highlightId}`)?.scrollIntoView({ block: "center" });
+  }, [highlightId]);
 
   const exportCsv = async () => {
     if (exportInFlight.current) return;
@@ -63,13 +72,13 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
           <thead><tr><th scope="col">Control</th><th scope="col">Threats</th><th scope="col">Highest risk</th><th scope="col">Status</th><th scope="col">Owner</th></tr></thead>
           <tbody>
             {visible.map((row) => (
-              <tr key={row.id} className={row.id === highlightId ? "is-selected" : undefined} aria-current={row.id === highlightId ? "true" : undefined}>
+              <tr key={row.id} id={`control-row-${row.id}`} className={row.id === highlightId ? "is-selected" : undefined} aria-current={row.id === highlightId ? "true" : undefined}>
                 <td><b><RecordRef value={row.ref} /> {row.title}</b>{row.linkedPaths > 0 && <small>{row.linkedPaths} linked attack path{row.linkedPaths === 1 ? "" : "s"}</small>}</td>
                 <td>
                   {row.threats.length ? (
                     <div className="row row-wrap gap-6">
                       {row.threats.map((t) => (
-                        <button key={t.id} className="table-row-action" onClick={() => onOpen({ kind: "threat", id: t.id, label: t.title, context: `${t.itemName} › ${t.assetName}`, view: "tara", itemId: t.itemId, assetId: t.assetId, threatId: t.id, ref: t.ref })} aria-label={`Open ${t.ref} ${t.title}`}>
+                        <button key={t.id} className="table-row-action" onClick={() => onOpen(threatJumpHit(t))} aria-label={`Open ${t.ref} ${t.title}`}>
                           <RecordRef value={t.ref} />
                         </button>
                       ))}

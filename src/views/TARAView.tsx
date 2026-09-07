@@ -160,6 +160,7 @@ export function TARAView() {
     }
     const resolved = resolveTaraSelectionOnEffect(pending, projectChanged, project?.items[0]?.id ?? null);
     if (resolved) {
+      setRegisterFocus(null);
       setShowRegister(false);
       setSelectedItemId(resolved.itemId);
       setSelectedAssetId(resolved.assetId);
@@ -216,6 +217,7 @@ export function TARAView() {
   };
 
   const openBoundary = (example?: BoundaryExample) => {
+    setRegisterFocus(null);
     setShowRegister(false);
     setItemName(example?.name ?? "");
     setItemDesc(example?.description ?? "");
@@ -224,6 +226,7 @@ export function TARAView() {
   };
 
   const selectAsset = (assetId: string) => {
+    setRegisterFocus(null);
     setShowRegister(false);
     setSelectedAssetId(assetId);
     setAssetRecordSelection(null);
@@ -265,7 +268,7 @@ export function TARAView() {
           <span className="section-title section-title-flush">Items</span>
           <Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => openBoundary()}>Boundary</Button>
         </div>
-        <button type="button" className={`btn btn-sm ${showRegister ? "btn-accent" : "btn-subtle"}`} aria-pressed={showRegister} onClick={() => setShowRegister((current) => !current)}>Risk register</button>
+        <button type="button" className={`btn btn-sm ${showRegister ? "btn-accent" : "btn-subtle"}`} aria-pressed={showRegister} onClick={() => { setRegisterFocus(null); setShowRegister((current) => !current); }}>Risk register</button>
         <div className="tara-tree-list">
           {project.items.length === 0 && (
             <div className="muted small tara-tree-empty">No system boundaries yet.</div>
@@ -275,7 +278,7 @@ export function TARAView() {
               <button
                 id={treeRowDomId("item", it.id)}
                 className={`tree-item ${selectedItemId === it.id && !selectedAssetId && !showRegister ? "active" : ""}`}
-                onClick={() => { setShowRegister(false); setSelectedItemId(it.id); setSelectedAssetId(null); setAssetRecordSelection(null); }}
+                onClick={() => { setRegisterFocus(null); setShowRegister(false); setSelectedItemId(it.id); setSelectedAssetId(null); setAssetRecordSelection(null); }}
               >
                 <IconCar size={15} />
                 <span className="tree-item-label truncate">{it.name}</span>

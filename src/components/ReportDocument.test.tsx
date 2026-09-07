@@ -196,7 +196,8 @@ describe("engineering edition detail tables", () => {
     const controlLinks = controls.map((c) => makeControlLink({ controlId: c.id }));
     const project = withRecordRefs(makeProject({ controls, items: [makeItem({ assets: [makeAsset({ threatScenarios: [makeThreat({ controlLinks })] })] })] }));
     const html = renderEngineering(project);
-    expect(html).toContain("2 mitigations · 1 implemented");
+    expect(html).toContain("<th>Controls</th>");
+    expect(html).toContain("2 controls · 1 implemented");
     expect(html).toContain("MT-001");
     expect(html).toContain("— Implemented · Platform");
     expect(html).toContain("report-mitigation-list");

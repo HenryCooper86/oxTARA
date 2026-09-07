@@ -329,7 +329,7 @@ export function ReportDocument({
                   <div key={threat.id}>
                     <div className="report-threat-line">
                       <RiskBand risk={threatRisk(asset, threat, method, model)} />
-                      <div><b><code className="record-ref">{refOf(threat.id) ?? "—"}</code> {threat.title}</b><span>{threat.attackPaths.length} attack path{threat.attackPaths.length === 1 ? "" : "s"} · {linkedControls.length} mitigation{linkedControls.length === 1 ? "" : "s"} · {linkedControls.filter(({ control }) => isImplemented(control)).length} implemented</span></div>
+                      <div><b><code className="record-ref">{refOf(threat.id) ?? "—"}</code> {threat.title}</b><span>{threat.attackPaths.length} attack path{threat.attackPaths.length === 1 ? "" : "s"} · {linkedControls.length} control{linkedControls.length === 1 ? "" : "s"} · {linkedControls.filter(({ control }) => isImplemented(control)).length} implemented</span></div>
                       <code>{threat.architectureSource?.ruleId ?? threat.stride}</code>
                     </div>
                     {threat.attackPaths.length > 0 && (

@@ -973,7 +973,18 @@ export function deriveProjectMetas(
   return all
     .flatMap((p) => {
       try {
-        return [projectMeta(p, method)];
+        // Raw stored data, not necessarily migrated: a project the engineer hasn't opened
+        // (and therefore re-saved) since a storage-boundary migration shipped still has its
+        // pre-migration shape on disk -- a legacy per-threat mitigation with no registry
+        // `controls`/`controlLinks`, say. Every reader downstream of Task 2 (activeControls,
+        // controlsOf, ...) reads only the registry, so metering a raw blob straight through
+        // `projectMeta` silently sees zero controls on every such project -- the dashboard
+        // then shows inflated treatment gaps and a depressed readiness score for a project
+        // that is actually fully treated, while the SAME project opened (which always runs
+        // through this same boundary -- see `ensureProtectedProjectState`'s own callers)
+        // shows the true numbers. This is pure and safe to call on data already migrated
+        // (every migration function returns the same object when nothing needs to change).
+        return [projectMeta(ensureProtectedProjectState(p), method)];
       } catch (e) {
         console.error("skipping a project whose meta could not be derived", e);
         onFailure?.(p, e);

@@ -32,10 +32,11 @@ import type { CanvasSavedView, Project } from "./types";
 import type { SearchHit } from "./search";
 import { addGovernanceMember, ensureProjectGovernance } from "./governance";
 import { addBomComponent, ensureProjectContinuousAssurance } from "./continuous-assurance";
-import { newProject } from "./engine";
+import { newProject, projectMeta } from "./engine";
 import { readCanvasWorkspace } from "./tara-canvas-workspace";
 import { withRecordRefs } from "./record-refs";
 import { makeAsset, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
+import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 // The literal text of store.tsx, for the source-level applyCurrent guard
 // below -- Vite's `?raw` suffix imports a module's file content as a
 // plain string (typed via vite/client, referenced from src/vite-env.d.ts;
@@ -1993,5 +1994,27 @@ describe("deriveProjectMetas", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  // A dashboard-reachable regression: a stored project that predates the controls
+  // registry (bare-string per-threat mitigations, no `controls`/`controlLinks` at all --
+  // `pre-phase-3-project.json`, the same fixture record-refs.test.ts/mitigations.test.ts
+  // use for exactly this shape) has not necessarily been opened (and therefore re-saved
+  // through `ensureProtectedProjectState`) since the registry shipped. Every reader
+  // downstream of it (`activeControls`, `controlsOf`, ...) reads only the registry, so
+  // metering that raw blob straight through `projectMeta` sees zero controls on every
+  // threat and reports inflated treatment gaps and a depressed readiness score for a
+  // project that, once migrated, is actually (partly) treated -- the dashboard would show
+  // different numbers for the same project than opening it does. `deriveProjectMetas`
+  // must run every project through the same boundary first.
+  it("derives the same openTreatmentCount and readinessScore for a raw pre-registry project as migrating it first would", () => {
+    const raw = JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
+    const expected = projectMeta(ensureProtectedProjectState(raw), "max");
+    const [actual] = deriveProjectMetas([raw], "max");
+    expect(actual.openTreatmentCount).toBe(expected.openTreatmentCount);
+    expect(actual.readinessScore).toBe(expected.readinessScore);
+    // Not vacuously equal (e.g. both zero) -- the fixture's legacy mitigations only count
+    // once migrated, so treatment gaps that direct-metering sees actually close.
+    expect(projectMeta(raw, "max").openTreatmentCount).toBeGreaterThan(expected.openTreatmentCount ?? 0);
   });
 });

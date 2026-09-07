@@ -7,7 +7,7 @@ import {
   threatAsil, threatRisk, uid,
 } from "../../lib/engine";
 import { riskModelOf } from "../../lib/risk-model";
-import type { Asset, Asil, AttackPath, Control, ControlLink, ControlStatus, DamageScenario, FeasibilityMetrics, HaraRating, ImpactRating, Project, RiskValue, SafetyGoal, SecProp, StrideCat, ThreatScenario, ThreatStatus } from "../../lib/types";
+import type { Asset, Asil, AttackPath, Control, ControlStatus, DamageScenario, FeasibilityMetrics, HaraRating, ImpactRating, Project, RiskValue, SafetyGoal, SecProp, StrideCat, ThreatScenario, ThreatStatus } from "../../lib/types";
 import { Button, Card, Field, IconBtn, Modal, Pill, RecordRef, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
 import { IconChevronDown, IconChevronRight, IconEdit, IconPlus, IconTrash, IconWarning } from "../icons";
 import { SEC_PROP_LABELS } from "../../lib/engine";
@@ -732,6 +732,9 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
         const risk = threatRisk(asset, t, app.feasibilityMethod, model);
         const tAsil = threatAsil(asset, t);
         const expanded = expandedThreats.has(t.id);
+        // Computed once per threat card, not once per read site (the empty-state check and
+        // the row list below both used to call `controlsOf` separately).
+        const linkedControls = controlsOf(app.current ?? { controls: [] }, t);
         // Recomputed on every render rather than memoized, since it's already gated behind
         // `controlThreatId === t.id` -- at most one threat's add-control input is ever open
         // at a time, so this is one `matchControls` call, not one per threat per render.
@@ -831,9 +834,9 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
 
                 {/* controls */}
                 <div className="section-title section-title-sub">Controls</div>
-                {controlsOf(app.current ?? { controls: [] }, t).length === 0 && <div className="muted small mb-6">None yet.</div>}
+                {linkedControls.length === 0 && <div className="muted small mb-6">None yet.</div>}
                 <ul className="mitigation-list">
-                  {controlsOf(app.current ?? { controls: [] }, t).map(({ control, link }) => {
+                  {linkedControls.map(({ control, link }) => {
                     const shared = usage.get(control.id)?.threatIds.length ?? 1;
                     return (
                       <li key={control.id} className="mitigation-item fs-sm">

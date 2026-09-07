@@ -510,7 +510,11 @@ describe("control rows", () => {
     expect(html).toContain("Secure boot");
     expect(html).toContain('aria-label="Status of Secure boot"');
     expect(html).toContain('aria-label="Owner of Secure boot"');
-    expect(html).toContain('value="planned"');
+    // The SSR-selected option, not a bare `value="planned"` substring -- every status
+    // select renders an `<option value="planned">` regardless of which one is selected, so
+    // that substring alone would pass even if the wrong option (or none) were marked selected.
+    expect(html).toContain('<option value="planned" selected="">Planned</option>');
+    expect(html).toContain('value="Platform"');
     // Only one threat links it in this project, so the shared hint stays off.
     expect(html).not.toContain("shared ·");
   });

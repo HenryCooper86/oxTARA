@@ -170,6 +170,29 @@ describe("TARAView selection wiring", () => {
   });
 });
 
+/**
+ * A registry-control search hit carries no itemId/assetId (a control is project-wide --
+ * see search.ts's collectSearchHits) and so cannot route through the item tree at all; it
+ * opens the risk register straight on the Controls tab with the hit row highlighted instead.
+ *
+ * Reachable on the mount path for the same reason every other case above is: `showRegister`
+ * and `registerFocus` are seeded by lazy state initializers reading the unconsumed pending
+ * hit directly (TARAView.tsx), which run during render and so are visible to
+ * `renderToStaticMarkup` -- the effect that handles a hit arriving while already mounted
+ * is not (`useEffect` never runs under SSR), same limitation as every other case here.
+ */
+describe("TARAView registry-control search navigation", () => {
+  function projectWithControl(): Project {
+    return { ...fixtureProject(), controls: [{ id: "ctl-1", title: "Secure boot", status: "proposed" }] };
+  }
+
+  it("opens the register on the Controls tab with the hit control's row selected", () => {
+    const markup = renderWith(hit({ kind: "control", id: "ctl-1" }), projectWithControl());
+    expect(markup).toContain('aria-label="Controls register"');
+    expect(classOf(markup, "control-row-ctl-1")).toBe("is-selected");
+  });
+});
+
 describe("TARAView guided journey wiring", () => {
   it("renders the guided first-run checklist without the duplicate pulse for a zero-item analysis", () => {
     const markup = renderWith(null, emptyProject());
