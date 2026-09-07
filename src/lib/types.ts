@@ -361,6 +361,20 @@ export interface RecordRefState {
   byId: Record<string, string>;
 }
 
+export type AcceptableRiskMax = 1 | 2 | 3 | 4;
+
+/**
+ * A project's risk rating policy. Absent means the ISO/SAE 21434-style default
+ * (DEFAULT_RISK_MODEL in risk-model.ts). Written only when it differs from the default,
+ * so untouched projects keep their report fingerprints and baselines.
+ */
+export interface RiskModel {
+  /** [feasibility - 1][impact - 1] → risk value. Non-decreasing along both axes. */
+  matrix: RiskValue[][];
+  /** Risk values ≤ this are acceptable; above it an attack path needs a treatment decision. */
+  acceptableMax: AcceptableRiskMax;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -375,6 +389,8 @@ export interface Project {
   canvasWorkspace?: CanvasWorkspaceState;
   /** Display references for items, assets, damage/threat scenarios and attack paths. */
   recordRefs?: RecordRefState;
+  /** Risk rating policy. Absent means the ISO/SAE 21434-style default in risk-model.ts. */
+  riskModel?: RiskModel;
   aiEvidence?: AiEvidenceRecord[];
   reportStudio?: ReportStudioState;
   functionalSafety?: FunctionalSafetyState;

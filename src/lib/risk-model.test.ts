@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_RISK_MODEL, isDefaultRiskModel, riskModelOf, riskModelSummary, validateRiskModel } from "./risk-model";
+import { makeProject } from "./__fixtures__/project";
+import type { RiskModel } from "./types";
+
+const custom = (): RiskModel => ({ matrix: DEFAULT_RISK_MODEL.matrix.map((row) => [...row]), acceptableMax: 3 });
+
+describe("riskModelOf", () => {
+  it("returns the default when the project has none or an invalid one", () => {
+    expect(riskModelOf(makeProject())).toBe(DEFAULT_RISK_MODEL);
+    expect(riskModelOf(null)).toBe(DEFAULT_RISK_MODEL);
+    expect(riskModelOf({ riskModel: { matrix: [[1]], acceptableMax: 2 } as RiskModel })).toBe(DEFAULT_RISK_MODEL);
+  });
+  it("returns the project's valid model", () => {
+    const model = custom();
+    expect(riskModelOf(makeProject({ riskModel: model }))).toBe(model);
+  });
+});
+
+describe("validateRiskModel", () => {
+  it("accepts the default and a valid custom model", () => {
+    expect(validateRiskModel(DEFAULT_RISK_MODEL)).toBeNull();
+    expect(validateRiskModel(custom())).toBeNull();
+  });
+  it("names the first violation", () => {
+    expect(validateRiskModel(null)).toBe("The risk model must be an object.");
+    expect(validateRiskModel({ matrix: [[1, 1, 1, 1, 1]], acceptableMax: 2 })).toBe("The matrix must have 5 rows.");
+    expect(validateRiskModel({ matrix: DEFAULT_RISK_MODEL.matrix.map((r, i) => (i === 2 ? [1, 2, 2, 3] : [...r])), acceptableMax: 2 })).toBe("Row 3 must have 5 cells.");
+    expect(validateRiskModel({ matrix: DEFAULT_RISK_MODEL.matrix.map((r, i) => (i === 0 ? [1, 1, 6, 2, 2] : [...r])), acceptableMax: 2 })).toBe("Row 1, column 3 must be a risk value from 1 to 5.");
+    expect(validateRiskModel({ matrix: DEFAULT_RISK_MODEL.matrix.map((r, i) => (i === 2 ? [1, 2, 1, 3, 3] : [...r])), acceptableMax: 2 })).toBe("Row 3, column 3 is lower than the cell to its left.");
+    // Row 4 flattened to all 1s. Column 1 is 1 above and 1 below, so the first cell that
+    // actually drops below the row above it is column 2 (1 under the default row 3's 2).
+    expect(validateRiskModel({ matrix: DEFAULT_RISK_MODEL.matrix.map((r, i) => (i === 3 ? [1, 1, 1, 1, 1] : [...r])), acceptableMax: 2 })).toBe("Row 4, column 2 is lower than the cell above it.");
+    expect(validateRiskModel({ ...custom(), acceptableMax: 5 })).toBe("The acceptable maximum must be a risk value from 1 to 4.");
+  });
+});
+
+describe("summary and equality", () => {
+  it("recognises the default by value and describes both cases", () => {
+    expect(isDefaultRiskModel({ matrix: DEFAULT_RISK_MODEL.matrix.map((r) => [...r]), acceptableMax: 2 })).toBe(true);
+    expect(isDefaultRiskModel(custom())).toBe(false);
+    expect(riskModelSummary(DEFAULT_RISK_MODEL)).toBe("ISO/SAE 21434 default · acceptable up to low (2)");
+    expect(riskModelSummary(custom())).toBe("Custom matrix · acceptable up to medium (3)");
+  });
+});

@@ -9,9 +9,9 @@ import { mitigationsFromTitles } from "./mitigations";
 import {
   FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat,
 } from "./__fixtures__/project";
-import type { FeasibilityMetrics } from "./types";
+import type { FeasibilityMetrics, RiskModel } from "./types";
 
-// Literal duplicate of RISK_MATRIX in engine.ts. Rows = attack feasibility 1..5,
+// Literal duplicate of DEFAULT_RISK_MATRIX in risk-model.ts. Rows = attack feasibility 1..5,
 // columns = impact value 1..5. A change to the source must fail here.
 const EXPECTED_RISK: number[][] = [
   [1, 1, 1, 2, 2],
@@ -604,5 +604,33 @@ describe("mitigation status semantics", () => {
     const md = generateReport(project, "max");
     expect(md).toContain("- [MT-001] Deny-by-default firewall — Implemented · Platform team");
     expect(md).toContain("- [MT-002] Audit logging — Proposed");
+  });
+});
+
+describe("custom risk model", () => {
+  const strict: RiskModel = { matrix: [[1, 2, 3, 4, 5], [2, 2, 3, 4, 5], [3, 3, 3, 4, 5], [4, 4, 4, 4, 5], [5, 5, 5, 5, 5]], acceptableMax: 1 };
+  it("rates through the project's matrix and threshold", () => {
+    expect(riskValue(1, 5)).toBe(2);
+    expect(riskValue(1, 5, strict)).toBe(5);
+    expect(isRiskAcceptable(2)).toBe(true);
+    expect(isRiskAcceptable(2, strict)).toBe(false);
+  });
+  it("moves the treatment population and risk counts with the project's model", () => {
+    const path = makeAttackPath({ feasibility: FEAS(1) });
+    const asset = makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })], threatScenarios: [makeThreat({ attackPaths: [path] })] });
+    const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+    expect(summarizeProject(project, "max").riskCounts[2]).toBe(1);
+    expect(projectReadiness(project, "max").openTreatmentCount).toBe(0);
+    project.riskModel = strict;
+    expect(summarizeProject(project, "max").riskCounts[5]).toBe(1);
+    expect(projectReadiness(project, "max").openTreatmentCount).toBe(1);
+  });
+  it("prints the project's matrix and threshold in the Markdown report", () => {
+    const project = makeProject({ riskModel: strict });
+    const md = generateReport(project, "max");
+    expect(md).toContain("| 1 | 1 | 2 | 3 | 4 | 5 |");
+    expect(md).toContain("Values ≤ 1 are considered acceptable");
+    expect(md).toContain("custom risk model");
+    expect(generateReport(makeProject(), "max")).toContain("Values ≤ 2 are considered acceptable");
   });
 });

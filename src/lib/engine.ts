@@ -1,12 +1,14 @@
 // oxTARA — ISO/SAE 21434 flavoured assessment engine
 import type {
   AttackPath, AttackVector, Asset, Asil, CybersecurityClaimStatus, DamageScenario, FeasibilityMethod, FeasibilityMetrics,
-  HaraRating, ImpactRating, Item, Project, ProjectMeta, ProjectReadiness, ProjectSummary, RiskLabel, RiskValue,
+  HaraRating, ImpactRating, Item, Project, ProjectMeta, ProjectReadiness, ProjectSummary, RiskModel, RiskValue,
   SecProp, StrideCat, ThreatScenario,
 } from "./types";
 import { evidenceReviewStatus, GEN_KIND_LABELS } from "./evidence";
 import { activeMitigations, isImplemented, MITIGATION_STATUS_LABELS } from "./mitigations";
 import { recordRef } from "./record-refs";
+import { RISK_LABELS, RISK_NAMES, RISK_ORDER } from "./risk-labels";
+import { DEFAULT_RISK_MODEL, isDefaultRiskModel, riskModelOf } from "./risk-model";
 import { uid } from "./uid";
 import { CAL_TABLE, TREATMENT_LABELS, recordedResidualRisk, treatmentComplete, treatmentSummary } from "./treatment";
 
@@ -54,32 +56,11 @@ export const FEAS_METRIC_LABELS: { key: keyof FeasibilityMetrics; label: string;
 
 export const FEAS_LEVEL_LABELS = ["", "very low", "low", "medium", "high", "very high"];
 
-export const RISK_LABELS: Record<RiskValue, RiskLabel> = {
-  1: "none",
-  2: "low",
-  3: "medium",
-  4: "high",
-  5: "critical",
-};
-
-export const RISK_ORDER: RiskValue[] = [1, 2, 3, 4, 5];
-
-// ISO/SAE 21434 style 5x5 risk matrix: rows = attack feasibility, cols = impact value
-const RISK_MATRIX: number[][] = [
-  [1, 1, 1, 2, 2],
-  [1, 1, 2, 2, 3],
-  [1, 2, 2, 3, 3],
-  [2, 2, 3, 3, 4],
-  [2, 3, 3, 4, 5],
-];
-
-export const RISK_NAMES: Record<RiskValue, string> = {
-  1: "None",
-  2: "Low",
-  3: "Medium",
-  4: "High",
-  5: "Critical",
-};
+// `RISK_LABELS`, `RISK_ORDER` and `RISK_NAMES` moved to risk-labels.ts so risk-model.ts can
+// use them without a risk-model↔engine import cycle; imported above and re-exported here so
+// every existing importer keeps working. The 5x5 matrix itself is now per project:
+// `DEFAULT_RISK_MODEL` in risk-model.ts holds the ISO/SAE 21434 style default.
+export { RISK_LABELS, RISK_NAMES, RISK_ORDER };
 
 // Microsoft-TMT-style priority label (Critical/High/Medium/Low/Informational)
 export const TMT_PRIORITY_LABELS: Record<RiskValue, string> = {
@@ -201,14 +182,13 @@ export function impactValue(impact: ImpactRating): number {
   return clamp(Math.max(impact.safety, impact.financial, impact.operational, impact.privacy) + 1, 1, 5);
 }
 
-/** Risk value 1..5 = matrix(attack feasibility, impact value). */
-export function riskValue(af: number, impact: number): RiskValue {
-  const v = RISK_MATRIX[clamp(af, 1, 5) - 1][clamp(impact, 1, 5) - 1];
-  return v as RiskValue;
+/** Risk value 1..5 = matrix(attack feasibility, impact value), from the project's risk model. */
+export function riskValue(af: number, impact: number, model: RiskModel = DEFAULT_RISK_MODEL): RiskValue {
+  return model.matrix[clamp(af, 1, 5) - 1][clamp(impact, 1, 5) - 1];
 }
 
-export function isRiskAcceptable(r: RiskValue | null): boolean {
-  return r !== null && r <= 2;
+export function isRiskAcceptable(r: RiskValue | null, model: RiskModel = DEFAULT_RISK_MODEL): boolean {
+  return r !== null && r <= model.acceptableMax;
 }
 
 export function assetMaxImpact(asset: Asset): number {
@@ -243,21 +223,22 @@ export function assessmentGap(asset: Asset, path: AttackPath | null): string | n
   return null;
 }
 
-export function attackPathRisk(asset: Asset, path: AttackPath, method: FeasibilityMethod): RiskValue | null {
+export function attackPathRisk(asset: Asset, path: AttackPath, method: FeasibilityMethod, model: RiskModel = DEFAULT_RISK_MODEL): RiskValue | null {
   if (assessmentGap(asset, path)) return null;
   const dmg = path.damageScenarioId ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId) : undefined;
-  return riskValue(attackFeasibility(path.feasibility, method), dmg ? impactValue(dmg.impact) : assetMaxImpact(asset));
+  return riskValue(attackFeasibility(path.feasibility, method), dmg ? impactValue(dmg.impact) : assetMaxImpact(asset), model);
 }
 
 /** A threat is fully assessed only when every path has valid impact and feasibility evidence. */
-export function threatRisk(asset: Asset, threat: ThreatScenario, method: FeasibilityMethod): RiskValue | null {
+export function threatRisk(asset: Asset, threat: ThreatScenario, method: FeasibilityMethod, model: RiskModel = DEFAULT_RISK_MODEL): RiskValue | null {
   if (!threat.attackPaths.length) return null;
-  const risks = threat.attackPaths.map((path) => attackPathRisk(asset, path, method));
+  const risks = threat.attackPaths.map((path) => attackPathRisk(asset, path, method, model));
   if (risks.some((risk) => risk === null)) return null;
   return Math.max(...risks as RiskValue[]) as RiskValue;
 }
 
 export function summarizeProject(p: Project, method: FeasibilityMethod): ProjectSummary {
+  const model = riskModelOf(p);
   const riskCounts: { [k: number]: number } = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   const worst: { threatTitle: string; assetName: string; risk: RiskValue }[] = [];
   let assetCount = 0, threatCount = 0, attackPathCount = 0, mitigationCount = 0, implementedMitigationCount = 0, unassessedThreatCount = 0;
@@ -271,7 +252,7 @@ export function summarizeProject(p: Project, method: FeasibilityMethod): Project
         attackPathCount += threat.attackPaths.length;
         mitigationCount += threat.mitigations.length;
         implementedMitigationCount += threat.mitigations.filter(isImplemented).length;
-        const r = threatRisk(asset, threat, method);
+        const r = threatRisk(asset, threat, method, model);
         if (r === null) unassessedThreatCount++;
         else {
           riskCounts[r] = (riskCounts[r] ?? 0) + 1;
@@ -299,6 +280,7 @@ export function summarizeProject(p: Project, method: FeasibilityMethod): Project
 
 /** A product-facing view of how far an analysis has progressed towards a reviewable TARA. */
 export function projectReadiness(p: Project, method: FeasibilityMethod): ProjectReadiness {
+  const model = riskModelOf(p);
   const items = p.items;
   const assets = items.flatMap((item) => item.assets);
   const threats = assets.flatMap((asset) => asset.threatScenarios.map((threat) => ({ asset, threat })));
@@ -313,7 +295,7 @@ export function projectReadiness(p: Project, method: FeasibilityMethod): Project
   // still green (proven by mutation -- flipping isRiskAcceptable to `r <= 3`
   // failed 11 tests, not one of them a readiness treatment-gate test). Same
   // divergence class already closed at treatment.ts:65.
-  const treatmentRequired = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method); return risk !== null && !isRiskAcceptable(risk); }));
+  const treatmentRequired = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method, model); return risk !== null && !isRiskAcceptable(risk, model); }));
   const treated = treatmentRequired.filter(({ threat }) => activeMitigations(threat).length > 0);
 
   const ratio = (done: number, total: number, empty = 0) => total > 0 ? done / total : empty;
@@ -322,7 +304,7 @@ export function projectReadiness(p: Project, method: FeasibilityMethod): Project
   const assetProgress = ratio(items.filter((item) => item.assets.length > 0).length, items.length);
   const damageProgress = ratio(assets.filter((asset) => asset.damageScenarios.length > 0 && asset.damageScenarios.every((d) => validImpact(d.impact))).length, assets.length);
   const threatProgress = ratio(assets.filter((asset) => asset.threatScenarios.length > 0).length, assets.length);
-  const pathProgress = ratio(threats.filter(({ asset, threat }) => threatRisk(asset, threat, method) !== null).length, threats.length);
+  const pathProgress = ratio(threats.filter(({ asset, threat }) => threatRisk(asset, threat, method, model) !== null).length, threats.length);
   const treatmentProgress = treatmentRequired.length > 0
     ? ratio(treated.length, treatmentRequired.length)
     : (threats.length > 0 ? 1 : 0);
@@ -330,6 +312,8 @@ export function projectReadiness(p: Project, method: FeasibilityMethod): Project
   // Decision coverage (ISO/SAE 21434): a distinct gate from control coverage above.
   // A threat can have controls (treatmentProgress complete) and still have no recorded
   // avoid/reduce/share/retain decision — this step tracks that separately, per attack path.
+  // `treatmentSummary` still rates against the default risk model; it takes the project's
+  // model in the next increment, when treatment.ts is threaded.
   const decisions = treatmentSummary(p, method);
   const treatmentDecisionProgress = decisions.required > 0
     ? ratio(decisions.decided, decisions.required)
@@ -481,6 +465,7 @@ function esc(s: string): string {
 }
 
 export function generateReport(p: Project, method: FeasibilityMethod): string {
+  const model = riskModelOf(p);
   const sum = summarizeProject(p, method);
   const reportStudio = p.reportStudio;
   const functionalSafety = p.functionalSafety;
@@ -544,7 +529,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   for (const item of p.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
-        const r = threatRisk(asset, threat, method);
+        const r = threatRisk(asset, threat, method, model);
         const ap = threat.attackPaths[0];
         const af = ap && !assessmentGap(asset, ap) ? attackFeasibility(ap.feasibility, method) : "—";
         push(`| ${esc(item.name)} | ${esc(asset.name)} | ${esc(threat.title)} | ${r === null ? "—" : assetMaxImpact(asset)} | ${af} | **${r ?? "Needs assessment"}** |`);
@@ -588,7 +573,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
         push("_None defined._");
       }
       asset.threatScenarios.forEach((threat) => {
-        const r = threatRisk(asset, threat, method);
+        const r = threatRisk(asset, threat, method, model);
         push();
         push(`**${refOf(threat.id)}: ${threat.title}** (STRIDE: ${STRIDE_LABELS[threat.stride]}) — risk value **${r ?? "Needs assessment"}**${r === null ? "" : ` (${RISK_NAMES[r]}, priority ${TMT_PRIORITY_LABELS[r]})`}`);
         push();
@@ -607,7 +592,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
                   return d ? impactValue(d.impact) : assetMaxImpact(asset);
                 })()
               : assetMaxImpact(asset);
-            const rv = attackPathRisk(asset, ap, method);
+            const rv = attackPathRisk(asset, ap, method, model);
             push(
               `| ${refOf(ap.id)} | ${esc(ap.title)} | ${esc(ap.vector)} | ${ap.feasibility.elapsedTime} | ${ap.feasibility.specialistExpertise} | ${ap.feasibility.knowledge} | ${ap.feasibility.windowOfOpportunity} | ${ap.feasibility.equipment} | ${rv === null ? "—" : af} | ${rv === null ? "—" : imp} | **${rv ?? "Needs assessment"}** | ${rationale(ap.feasibilityRationale)} |`,
             );
@@ -632,8 +617,8 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   for (const item of p.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
-        const r = threatRisk(asset, threat, method);
-        if (r !== null && !isRiskAcceptable(r)) {
+        const r = threatRisk(asset, threat, method, model);
+        if (r !== null && !isRiskAcceptable(r, model)) {
           open.push(
             `- **${RISK_NAMES[r]}** ${esc(item.name)} / ${esc(asset.name)} / ${esc(threat.title)} — ${threat.mitigations.length ? `mitigations defined (${threat.mitigations.length}, ${threat.mitigations.filter(isImplemented).length} implemented)` : "⚠ no mitigations defined yet"}`,
           );
@@ -645,7 +630,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   // would silently drop every element past the first — JS discards extra arguments to
   // a fixed-arity function rather than erroring. Push straight onto `L` for a spread.
   if (open.length) L.push(...open);
-  else push(sum.unassessedThreatCount ? "Complete the unassessed scenarios before concluding on risk acceptance." : "All assessed risks are within acceptable range (risk value ≤ 2).");
+  else push(sum.unassessedThreatCount ? "Complete the unassessed scenarios before concluding on risk acceptance." : `All assessed risks are within acceptable range (risk value ≤ ${model.acceptableMax}).`);
   push();
   push("## 5. Cybersecurity assurance case (ISO/SAE 21434 clauses 9.4–9.5)");
   push();
@@ -692,9 +677,11 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
         for (const path of threat.attackPaths) {
-          const initial = attackPathRisk(asset, path, method);
-          if (initial === null || isRiskAcceptable(initial)) continue;
+          const initial = attackPathRisk(asset, path, method, model);
+          if (initial === null || isRiskAcceptable(initial, model)) continue;
           const decided = treatmentComplete(path);
+          // Initial risk above is the project's model; the residual still rates against the
+          // default until treatment.ts takes a model parameter in the next increment.
           const residual = recordedResidualRisk(asset, path, method);
           treatmentRows.push(
             `| ${esc(threat.title)} / ${esc(path.title)} | ${initial} | ${path.treatment ? TREATMENT_LABELS[path.treatment.option] : "Undecided"} | ${decided ? "Yes" : "No"} | ${residual ?? "Not rated"} |`,
@@ -704,7 +691,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
     }
   }
   if (treatmentRows.length === 0) {
-    push("_No attack paths currently exceed the acceptable risk threshold (risk value ≤ 2)._");
+    push(`_No attack paths currently exceed the acceptable risk threshold (risk value ≤ ${model.acceptableMax})._`);
   } else {
     push("| Threat / attack path | Initial risk | Treatment | Decision recorded | Residual risk |");
     push("|---|---|---|---|---|");
@@ -751,15 +738,15 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   push();
   push("## 8. Methodology");
   push();
-  push("Risk value = f(impact value, attack feasibility value) using the 5×5 matrix below (ISO/SAE 21434 style).");
+  push(`Risk value = f(impact value, attack feasibility value) using the 5×5 matrix below (${isDefaultRiskModel(model) ? "ISO/SAE 21434 style" : "custom risk model"}).`);
   push();
   push("| AF \\ Impact | 1 | 2 | 3 | 4 | 5 |");
   push("|---|---|---|---|---|---|");
-  RISK_MATRIX.forEach((row, i) => {
+  model.matrix.forEach((row, i) => {
     push(`| ${i + 1} | ${row.join(" | ")} |`);
   });
   push();
-  push("**Attack feasibility metrics (1 = very low feasibility — the attack is hard to execute … 5 = very high feasibility — the attack is easy to execute):** elapsed time, specialist expertise, knowledge of the item, window of opportunity, equipment. Impact categories (0–4): safety, financial, operational, privacy. Risk value: 1 none, 2 low, 3 medium, 4 high, 5 critical. Values ≤ 2 are considered acceptable.");
+  push(`**Attack feasibility metrics (1 = very low feasibility — the attack is hard to execute … 5 = very high feasibility — the attack is easy to execute):** elapsed time, specialist expertise, knowledge of the item, window of opportunity, equipment. Impact categories (0–4): safety, financial, operational, privacy. Risk value: 1 none, 2 low, 3 medium, 4 high, 5 critical. Values ≤ ${model.acceptableMax} are considered acceptable.`);
   push();
   push("### CAL (Cybersecurity Assurance Level) determination table");
   push();
