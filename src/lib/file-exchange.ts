@@ -36,8 +36,9 @@ export async function pickTextFile(filterName: string, extensions: string[]): Pr
       const file = input.files?.[0];
       resolve(file ? { name: file.name, text: await file.text() } : null);
     };
-    // No cancel event reaches us reliably in every browser; a cancelled picker simply never resolves,
-    // which is harmless because nothing awaits it except the flow that started it.
+    // Modern browsers fire `cancel` on a file input when the picker is dismissed with
+    // nothing chosen, so the promise now settles either way instead of hanging forever.
+    input.oncancel = () => resolve(null);
     input.click();
   });
 }

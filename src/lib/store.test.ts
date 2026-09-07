@@ -9,6 +9,7 @@ import {
   commitContinuousAssuranceVia,
   commitGovernanceVia,
   ensureProtectedProjectState,
+  importProjectVia,
   mergeAppearance,
   mutateProjectVia,
   persistenceErrorMessage,
@@ -17,6 +18,7 @@ import {
   restoreFocusVia,
   runScheduledSave,
   type Focusable,
+  type ImportProjectPorts,
   type OverlayId,
   type OverlayMutationPorts,
   type PendingSelectionPorts,
@@ -996,6 +998,117 @@ describe("runScheduledSave — deleted projects", () => {
 
     expect(asked).toEqual(["p-was-current"]);
     expect(written).toEqual([target]);
+  });
+});
+
+// importProjectVia is importProject's actual behavior, extracted the same way
+// runScheduledSave above is: no DOM under vitest to mount AppProvider and
+// drive its own saveTimer/refreshProjects/clearHistory plumbing. Stands in
+// for AppProvider's real ports with plain trackers a test fully controls.
+function importProjectHarness(overrides: Partial<ImportProjectPorts> = {}) {
+  const saveTimer: { current: number | null } = { current: null };
+  const currentRef: { current: Project | null } = { current: null };
+  const deletedIds: { current: Set<string> } = { current: new Set() };
+  const clearedTimers: number[] = [];
+  const calls: string[] = [];
+  const applied: Project[] = [];
+  const views: string[] = [];
+  const ports: ImportProjectPorts = {
+    saveTimer,
+    currentRef,
+    deletedIds,
+    clearTimer: (id) => { clearedTimers.push(id); },
+    persistProject: async (_p) => { calls.push("persistProject"); return true; },
+    refreshProjects: async () => { calls.push("refreshProjects"); },
+    clearHistory: () => { calls.push("clearHistory"); },
+    applyCurrent: (p) => { calls.push("applyCurrent"); applied.push(p); },
+    setView: (v) => { calls.push("setView"); views.push(v); },
+    ...overrides,
+  };
+  return { ports, saveTimer, currentRef, deletedIds, clearedTimers, calls, applied, views };
+}
+
+describe("importProjectVia", () => {
+  // The Critical this wave fixes: delete a project, then re-import its own
+  // export. deleteProject's `deletedIds` guard (see runScheduledSave above)
+  // is meant to stop a stale autosave from resurrecting a project that no
+  // longer exists -- but import hands the same id back to a brand new, very
+  // much live project, and nothing before this fix ever told the guard that.
+  // Every edit after the import would schedule an autosave that silently
+  // bailed on `isDeleted`, before ever reporting "saving", so the indicator
+  // kept saying "saved" while nothing was actually being written.
+  it("re-admits a previously deleted id so autosave persists it again", async () => {
+    const incoming = makeProject({ id: "prj-1" });
+    const { ports, deletedIds } = importProjectHarness();
+    deletedIds.current.add("prj-1");
+
+    const result = await importProjectVia(ports, incoming);
+
+    expect(result?.id).toBe("prj-1");
+    expect(deletedIds.current.has("prj-1")).toBe(false);
+
+    // The regression itself: runScheduledSave must no longer bail for this id.
+    const written: Project[] = [];
+    const states: SaveState[] = [];
+    await runScheduledSave(
+      async (p) => { written.push(p); },
+      (s) => { states.push(s); },
+      incoming,
+      (id) => deletedIds.current.has(id),
+    );
+    expect(written).toEqual([incoming]);
+    expect(states).toEqual(["saving"]);
+  });
+
+  it("cancels a pending autosave timer for the project being replaced", async () => {
+    const incoming = makeProject({ id: "prj-1" });
+    const { ports, saveTimer, currentRef, clearedTimers } = importProjectHarness();
+    saveTimer.current = 42;
+    currentRef.current = makeProject({ id: "prj-1" });
+
+    await importProjectVia(ports, incoming);
+
+    expect(clearedTimers).toEqual([42]);
+    expect(saveTimer.current).toBeNull();
+  });
+
+  it("leaves a pending autosave timer for a different open project alone", async () => {
+    const incoming = makeProject({ id: "prj-1" });
+    const { ports, saveTimer, currentRef, clearedTimers } = importProjectHarness();
+    saveTimer.current = 42;
+    currentRef.current = makeProject({ id: "prj-other" });
+
+    await importProjectVia(ports, incoming);
+
+    expect(clearedTimers).toEqual([]);
+    expect(saveTimer.current).toBe(42);
+  });
+
+  it("returns null and never opens the project when persistProject resolves false", async () => {
+    const incoming = makeProject({ id: "prj-1" });
+    const { ports, calls, applied, views } = importProjectHarness({
+      persistProject: async () => { calls.push("persistProject"); return false; },
+    });
+
+    const result = await importProjectVia(ports, incoming);
+
+    expect(result).toBeNull();
+    expect(calls).toEqual(["persistProject"]);
+    expect(applied).toEqual([]);
+    expect(views).toEqual([]);
+  });
+
+  it("on success: persists, refreshes, clears history, applies, then opens, in that order", async () => {
+    const incoming = makeProject({ id: "prj-1" });
+    const { ports, calls, applied, views } = importProjectHarness();
+
+    const result = await importProjectVia(ports, incoming);
+
+    expect(calls).toEqual(["persistProject", "refreshProjects", "clearHistory", "applyCurrent", "setView"]);
+    expect(applied).toHaveLength(1);
+    expect(applied[0].id).toBe(incoming.id);
+    expect(views).toEqual(["tara"]);
+    expect(result?.id).toBe(incoming.id);
   });
 });
 

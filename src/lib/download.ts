@@ -1,11 +1,13 @@
 // Browser-download glue: the fallback path every export/print command falls
 // back to when Tauri's native save dialog isn't available (i.e. running in a
 // plain browser tab, not the desktop shell). Lives in src/lib rather than as
-// a views-local closure because it has three callers across two layers --
-// src/lib/commands.ts (the command palette) and src/views/Reports.tsx and
-// src/components/EvidenceLedger.tsx -- and src/lib must not import from
-// src/views, so the only way for commands.ts to reuse it is for it to live
-// here.
+// a views-local closure because src/lib/file-exchange.ts is its only caller
+// now -- src/lib must not import from src/views, so the only way for
+// file-exchange.ts's saveTextFile to reuse it is for it to live here. (slugify
+// below is imported more widely -- commands.ts, Reports.tsx,
+// EvidenceLedger.tsx, project-file.ts -- but that's a separate, DOM-free
+// helper; downloadInBrowser itself is only ever reached through
+// file-exchange.ts.)
 //
 // downloadInBrowser is the only DOM-touching function in this module.
 

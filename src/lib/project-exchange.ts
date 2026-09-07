@@ -33,7 +33,18 @@ export async function importProjectFlow(app: AppContext, deps: ImportDeps = {}):
     app.toast("Import cancelled", "info");
     return "cancelled";
   }
-  const stored = await app.importProject(parsed.project);
+  let stored: Project | null;
+  try {
+    stored = await app.importProject(parsed.project);
+  } catch (error) {
+    // ensureProtectedProjectState (called inside app.importProject) throws on content the
+    // parser's shape check admits but a deeper migration can't handle -- an unknown
+    // continuousAssurance.schemaVersion, or a null slipped into damageScenarios. Both
+    // callers fire this with `void importProjectFlow(app)`, so an uncaught rejection here
+    // would surface as nothing but an unhandled-rejection warning, not a toast.
+    app.toast(`Import failed: ${error instanceof Error ? error.message : String(error)}`, "error");
+    return "failed";
+  }
   if (!stored) return "failed"; // persistProject already toasted the storage error
   app.toast(existing ? "Project replaced" : "Project imported", "success");
   return existing ? "replaced" : "imported";

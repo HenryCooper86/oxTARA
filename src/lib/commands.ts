@@ -3,7 +3,8 @@
 // this list against the query and renders it. This file does touch the DOM
 // in two places: `report:print` dispatches a `window` event (see
 // PRINT_REPORT_EVENT below) and the JSON/Markdown export commands route
-// through src/lib/download.ts's browser-download helper.
+// through src/lib/file-exchange.ts (native save dialog under Tauri, a
+// browser download otherwise).
 //
 // `AppContext` is deliberately not a hand-duplicated interface: it's inferred
 // from `useApp`'s own return type, so this file can never drift from the real

@@ -586,6 +586,70 @@ export async function runScheduledSave(
   await persistProject(next);
 }
 
+/**
+ * `importProject`'s actual behavior, extracted the same way `runScheduledSave`
+ * just above is: no DOM under vitest to mount AppProvider and drive its own
+ * saveTimer/refreshProjects/clearHistory plumbing, so the decision logic
+ * needs to live somewhere a test can call with fakes for each of those.
+ *
+ * Two things this owns beyond the obvious persist-then-open:
+ *
+ * `ports.deletedIds.current.delete(incoming.id)` -- re-admitting the id.
+ * deleteProject's `deletedIds` set exists so a stale autosave debounce can't
+ * resurrect a project the user just deleted (see runScheduledSave above); it
+ * is deliberately never cleared on its own, because project ids are random
+ * and normally never reused. Import breaks that assumption on purpose: it is
+ * the one path that can legitimately hand an already-deleted id back to a
+ * brand new, very much live project (re-importing a file exported before the
+ * delete). Without this line the id stays "deleted" forever even once a real
+ * project sits under it again -- the import itself persists directly and
+ * succeeds, but every *later* edit's autosave silently bails on `isDeleted`
+ * before ever setting saveState to "saving", so the indicator keeps
+ * reporting "saved" while nothing is actually being written.
+ *
+ * Cancelling `saveTimer` -- once before the persist, once again after. The
+ * first cancel is the same hazard `deleteProject` guards against: a pending
+ * autosave for the project *being replaced* (same id, armed by an edit up to
+ * 700ms ago) must not fire and overwrite the freshly imported copy with the
+ * stale one. The second cancel exists because `persistProject` and
+ * `refreshProjects` both await -- an edit to the still-open old project could
+ * land in either gap and re-arm the timer for this same id before this
+ * function reaches `applyCurrent`, so the check has to run again right
+ * before the switch, not just once at the top.
+ */
+export interface ImportProjectPorts {
+  saveTimer: { current: number | null };
+  currentRef: { current: Project | null };
+  deletedIds: { current: Set<string> };
+  clearTimer: (id: number) => void;            // window.clearTimeout in the provider
+  persistProject: (p: Project) => Promise<boolean>;
+  refreshProjects: () => Promise<void>;
+  clearHistory: () => void;
+  applyCurrent: (p: Project) => void;
+  setView: (v: View) => void;
+}
+
+export async function importProjectVia(ports: ImportProjectPorts, incoming: Project): Promise<Project | null> {
+  ports.deletedIds.current.delete(incoming.id);
+  if (ports.saveTimer.current && ports.currentRef.current?.id === incoming.id) {
+    ports.clearTimer(ports.saveTimer.current);
+    ports.saveTimer.current = null;
+  }
+  const p = ensureProtectedProjectState(incoming);
+  if (!await ports.persistProject(p)) return null;
+  await ports.refreshProjects();
+  ports.clearHistory();
+  // See the docblock above: an edit to the old project during either of the
+  // two awaits just above could have re-armed the timer for this same id.
+  if (ports.saveTimer.current && ports.currentRef.current?.id === incoming.id) {
+    ports.clearTimer(ports.saveTimer.current);
+    ports.saveTimer.current = null;
+  }
+  ports.applyCurrent(p);
+  ports.setView("tara");
+  return p;
+}
+
 /** Anything `createOverlayMutators` can hand focus back to. Real callers pass
  *  an `HTMLElement`; kept this narrow (not `HTMLElement` itself) so a test
  *  harness can substitute a plain `{ focus() {} }` object with no DOM at all.
@@ -1101,8 +1165,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // write a full copy of a project that no longer exists back to storage when
   // it fires -- see runScheduledSave, which reads this at fire time, for the
   // full sequence and for why "deleted" is the right question here rather
-  // than "still current". Never cleared: project ids are random (uid("prj"))
-  // and never reused, and one entry per delete per session is nothing.
+  // than "still current". Not permanently sticky: project ids are random
+  // (uid("prj")) and normally never reused, so nothing else in this file ever
+  // removes an entry -- except importProjectVia, the one path that can
+  // legitimately hand a deleted id back to a live project (re-importing a
+  // file exported before the delete). Without that removal the id would stay
+  // "deleted" forever even once a real project sits under it again, and every
+  // later autosave for it would silently bail before ever reporting "saving".
   const deletedIds = useRef<Set<string>>(new Set());
   const toastId = useRef(1);
   const historyRef = useRef<History>(createHistory());
@@ -1395,18 +1464,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setView("tara");
   }, [loadProject, clearHistory, applyCurrent, persistProject]);
 
-  const importProject = useCallback(async (incoming: Project): Promise<Project | null> => {
-    // A pending autosave for the project being replaced must not write the old copy
-    // back after the import -- the same hazard deleteProject guards against.
-    if (saveTimer.current && currentRef.current?.id === incoming.id) { window.clearTimeout(saveTimer.current); saveTimer.current = null; }
-    const p = ensureProtectedProjectState(incoming);
-    if (!await persistProject(p)) return null;
-    await refreshProjects();
-    clearHistory();
-    applyCurrent(p);
-    setView("tara");
-    return p;
-  }, [persistProject, refreshProjects, clearHistory, applyCurrent]);
+  const importProject = useCallback(
+    (incoming: Project): Promise<Project | null> =>
+      importProjectVia(
+        {
+          saveTimer, currentRef, deletedIds,
+          clearTimer: (id) => window.clearTimeout(id),
+          persistProject, refreshProjects, clearHistory, applyCurrent, setView,
+        },
+        incoming,
+      ),
+    [persistProject, refreshProjects, clearHistory, applyCurrent],
+  );
 
   const closeProject = useCallback(() => {
     if (saveTimer.current) { window.clearTimeout(saveTimer.current); saveTimer.current = null; }

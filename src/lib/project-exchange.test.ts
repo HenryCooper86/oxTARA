@@ -70,6 +70,16 @@ describe("importProjectFlow", () => {
     await expect(importProjectFlow(app, { pick: file(project) })).resolves.toBe("failed");
     expect(toasts).toEqual([]);
   });
+
+  it("toasts and returns failed when app.importProject throws, instead of rejecting", async () => {
+    const project = makeProject({ id: "prj-new" });
+    const { app, toasts, imported } = fakeApp({
+      importProject: async () => { throw new Error("unsupported schema"); },
+    });
+    await expect(importProjectFlow(app, { pick: file(project) })).resolves.toBe("failed");
+    expect(toasts).toEqual(["Import failed: unsupported schema"]);
+    expect(imported).toEqual([]);
+  });
 });
 
 describe("export flows", () => {

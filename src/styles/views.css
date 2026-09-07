@@ -4,10 +4,10 @@
 /* ---------- dashboard ---------- */
 .dashboard-page { max-width: 1320px; margin: 0 auto; }
 .workspace-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); padding: var(--space-4) 0 var(--space-6); }
-.workspace-heading > div { max-width: 760px; }
+.workspace-heading > div:first-child { max-width: 760px; }
 .workspace-heading h1 { margin: 6px 0 8px; font-size: var(--text-hero-size); line-height: 1.2; letter-spacing: -.8px; font-weight: 650; text-wrap: balance; }
 .workspace-heading p { margin: 0; color: var(--text-secondary); line-height: 1.65; }
-.workspace-heading > .btn { flex-shrink: 0; }
+.workspace-heading > .row { flex-shrink: 0; }
 .portfolio-stats { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); border: 1px solid var(--border-default); border-radius: var(--radius-lg); background: var(--surface-raised); overflow: hidden; }
 .portfolio-stats .stat { padding: 20px 22px; background: transparent; border: 0; border-radius: var(--radius-none); box-shadow: none; }
 .portfolio-stats .stat + .stat { border-left: 1px solid var(--border-default); }
