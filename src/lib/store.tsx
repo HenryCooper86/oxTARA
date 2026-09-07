@@ -8,6 +8,7 @@ import { DEFAULT_AI_SETTINGS, normalizeAiSettings, settingsWithoutPersistedSecre
 import { applyAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference, type ThemePreference } from "./theme";
 import { assertGovernanceTransition, ensureProjectGovernance } from "./governance";
 import { assertContinuousAssuranceTransition, ensureProjectContinuousAssurance } from "./continuous-assurance";
+import { withRecordRefs } from "./record-refs";
 import {
   executeSystemCanvasCommand,
   prepareSystemCanvasCommand,
@@ -72,9 +73,9 @@ export function persistenceErrorMessage(action: string, error: unknown): string 
 export const isTauri = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-/** Additive storage-boundary migration for every protected subsystem. */
+/** Additive storage-boundary migration for every protected subsystem, plus display references. */
 export function ensureProtectedProjectState(project: Project): Project {
-  return ensureProjectContinuousAssurance(ensureProjectGovernance(project));
+  return withRecordRefs(ensureProjectContinuousAssurance(ensureProjectGovernance(project)));
 }
 
 const LS_PROJECTS = "tara-agent.projects.v1";
@@ -369,7 +370,10 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
     // redoStack -- keep the two in lockstep.
     ports.redoBufferRef.current = [];
     ports.syncHistoryFlags();
-    const next = fn(prev);
+    // Every analytical edit lands here, so this is where a record created anywhere —
+    // editor modal, catalog template, AI insertion, canvas command — gets its reference.
+    // Same object back when nothing new exists, so the cost is one walk of the tree.
+    const next = withRecordRefs(fn(prev));
     // Governance and continuous assurance have append-only commit paths. An
     // ordinary analytical edit may carry clones through `fn`, but it can
     // never replace either protected subsystem.

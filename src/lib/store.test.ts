@@ -8,6 +8,7 @@ import {
   commitCanvasSavedViewsVia,
   commitContinuousAssuranceVia,
   commitGovernanceVia,
+  ensureProtectedProjectState,
   mergeAppearance,
   mutateProjectVia,
   persistenceErrorMessage,
@@ -31,11 +32,24 @@ import { addGovernanceMember, ensureProjectGovernance } from "./governance";
 import { addBomComponent, ensureProjectContinuousAssurance } from "./continuous-assurance";
 import { newProject } from "./engine";
 import { readCanvasWorkspace } from "./tara-canvas-workspace";
+import { withRecordRefs } from "./record-refs";
+import { makeProject, makeThreat } from "./__fixtures__/project";
 // The literal text of store.tsx, for the source-level applyCurrent guard
 // below -- Vite's `?raw` suffix imports a module's file content as a
 // plain string (typed via vite/client, referenced from src/vite-env.d.ts;
 // no node:fs needed, which this project has no @types/node to typecheck).
 import storeSource from "./store.tsx?raw";
+
+describe("ensureProtectedProjectState", () => {
+  it("adds a complete reference map to a legacy project without rewriting its records", () => {
+    const legacy = makeProject();
+    const before = JSON.stringify(legacy.items);
+    const ensured = ensureProtectedProjectState(legacy);
+    expect(JSON.stringify(ensured.items)).toBe(before);
+    expect(ensured.recordRefs?.byId[legacy.items[0].id]).toBe("IT-001");
+    expect(ensured.recordRefs?.byId[legacy.items[0].assets[0].id]).toBe("AS-001");
+  });
+});
 
 describe("persistenceErrorMessage", () => {
   it("normalizes Error, string, and object-shaped Tauri failures", () => {
@@ -104,7 +118,10 @@ describe("mergeAppearance", () => {
 });
 
 function project(name: string): Project {
-  return { id: "p1", name } as Project;
+  // `items: []` (not omitted) -- withRecordRefs, wired into updateProject, walks
+  // `project.items` on every call, so a stub missing it entirely throws instead
+  // of standing in for a project with nothing recorded yet.
+  return { id: "p1", name, items: [] as Project["items"] } as Project;
 }
 
 function savedView(id: string): CanvasSavedView {
@@ -776,6 +793,21 @@ describe("createProjectMutators", () => {
     const entry = historyRef.current.undo();
     expect(entry?.snapshot.name).toBe("original");
     expect(entry?.snapshot).not.toBe(before);
+  });
+
+  it("assigns a reference to every record a mutation creates and releases it on undo", () => {
+    const h = harness();
+    h.currentRef.current = withRecordRefs(makeProject());
+
+    h.mutators.updateProject((prev) => {
+      const clone = structuredClone(prev);
+      clone.items[0].assets[0].threatScenarios.push(makeThreat({ id: "thr-new" }));
+      return clone;
+    }, "Add threat scenario");
+    expect(h.currentRef.current?.recordRefs?.byId["thr-new"]).toBe("TS-001");
+
+    h.mutators.undo();
+    expect(h.currentRef.current?.recordRefs?.byId["thr-new"]).toBeUndefined();
   });
 });
 
