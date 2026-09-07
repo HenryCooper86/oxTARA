@@ -312,8 +312,8 @@ export function projectReadiness(p: Project, method: FeasibilityMethod): Project
   // Decision coverage (ISO/SAE 21434): a distinct gate from control coverage above.
   // A threat can have controls (treatmentProgress complete) and still have no recorded
   // avoid/reduce/share/retain decision — this step tracks that separately, per attack path.
-  // `treatmentSummary` still rates against the default risk model; it takes the project's
-  // model in the next increment, when treatment.ts is threaded.
+  // `treatmentSummary` derives the project's own risk model internally, the same one this
+  // function already rated `treatmentRequired` against above.
   const decisions = treatmentSummary(p, method);
   const treatmentDecisionProgress = decisions.required > 0
     ? ratio(decisions.decided, decisions.required)
@@ -680,9 +680,8 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
           const initial = attackPathRisk(asset, path, method, model);
           if (initial === null || isRiskAcceptable(initial, model)) continue;
           const decided = treatmentComplete(path);
-          // Initial risk above is the project's model; the residual still rates against the
-          // default until treatment.ts takes a model parameter in the next increment.
-          const residual = recordedResidualRisk(asset, path, method);
+          // Same project model as the initial risk above — treatment.ts now takes it too.
+          const residual = recordedResidualRisk(asset, path, method, model);
           treatmentRows.push(
             `| ${esc(threat.title)} / ${esc(path.title)} | ${initial} | ${path.treatment ? TREATMENT_LABELS[path.treatment.option] : "Undecided"} | ${decided ? "Yes" : "No"} | ${residual ?? "Not rated"} |`,
           );

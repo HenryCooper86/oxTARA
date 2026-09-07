@@ -9,6 +9,7 @@ import { csvCell } from "./risk-register";
 import { linkedAttackPathIds, MITIGATION_STATUSES, MITIGATION_STATUS_LABELS } from "./mitigations";
 import { threatRisk, RISK_NAMES } from "./engine";
 import { recordRef, parseRecordRefQuery, recordRefMatches } from "./record-refs";
+import { riskModelOf } from "./risk-model";
 import type { SearchHit } from "./search";
 import type { FeasibilityMethod, MitigationStatus, Project, RiskValue } from "./types";
 
@@ -35,9 +36,10 @@ const STATUS_ORDER: Record<MitigationStatus, number> = Object.fromEntries(
 
 /** A read-only projection over every mitigation; risk always comes from `threatRisk`, never recomputed here. */
 export function buildControlsRegister(project: Project, method: FeasibilityMethod): ControlsRow[] {
+  const model = riskModelOf(project);
   const rows: ControlsRow[] = [];
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
-    const risk = threatRisk(asset, threat, method);
+    const risk = threatRisk(asset, threat, method, model);
     const threatRef = recordRef(project, threat.id) ?? "";
     for (const mitigation of threat.mitigations) {
       rows.push({

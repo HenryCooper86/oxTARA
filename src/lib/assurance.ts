@@ -7,6 +7,7 @@
 // nothing in `engine.ts` may import from here (see the Phase 3 plan's constraint on not
 // adding a second import cycle).
 import { attackPathRisk, isRiskAcceptable, nowIso, uid } from "./engine";
+import { riskModelOf } from "./risk-model";
 import { treatmentComplete } from "./treatment";
 // Type-only, so nothing is imported at runtime and no import cycle is created (search.ts
 // does not import this module, but the type-only form makes that impossible to regress).
@@ -267,11 +268,12 @@ interface RatedThreat {
 
 /** Threat scenarios above the project's acceptable-risk threshold. */
 function priorityThreats(project: Project, method: FeasibilityMethod): RatedThreat[] {
+  const model = riskModelOf(project);
   const out: RatedThreat[] = [];
   for (const item of project.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
-        if (threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method); return risk !== null && !isRiskAcceptable(risk); })) out.push({ asset, threat });
+        if (threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method, model); return risk !== null && !isRiskAcceptable(risk, model); })) out.push({ asset, threat });
       }
     }
   }
@@ -313,6 +315,7 @@ export interface AssuranceReadiness {
  * links to a goal must link to one that still exists ("claim-goal-link").
  */
 export function assuranceReadiness(project: Project, method: FeasibilityMethod): AssuranceReadiness {
+  const model = riskModelOf(project);
   const state = assuranceState(project);
   const started = state.goals.length > 0 || state.claims.length > 0;
 
@@ -379,8 +382,8 @@ export function assuranceReadiness(project: Project, method: FeasibilityMethod):
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
         for (const path of threat.attackPaths) {
-          const initialRisk = attackPathRisk(asset, path, method);
-          if (initialRisk === null || isRiskAcceptable(initialRisk)) continue;
+          const initialRisk = attackPathRisk(asset, path, method, model);
+          if (initialRisk === null || isRiskAcceptable(initialRisk, model)) continue;
           treatmentRequired++;
           if (!treatmentComplete(path)) undecidedTreatmentPathIds.push(path.id);
         }

@@ -1,6 +1,7 @@
 // oxTARA — ISO/SAE 21434 risk treatment decisions and residual risk
 import { assetMaxImpact, validFeasibility, validImpact, assessmentGap, attackFeasibility, attackPathRisk, clamp, impactValue, isRiskAcceptable, riskValue } from "./engine";
-import type { AttackPath, AttackVector, Asset, Cal, FeasibilityMethod, Project, RiskTreatmentOption, RiskValue } from "./types";
+import { DEFAULT_RISK_MODEL, riskModelOf } from "./risk-model";
+import type { AttackPath, AttackVector, Asset, Cal, FeasibilityMethod, Project, RiskModel, RiskTreatmentOption, RiskValue } from "./types";
 
 export const TREATMENT_LABELS: Record<RiskTreatmentOption, string> = {
   avoid: "Avoid",
@@ -19,7 +20,7 @@ export const TREATMENT_LABELS: Record<RiskTreatmentOption, string> = {
  * Deliberately NOT clamped to the initial risk — see the "reports what the recorded
  * ratings say" test in treatment.test.ts for why.
  */
-export function residualRisk(asset: Asset, path: AttackPath, method: FeasibilityMethod): RiskValue | null {
+export function residualRisk(asset: Asset, path: AttackPath, method: FeasibilityMethod, model: RiskModel = DEFAULT_RISK_MODEL): RiskValue | null {
   if (assessmentGap(asset, path)) return null;
   if (path.treatment?.residualImpact && !validImpact(path.treatment.residualImpact)) return null;
   if (path.treatment?.residualFeasibility && !validFeasibility(path.treatment.residualFeasibility)) return null;
@@ -32,17 +33,17 @@ export function residualRisk(asset: Asset, path: AttackPath, method: Feasibility
   const impact = treatment?.residualImpact ? impactValue(treatment.residualImpact) : baseImpact;
   const feasibility = attackFeasibility(treatment?.residualFeasibility ?? path.feasibility, method);
 
-  return riskValue(feasibility, impact);
+  return riskValue(feasibility, impact, model);
 }
 
 /** Persisted residual results require explicit ratings and a complete engineering decision. */
-export function recordedResidualRisk(asset: Asset, path: AttackPath, method: FeasibilityMethod): RiskValue | null {
+export function recordedResidualRisk(asset: Asset, path: AttackPath, method: FeasibilityMethod, model: RiskModel = DEFAULT_RISK_MODEL): RiskValue | null {
   const decision = path.treatment;
   if (!decision || !treatmentComplete(path) || assessmentGap(asset, path)) return null;
   if (!decision.residualImpact && !decision.residualFeasibility) return null;
   if (decision.residualImpact && !validImpact(decision.residualImpact)) return null;
   if (decision.residualFeasibility && !validFeasibility(decision.residualFeasibility)) return null;
-  return residualRisk(asset, path, method);
+  return residualRisk(asset, path, method, model);
 }
 
 /** True once a decision is recorded with a non-blank rationale, for any treatment option. */
@@ -75,14 +76,15 @@ export interface TreatmentSummary {
  * `RiskTreatmentDecision` on `AttackPath`.
  */
 export function treatmentSummary(project: Project, method: FeasibilityMethod): TreatmentSummary {
+  const model = riskModelOf(project);
   let required = 0;
   let decided = 0;
   for (const item of project.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
         for (const path of threat.attackPaths) {
-          const initialRisk = attackPathRisk(asset, path, method);
-          if (initialRisk === null || isRiskAcceptable(initialRisk)) continue;
+          const initialRisk = attackPathRisk(asset, path, method, model);
+          if (initialRisk === null || isRiskAcceptable(initialRisk, model)) continue;
           required++;
           if (treatmentComplete(path)) decided++;
         }

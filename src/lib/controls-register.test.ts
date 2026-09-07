@@ -2,6 +2,13 @@ import { describe, expect, it } from "vitest";
 import { buildControlsRegister, controlsRegisterCsv, filterControlsRegister } from "./controls-register";
 import { withRecordRefs } from "./record-refs";
 import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
+import type { RiskModel } from "./types";
+
+/** From the risk model brief: FEAS(1)/impact-5 is risk 2 (acceptable) by default, risk 5 under this. */
+const STRICT_MODEL: RiskModel = {
+  matrix: [[1, 2, 3, 4, 5], [2, 2, 3, 4, 5], [3, 3, 3, 4, 5], [4, 4, 4, 4, 5], [5, 5, 5, 5, 5]],
+  acceptableMax: 1,
+};
 
 function project() {
   const high = makeThreat({ id: "thr-high", title: "Bypass", attackPaths: [makeAttackPath({ id: "atk-1", feasibility: FEAS(5) })],
@@ -39,5 +46,12 @@ describe("controls register", () => {
     const [header, first] = controlsRegisterCsv([rows[0]]).split("\r\n");
     expect(header).toBe('"Ref","Mitigation","Status","Owner","Threat ref","Threat","Asset","Item","Threat risk","Linked attack paths","Description","Mitigation ID","Threat ID"');
     expect(first).toContain(`"'=cmd()"`);
+  });
+
+  it("uses the project's risk model, not the default", () => {
+    const threat = makeThreat({ id: "thr-1", attackPaths: [makeAttackPath({ feasibility: FEAS(1) })], mitigations: [makeMitigation({ title: "Control" })] });
+    const proj = makeProject({ items: [makeItem({ assets: [makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })], threatScenarios: [threat] })] })] });
+    expect(buildControlsRegister(proj, "max")[0].risk).toBe(2);
+    expect(buildControlsRegister({ ...proj, riskModel: STRICT_MODEL }, "max")[0].risk).toBe(5);
   });
 });

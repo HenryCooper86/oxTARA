@@ -12,7 +12,13 @@ import {
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import { ensureProjectMitigations } from "./mitigations";
 import type { SearchHit } from "./search";
-import type { CybersecurityClaim, CybersecurityGoal, Project } from "./types";
+import type { CybersecurityClaim, CybersecurityGoal, Project, RiskModel } from "./types";
+
+/** From the risk model brief: FEAS(1)/impact-5 is risk 2 (acceptable) by default, risk 5 under this. */
+const STRICT_MODEL: RiskModel = {
+  matrix: [[1, 2, 3, 4, 5], [2, 2, 3, 4, 5], [3, 3, 3, 4, 5], [4, 4, 4, 4, 5], [5, 5, 5, 5, 5]],
+  acceptableMax: 1,
+};
 
 /**
  * A realistic pre-Phase-3 project — item, asset, damage scenarios, threat scenarios with
@@ -434,6 +440,18 @@ describe("assuranceReadiness", () => {
     });
     const coverage = assuranceReadiness(project, "max").checks.find((check) => check.id === "goal-coverage");
     expect(coverage?.state).toBe("passed");
+  });
+
+  it("uses the project's risk model, not the default", () => {
+    const asset = makeAsset({
+      damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+      threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(1) })] })],
+    });
+    const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+    expect(assuranceReadiness(project, "max").checks.find((check) => check.id === "goal-coverage")?.state).toBe("passed");
+    const strict = assuranceReadiness({ ...project, riskModel: STRICT_MODEL }, "max").checks.find((check) => check.id === "goal-coverage");
+    expect(strict?.state).toBe("blocking");
+    expect(strict?.refIds).toEqual([asset.threatScenarios[0].id]);
   });
 
   it("blocks goal definition when a goal is incomplete, independent of coverage or claims", () => {

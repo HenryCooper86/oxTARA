@@ -9,7 +9,13 @@ import { CAL_TABLE, residualRisk } from "./treatment";
 import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import { ensureProjectMitigations, mitigationsFromTitles } from "./mitigations";
-import type { Project } from "./types";
+import type { Project, RiskModel } from "./types";
+
+/** From the risk model brief: FEAS(1)/impact-5 is risk 2 (acceptable) by default, risk 5 under this. */
+const STRICT_MODEL: RiskModel = {
+  matrix: [[1, 2, 3, 4, 5], [2, 2, 3, 4, 5], [3, 3, 3, 4, 5], [4, 4, 4, 4, 5], [5, 5, 5, 5, 5]],
+  acceptableMax: 1,
+};
 
 /** A project that should clear the basic publication gates. */
 function completeProject() {
@@ -108,6 +114,17 @@ describe("reportFingerprint", () => {
     const legacy = JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
     expect(legacy.assurance).toBeUndefined();
     expect(reportFingerprint(legacy, "max")).not.toBe("fp1-9d4f83727b483f10");
+  });
+
+  // Same reasoning as the "assurance case changes" test above: a project's risk model is
+  // hashed into the fingerprint only when set, so a project that never had one (every
+  // project predating this feature) keeps its exact existing fingerprint.
+  it("changes when a risk model is set, and stays unchanged while the field is absent", () => {
+    const project = completeProject();
+    const before = reportFingerprint(project, "max");
+    expect(reportFingerprint({ ...project }, "max")).toBe(before);
+    project.riskModel = STRICT_MODEL;
+    expect(reportFingerprint(project, "max")).not.toBe(before);
   });
 });
 
@@ -214,6 +231,21 @@ describe("reportReadiness", () => {
       expect(gate.state).toBe("passed");
       expect(gate.detail).toMatch(/no formal risk-treatment decision is required/);
       expect(gate.sourceRefs).toEqual([]);
+    });
+
+    it("gates on the project's risk model, not the default", () => {
+      const project = makeProject({
+        items: [makeItem({
+          assets: [makeAsset({
+            damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+            threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(1) })] })],
+          })],
+        })],
+      });
+      expect(check(project, "treatment-decisions").state).toBe("passed");
+      const strictGate = check({ ...project, riskModel: STRICT_MODEL }, "treatment-decisions");
+      expect(strictGate.state).toBe("blocking");
+      expect(strictGate.sourceRefs).toHaveLength(1);
     });
   });
 
@@ -369,6 +401,21 @@ describe("priorityRisks", () => {
     const covered = priorityRisks(completeProject(), "max").find((row) => row.risk !== null && row.risk >= 4);
     expect(covered?.treatmentState).toBe("covered");
     expect(covered?.threatTitle).toBe("Firmware tampering");
+  });
+
+  it("uses the project's risk model, not the default", () => {
+    const project = makeProject({
+      items: [makeItem({
+        assets: [makeAsset({
+          damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+          threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(1) })] })],
+        })],
+      })],
+    });
+    const defaultRow = priorityRisks(project, "max")[0];
+    expect(defaultRow).toMatchObject({ risk: 2, treatmentState: "acceptable" });
+    const strictRow = priorityRisks({ ...project, riskModel: STRICT_MODEL }, "max")[0];
+    expect(strictRow).toMatchObject({ risk: 5, treatmentState: "gap" });
   });
 });
 

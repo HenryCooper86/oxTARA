@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAL_TABLE, calOf, residualRisk, treatmentComplete, treatmentSummary } from "./treatment";
+import { CAL_TABLE, calOf, recordedResidualRisk, residualRisk, treatmentComplete, treatmentSummary } from "./treatment";
 import { attackPathRisk, projectReadiness } from "./engine";
 import { treatmentDecisionRows } from "./reporting";
 import {
@@ -7,7 +7,13 @@ import {
 } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import { ensureProjectMitigations } from "./mitigations";
-import type { Project } from "./types";
+import type { Project, RiskModel } from "./types";
+
+/** From the risk model brief: FEAS(1)/impact-5 is risk 2 (acceptable) by default, risk 5 under this. */
+const STRICT_MODEL: RiskModel = {
+  matrix: [[1, 2, 3, 4, 5], [2, 2, 3, 4, 5], [3, 3, 3, 4, 5], [4, 4, 4, 4, 5], [5, 5, 5, 5, 5]],
+  acceptableMax: 1,
+};
 
 /**
  * A realistic pre-Phase-3 project: item, asset, damage scenarios, threat scenarios with
@@ -105,6 +111,17 @@ describe("residualRisk", () => {
     });
     // impact 1 (IMPACT(0)); max AF 5 -> RISK_MATRIX[4][0] = 2; average AF 2 -> RISK_MATRIX[1][0] = 1.
     expect(residualRisk(asset, path, "max")).toBe(2);
+  });
+
+  it("uses the project's risk model, not the default", () => {
+    const asset = makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })] });
+    const path = makeAttackPath({
+      feasibility: FEAS(1),
+      treatment: { option: "reduce", rationale: "Documented.", residualFeasibility: FEAS(1) },
+    });
+    // Residual feasibility AF 1, impact 5 -> risk 2 by default, risk 5 under STRICT_MODEL.
+    expect(recordedResidualRisk(asset, path, "max")).toBe(2);
+    expect(recordedResidualRisk(asset, path, "max", STRICT_MODEL)).toBe(5);
   });
 });
 
@@ -226,6 +243,20 @@ describe("treatmentSummary", () => {
     const summary = treatmentSummary(project, "max");
     expect(summary.required).toBe(1);
     expect(summary.decided).toBe(0);
+  });
+
+  it("uses the project's risk model, not the default", () => {
+    const asset = makeAsset({
+      damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+      threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(1) })] })],
+    });
+    const path = asset.threatScenarios[0].attackPaths[0];
+    // AF 1, impact 5 -> risk 2 (acceptable) by default, risk 5 (above threshold) under STRICT_MODEL.
+    expect(attackPathRisk(asset, path, "max")).toBe(2);
+    expect(attackPathRisk(asset, path, "max", STRICT_MODEL)).toBe(5);
+    const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+    expect(treatmentSummary(project, "max")).toEqual({ required: 0, decided: 0 });
+    expect(treatmentSummary({ ...project, riskModel: STRICT_MODEL }, "max")).toEqual({ required: 1, decided: 0 });
   });
 });
 

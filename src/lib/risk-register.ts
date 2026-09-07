@@ -1,5 +1,6 @@
 import { attackPathRisk, isRiskAcceptable, RISK_NAMES, STRIDE_LABELS, assessmentGap as findAssessmentGap, hasRationale, validImpact, validFeasibility } from "./engine";
 import { recordRef, parseRecordRefQuery, recordRefMatches } from "./record-refs";
+import { riskModelOf } from "./risk-model";
 import { recordedResidualRisk, treatmentComplete, TREATMENT_LABELS } from "./treatment";
 import type { SearchHit } from "./search";
 import type { FeasibilityMethod, Project, RiskValue } from "./types";
@@ -25,6 +26,8 @@ export interface RiskRegisterRow {
   risk: RiskValue | null;
   residual: RiskValue | null;
   residualNote: string;
+  /** `risk !== null && isRiskAcceptable(risk, model)`, against the project's own risk model. */
+  acceptable: boolean;
   status: RegisterStatus;
   assessmentGap: string | null;
   rationaleGaps: RationaleGap[];
@@ -35,18 +38,20 @@ export interface RiskRegisterRow {
 }
 /** A read-only projection; missing evidence never becomes a calculated low risk. */
 export function buildRiskRegister(project: Project, method: FeasibilityMethod): RiskRegisterRow[] {
+  const model = riskModelOf(project);
   const rows: RiskRegisterRow[] = [];
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
     for (const path of threat.attackPaths.length ? threat.attackPaths : [null]) {
       const linked = path?.damageScenarioId ? asset.damageScenarios.find((damage) => damage.id === path.damageScenarioId) : undefined;
       const assessmentGap = findAssessmentGap(asset, path);
-      const risk = path && !assessmentGap ? attackPathRisk(asset, path, method) : null;
+      const risk = path && !assessmentGap ? attackPathRisk(asset, path, method, model) : null;
       const complete = path ? treatmentComplete(path) : false;
       const residualRatings = path?.treatment;
       const hasResidual = !!(residualRatings?.residualImpact || residualRatings?.residualFeasibility);
       const validResidual = (!residualRatings?.residualImpact || validImpact(residualRatings.residualImpact))
         && (!residualRatings?.residualFeasibility || validFeasibility(residualRatings.residualFeasibility));
-      const status: RegisterStatus = risk === null ? "assessment" : complete ? "recorded" : isRiskAcceptable(risk) ? "acceptable" : "treatment";
+      const acceptable = risk !== null && isRiskAcceptable(risk, model);
+      const status: RegisterStatus = risk === null ? "assessment" : complete ? "recorded" : acceptable ? "acceptable" : "treatment";
       const rationaleGaps: RationaleGap[] = [];
       if (path && !hasRationale(path.feasibilityRationale)) rationaleGaps.push("feasibility");
       if (path && linked && !hasRationale(linked.impactRationale)) rationaleGaps.push("impact");
@@ -57,9 +62,9 @@ export function buildRiskRegister(project: Project, method: FeasibilityMethod): 
         ref: (path ? recordRef(project, path.id) : undefined) ?? threatRef, threatRef,
         stride: STRIDE_LABELS[threat.stride],
         impactBasis: assessmentGap ?? (linked ? linked.title : "Maximum impact across asset damage scenarios"),
-        risk, residual: path ? recordedResidualRisk(asset, path, method) : null,
+        risk, residual: path ? recordedResidualRisk(asset, path, method, model) : null,
         residualNote: !validResidual ? "Ratings need review" : hasResidual && !complete ? "Decision incomplete" : "Not rated",
-        status, assessmentGap,
+        acceptable, status, assessmentGap,
         rationaleGaps,
         impactRationale: linked?.impactRationale?.trim() ?? "",
         feasibilityRationale: path?.feasibilityRationale?.trim() ?? "",

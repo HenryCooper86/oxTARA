@@ -3,11 +3,18 @@ import { newAsset, newAttackPath, newDamage, newItem, newProject, newThreat } fr
 import { buildRiskRegister, filterRiskRegister, riskRegisterCsv } from "./risk-register";
 import { withRecordRefs } from "./record-refs";
 import { assuranceTabForPendingSelection } from "./store";
-import type { Asset } from "./types";
+import type { Asset, RiskModel } from "./types";
 
 const high = { elapsedTime: 5, specialistExpertise: 5, knowledge: 5, windowOfOpportunity: 5, equipment: 5 };
+const low = { elapsedTime: 1, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1 };
 const projectOf = (asset: Asset) => newProject({ items: [newItem({ name: "Vehicle", assets: [asset] })] });
 const assetOf = () => newAsset({ name: "Gateway", damageScenarios: [newDamage({ impact: { safety: 4, financial: 0, operational: 0, privacy: 0 } })], threatScenarios: [newThreat({ title: "Remote compromise", attackPaths: [newAttackPath({ feasibility: high })] })] });
+
+/** From the risk model brief: FEAS(1)/impact-5 is risk 2 (acceptable) by default, risk 5 under this. */
+const STRICT_MODEL: RiskModel = {
+  matrix: [[1, 2, 3, 4, 5], [2, 2, 3, 4, 5], [3, 3, 3, 4, 5], [4, 4, 4, 4, 5], [5, 5, 5, 5, 5]],
+  acceptableMax: 1,
+};
 
 describe("project risk register", () => {
   it("keeps threats without paths visible as unassessed, never risk none", () => {
@@ -111,6 +118,15 @@ describe("project risk register", () => {
     expect(csv).toContain(asset.threatScenarios[0].attackPaths[0].id);
     expect(csv).toContain('"Not rated"');
     expect(riskRegisterCsv([])).toContain('"Initial risk"');
+  });
+
+  it("uses the project's risk model, not the default", () => {
+    const asset = newAsset({ name: "Gateway", damageScenarios: [newDamage({ impact: { safety: 4, financial: 0, operational: 0, privacy: 0 } })], threatScenarios: [newThreat({ title: "Remote compromise", attackPaths: [newAttackPath({ feasibility: low })] })] });
+    const project = projectOf(asset);
+    const defaultRow = buildRiskRegister(project, "max")[0];
+    expect(defaultRow).toMatchObject({ risk: 2, acceptable: true, status: "acceptable" });
+    const strictRow = buildRiskRegister({ ...project, riskModel: STRICT_MODEL }, "max")[0];
+    expect(strictRow).toMatchObject({ risk: 5, acceptable: false, status: "treatment" });
   });
 });
 

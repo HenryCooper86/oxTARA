@@ -15,6 +15,7 @@ const FIELD_LABELS: Record<string, string> = {
   sourceId: "Source ID", targetId: "Target ID", elementIds: "Element IDs", generatedThreatId: "Generated threat ID",
   impactRationale: "Impact rationale", feasibilityRationale: "Feasibility rationale",
   attackPathIds: "Linked attack paths",
+  riskModel: "Risk model", acceptableMax: "Acceptable up to", matrix: "Matrix",
 };
 const label = (key: string) => FIELD_LABELS[key] ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (first) => first.toUpperCase());
 const objectValue = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);

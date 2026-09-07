@@ -11,6 +11,7 @@ import {
 } from "./engine";
 import { activeMitigations, isImplemented } from "./mitigations";
 import { activeProvider, OFFLINE_PROVIDER, providerCandidates } from "./providers";
+import { riskModelOf } from "./risk-model";
 import {
   effectiveAsil,
   functionalSafetyState,
@@ -146,6 +147,10 @@ export function reportFingerprint(project: Project, method: FeasibilityMethod): 
       // the key, so adding this unconditionally would change the fingerprint of every project
       // that predates the assurance case and demote reports approved before it existed.
       ...(project.assurance ? { assurance: project.assurance } : {}),
+      // Same reasoning as `assurance` above: a custom risk model changes every risk-derived
+      // value in the report, so it must demote an approved baseline too — but only when set,
+      // so a project that predates this feature keeps its exact pre-existing fingerprint.
+      ...(project.riskModel ? { riskModel: project.riskModel } : {}),
       aiEvidence: (project.aiEvidence ?? []).map((record) => ({
         id: record.id,
         outputFingerprint: record.outputFingerprint,
@@ -189,9 +194,10 @@ function assetRefs(project: Project): ReportSourceRef[] {
 }
 
 export function priorityRisks(project: Project, method: FeasibilityMethod): PriorityRiskRow[] {
+  const model = riskModelOf(project);
   const rows: PriorityRiskRow[] = [];
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
-    const risk = threatRisk(asset, threat, method);
+    const risk = threatRisk(asset, threat, method, model);
     rows.push({
       itemId: item.id,
       itemName: item.name,
@@ -203,7 +209,7 @@ export function priorityRisks(project: Project, method: FeasibilityMethod): Prio
       pathCount: threat.attackPaths.length,
       mitigationCount: threat.mitigations.length,
       implementedMitigationCount: threat.mitigations.filter(isImplemented).length,
-      treatmentState: risk === null ? "assessment" : isRiskAcceptable(risk) ? "acceptable" : activeMitigations(threat).length ? "covered" : "gap",
+      treatmentState: risk === null ? "assessment" : isRiskAcceptable(risk, model) ? "acceptable" : activeMitigations(threat).length ? "covered" : "gap",
     });
   }
   return rows.sort((a, b) => (b.risk ?? 6) - (a.risk ?? 6) || b.pathCount - a.pathCount || a.threatTitle.localeCompare(b.threatTitle));
@@ -238,13 +244,14 @@ export interface TreatmentDecisionRow {
  * `ReportDocument` and `reportExport` so the same population is never assembled twice.
  */
 export function treatmentDecisionRows(project: Project, method: FeasibilityMethod): TreatmentDecisionRow[] {
+  const model = riskModelOf(project);
   const rows: TreatmentDecisionRow[] = [];
   for (const item of project.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
         for (const path of threat.attackPaths) {
-          const initialRisk = attackPathRisk(asset, path, method);
-          if (initialRisk === null || isRiskAcceptable(initialRisk)) continue;
+          const initialRisk = attackPathRisk(asset, path, method, model);
+          if (initialRisk === null || isRiskAcceptable(initialRisk, model)) continue;
           rows.push({
             itemId: item.id,
             itemName: item.name,
@@ -259,7 +266,7 @@ export function treatmentDecisionRows(project: Project, method: FeasibilityMetho
             decisionComplete: treatmentComplete(path),
             option: path.treatment?.option,
             rationale: path.treatment?.rationale,
-            residualRisk: recordedResidualRisk(asset, path, method),
+            residualRisk: recordedResidualRisk(asset, path, method, model),
           });
         }
       }
@@ -338,10 +345,11 @@ function assuranceCheckRefs(project: Project, check: AssuranceReadinessCheck): R
 }
 
 export function reportReadiness(project: Project, method: FeasibilityMethod): ReportReadiness {
+  const model = riskModelOf(project);
   const assets = project.items.flatMap((item) => item.assets);
   const threats = assets.flatMap((asset) => asset.threatScenarios.map((threat) => ({ asset, threat })));
-  const highWithoutTreatment = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method); return risk !== null && !isRiskAcceptable(risk); }) && activeMitigations(threat).length === 0);
-  const unassessed = threats.filter(({ asset, threat }) => threatRisk(asset, threat, method) === null);
+  const highWithoutTreatment = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method, model); return risk !== null && !isRiskAcceptable(risk, model); }) && activeMitigations(threat).length === 0);
+  const unassessed = threats.filter(({ asset, threat }) => threatRisk(asset, threat, method, model) === null);
   const withoutPaths = threats.filter(({ threat }) => threat.attackPaths.length === 0);
   const evidence = evidenceCounts(project);
   const architecture = project.architecture;

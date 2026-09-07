@@ -57,7 +57,7 @@ function assessmentRecords(project: Project): Map<string, AssessmentRecord> {
       records.set(`${item.id}/${asset.id}/${threat.id}/${path?.id ?? "threat"}`, {
         target,
         groups: {
-          "Scope": { project: { name: project.name, description: project.description, vehicleType: project.vehicleType, standard: project.standard, version: project.version }, item: { name: item.name, description: item.description, components: item.components }, asset: { name: asset.name, description: asset.description, securityProperties: asset.securityProperties } },
+          "Scope": { project: { name: project.name, description: project.description, vehicleType: project.vehicleType, standard: project.standard, version: project.version, riskModel: project.riskModel }, item: { name: item.name, description: item.description, components: item.components }, asset: { name: asset.name, description: asset.description, securityProperties: asset.securityProperties } },
           "Threat and controls": threatContent,
           ...(path ? {
             "Attack path": pathContent,

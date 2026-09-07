@@ -20,6 +20,7 @@ import type {
   StrideCat,
 } from "./types";
 import { isRiskAcceptable, RISK_LABELS, threatRisk } from "./engine";
+import { riskModelOf } from "./risk-model";
 
 /** What the canvas paints. */
 export type OverlayMode = "none" | "risk" | "coverage";
@@ -95,6 +96,7 @@ export function buildThreatIndex(
   method: FeasibilityMethod,
   lens: OverlayLens = DEFAULT_LENS,
 ): ThreatIndex {
+  const model = riskModelOf(project);
   const elements = new Map<string, ObjectThreatFacts>();
   const flows = new Map<string, ObjectThreatFacts>();
   let matched = 0;
@@ -107,10 +109,10 @@ export function buildThreatIndex(
         if (!source) continue;
         total += 1;
 
-        const risk = threatRisk(asset, threat, method);
+        const risk = threatRisk(asset, threat, method, model);
         const open = isOpen(threat.status);
         if (lens.stride !== "all" && threat.stride !== lens.stride) continue;
-        if (lens.focus === "unacceptable" && isRiskAcceptable(risk)) continue;
+        if (lens.focus === "unacceptable" && isRiskAcceptable(risk, model)) continue;
         if (lens.focus === "unmitigated" && !open) continue;
         matched += 1;
 
