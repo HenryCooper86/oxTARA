@@ -1,7 +1,19 @@
 import React from "react";
 import { IconOxTaraMark } from "./icons";
 import { ArchitectureFigure } from "./ArchitectureFigure";
-import { ASSESSMENT_MODEL_VERSION, ATTACK_VECTOR_LABELS, CLAIM_STATUS_LABELS, RISK_NAMES, summarizeProject, threatRisk } from "../lib/engine";
+import {
+  ASSESSMENT_MODEL_VERSION,
+  ATTACK_VECTOR_LABELS,
+  CLAIM_STATUS_LABELS,
+  RISK_NAMES,
+  assetMaxImpact,
+  attackFeasibility,
+  attackPathRisk,
+  hasRationale,
+  impactValue,
+  summarizeProject,
+  threatRisk,
+} from "../lib/engine";
 import {
   REPORT_EDITIONS,
   REPORT_TEMPLATE,
@@ -11,6 +23,7 @@ import {
   type ReportReadiness,
 } from "../lib/reporting";
 import { assuranceState, goalComplete } from "../lib/assurance";
+import { recordRef } from "../lib/record-refs";
 import { CAL_QUALIFIER, CAL_TABLE, TREATMENT_LABELS } from "../lib/treatment";
 import type { FeasibilityMethod, Project, ReportStudioState, RiskValue } from "../lib/types";
 import {
@@ -45,6 +58,10 @@ function ClaimMarker({ id, active, onSelect }: { id: string; active: boolean; on
 function RiskBand({ risk }: { risk: RiskValue | null }) {
   if (risk === null) return <span className="report-risk-band">Needs assessment</span>;
   return <span className={`report-risk-band risk-${risk}`}>{RISK_NAMES[risk]}</span>;
+}
+
+function Rationale({ text }: { text?: string }) {
+  return hasRationale(text) ? <span className="report-rationale">{text!.trim()}</span> : <span className="report-treatment-state gap">No rationale</span>;
 }
 
 /** Every CAL surface in the report repeats this qualifier — never present a CAL as
@@ -92,6 +109,7 @@ export function ReportDocument({
   const safetyGate = safetyReadiness(project);
   const assurance = assuranceState(project);
   const treatmentRows = treatmentDecisionRows(project, method);
+  const refOf = (id: string) => recordRef(project, id);
 
   return (
     <article className="report-document report-print-root" aria-label={`${edition.label} report preview`}>
@@ -250,11 +268,54 @@ export function ReportDocument({
                 <small>{asset.securityProperties.join(" · ") || "No security properties recorded"}</small>
               </div>
               <p>{asset.description || "No asset description recorded."}</p>
+              {asset.damageScenarios.length > 0 && (
+                <table className="report-detail-table report-damage-table">
+                  <thead><tr><th>Ref</th><th>Damage scenario</th><th>S</th><th>F</th><th>O</th><th>P</th><th>Impact</th><th>Rationale</th></tr></thead>
+                  <tbody>
+                    {asset.damageScenarios.map((damage) => (
+                      <tr key={damage.id}>
+                        <td><code className="record-ref">{refOf(damage.id) ?? "—"}</code></td>
+                        <td><b>{damage.title}</b>{damage.description && <small>{damage.description}</small>}</td>
+                        <td>{damage.impact.safety}</td><td>{damage.impact.financial}</td><td>{damage.impact.operational}</td><td>{damage.impact.privacy}</td>
+                        <td>{impactValue(damage.impact)}</td>
+                        <td><Rationale text={damage.impactRationale} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
               {asset.threatScenarios.map((threat) => (
-                <div className="report-threat-line" key={threat.id}>
-                  <RiskBand risk={threatRisk(asset, threat, method)} />
-                  <div><b>{threat.title}</b><span>{threat.attackPaths.length} attack path{threat.attackPaths.length === 1 ? "" : "s"} · {threat.mitigations.length} mitigation{threat.mitigations.length === 1 ? "" : "s"}</span></div>
-                  <code>{threat.architectureSource?.ruleId ?? threat.stride}</code>
+                <div key={threat.id}>
+                  <div className="report-threat-line">
+                    <RiskBand risk={threatRisk(asset, threat, method)} />
+                    <div><b><code className="record-ref">{refOf(threat.id) ?? "—"}</code> {threat.title}</b><span>{threat.attackPaths.length} attack path{threat.attackPaths.length === 1 ? "" : "s"} · {threat.mitigations.length} mitigation{threat.mitigations.length === 1 ? "" : "s"}</span></div>
+                    <code>{threat.architectureSource?.ruleId ?? threat.stride}</code>
+                  </div>
+                  {threat.attackPaths.length > 0 && (
+                    <table className="report-detail-table report-path-table">
+                      <thead><tr><th>Ref</th><th>Attack path</th><th>Vector</th><th>ET</th><th>SE</th><th>KI</th><th>WO</th><th>EQ</th><th>AF</th><th>Impact</th><th>Risk</th><th>Rationale</th></tr></thead>
+                      <tbody>
+                        {threat.attackPaths.map((path) => {
+                          const risk = attackPathRisk(asset, path, method);
+                          const linked = path.damageScenarioId ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId) : undefined;
+                          const impact = risk === null ? "—" : linked ? impactValue(linked.impact) : assetMaxImpact(asset);
+                          const f = path.feasibility;
+                          return (
+                            <tr key={path.id}>
+                              <td><code className="record-ref">{refOf(path.id) ?? "—"}</code></td>
+                              <td><b>{path.title}</b>{path.description && <small>{path.description}</small>}</td>
+                              <td>{path.vector}</td>
+                              <td>{f.elapsedTime}</td><td>{f.specialistExpertise}</td><td>{f.knowledge}</td><td>{f.windowOfOpportunity}</td><td>{f.equipment}</td>
+                              <td>{risk === null ? "—" : attackFeasibility(f, method)}</td>
+                              <td>{impact}</td>
+                              <td>{risk === null ? <span className="report-treatment-state gap">Needs assessment</span> : <RiskBand risk={risk} />}</td>
+                              <td><Rationale text={path.feasibilityRationale} /></td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
                 </div>
               ))}
             </div>
@@ -381,7 +442,7 @@ export function ReportDocument({
             <tbody>
               {treatmentRows.length ? treatmentRows.map((row) => (
                 <tr key={row.pathId}>
-                  <td><b>{row.threatTitle}</b><small>{row.pathTitle}</small></td>
+                  <td><b><code className="record-ref">{refOf(row.pathId) ?? "—"}</code> {row.threatTitle}</b><small>{row.pathTitle}</small></td>
                   <td>
                     <RiskBand risk={row.initialRisk} />
                     {row.residualRisk !== null && <><span className="report-treatment-arrow">→</span><RiskBand risk={row.residualRisk} /></>}

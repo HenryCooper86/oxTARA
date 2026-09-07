@@ -7,12 +7,30 @@ import { ReportDocument } from "./ReportDocument";
 import { priorityRisks, reportClaims, reportReadiness, reportStudioState } from "../lib/reporting";
 import { newClaim, newGoal } from "../lib/assurance";
 import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "../lib/__fixtures__/project";
+import { withRecordRefs } from "../lib/record-refs";
 import type { Project } from "../lib/types";
 
 function renderReport(project: Project): string {
   // Only the "audit" edition renders section 07 (the assurance case), which is where the
   // claim rows live.
   const studio = { ...reportStudioState(project), audience: "audit" as const };
+  return renderToStaticMarkup(
+    <ReportDocument
+      project={project}
+      method="max"
+      studio={studio}
+      readiness={reportReadiness(project, "max")}
+      claims={reportClaims(project, "max")}
+      risks={priorityRisks(project, "max")}
+      narrative="Deterministic narrative for the test."
+      selectedClaimId=""
+      onSelectClaim={() => {}}
+    />,
+  );
+}
+
+function renderEngineering(project: Project): string {
+  const studio = { ...reportStudioState(project), audience: "engineering" as const };
   return renderToStaticMarkup(
     <ReportDocument
       project={project}
@@ -119,5 +137,27 @@ describe("ReportDocument — cybersecurity claim goal links", () => {
     const section = html.slice(html.indexOf("Cybersecurity claims"), html.indexOf("Risk treatment decisions"));
     expect(occurrences(section, ">Draft<")).toBe(3);
     expect(occurrences(section, ">draft<")).toBe(0);
+  });
+});
+
+describe("engineering edition detail tables", () => {
+  it("lists damage scenarios and attack paths with references, ratings and rationale", () => {
+    const path = makeAttackPath({ title: "Debug port", feasibility: FEAS(4), feasibilityRationale: "Bench access" });
+    const damage = makeDamage({ title: "Loss of routing", impact: IMPACT(3), impactRationale: "Blocks safety traffic" });
+    const project = withRecordRefs(makeProject({ items: [makeItem({ assets: [makeAsset({ name: "Gateway", damageScenarios: [damage], threatScenarios: [makeThreat({ title: "Bypass", attackPaths: [path] })] })] })] }));
+    const html = renderEngineering(project);
+    expect(html).toContain('<code class="record-ref">DS-001</code>');
+    expect(html).toContain("Blocks safety traffic");
+    expect(html).toContain('<code class="record-ref">AP-001</code>');
+    expect(html).toContain("Bench access");
+    expect(html).toContain("report-damage-table");
+    expect(html).toContain("report-path-table");
+  });
+
+  it("marks a missing rationale and keeps the tables out of the executive edition", () => {
+    const project = withRecordRefs(makeProject({ items: [makeItem({ assets: [makeAsset({ damageScenarios: [makeDamage()], threatScenarios: [makeThreat({ attackPaths: [makeAttackPath()] })] })] })] }));
+    expect(renderEngineering(project)).toContain("No rationale");
+    const executive = renderToStaticMarkup(<ReportDocument project={project} method="max" studio={{ ...reportStudioState(project), audience: "executive" }} readiness={reportReadiness(project, "max")} claims={reportClaims(project, "max")} risks={priorityRisks(project, "max")} narrative="n" selectedClaimId="" onSelectClaim={() => {}} />);
+    expect(executive).not.toContain("report-damage-table");
   });
 });
