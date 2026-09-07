@@ -7,18 +7,12 @@ import { projectReadiness } from "./engine";
 import { reportClaims, reportReadiness } from "./reporting";
 import { residualRisk, treatmentSummary } from "./treatment";
 import {
-  FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat,
+  FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL,
 } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import { ensureProjectMitigations } from "./mitigations";
 import type { SearchHit } from "./search";
-import type { CybersecurityClaim, CybersecurityGoal, Project, RiskModel } from "./types";
-
-/** From the risk model brief: FEAS(1)/impact-5 is risk 2 (acceptable) by default, risk 5 under this. */
-const STRICT_MODEL: RiskModel = {
-  matrix: [[1, 2, 3, 4, 5], [2, 2, 3, 4, 5], [3, 3, 3, 4, 5], [4, 4, 4, 4, 5], [5, 5, 5, 5, 5]],
-  acceptableMax: 1,
-};
+import type { CybersecurityClaim, CybersecurityGoal, Project } from "./types";
 
 /**
  * A realistic pre-Phase-3 project — item, asset, damage scenarios, threat scenarios with
@@ -449,7 +443,7 @@ describe("assuranceReadiness", () => {
     });
     const project = makeProject({ items: [makeItem({ assets: [asset] })] });
     expect(assuranceReadiness(project, "max").checks.find((check) => check.id === "goal-coverage")?.state).toBe("passed");
-    const strict = assuranceReadiness({ ...project, riskModel: STRICT_MODEL }, "max").checks.find((check) => check.id === "goal-coverage");
+    const strict = assuranceReadiness({ ...project, riskModel: STRICT_RISK_MODEL }, "max").checks.find((check) => check.id === "goal-coverage");
     expect(strict?.state).toBe("blocking");
     expect(strict?.refIds).toEqual([asset.threatScenarios[0].id]);
   });

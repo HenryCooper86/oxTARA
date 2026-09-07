@@ -3,17 +3,11 @@ import { CAL_TABLE, calOf, recordedResidualRisk, residualRisk, treatmentComplete
 import { attackPathRisk, projectReadiness } from "./engine";
 import { treatmentDecisionRows } from "./reporting";
 import {
-  FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat,
+  FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL,
 } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import { ensureProjectMitigations } from "./mitigations";
-import type { Project, RiskModel } from "./types";
-
-/** From the risk model brief: FEAS(1)/impact-5 is risk 2 (acceptable) by default, risk 5 under this. */
-const STRICT_MODEL: RiskModel = {
-  matrix: [[1, 2, 3, 4, 5], [2, 2, 3, 4, 5], [3, 3, 3, 4, 5], [4, 4, 4, 4, 5], [5, 5, 5, 5, 5]],
-  acceptableMax: 1,
-};
+import type { Project } from "./types";
 
 /**
  * A realistic pre-Phase-3 project: item, asset, damage scenarios, threat scenarios with
@@ -119,9 +113,9 @@ describe("residualRisk", () => {
       feasibility: FEAS(1),
       treatment: { option: "reduce", rationale: "Documented.", residualFeasibility: FEAS(1) },
     });
-    // Residual feasibility AF 1, impact 5 -> risk 2 by default, risk 5 under STRICT_MODEL.
+    // Residual feasibility AF 1, impact 5 -> risk 2 by default, risk 5 under STRICT_RISK_MODEL.
     expect(recordedResidualRisk(asset, path, "max")).toBe(2);
-    expect(recordedResidualRisk(asset, path, "max", STRICT_MODEL)).toBe(5);
+    expect(recordedResidualRisk(asset, path, "max", STRICT_RISK_MODEL)).toBe(5);
   });
 });
 
@@ -251,12 +245,12 @@ describe("treatmentSummary", () => {
       threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(1) })] })],
     });
     const path = asset.threatScenarios[0].attackPaths[0];
-    // AF 1, impact 5 -> risk 2 (acceptable) by default, risk 5 (above threshold) under STRICT_MODEL.
+    // AF 1, impact 5 -> risk 2 (acceptable) by default, risk 5 (above threshold) under STRICT_RISK_MODEL.
     expect(attackPathRisk(asset, path, "max")).toBe(2);
-    expect(attackPathRisk(asset, path, "max", STRICT_MODEL)).toBe(5);
+    expect(attackPathRisk(asset, path, "max", STRICT_RISK_MODEL)).toBe(5);
     const project = makeProject({ items: [makeItem({ assets: [asset] })] });
     expect(treatmentSummary(project, "max")).toEqual({ required: 0, decided: 0 });
-    expect(treatmentSummary({ ...project, riskModel: STRICT_MODEL }, "max")).toEqual({ required: 1, decided: 0 });
+    expect(treatmentSummary({ ...project, riskModel: STRICT_RISK_MODEL }, "max")).toEqual({ required: 1, decided: 0 });
   });
 });
 

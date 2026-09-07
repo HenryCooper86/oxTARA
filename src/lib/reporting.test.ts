@@ -6,16 +6,10 @@ import {
 import { generateReport } from "./engine";
 import { assuranceState, newClaim, newGoal } from "./assurance";
 import { CAL_TABLE, residualRisk } from "./treatment";
-import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
+import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import { ensureProjectMitigations, mitigationsFromTitles } from "./mitigations";
-import type { Project, RiskModel } from "./types";
-
-/** From the risk model brief: FEAS(1)/impact-5 is risk 2 (acceptable) by default, risk 5 under this. */
-const STRICT_MODEL: RiskModel = {
-  matrix: [[1, 2, 3, 4, 5], [2, 2, 3, 4, 5], [3, 3, 3, 4, 5], [4, 4, 4, 4, 5], [5, 5, 5, 5, 5]],
-  acceptableMax: 1,
-};
+import type { Project } from "./types";
 
 /** A project that should clear the basic publication gates. */
 function completeProject() {
@@ -119,11 +113,21 @@ describe("reportFingerprint", () => {
   // Same reasoning as the "assurance case changes" test above: a project's risk model is
   // hashed into the fingerprint only when set, so a project that never had one (every
   // project predating this feature) keeps its exact existing fingerprint.
+  //
+  // The absent-case half is pinned to a golden value on the legacy fixture, not a
+  // comparison between two live calls: `reportFingerprint({ ...project }, "max")` would
+  // still agree with `reportFingerprint(project, "max")` even if reporting.ts moved to
+  // unconditionally hashing `riskModel: riskModelOf(project)` (materializing the default
+  // matrix into every project's payload) — both calls would just agree on the new value
+  // instead. A literal against a project with no `riskModel` at all is the only assertion
+  // that turns red the moment the field stops being genuinely conditional.
   it("changes when a risk model is set, and stays unchanged while the field is absent", () => {
+    const legacy = JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
+    expect(legacy.riskModel).toBeUndefined();
+    expect(reportFingerprint(legacy, "max")).toBe("fp1-aa5da715210e13f2");
     const project = completeProject();
     const before = reportFingerprint(project, "max");
-    expect(reportFingerprint({ ...project }, "max")).toBe(before);
-    project.riskModel = STRICT_MODEL;
+    project.riskModel = STRICT_RISK_MODEL;
     expect(reportFingerprint(project, "max")).not.toBe(before);
   });
 });
@@ -243,7 +247,7 @@ describe("reportReadiness", () => {
         })],
       });
       expect(check(project, "treatment-decisions").state).toBe("passed");
-      const strictGate = check({ ...project, riskModel: STRICT_MODEL }, "treatment-decisions");
+      const strictGate = check({ ...project, riskModel: STRICT_RISK_MODEL }, "treatment-decisions");
       expect(strictGate.state).toBe("blocking");
       expect(strictGate.sourceRefs).toHaveLength(1);
     });
@@ -414,7 +418,7 @@ describe("priorityRisks", () => {
     });
     const defaultRow = priorityRisks(project, "max")[0];
     expect(defaultRow).toMatchObject({ risk: 2, treatmentState: "acceptable" });
-    const strictRow = priorityRisks({ ...project, riskModel: STRICT_MODEL }, "max")[0];
+    const strictRow = priorityRisks({ ...project, riskModel: STRICT_RISK_MODEL }, "max")[0];
     expect(strictRow).toMatchObject({ risk: 5, treatmentState: "gap" });
   });
 });

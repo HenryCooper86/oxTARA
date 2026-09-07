@@ -143,13 +143,15 @@ export function reportFingerprint(project: Project, method: FeasibilityMethod): 
       functionalSafety: project.functionalSafety,
       // The assurance case gates publication (see the `assurance-case` check), so a change to it
       // must demote an approved report the same way a change to the analysis does. Included only
-      // when present: `canonicalJson` renders `undefined` as a literal token rather than omitting
-      // the key, so adding this unconditionally would change the fingerprint of every project
-      // that predates the assurance case and demote reports approved before it existed.
+      // when present, so the key is entirely absent from the hashed payload for a project that
+      // predates the assurance case (`canonicalJson`, governance.ts, omits undefined keys rather
+      // than rendering them) — adding it unconditionally would change every such project's
+      // fingerprint and demote reports approved before the assurance case existed.
       ...(project.assurance ? { assurance: project.assurance } : {}),
       // Same reasoning as `assurance` above: a custom risk model changes every risk-derived
-      // value in the report, so it must demote an approved baseline too — but only when set,
-      // so a project that predates this feature keeps its exact pre-existing fingerprint.
+      // value in the report, so it must demote an approved baseline too — but only when set, so
+      // a project that predates this feature hashes an identical payload to before and keeps its
+      // exact pre-existing fingerprint.
       ...(project.riskModel ? { riskModel: project.riskModel } : {}),
       aiEvidence: (project.aiEvidence ?? []).map((record) => ({
         id: record.id,

@@ -11,14 +11,8 @@ import {
   riskBand,
   type OverlayLens,
 } from "./canvas-overlays";
-import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
-import type { Architecture, ArchElement, RiskModel, StrideCat, ThreatScenario } from "./types";
-
-/** From the risk model brief: FEAS(1)/impact-5 is risk 2 (acceptable) by default, risk 5 under this. */
-const STRICT_MODEL: RiskModel = {
-  matrix: [[1, 2, 3, 4, 5], [2, 2, 3, 4, 5], [3, 3, 3, 4, 5], [4, 4, 4, 4, 5], [5, 5, 5, 5, 5]],
-  acceptableMax: 1,
-};
+import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
+import type { Architecture, ArchElement, StrideCat, ThreatScenario } from "./types";
 
 const METHOD = "average" as const;
 
@@ -142,7 +136,7 @@ describe("lenses", () => {
   });
 
   it("uses the project's risk model, not the default, for the unacceptable focus", () => {
-    // AF 1 (FEAS(1)), impact 5 (IMPACT(4)) -> risk 2 (acceptable) by default, risk 5 under STRICT_MODEL.
+    // AF 1 (FEAS(1)), impact 5 (IMPACT(4)) -> risk 2 (acceptable) by default, risk 5 under STRICT_RISK_MODEL.
     const marginal = makeProject({
       items: [makeItem({
         assets: [makeAsset({
@@ -153,7 +147,7 @@ describe("lenses", () => {
     });
     const lens: OverlayLens = { ...DEFAULT_LENS, focus: "unacceptable" };
     expect(buildThreatIndex(marginal, METHOD, lens).elements.has("e1")).toBe(false);
-    expect(buildThreatIndex({ ...marginal, riskModel: STRICT_MODEL }, METHOD, lens).elements.has("e1")).toBe(true);
+    expect(buildThreatIndex({ ...marginal, riskModel: STRICT_RISK_MODEL }, METHOD, lens).elements.has("e1")).toBe(true);
   });
 
   it("keeps only open threats under the unmitigated focus", () => {

@@ -2,14 +2,8 @@ import { describe, expect, it } from "vitest";
 import { compareAssessmentBaseline } from "./assessment-changes";
 import { canonicalJson, sha256 } from "./governance";
 import { withRecordRefs } from "./record-refs";
-import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
-import type { ProjectBaseline, RiskModel } from "./types";
-
-/** From the risk model brief: FEAS(1)/impact-5 is risk 2 (acceptable) by default, risk 5 under this. */
-const STRICT_MODEL: RiskModel = {
-  matrix: [[1, 2, 3, 4, 5], [2, 2, 3, 4, 5], [3, 3, 3, 4, 5], [4, 4, 4, 4, 5], [5, 5, 5, 5, 5]],
-  acceptableMax: 1,
-};
+import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
+import type { ProjectBaseline } from "./types";
 
 function fixture() {
   const path = makeAttackPath({ id: "path-1", feasibility: FEAS(5), treatment: { option: "reduce", rationale: "Isolate diagnostics" } });
@@ -103,7 +97,7 @@ describe("assessment changes since a sealed baseline", () => {
 
   it("flags a risk-model change as a Scope field, not the default", () => {
     const { project, baseline } = fixture();
-    project.riskModel = STRICT_MODEL;
+    project.riskModel = STRICT_RISK_MODEL;
     const changes = compareAssessmentBaseline(project, baseline).changes;
     expect(changes.length).toBeGreaterThan(0);
     for (const change of changes) expect(change.fields).toContain("Scope");

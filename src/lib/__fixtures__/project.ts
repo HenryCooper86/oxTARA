@@ -2,7 +2,7 @@
 import { newAsset, newAttackPath, newDamage, newItem, newProject, newThreat } from "../engine";
 import { newMitigation } from "../mitigations";
 import type {
-  Asset, AttackPath, DamageScenario, FeasibilityMetrics, ImpactRating, Item, Mitigation, Project, ThreatScenario,
+  Asset, AttackPath, DamageScenario, FeasibilityMetrics, ImpactRating, Item, Mitigation, Project, RiskModel, ThreatScenario,
 } from "../types";
 
 /** Feasibility where every metric is the same value — makes `max` and `average` agree. */
@@ -13,6 +13,12 @@ export const FEAS = (n: number): FeasibilityMetrics => ({
 /** Impact where only `safety` is set; impactValue = safety + 1. */
 export const IMPACT = (safety: number): ImpactRating => ({
   safety, financial: 0, operational: 0, privacy: 0,
+});
+
+/** FEAS(1)+IMPACT(4) is risk 2 (acceptable) by default and risk 5 under this model. */
+export const STRICT_RISK_MODEL: RiskModel = Object.freeze<RiskModel>({
+  matrix: [[1, 2, 3, 4, 5], [2, 2, 3, 4, 5], [3, 3, 3, 4, 5], [4, 4, 4, 4, 5], [5, 5, 5, 5, 5]],
+  acceptableMax: 1,
 });
 
 // IMPORTANT: every builder spreads `over` AFTER the factory call.

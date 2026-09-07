@@ -721,4 +721,34 @@ describe("custom risk model", () => {
     expect(md).toContain("All assessed risks are within acceptable range (risk value ≤ 4).");
     expect(md).toContain("_No attack paths currently exceed the acceptable risk threshold (risk value ≤ 4)._");
   });
+
+  // Pins the treatment table's residual-risk site specifically (generateReport's call to
+  // `recordedResidualRisk`, engine.ts). Every other case in this describe block records no
+  // `treatment` at all, so its residual column always reads "Not rated" and could not have
+  // caught this site rating against the default regardless of the project's own model — the
+  // exact gap Task 2 closed there.
+  it("rates the treatment table's residual risk through the project's model, not the default", () => {
+    const path = makeAttackPath({
+      title: "Injected firmware",
+      feasibility: FEAS(1),
+      treatment: {
+        option: "reduce",
+        rationale: "Bench-verified partial mitigation.",
+        residualFeasibility: FEAS(2),
+      },
+    });
+    const asset = makeAsset({
+      name: "Telematics ECU",
+      damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+      threatScenarios: [makeThreat({ title: "Rogue update", attackPaths: [path] })],
+    });
+    const md = generateReport(makeProject({ items: itemsWith(asset), riskModel: strict }), "max");
+    // Initial: AF 1 x impact 5 -> risk 5 under `strict` (row 1: [1, 2, 3, 4, 5]).
+    // Residual: AF 2 (residualFeasibility) x impact 5 -> risk 5 under `strict` (row 2's last
+    // cell) but risk 3 under the default (row 2: [1, 1, 2, 2, 3]) -- a call to
+    // `recordedResidualRisk` that dropped the model argument would silently print the
+    // default's 3 here instead of `strict`'s 5.
+    expect(md).toContain("| Rogue update / Injected firmware | 5 | Reduce | Yes | 5 |");
+    expect(md).not.toContain("| Rogue update / Injected firmware | 5 | Reduce | Yes | 3 |");
+  });
 });

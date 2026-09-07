@@ -19,12 +19,22 @@ const FIELD_LABELS: Record<string, string> = {
 };
 const label = (key: string) => FIELD_LABELS[key] ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (first) => first.toUpperCase());
 const objectValue = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
+const isPrimitive = (value: unknown): boolean => value === null || typeof value !== "object";
 
 function displayValue(value: unknown): string {
   if (value === undefined || value === null) return "Not recorded";
   if (value === "") return "Blank";
   if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (Array.isArray(value)) return value.length ? value.map(displayValue).join("\n") : "Empty list";
+  if (Array.isArray(value)) {
+    if (!value.length) return "Empty list";
+    // A matrix -- an array whose every element is itself an array of primitives, e.g. a risk
+    // model's 5x5 grid -- reads as one row per line, cells comma-separated. Without this, each
+    // of the 25 cells would print on its own line via the recursive `displayValue` call below.
+    if (value.every((row) => Array.isArray(row) && row.every(isPrimitive))) {
+      return (value as unknown[][]).map((row) => row.join(", ")).join("\n");
+    }
+    return value.map(displayValue).join("\n");
+  }
   if (objectValue(value)) return Object.keys(value).length ? JSON.stringify(value, null, 2) : "Empty record";
   return String(value);
 }
