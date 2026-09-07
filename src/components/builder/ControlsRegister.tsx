@@ -21,8 +21,8 @@ export function ControlsRegister({ project, method, onOpen }: { project: Project
     { proposed: 0, planned: 0, implemented: 0, verified: 0, rejected: 0 } as Record<MitigationStatus, number>);
 
   // Status/owner are bookkeeping, not risk evidence — edited in place here rather than
-  // routing through the asset editor. Looked up by mitigation id since a threat's own id
-  // (`row.threatId`) is enough to find it without walking every threat in the project.
+  // routing through the asset editor. `row.threatId` narrows the walk to one threat per
+  // asset (not every threat in the project) before matching the mitigation by id.
   const editMitigation = (row: ControlsRow, mutate: (m: { status: MitigationStatus; owner?: string }) => void, label: string) => {
     app.mutateProject((p) => {
       for (const item of p.items) for (const asset of item.assets) {
@@ -60,7 +60,7 @@ export function ControlsRegister({ project, method, onOpen }: { project: Project
         {MITIGATION_STATUSES.map((s) => <div key={s}><b>{counts[s]}</b><span>{MITIGATION_STATUS_LABELS[s]}</span></div>)}
       </div>
       <div className="register-toolbar">
-        <div className="register-search"><IconSearch size={16} /><input type="search" className="input" aria-label="Search controls register" placeholder="Find a control, owner, threat, or ID…" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+        <div className="register-search"><IconSearch size={16} /><input type="search" className="input" aria-label="Search controls register" placeholder="Find a control, owner, threat, or reference…" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
         <Select aria-label="Filter mitigation status" value={status} onChange={(event) => setStatus(event.target.value as MitigationStatus | "all")} options={[{ value: "all", label: "All statuses" }, ...MITIGATION_STATUSES.map((s) => ({ value: s, label: MITIGATION_STATUS_LABELS[s] }))]} />
       </div>
       <div className="register-result-note"><span role="status">{visible.length} of {rows.length} rows</span><span>Ordered by status, then risk highest first</span></div>

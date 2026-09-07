@@ -1319,7 +1319,8 @@
 
 /* Controls view: one row per mitigation, status/owner editable inline */
 .controls-register-actions { display: flex; justify-content: flex-end; margin-bottom: var(--space-4); }
-.controls-table td select, .controls-table td input { min-width: 120px; }
+/* Five status tiles, not the shared four-column .register-summary grid. */
+.controls-register .register-summary { grid-template-columns: repeat(5, minmax(0,1fr)); }
 
 .assessment-changes { display: flex; flex-direction: column; gap: 16px; }
 .assessment-changes-heading, .assessment-changes-lifecycle { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
