@@ -29,6 +29,9 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   AssetEditor,
+  buildDamageRecord,
+  buildPathRecord,
+  buildThreatRecord,
   isRecordSelected,
   mitigationRemovalSelection,
   mitigationSelectionIndex,
@@ -40,6 +43,7 @@ import {
 } from "./AssetEditor";
 import type { AssetRecordSelection } from "../../lib/store";
 import type { Asset, AttackPath, DamageScenario, FeasibilityMetrics, ThreatScenario } from "../../lib/types";
+import { FEAS, IMPACT } from "../../lib/__fixtures__/project";
 
 // Hoisted by vitest above the imports above. `feasibilityMethod` is the only
 // `app` member the render path reads (AssetEditor's FeasGrid row calls
@@ -395,5 +399,38 @@ describe("reconcileRecordSelection", () => {
 
   it("leaves an empty selection empty", () => {
     expect(reconcileRecordSelection(fixtureAsset(), null)).toBeNull();
+  });
+});
+
+describe("modal record builders preserve every field of the record being edited", () => {
+  it("buildThreatRecord keeps status, justification, attack method and architecture provenance", () => {
+    const initial: ThreatScenario = {
+      id: "thr-1", title: "Old", description: "old", stride: "spoofing", attackPaths: [], mitigations: ["Firewall"],
+      status: "needsInvestigation", justification: "Seen in pentest", attackMethod: "Replay",
+      architectureSource: { generatedThreatId: "g1", ruleId: "R1", rulePackId: "auto", rulePackVersion: "1", elementIds: ["e1"] },
+    };
+    const saved = buildThreatRecord(initial, { title: "  New title ", description: "new", stride: "tampering" });
+    expect(saved).toEqual({ ...initial, title: "New title", description: "new", stride: "tampering" });
+  });
+
+  it("buildThreatRecord creates a fresh record with empty lists when there is no initial", () => {
+    const saved = buildThreatRecord(undefined, { title: "T", description: "", stride: "spoofing" });
+    expect(saved.id).toMatch(/^thr_/);
+    expect(saved).toMatchObject({ title: "T", stride: "spoofing", attackPaths: [], mitigations: [] });
+  });
+
+  it("buildPathRecord keeps a recorded treatment decision", () => {
+    const initial: AttackPath = {
+      id: "atk-1", title: "Old", description: "", vector: "remote", feasibility: FEAS(3),
+      treatment: { option: "reduce", rationale: "Isolate", decidedBy: "H." },
+    };
+    const saved = buildPathRecord(initial, { title: "New", description: "d", vector: "physical", damageScenarioId: "", feasibility: FEAS(2) });
+    expect(saved).toEqual({ ...initial, title: "New", description: "d", vector: "physical", damageScenarioId: undefined, feasibility: FEAS(2) });
+  });
+
+  it("buildDamageRecord keeps unknown-to-the-modal fields and drops an all-zero HARA", () => {
+    const initial: DamageScenario = { id: "dmg-1", title: "Old", description: "", impact: IMPACT(2), hara: { severity: 1, exposure: 1, controllability: 1 }, safetyGoalId: "sg-1" };
+    const saved = buildDamageRecord(initial, { title: "New", description: "", impact: IMPACT(3), hara: undefined, safetyGoalId: "" });
+    expect(saved).toEqual({ ...initial, title: "New", impact: IMPACT(3), hara: undefined, safetyGoalId: undefined });
   });
 });

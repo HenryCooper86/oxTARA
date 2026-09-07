@@ -48,6 +48,57 @@ export function FeasGrid({ m, editable, onChange }: { m: FeasibilityMetrics; edi
 
 // ---------------- modals ----------------
 
+// Pure record builders for the three editor modals. Each spreads the record being
+// edited FIRST, so a field the modal does not own (threat status, its justification,
+// attack method, architecture rule-pack provenance, a recorded treatment decision)
+// survives a title edit. Before this, each modal rebuilt the record from the six or
+// so fields it displayed and silently deleted the rest — an OEM-signed treatment
+// decision vanished when its attack path was renamed.
+export function buildDamageRecord(
+  initial: DamageScenario | undefined,
+  draft: { title: string; description: string; impact: ImpactRating; hara?: HaraRating; safetyGoalId: string },
+): DamageScenario {
+  return {
+    ...initial,
+    id: initial?.id ?? uid("dmg"),
+    title: draft.title.trim(),
+    description: draft.description,
+    impact: draft.impact,
+    hara: draft.hara,
+    safetyGoalId: draft.safetyGoalId || undefined,
+  };
+}
+
+export function buildThreatRecord(
+  initial: ThreatScenario | undefined,
+  draft: { title: string; description: string; stride: StrideCat },
+): ThreatScenario {
+  return {
+    ...initial,
+    id: initial?.id ?? uid("thr"),
+    title: draft.title.trim(),
+    description: draft.description,
+    stride: draft.stride,
+    attackPaths: initial?.attackPaths ?? [],
+    mitigations: initial?.mitigations ?? [],
+  };
+}
+
+export function buildPathRecord(
+  initial: AttackPath | undefined,
+  draft: { title: string; description: string; vector: string; damageScenarioId: string; feasibility: FeasibilityMetrics },
+): AttackPath {
+  return {
+    ...initial,
+    id: initial?.id ?? uid("atk"),
+    title: draft.title.trim(),
+    description: draft.description,
+    vector: draft.vector,
+    damageScenarioId: draft.damageScenarioId || undefined,
+    feasibility: draft.feasibility,
+  };
+}
+
 function AsilPill({ asil }: { asil: Asil }) {
   const tone = asil === "D" ? "danger" : asil === "C" ? "warn" : asil === "B" ? "info" : asil === "A" ? "success" : "default";
   return <Pill tone={tone as "danger" | "warn" | "info" | "success" | "default"}>ASIL {asil}</Pill>;
@@ -79,7 +130,7 @@ function DamageModal({ open, onClose, initial, onSave, safetyGoals }: {
   const save = () => {
     if (!title.trim()) return;
     const hara: HaraRating | undefined = (sev > 0 || exp > 0 || ctr > 0) ? { severity: sev, exposure: exp, controllability: ctr } : undefined;
-    onSave({ id: initial?.id ?? uid("dmg"), title: title.trim(), description, impact, hara, safetyGoalId: safetyGoalId || undefined });
+    onSave(buildDamageRecord(initial, { title, description, impact, hara, safetyGoalId }));
     onClose();
   };
   return (
@@ -130,14 +181,7 @@ function ThreatModal({ open, onClose, initial, onSave }: {
   }, [open, initial]);
   const save = () => {
     if (!title.trim()) return;
-    onSave({
-      id: initial?.id ?? uid("thr"),
-      title: title.trim(),
-      description,
-      stride,
-      attackPaths: initial?.attackPaths ?? [],
-      mitigations: initial?.mitigations ?? [],
-    });
+    onSave(buildThreatRecord(initial, { title, description, stride }));
     onClose();
   };
   return (
@@ -175,7 +219,7 @@ function PathModal({ open, onClose, initial, damageOptions, onSave }: {
   }, [open, initial]);
   const save = () => {
     if (!title.trim()) return;
-    onSave({ id: initial?.id ?? uid("atk"), title: title.trim(), description, vector, damageScenarioId: damageScenarioId || undefined, feasibility: feas });
+    onSave(buildPathRecord(initial, { title, description, vector, damageScenarioId, feasibility: feas }));
     onClose();
   };
   return (
