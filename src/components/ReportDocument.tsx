@@ -24,7 +24,7 @@ import {
   type ReportReadiness,
 } from "../lib/reporting";
 import { assuranceState, goalComplete } from "../lib/assurance";
-import { MITIGATION_STATUS_LABELS, isImplemented } from "../lib/mitigations";
+import { CONTROL_STATUS_LABELS, controlsOf, isImplemented } from "../lib/controls";
 import { recordRef } from "../lib/record-refs";
 import { riskModelOf, riskModelSummary } from "../lib/risk-model";
 import { CAL_QUALIFIER, CAL_TABLE, TREATMENT_LABELS } from "../lib/treatment";
@@ -245,7 +245,7 @@ export function ReportDocument({
           <h2>{showSupplier ? "Shared risks and expected treatment" : "Priority threat scenarios"}</h2>
         </div>
         <table className="report-risk-table">
-          <thead><tr><th>Risk</th><th>Asset / threat scenario</th><th>Attack paths</th><th>Mitigations</th><th>Treatment</th></tr></thead>
+          <thead><tr><th>Risk</th><th>Asset / threat scenario</th><th>Attack paths</th><th>Controls</th><th>Treatment</th></tr></thead>
           <tbody>
             {visibleRisks.length ? visibleRisks.map((risk) => (
               <tr key={risk.threatId}>
@@ -320,50 +320,56 @@ export function ReportDocument({
                   </tbody>
                 </table>
               )}
-              {asset.threatScenarios.map((threat) => (
-                <div key={threat.id}>
-                  <div className="report-threat-line">
-                    <RiskBand risk={threatRisk(asset, threat, method, model)} />
-                    <div><b><code className="record-ref">{refOf(threat.id) ?? "—"}</code> {threat.title}</b><span>{threat.attackPaths.length} attack path{threat.attackPaths.length === 1 ? "" : "s"} · {threat.mitigations.length} mitigation{threat.mitigations.length === 1 ? "" : "s"} · {threat.mitigations.filter(isImplemented).length} implemented</span></div>
-                    <code>{threat.architectureSource?.ruleId ?? threat.stride}</code>
+              {asset.threatScenarios.map((threat) => {
+                // Reads through the registry links, never the legacy `threat.mitigations`
+                // array: a migrated project keeps that field at `[]` (see controls.ts's
+                // `ensureProjectControls`), so the real count now only ever comes from here.
+                const linkedControls = controlsOf(project, threat);
+                return (
+                  <div key={threat.id}>
+                    <div className="report-threat-line">
+                      <RiskBand risk={threatRisk(asset, threat, method, model)} />
+                      <div><b><code className="record-ref">{refOf(threat.id) ?? "—"}</code> {threat.title}</b><span>{threat.attackPaths.length} attack path{threat.attackPaths.length === 1 ? "" : "s"} · {linkedControls.length} mitigation{linkedControls.length === 1 ? "" : "s"} · {linkedControls.filter(({ control }) => isImplemented(control)).length} implemented</span></div>
+                      <code>{threat.architectureSource?.ruleId ?? threat.stride}</code>
+                    </div>
+                    {threat.attackPaths.length > 0 && (
+                      <table className="report-detail-table report-path-table">
+                        <thead><tr><th>Ref</th><th>Attack path</th><th>Vector</th><th>ET</th><th>SE</th><th>KI</th><th>WO</th><th>EQ</th><th>AF</th><th>Impact</th><th>Risk</th><th>Rationale</th></tr></thead>
+                        <tbody>
+                          {threat.attackPaths.map((path) => {
+                            const risk = attackPathRisk(asset, path, method, model);
+                            const linked = path.damageScenarioId ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId) : undefined;
+                            const impact = risk === null ? "—" : linked ? impactValue(linked.impact) : assetMaxImpact(asset);
+                            const f = path.feasibility;
+                            return (
+                              <tr key={path.id}>
+                                <td><code className="record-ref">{refOf(path.id) ?? "—"}</code></td>
+                                <td><b>{path.title}</b>{path.description && <small>{path.description}</small>}</td>
+                                <td>{path.vector}</td>
+                                <td>{f.elapsedTime}</td><td>{f.specialistExpertise}</td><td>{f.knowledge}</td><td>{f.windowOfOpportunity}</td><td>{f.equipment}</td>
+                                <td>{risk === null ? "—" : attackFeasibility(f, method)}</td>
+                                <td>{impact}</td>
+                                <td>{risk === null ? <span className="report-treatment-state gap">Needs assessment</span> : <RiskBand risk={risk} />}</td>
+                                <td><Rationale text={path.feasibilityRationale} /></td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    )}
+                    {linkedControls.length > 0 && (
+                      <ul className="report-mitigation-list">
+                        {linkedControls.map(({ control }) => (
+                          <li key={control.id}>
+                            <code className="record-ref">{refOf(control.id) ?? "—"}</code> {control.title} — {CONTROL_STATUS_LABELS[control.status]}
+                            {control.owner?.trim() && ` · ${control.owner.trim()}`}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
-                  {threat.attackPaths.length > 0 && (
-                    <table className="report-detail-table report-path-table">
-                      <thead><tr><th>Ref</th><th>Attack path</th><th>Vector</th><th>ET</th><th>SE</th><th>KI</th><th>WO</th><th>EQ</th><th>AF</th><th>Impact</th><th>Risk</th><th>Rationale</th></tr></thead>
-                      <tbody>
-                        {threat.attackPaths.map((path) => {
-                          const risk = attackPathRisk(asset, path, method, model);
-                          const linked = path.damageScenarioId ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId) : undefined;
-                          const impact = risk === null ? "—" : linked ? impactValue(linked.impact) : assetMaxImpact(asset);
-                          const f = path.feasibility;
-                          return (
-                            <tr key={path.id}>
-                              <td><code className="record-ref">{refOf(path.id) ?? "—"}</code></td>
-                              <td><b>{path.title}</b>{path.description && <small>{path.description}</small>}</td>
-                              <td>{path.vector}</td>
-                              <td>{f.elapsedTime}</td><td>{f.specialistExpertise}</td><td>{f.knowledge}</td><td>{f.windowOfOpportunity}</td><td>{f.equipment}</td>
-                              <td>{risk === null ? "—" : attackFeasibility(f, method)}</td>
-                              <td>{impact}</td>
-                              <td>{risk === null ? <span className="report-treatment-state gap">Needs assessment</span> : <RiskBand risk={risk} />}</td>
-                              <td><Rationale text={path.feasibilityRationale} /></td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  )}
-                  {threat.mitigations.length > 0 && (
-                    <ul className="report-mitigation-list">
-                      {threat.mitigations.map((mitigation) => (
-                        <li key={mitigation.id}>
-                          <code className="record-ref">{refOf(mitigation.id) ?? "—"}</code> {mitigation.title} — {MITIGATION_STATUS_LABELS[mitigation.status]}
-                          {mitigation.owner?.trim() && ` · ${mitigation.owner.trim()}`}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           ))}
         </section>

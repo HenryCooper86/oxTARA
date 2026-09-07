@@ -24,7 +24,16 @@ export function treeRowDomId(kind: "item" | "asset", id: string): string {
 export function TARAView() {
   const app = useApp();
   const project = app.current;
-  const [showRegister, setShowRegister] = useState(false);
+  // A control search hit carries no itemId/assetId (a control is project-wide, not scoped
+  // to an item or asset -- see search.ts's own collectSearchHits), so it opens the Risk
+  // register straight on the Controls tab instead of routing through the item tree at all.
+  // Seeded from the unconsumed pending hit for the same first-commit-correct reason
+  // `mountSelection` below is: a control hit that mounts this view cold must show the
+  // register open on the right tab in the very first render, not one frame later.
+  const [showRegister, setShowRegister] = useState(() => app.pendingSelection?.kind === "control");
+  const [registerFocus, setRegisterFocus] = useState<{ mode: "controls"; id: string } | null>(
+    () => (app.pendingSelection?.kind === "control" ? { mode: "controls", id: app.pendingSelection.id } : null),
+  );
   // Seeded at mount from the *unconsumed* pending hit. `app.pendingSelection`
   // is a plain field read -- the same one the effect's dependency array below
   // already performs every render -- never `consumePendingSelection`, which
@@ -137,6 +146,18 @@ export function TARAView() {
     projectKeyRef.current = projectKey;
 
     const pending = app.consumePendingSelection();
+    // Handled before `resolveTaraSelectionOnEffect`: that function routes every hit through
+    // the item tree (falling back to the first item when the hit carries no itemId of its
+    // own), which is exactly wrong for a control -- it has no item or asset to fall back to,
+    // it opens the register instead. The echo firing right behind this one (pending back to
+    // null once `consumePendingSelection` clears it) sees `pending?.kind !== "control"` and
+    // falls through to the branch below, which is a no-op for it same as ever (projectChanged
+    // is false, so `resolved` is null) -- so this never fights that echo for the last word.
+    if (pending?.kind === "control") {
+      setShowRegister(true);
+      setRegisterFocus({ mode: "controls", id: pending.id });
+      return;
+    }
     const resolved = resolveTaraSelectionOnEffect(pending, projectChanged, project?.items[0]?.id ?? null);
     if (resolved) {
       setShowRegister(false);
@@ -295,10 +316,11 @@ export function TARAView() {
       {/* center: editor */}
       <div className="tara-center">
         {showRegister ? (
-          <RiskRegister project={project} method={app.feasibilityMethod} onOpen={(target) => {
+          <RiskRegister project={project} method={app.feasibilityMethod} focus={registerFocus ?? undefined} onOpen={(target) => {
             setSelectedItemId(target.itemId ?? null);
             setSelectedAssetId(target.assetId ?? null);
             setAssetRecordSelection(resolveAssetRecordSelection(target));
+            setRegisterFocus(null);
             setShowRegister(false);
           }} />
         ) : project.items.length === 0 ? (

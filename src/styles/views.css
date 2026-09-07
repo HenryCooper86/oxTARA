@@ -219,6 +219,12 @@
   box-shadow: 0 0 0 3px var(--accent-border);
 }
 .mitigation-remove-btn { width: 20px; height: 20px; margin-left: 6px; }
+.control-add { position: relative; }
+.control-suggestions { list-style: none; margin: 4px 0 0; padding: 4px; border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--surface-overlay); box-shadow: var(--shadow-float); }
+.control-suggestions li button { width: 100%; display: flex; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-3); border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; border-radius: var(--radius-sm); }
+.control-suggestions li button:hover, .control-suggestions li button:focus-visible { background: var(--surface-raised); }
+.control-suggestions small { margin-left: auto; color: var(--text-tertiary); }
+.controls-table tr.is-selected { background: var(--surface-raised); }
 .feas-cell b { display: block; font-size: var(--text-md-size); }
 .feas-cell span { font-size: var(--text-2xs-size); color: var(--text-tertiary); letter-spacing: 0.3px; }
 .analysis-pulse-card { margin-top: auto; padding: 12px; background: linear-gradient(145deg, var(--surface-overlay), var(--surface-inset)); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); }

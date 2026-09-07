@@ -1,37 +1,30 @@
 import { useMemo, useRef, useState } from "react";
 import { useApp } from "../../lib/store";
+import { CONTROL_STATUSES, CONTROL_STATUS_LABELS } from "../../lib/controls";
 import { buildControlsRegister, controlsRegisterCsv, filterControlsRegister, type ControlsRow } from "../../lib/controls-register";
-import { MITIGATION_STATUSES, MITIGATION_STATUS_LABELS } from "../../lib/mitigations";
 import { slugify } from "../../lib/download";
 import { saveTextFile } from "../../lib/file-exchange";
 import type { SearchHit } from "../../lib/search";
-import type { FeasibilityMethod, MitigationStatus, Project } from "../../lib/types";
+import type { Control, ControlStatus, FeasibilityMethod, Project } from "../../lib/types";
 import { Button, Pill, RecordRef, RiskPill, Select, TextInput } from "../ui";
 import { IconDownload, IconSearch } from "../icons";
 
-export function ControlsRegister({ project, method, onOpen }: { project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit) => void }) {
+export function ControlsRegister({ project, method, onOpen, highlightId }: { project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit) => void; highlightId?: string }) {
   const app = useApp();
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<MitigationStatus | "all">("all");
+  const [status, setStatus] = useState<ControlStatus | "all">("all");
   const [exporting, setExporting] = useState(false);
   const exportInFlight = useRef(false);
   const rows = useMemo(() => buildControlsRegister(project, method), [project, method]);
   const visible = useMemo(() => filterControlsRegister(rows, query, status), [rows, query, status]);
   const counts = rows.reduce((result, row) => { result[row.status]++; return result; },
-    { proposed: 0, planned: 0, implemented: 0, verified: 0, rejected: 0 } as Record<MitigationStatus, number>);
+    { proposed: 0, planned: 0, implemented: 0, verified: 0, rejected: 0 } as Record<ControlStatus, number>);
 
-  // Status/owner are bookkeeping, not risk evidence — edited in place here rather than
-  // routing through the asset editor. `row.threatId` narrows the walk to one threat per
-  // asset (not every threat in the project) before matching the mitigation by id.
-  const editMitigation = (row: ControlsRow, mutate: (m: { status: MitigationStatus; owner?: string }) => void, label: string) => {
-    app.mutateProject((p) => {
-      for (const item of p.items) for (const asset of item.assets) {
-        const threat = asset.threatScenarios.find((t) => t.id === row.threatId);
-        const mitigation = threat?.mitigations.find((m) => m.id === row.id);
-        if (mitigation) { mutate(mitigation); return; }
-      }
-    }, label);
-  };
+  // Status/owner are bookkeeping, not risk evidence -- edited in place here rather than
+  // routing through the asset editor. Controls are project-wide records, so this reaches
+  // straight into `p.controls` -- there is no per-threat list to search first.
+  const editControl = (id: string, mutate: (control: Control) => void, label: string) =>
+    app.mutateProject((p) => { const control = p.controls?.find((c) => c.id === id); if (control) mutate(control); }, label);
 
   const exportCsv = async () => {
     if (exportInFlight.current) return;
@@ -57,35 +50,45 @@ export function ControlsRegister({ project, method, onOpen }: { project: Project
         <Button variant="subtle" size="sm" icon={<IconDownload size={15} />} disabled={!visible.length || exporting} onClick={() => void exportCsv()}>{exporting ? "Exporting…" : "Export visible CSV"}</Button>
       </div>
       <div className="register-summary" aria-label="Controls overview">
-        {MITIGATION_STATUSES.map((s) => <div key={s}><b>{counts[s]}</b><span>{MITIGATION_STATUS_LABELS[s]}</span></div>)}
+        {CONTROL_STATUSES.map((s) => <div key={s}><b>{counts[s]}</b><span>{CONTROL_STATUS_LABELS[s]}</span></div>)}
       </div>
       <div className="register-toolbar">
         <div className="register-search"><IconSearch size={16} /><input type="search" className="input" aria-label="Search controls register" placeholder="Find a control, owner, threat, or reference…" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
-        <Select aria-label="Filter mitigation status" value={status} onChange={(event) => setStatus(event.target.value as MitigationStatus | "all")} options={[{ value: "all", label: "All statuses" }, ...MITIGATION_STATUSES.map((s) => ({ value: s, label: MITIGATION_STATUS_LABELS[s] }))]} />
+        <Select aria-label="Filter control status" value={status} onChange={(event) => setStatus(event.target.value as ControlStatus | "all")} options={[{ value: "all", label: "All statuses" }, ...CONTROL_STATUSES.map((s) => ({ value: s, label: CONTROL_STATUS_LABELS[s] }))]} />
       </div>
       <div className="register-result-note"><span role="status">{visible.length} of {rows.length} rows</span><span>Ordered by status, then risk highest first</span></div>
       <div className="table-wrap register-table-wrap" tabIndex={0} role="region" aria-label="Controls register results">
         <table className="table register-table controls-table">
-          <caption className="sr-only">Mitigations and their implementation status across {project.name}</caption>
-          <thead><tr><th scope="col">Mitigation</th><th scope="col">Threat</th><th scope="col">Threat risk</th><th scope="col">Status</th><th scope="col">Owner</th></tr></thead>
+          <caption className="sr-only">Controls and their implementation status across {project.name}</caption>
+          <thead><tr><th scope="col">Control</th><th scope="col">Threats</th><th scope="col">Highest risk</th><th scope="col">Status</th><th scope="col">Owner</th></tr></thead>
           <tbody>
             {visible.map((row) => (
-              <tr key={row.id}>
-                <td><button className="table-row-action register-record" onClick={() => onOpen(row.target)} aria-label={`Open ${row.ref ? row.ref + " " : ""}${row.title}`}><b><RecordRef value={row.ref} /> {row.title}</b><span>{row.assetName} · {row.itemName}</span></button>{row.linkedPaths > 0 && <small>{row.linkedPaths} linked attack path{row.linkedPaths === 1 ? "" : "s"}</small>}</td>
-                <td><RecordRef value={row.threatRef} /> {row.threatTitle}</td>
-                <td>{row.risk === null ? <Pill tone="warn">Unassessed</Pill> : <RiskPill value={row.risk} />}</td>
+              <tr key={row.id} className={row.id === highlightId ? "is-selected" : undefined} aria-current={row.id === highlightId ? "true" : undefined}>
+                <td><b><RecordRef value={row.ref} /> {row.title}</b>{row.linkedPaths > 0 && <small>{row.linkedPaths} linked attack path{row.linkedPaths === 1 ? "" : "s"}</small>}</td>
+                <td>
+                  {row.threats.length ? (
+                    <div className="row row-wrap gap-6">
+                      {row.threats.map((t) => (
+                        <button key={t.id} className="table-row-action" onClick={() => onOpen({ kind: "threat", id: t.id, label: t.title, context: `${t.itemName} › ${t.assetName}`, view: "tara", itemId: t.itemId, assetId: t.assetId, threatId: t.id, ref: t.ref })} aria-label={`Open ${t.ref} ${t.title}`}>
+                          <RecordRef value={t.ref} />
+                        </button>
+                      ))}
+                    </div>
+                  ) : <Pill tone="warn">Unlinked</Pill>}
+                </td>
+                <td>{row.maxRisk === null ? <Pill tone="warn">Unassessed</Pill> : <RiskPill value={row.maxRisk} />}</td>
                 <td><Select className="mitigation-status" aria-label={`Status of ${row.title}`} value={row.status}
-                  onChange={(event) => editMitigation(row, (m) => { m.status = event.target.value as MitigationStatus; }, "Update mitigation status")}
-                  options={MITIGATION_STATUSES.map((s) => ({ value: s, label: MITIGATION_STATUS_LABELS[s] }))} /></td>
+                  onChange={(event) => editControl(row.id, (c) => { c.status = event.target.value as ControlStatus; }, "Update control status")}
+                  options={CONTROL_STATUSES.map((s) => ({ value: s, label: CONTROL_STATUS_LABELS[s] }))} /></td>
                 <td><TextInput className="mitigation-owner" aria-label={`Owner of ${row.title}`} placeholder="Owner" value={row.owner}
-                  onChange={(event) => editMitigation(row, (m) => { m.owner = event.target.value; }, "Update mitigation owner")} /></td>
+                  onChange={(event) => editControl(row.id, (c) => { c.owner = event.target.value; }, "Update control owner")} /></td>
               </tr>
             ))}
-            {!visible.length && <tr className="table-empty-row"><td colSpan={5}><b>{rows.length ? "No matching controls" : "No mitigations recorded yet"}</b><p>{rows.length ? "Try another search or status." : "Add mitigations to a threat scenario to build your controls register."}</p>{rows.length > 0 && <Button variant="subtle" size="sm" onClick={() => { setQuery(""); setStatus("all"); }}>Clear filters</Button>}</td></tr>}
+            {!visible.length && <tr className="table-empty-row"><td colSpan={5}><b>{rows.length ? "No matching controls" : "No controls recorded yet"}</b><p>{rows.length ? "Try another search or status." : "Add controls to a threat scenario to build your controls register."}</p>{rows.length > 0 && <Button variant="subtle" size="sm" onClick={() => { setQuery(""); setStatus("all"); }}>Clear filters</Button>}</td></tr>}
           </tbody>
         </table>
       </div>
-      <p className="register-footnote">One row per mitigation. Status and owner track implementation and are editable here; threat risk is read-only and comes from the assessed attack paths.</p>
+      <p className="register-footnote">One row per control. Status and owner track implementation and are editable here; threat risk is read-only and comes from the assessed attack paths.</p>
     </section>
   );
 }

@@ -1,4 +1,4 @@
-// Asset detail editor: damage scenarios, threat scenarios, attack paths, mitigations, risk
+// Asset detail editor: damage scenarios, threat scenarios, attack paths, controls, risk
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useApp, type AssetRecordKind, type AssetRecordSelection } from "../../lib/store";
 import {
@@ -7,12 +7,15 @@ import {
   threatAsil, threatRisk, uid,
 } from "../../lib/engine";
 import { riskModelOf } from "../../lib/risk-model";
-import type { Asset, Asil, AttackPath, DamageScenario, FeasibilityMetrics, HaraRating, ImpactRating, Mitigation, MitigationStatus, RiskValue, SafetyGoal, SecProp, StrideCat, ThreatScenario, ThreatStatus } from "../../lib/types";
+import type { Asset, Asil, AttackPath, Control, ControlLink, ControlStatus, DamageScenario, FeasibilityMetrics, HaraRating, ImpactRating, Project, RiskValue, SafetyGoal, SecProp, StrideCat, ThreatScenario, ThreatStatus } from "../../lib/types";
 import { Button, Card, Field, IconBtn, Modal, Pill, RecordRef, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
 import { IconChevronDown, IconChevronRight, IconEdit, IconPlus, IconTrash, IconWarning } from "../icons";
 import { SEC_PROP_LABELS } from "../../lib/engine";
 import { recordRef } from "../../lib/record-refs";
-import { MITIGATION_STATUSES, MITIGATION_STATUS_LABELS, newMitigation, normalizeMitigationTitle, pruneLinkedPaths } from "../../lib/mitigations";
+import {
+  CONTROL_STATUSES, CONTROL_STATUS_LABELS, controlUsage, controlsOf, linkControlsByTitle, matchControls, newControl, pruneControlLinks,
+  type ResolvedControl,
+} from "../../lib/controls";
 
 const SEC_PROPS: SecProp[] = ["confidentiality", "integrity", "availability", "authenticity", "authorization", "nonRepudiation"];
 const STRIDE: StrideCat[] = ["spoofing", "tampering", "repudiation", "informationDisclosure", "denialOfService", "elevationOfPrivilege"];
@@ -87,7 +90,8 @@ export function buildThreatRecord(
     description: draft.description,
     stride: draft.stride,
     attackPaths: initial?.attackPaths ?? [],
-    mitigations: initial?.mitigations ?? [],
+    mitigations: initial?.mitigations ?? [], // transitional -- removed once mitigations.ts retires (Task 5)
+    controlLinks: initial?.controlLinks ?? [],
   };
 }
 
@@ -109,24 +113,43 @@ export function buildPathRecord(
 
 /**
  * `offeredPathIds`, when given, is the set of attack paths the modal actually showed
- * checkboxes for. The draft's link list is seeded from the record being edited, so a link
+ * checkboxes for. The draft's link list is seeded from the link being edited, so a link
  * to a path deleted since the record was written would otherwise be saved straight back;
  * filtering here means a save can only ever record links the engineer could see.
+ *
+ * A control is a project-wide record now (`project.controls`); this builds the record
+ * itself (spreading `initial` first, same as every other modal builder here, so a field
+ * this modal doesn't show survives a save) and the attack-path ids for the *link* back to
+ * the threat separately, since those two live in different places in the project.
  */
-export function buildMitigationRecord(
-  initial: Mitigation | undefined,
+export function buildControlDraft(
+  initial: Control | undefined,
   draft: { title: string; description: string; owner: string; attackPathIds: string[] },
   offeredPathIds?: readonly string[],
-): Mitigation {
+): { control: Control; attackPathIds: string[] | undefined } {
   const offered = offeredPathIds && new Set(offeredPathIds);
   const attackPathIds = offered ? draft.attackPathIds.filter((id) => offered.has(id)) : draft.attackPathIds;
   return {
-    ...(initial ?? newMitigation()),
-    title: draft.title.trim(),
-    description: draft.description.trim() || undefined,
-    owner: draft.owner.trim() || undefined,
+    control: { ...(initial ?? newControl()), title: draft.title.trim(), description: draft.description.trim() || undefined, owner: draft.owner.trim() || undefined },
     attackPathIds: attackPathIds.length ? attackPathIds : undefined,
   };
+}
+
+/**
+ * Registry controls the add-control input's suggestion list offers for `query`, excluding
+ * whatever `threat` already links -- pulled out of the render body so the render itself stays
+ * a plain `matchControls` call away from static (AssetEditor.test.tsx renders this component
+ * under `renderToStaticMarkup`, which never opens the add-control input, so the suggestion
+ * *list* is exercised here directly rather than through a render no static test can trigger).
+ */
+export function controlSuggestions(
+  project: Pick<Project, "controls"> | null,
+  threat: Pick<ThreatScenario, "controlLinks">,
+  query: string,
+  refOf: (id: string) => string | undefined,
+): Control[] {
+  if (!project) return [];
+  return matchControls(project, query, (threat.controlLinks ?? []).map((l) => l.controlId), refOf);
 }
 
 function AsilPill({ asil }: { asil: Asil }) {
@@ -280,20 +303,20 @@ function PathModal({ open, onClose, initial, damageOptions, onSave }: {
   );
 }
 
-function MitigationModal({ open, onClose, initial, attackPaths, refOf, onSave }: {
-  open: boolean; onClose: () => void; initial?: Mitigation;
-  attackPaths: AttackPath[]; refOf: (id: string) => string | undefined; onSave: (m: Mitigation) => void;
+function ControlModal({ open, onClose, initial, attackPaths, refOf, onSave }: {
+  open: boolean; onClose: () => void; initial?: ResolvedControl;
+  attackPaths: AttackPath[]; refOf: (id: string) => string | undefined; onSave: (control: Control, attackPathIds: string[] | undefined) => void;
 }) {
-  const [title, setTitle] = useState(initial?.title ?? "");
-  const [description, setDescription] = useState(initial?.description ?? "");
-  const [owner, setOwner] = useState(initial?.owner ?? "");
-  const [attackPathIds, setAttackPathIds] = useState<string[]>(initial?.attackPathIds ?? []);
+  const [title, setTitle] = useState(initial?.control.title ?? "");
+  const [description, setDescription] = useState(initial?.control.description ?? "");
+  const [owner, setOwner] = useState(initial?.control.owner ?? "");
+  const [attackPathIds, setAttackPathIds] = useState<string[]>(initial?.link.attackPathIds ?? []);
   React.useEffect(() => {
     if (open) {
-      setTitle(initial?.title ?? "");
-      setDescription(initial?.description ?? "");
-      setOwner(initial?.owner ?? "");
-      setAttackPathIds(initial?.attackPathIds ?? []);
+      setTitle(initial?.control.title ?? "");
+      setDescription(initial?.control.description ?? "");
+      setOwner(initial?.control.owner ?? "");
+      setAttackPathIds(initial?.link.attackPathIds ?? []);
     }
   }, [open, initial]);
   const toggleAttackPath = (id: string) => {
@@ -301,11 +324,12 @@ function MitigationModal({ open, onClose, initial, attackPaths, refOf, onSave }:
   };
   const save = () => {
     if (!title.trim()) return;
-    onSave(buildMitigationRecord(initial, { title, description, owner, attackPathIds }, attackPaths.map((p) => p.id)));
+    const { control, attackPathIds: ids } = buildControlDraft(initial?.control, { title, description, owner, attackPathIds }, attackPaths.map((p) => p.id));
+    onSave(control, ids);
     onClose();
   };
   return (
-    <Modal open={open} title={initial ? "Edit mitigation" : "Add mitigation"} onClose={onClose}
+    <Modal open={open} title={initial ? "Edit control" : "Add control"} onClose={onClose}
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!title.trim()}>Save</Button></>}>
       <Field label="Title"><TextInput autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Rotate session keys" /></Field>
       <Field label="Description"><TextArea value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
@@ -378,18 +402,18 @@ export function recordRowClass(base: string, selected: boolean): string {
  * `selection`'s own content to actually be visible. A highlight inside a
  * collapsed section is invisible -- the same "mechanism works, user sees
  * nothing" failure this phase has hit three times before (per this task's
- * brief) -- so an attack path or mitigation's *parent* threat must expand
- * (its rows only render at all when `expanded`, per the JSX below), and a
- * threat scenario itself must expand (its own head row is visible either
- * way, but arriving on a threat search result should show what was
- * searched for -- the threat's own description/status/mitigations -- not
- * just its collapsed head). A damage scenario is never nested under a
- * threat, so it never needs one expanded.
+ * brief) -- so an attack path's *parent* threat must expand (its rows only
+ * render at all when `expanded`, per the JSX below), and a threat scenario
+ * itself must expand (its own head row is visible either way, but arriving
+ * on a threat search result should show what was searched for -- the
+ * threat's own description/status/controls -- not just its collapsed
+ * head). A damage scenario is never nested under a threat, so it never
+ * needs one expanded.
  */
 export function threatIdToExpandFor(selection: AssetRecordSelection | null): string | null {
   if (!selection) return null;
   if (selection.kind === "threat") return selection.id;
-  if (selection.kind === "attackPath" || selection.kind === "mitigation") return selection.threatId ?? null;
+  if (selection.kind === "attackPath") return selection.threatId ?? null;
   return null;
 }
 
@@ -437,25 +461,16 @@ export function threatToggleSelection(
  * no longer there.
  *
  * Deliberately an existence check and nothing cleverer: it does not try to
- * follow a record to a new position -- every one of the four kinds (including
- * mitigation, now that it carries its own record id) is looked up by that id
- * directly, so a sibling being added, removed or reordered around it never
- * moves what this selection names.
- */
-/**
- * What the record selection becomes when a mitigation is removed (spec §7: "removal clears
- * a matching selection").
+ * follow a record to a new position -- every one of the three kinds is
+ * looked up by that id directly, so a sibling being added, removed or
+ * reordered around it never moves what this selection names.
  *
- * `reconcileRecordSelection` above would eventually drop it too, but only one render later,
- * once `asset` has changed identity -- so the deleted row's highlight would survive its own
- * row for a frame. This is the eager half, and it is deliberately narrow: only a
- * *mitigation* selection naming exactly this id clears, and every other selection comes
- * back by reference so the caller can skip the state write entirely.
+ * A control selection is not one of the three: controls are project-wide
+ * registry records now, not rows of this `asset`, and the store's
+ * `AssetRecordKind`/`resolveAssetRecordSelection` never produce one here --
+ * so any other kind (mitigation included, until store.tsx retires it) drops
+ * out below rather than being followed into `asset` at all.
  */
-export function mitigationRemovalSelection(current: AssetRecordSelection | null, mitigationId: string): AssetRecordSelection | null {
-  return current?.kind === "mitigation" && current.id === mitigationId ? null : current;
-}
-
 export function reconcileRecordSelection(asset: Asset, selection: AssetRecordSelection | null): AssetRecordSelection | null {
   if (!selection) return null;
   if (selection.kind === "damage") {
@@ -467,7 +482,7 @@ export function reconcileRecordSelection(asset: Asset, selection: AssetRecordSel
   if (selection.kind === "attackPath") {
     return asset.threatScenarios.some((t) => t.attackPaths.some((p) => p.id === selection.id)) ? selection : null;
   }
-  return asset.threatScenarios.some((t) => t.mitigations.some((m) => m.id === selection.id)) ? selection : null;
+  return null;
 }
 
 // ---------------- main ----------------
@@ -481,11 +496,15 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
   const app = useApp();
   const refOf = (id: string) => recordRef(app.current, id);
   const model = useMemo(() => riskModelOf(app.current), [app.current]);
-  const [open, setOpen] = useState<string | null>(null); // null | "damage" | "threat" | "path"
+  // Which threats link each registry control -- read once per project change (not once per
+  // threat row) so "shared · N threats" on every row of every threat card is one lookup, not
+  // one full-project walk per control per render.
+  const usage = useMemo(() => (app.current ? controlUsage(app.current) : new Map()), [app.current]);
+  const [open, setOpen] = useState<string | null>(null); // null | "damage" | "threat" | "path" | "control"
   const [editingDamage, setEditingDamage] = useState<DamageScenario | null>(null);
   const [editingThreat, setEditingThreat] = useState<ThreatScenario | null>(null);
   const [editingPath, setEditingPath] = useState<{ path: AttackPath; threatId: string } | null>(null);
-  const [editingMitigation, setEditingMitigation] = useState<{ mitigation: Mitigation; threatId: string } | null>(null);
+  const [editingControl, setEditingControl] = useState<{ resolved: ResolvedControl; threatId: string } | null>(null);
   // Seeded from the incoming selection rather than always empty, so a search
   // hit that mounts this editor cold renders its target's parent threat
   // already open in the *first* commit -- the row is then in the markup for
@@ -500,8 +519,8 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
     const id = threatIdToExpandFor(assetRecordSelection);
     return id ? new Set([id]) : new Set();
   });
-  const [mitigationDraft, setMitigationDraft] = useState<string>("");
-  const [mitigationThreatId, setMitigationThreatId] = useState<string | null>(null);
+  const [controlDraft, setControlDraft] = useState<string>("");
+  const [controlThreatId, setControlThreatId] = useState<string | null>(null);
 
   // The one selection value this editor produced itself (`toggleThreat`
   // below), held by identity so the reveal effect can skip it. A record the
@@ -533,7 +552,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
     }
     if (typeof document === "undefined" || typeof requestAnimationFrame === "undefined") return;
     // Deferred one frame: if `expandId` just flipped `expandedThreats`, the
-    // attack-path/mitigation row this targets doesn't exist in the DOM yet
+    // attack-path row this targets doesn't exist in the DOM yet
     // in this same synchronous tick (React hasn't committed that state
     // update) -- querying for it now would silently find nothing, same
     // class of failure `threatIdToExpandFor` exists to prevent in the first
@@ -595,16 +614,10 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
     const t = a.threatScenarios.find((x) => x.id === threatId);
     if (!t) return;
     t.attackPaths = t.attackPaths.filter((x) => x.id !== id);
-    // The deleted path may be linked from this threat's mitigations; a link to a path that
+    // The deleted path may be linked from this threat's controls; a link to a path that
     // no longer exists is not a link, so it goes in the same edit (and the same undo step).
-    t.mitigations = pruneLinkedPaths(t);
+    t.controlLinks = pruneControlLinks(t);
   }, "Delete attack path");
-  const saveMitigation = (threatId: string, m: Mitigation) => mutate((a) => {
-    const t = a.threatScenarios.find((x) => x.id === threatId);
-    if (!t) return;
-    const idx = t.mitigations.findIndex((x) => x.id === m.id);
-    if (idx >= 0) t.mitigations[idx] = m; else t.mitigations.push(m);
-  }, "Edit mitigation");
 
   const toggleThreat = (id: string) => {
     const willExpand = !expandedThreats.has(id);
@@ -618,29 +631,39 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
     onSelectRecord?.(next);
   };
 
-  // Clears the selection here rather than relying on the reconcile effect above:
-  // that effect only re-runs once `asset` has already changed identity, one
-  // render after the delete, so clearing eagerly here removes the highlight in
-  // the same commit as the row itself.
-  const removeMitigation = (threatId: string, mitigationId: string) => {
-    mutate((a) => {
-      const th = a.threatScenarios.find((x) => x.id === threatId);
-      if (th) th.mitigations = th.mitigations.filter((m) => m.id !== mitigationId);
-    }, "Remove mitigation");
-    const next = mitigationRemovalSelection(assetRecordSelection, mitigationId);
-    if (next !== assetRecordSelection) onSelectRecord?.(next);
+  // Controls live on the project (`p.controls`), not on this asset, so every one of these
+  // five handlers mutates through `app.mutateProject` directly rather than through `mutate`
+  // above (which only ever reaches into this one asset). `threatIn` re-finds the threat
+  // inside that project draft the same way `mutate` re-finds the asset -- never captured
+  // from the render closure, which `mutateProject` (immer) would otherwise stale-write into.
+  const threatIn = (p: Project, threatId: string) => p.items.find((i) => i.id === itemId)?.assets.find((x) => x.id === asset.id)?.threatScenarios.find((x) => x.id === threatId);
+  const saveControl = (threatId: string, control: Control, attackPathIds: string[] | undefined) => app.mutateProject((p) => {
+    p.controls ??= [];
+    const idx = p.controls.findIndex((c) => c.id === control.id);
+    if (idx >= 0) p.controls[idx] = control; else p.controls.push(control);
+    const t = threatIn(p, threatId);
+    if (!t) return;
+    t.controlLinks ??= [];
+    const link = t.controlLinks.find((l) => l.controlId === control.id);
+    if (link) link.attackPathIds = attackPathIds; else t.controlLinks.push({ controlId: control.id, attackPathIds });
+  }, "Edit control");
+  const unlinkFromThreat = (threatId: string, controlId: string) => mutate((a) => {
+    const t = a.threatScenarios.find((x) => x.id === threatId);
+    if (t) t.controlLinks = (t.controlLinks ?? []).filter((l) => l.controlId !== controlId);
+  }, "Unlink control");
+  const linkExisting = (threatId: string, controlId: string) => mutate((a) => {
+    const t = a.threatScenarios.find((x) => x.id === threatId);
+    if (t && !(t.controlLinks ?? []).some((l) => l.controlId === controlId)) t.controlLinks = [...(t.controlLinks ?? []), { controlId }];
+  }, "Link control");
+  const addControl = (threatId: string) => {
+    const title = controlDraft.trim();
+    if (!title) return;
+    app.mutateProject((p) => { const t = threatIn(p, threatId); if (t) linkControlsByTitle(p, t, [title]); }, "Add control");
+    setControlDraft("");
+    setControlThreatId(null);
   };
-
-  const addMitigation = (threatId: string) => {
-    const m = mitigationDraft.trim();
-    if (!m) return;
-    mutate((a) => {
-      const t = a.threatScenarios.find((x) => x.id === threatId);
-      if (t && !t.mitigations.some((x) => normalizeMitigationTitle(x.title) === normalizeMitigationTitle(m))) t.mitigations.push(newMitigation({ title: m }));
-    }, "Add mitigation");
-    setMitigationDraft("");
-    setMitigationThreatId(null);
-  };
+  const setControlStatus = (id: string, status: ControlStatus) => app.mutateProject((p) => { const c = p.controls?.find((x) => x.id === id); if (c) c.status = status; }, "Update control status");
+  const setControlOwner = (id: string, owner: string) => app.mutateProject((p) => { const c = p.controls?.find((x) => x.id === id); if (c) c.owner = owner; }, "Update control owner");
 
   const maxImpact = asset.damageScenarios.length && asset.damageScenarios.every((d) => validImpact(d.impact)) ? assetMaxImpact(asset) : "Needs assessment";
   const damageOptions = asset.damageScenarios.map((d) => ({ value: d.id, label: d.title }));
@@ -709,6 +732,10 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
         const risk = threatRisk(asset, t, app.feasibilityMethod, model);
         const tAsil = threatAsil(asset, t);
         const expanded = expandedThreats.has(t.id);
+        // Recomputed on every render rather than memoized, since it's already gated behind
+        // `controlThreatId === t.id` -- at most one threat's add-control input is ever open
+        // at a time, so this is one `matchControls` call, not one per threat per render.
+        const suggestions = controlThreatId === t.id ? controlSuggestions(app.current, t, controlDraft, refOf) : [];
         return (
           <div className={recordRowClass("threat-card", isRecordSelected(assetRecordSelection, "threat", t.id))} id={recordDomId("threat", t.id)} key={t.id}>
             <div className="threat-card-head" onClick={() => toggleThreat(t.id)}>
@@ -802,51 +829,59 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                   Add attack path
                 </Button>
 
-                {/* mitigations */}
-                <div className="section-title section-title-sub">Mitigations</div>
-                {t.mitigations.length === 0 && <div className="muted small mb-6">None yet.</div>}
+                {/* controls */}
+                <div className="section-title section-title-sub">Controls</div>
+                {controlsOf(app.current ?? { controls: [] }, t).length === 0 && <div className="muted small mb-6">None yet.</div>}
                 <ul className="mitigation-list">
-                  {t.mitigations.map((m) => (
-                    <li key={m.id} id={recordDomId("mitigation", m.id)} className={recordRowClass("mitigation-item fs-sm", isRecordSelected(assetRecordSelection, "mitigation", m.id))}>
-                      <RecordRef value={refOf(m.id)} />
-                      <span>{m.title}</span>
-                      <Select
-                        className="mitigation-status"
-                        aria-label={`Status of ${m.title}`}
-                        value={m.status}
-                        onChange={(e) => mutate((a) => {
-                          const th = a.threatScenarios.find((x) => x.id === t.id);
-                          const target = th?.mitigations.find((x) => x.id === m.id);
-                          if (target) target.status = e.target.value as MitigationStatus;
-                        }, "Update mitigation status")}
-                        options={MITIGATION_STATUSES.map((s) => ({ value: s, label: MITIGATION_STATUS_LABELS[s] }))}
-                      />
-                      <TextInput
-                        className="mitigation-owner"
-                        aria-label={`Owner of ${m.title}`}
-                        placeholder="Owner"
-                        value={m.owner ?? ""}
-                        onChange={(e) => mutate((a) => {
-                          const th = a.threatScenarios.find((x) => x.id === t.id);
-                          const target = th?.mitigations.find((x) => x.id === m.id);
-                          if (target) target.owner = e.target.value;
-                        }, "Update mitigation owner")}
-                      />
-                      <IconBtn icon={<IconEdit size={13} />} title="Edit" onClick={() => { setEditingMitigation({ mitigation: m, threatId: t.id }); setOpen("mitigation"); }} />
-                      <button className="icon-btn mitigation-remove-btn" title="Remove" aria-label={`Remove mitigation: ${m.title}`} onClick={() => removeMitigation(t.id, m.id)}>
-                        <IconTrash size={12} />
-                      </button>
-                    </li>
-                  ))}
+                  {controlsOf(app.current ?? { controls: [] }, t).map(({ control, link }) => {
+                    const shared = usage.get(control.id)?.threatIds.length ?? 1;
+                    return (
+                      <li key={control.id} className="mitigation-item fs-sm">
+                        <RecordRef value={refOf(control.id)} />
+                        <span>{control.title}{shared > 1 && <small className="muted"> · shared · {shared} threats</small>}</span>
+                        <Select
+                          className="mitigation-status"
+                          aria-label={`Status of ${control.title}`}
+                          value={control.status}
+                          onChange={(e) => setControlStatus(control.id, e.target.value as ControlStatus)}
+                          options={CONTROL_STATUSES.map((s) => ({ value: s, label: CONTROL_STATUS_LABELS[s] }))}
+                        />
+                        <TextInput
+                          className="mitigation-owner"
+                          aria-label={`Owner of ${control.title}`}
+                          placeholder="Owner"
+                          value={control.owner ?? ""}
+                          onChange={(e) => setControlOwner(control.id, e.target.value)}
+                        />
+                        <IconBtn icon={<IconEdit size={13} />} title="Edit" onClick={() => { setEditingControl({ resolved: { control, link }, threatId: t.id }); setOpen("control"); }} />
+                        <button className="icon-btn mitigation-remove-btn" title="Unlink" aria-label={`Unlink control: ${control.title}`} onClick={() => unlinkFromThreat(t.id, control.id)}>
+                          <IconTrash size={12} />
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
-                {mitigationThreatId === t.id ? (
-                  <div className="row">
-                    <input className="input" autoFocus value={mitigationDraft} onChange={(e) => setMitigationDraft(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === "Enter") addMitigation(t.id); if (e.key === "Escape") { setMitigationThreatId(null); setMitigationDraft(""); } }} placeholder="Add a mitigation…" />
-                    <Button size="sm" onClick={() => addMitigation(t.id)}>Add</Button>
+                {controlThreatId === t.id ? (
+                  <div className="control-add">
+                    <div className="row">
+                      <input className="input" autoFocus aria-label="Control title" value={controlDraft} onChange={(e) => setControlDraft(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter") addControl(t.id); if (e.key === "Escape") { setControlThreatId(null); setControlDraft(""); } }} placeholder="Add a control…" />
+                      <Button size="sm" onClick={() => addControl(t.id)}>Add</Button>
+                    </div>
+                    {suggestions.length > 0 && (
+                      <ul className="control-suggestions" aria-label="Existing controls">
+                        {suggestions.map((c) => (
+                          <li key={c.id}>
+                            <button type="button" onClick={() => { linkExisting(t.id, c.id); setControlDraft(""); setControlThreatId(null); }}>
+                              <RecordRef value={refOf(c.id)} /> {c.title} <small>{CONTROL_STATUS_LABELS[c.status]}</small>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                 ) : (
-                  <Button variant="ghost" size="sm" icon={<IconPlus size={13} />} onClick={() => { setMitigationThreatId(t.id); setMitigationDraft(""); }}>Add mitigation</Button>
+                  <Button variant="ghost" size="sm" icon={<IconPlus size={13} />} onClick={() => { setControlThreatId(t.id); setControlDraft(""); }}>Add control</Button>
                 )}
               </div>
             )}
@@ -862,10 +897,10 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
       <ThreatModal open={open === "threat"} onClose={() => setOpen(null)} initial={editingThreat ?? undefined} onSave={saveThreat} />
       <PathModal open={open === "path"} onClose={() => setOpen(null)} initial={editingPath && editingPath.path.id ? editingPath.path : undefined} damageOptions={damageOptions}
         onSave={(p) => { if (editingPath) savePath(editingPath.threatId, p); }} />
-      <MitigationModal open={open === "mitigation"} onClose={() => setOpen(null)} initial={editingMitigation?.mitigation}
-        attackPaths={asset.threatScenarios.find((x) => x.id === editingMitigation?.threatId)?.attackPaths ?? []}
+      <ControlModal open={open === "control"} onClose={() => setOpen(null)} initial={editingControl?.resolved}
+        attackPaths={asset.threatScenarios.find((x) => x.id === editingControl?.threatId)?.attackPaths ?? []}
         refOf={refOf}
-        onSave={(m) => { if (editingMitigation) saveMitigation(editingMitigation.threatId, m); }} />
+        onSave={(control, attackPathIds) => { if (editingControl) saveControl(editingControl.threatId, control, attackPathIds); }} />
     </div>
   );
 }

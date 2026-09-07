@@ -186,12 +186,15 @@ describe("engineering edition detail tables", () => {
     expect(html).toContain("<td>—</td><td>—</td>");
   });
 
-  it("prints each mitigation's status and owner under the threat, engineering-only", () => {
-    const mitigations = [
-      makeMitigation({ title: "Harden bootloader", status: "implemented", owner: "Platform" }),
-      makeMitigation({ title: "Rotate keys", status: "proposed" }),
+  it("prints each linked control's status and owner under the threat, engineering-only", () => {
+    // Read through the registry (`project.controls` + `threat.controlLinks`), not the
+    // legacy `threat.mitigations` array, which a migrated project always keeps at `[]`.
+    const controls = [
+      makeControl({ title: "Harden bootloader", status: "implemented", owner: "Platform" }),
+      makeControl({ title: "Rotate keys", status: "proposed" }),
     ];
-    const project = withRecordRefs(makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [makeThreat({ mitigations })] })] })] }));
+    const controlLinks = controls.map((c) => makeControlLink({ controlId: c.id }));
+    const project = withRecordRefs(makeProject({ controls, items: [makeItem({ assets: [makeAsset({ threatScenarios: [makeThreat({ controlLinks })] })] })] }));
     const html = renderEngineering(project);
     expect(html).toContain("2 mitigations · 1 implemented");
     expect(html).toContain("MT-001");

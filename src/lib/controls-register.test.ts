@@ -1,50 +1,82 @@
 import { describe, expect, it } from "vitest";
 import { buildControlsRegister, controlsRegisterCsv, filterControlsRegister } from "./controls-register";
 import { withRecordRefs } from "./record-refs";
-import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
+import { FEAS, IMPACT, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
 
+/**
+ * "Bypass" (thr-high, FEAS(5)) and "Leak" (thr-low, FEAS(1)) share one damage scenario
+ * (IMPACT(4)), so under the default matrix thr-high is risk 5 and thr-low is risk 2 -- two
+ * distinct, non-null risks, so a control linked to both has a genuine "higher of the two" to
+ * pick for `maxRisk`. `ctl-b` links only thr-high (unassessed no-op path, no attackPathIds);
+ * `ctl-shared` links both, with a live attack-path id on each link; `ctl-c` is unlinked.
+ */
 function project() {
   const high = makeThreat({ id: "thr-high", title: "Bypass", attackPaths: [makeAttackPath({ id: "atk-1", feasibility: FEAS(5) })],
-    mitigations: [makeMitigation({ id: "mit-a", title: "Firewall", status: "implemented", owner: "Platform", attackPathIds: ["atk-1"] }), makeMitigation({ id: "mit-b", title: "Audit logging" })] });
-  const low = makeThreat({ id: "thr-low", title: "Leak", mitigations: [makeMitigation({ id: "mit-c", title: "Encrypt at rest", status: "rejected" })] });
-  return withRecordRefs(makeProject({ items: [makeItem({ id: "itm-1", name: "Vehicle", assets: [makeAsset({ id: "ast-1", name: "Gateway", damageScenarios: [makeDamage({ impact: IMPACT(4) })], threatScenarios: [high, low] })] })] }));
+    controlLinks: [makeControlLink({ controlId: "ctl-b" }), makeControlLink({ controlId: "ctl-shared", attackPathIds: ["atk-1"] })] });
+  const low = makeThreat({ id: "thr-low", title: "Leak", attackPaths: [makeAttackPath({ id: "atk-2", feasibility: FEAS(1) })],
+    controlLinks: [makeControlLink({ controlId: "ctl-shared", attackPathIds: ["atk-2"] })] });
+  const controls = [
+    makeControl({ id: "ctl-b", title: "Audit logging" }),
+    makeControl({ id: "ctl-shared", title: "Firewall", status: "implemented", owner: "Platform" }),
+    makeControl({ id: "ctl-c", title: "Encrypt at rest", status: "rejected" }),
+  ];
+  return withRecordRefs(makeProject({ controls, items: [makeItem({ id: "itm-1", name: "Vehicle", assets: [makeAsset({ id: "ast-1", name: "Gateway", damageScenarios: [makeDamage({ impact: IMPACT(4) })], threatScenarios: [high, low] })] })] }));
 }
 
 describe("controls register", () => {
-  it("lists every mitigation with its references, ordered by status then risk", () => {
+  it("lists one row per control, each carrying its linked threats, ordered by status then risk", () => {
     const rows = buildControlsRegister(project(), "max");
-    expect(rows.map((r) => r.id)).toEqual(["mit-b", "mit-a", "mit-c"]);
-    // `itemId`/`assetId` pinned too: the register's row is what the search-result
-    // navigation opens, and it can only reach the right editor if the target carries
-    // the whole path down to the mitigation, not just its own id.
-    expect(rows[1]).toMatchObject({ ref: "MT-001", threatRef: "TS-001", status: "implemented", owner: "Platform", linkedPaths: 1, assetName: "Gateway", risk: 5, target: { kind: "mitigation", id: "mit-a", threatId: "thr-high", itemId: "itm-1", assetId: "ast-1" } });
+    expect(rows.map((r) => r.id)).toEqual(["ctl-b", "ctl-shared", "ctl-c"]);
+
+    expect(rows[0]).toMatchObject({ ref: "MT-001", status: "proposed", maxRisk: 5, linkedPaths: 0 });
+    expect(rows[0].threats).toEqual([{ id: "thr-high", ref: "TS-001", title: "Bypass", assetName: "Gateway", itemName: "Vehicle", itemId: "itm-1", assetId: "ast-1", risk: 5 }]);
+
+    // Linked from both threats: threats listed in document order, and maxRisk is the
+    // higher of the two (5 from thr-high, 2 from thr-low) -- not the last one seen.
+    expect(rows[1]).toMatchObject({ ref: "MT-002", status: "implemented", owner: "Platform", linkedPaths: 2, maxRisk: 5 });
+    expect(rows[1].threats.map((t) => t.ref)).toEqual(["TS-001", "TS-002"]);
+    expect(rows[1].threats.map((t) => t.risk)).toEqual([5, 2]);
+
+    // Unlinked: no threats, no risk, still ordered (rejected sorts last regardless).
+    expect(rows[2]).toMatchObject({ ref: "MT-003", status: "rejected", threats: [], maxRisk: null, linkedPaths: 0 });
   });
-  it("counts only links to attack paths the threat still has", () => {
-    const threat = makeThreat({ id: "thr-1", attackPaths: [makeAttackPath({ id: "atk-1" })], mitigations: [
-      makeMitigation({ id: "mit-live", title: "Firewall", attackPathIds: ["atk-1", "atk-deleted"] }),
-      makeMitigation({ id: "mit-dangling", title: "Audit logging", attackPathIds: ["atk-deleted"] }),
+
+  it("counts linked attack paths only for paths the threat still has, summed across every link to the control", () => {
+    const threatA = makeThreat({ id: "thr-a", attackPaths: [makeAttackPath({ id: "atk-1" })], controlLinks: [makeControlLink({ controlId: "ctl-live", attackPathIds: ["atk-1", "atk-deleted"] })] });
+    const threatB = makeThreat({ id: "thr-b", attackPaths: [makeAttackPath({ id: "atk-2" })], controlLinks: [
+      makeControlLink({ controlId: "ctl-live", attackPathIds: ["atk-2"] }),
+      makeControlLink({ controlId: "ctl-dangling", attackPathIds: ["atk-deleted"] }),
     ] });
-    const rows = buildControlsRegister(makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] }), "max");
-    expect(Object.fromEntries(rows.map((r) => [r.id, r.linkedPaths]))).toEqual({ "mit-live": 1, "mit-dangling": 0 });
+    const controls = [makeControl({ id: "ctl-live", title: "Firewall" }), makeControl({ id: "ctl-dangling", title: "Audit logging" })];
+    const rows = buildControlsRegister(makeProject({ controls, items: [makeItem({ assets: [makeAsset({ threatScenarios: [threatA, threatB] })] })] }), "max");
+    // ctl-live is linked twice (once per threat), each contributing one live path -- 2 total.
+    expect(Object.fromEntries(rows.map((r) => [r.id, r.linkedPaths]))).toEqual({ "ctl-live": 2, "ctl-dangling": 0 });
   });
-  it("filters by status and by text or reference", () => {
+
+  it("filters by status, text, a control's own reference, or a linked threat's reference", () => {
     const rows = buildControlsRegister(project(), "max");
-    expect(filterControlsRegister(rows, "", "rejected").map((r) => r.id)).toEqual(["mit-c"]);
-    expect(filterControlsRegister(rows, "platform", "all").map((r) => r.id)).toEqual(["mit-a"]);
-    expect(filterControlsRegister(rows, "mt-2", "all").map((r) => r.id)).toEqual(["mit-b"]);
+    expect(filterControlsRegister(rows, "", "rejected").map((r) => r.id)).toEqual(["ctl-c"]);
+    expect(filterControlsRegister(rows, "platform", "all").map((r) => r.id)).toEqual(["ctl-shared"]);
+    expect(filterControlsRegister(rows, "mt-1", "all").map((r) => r.id)).toEqual(["ctl-b"]);
+    // ctl-b links only thr-high (TS-001); only ctl-shared also links thr-low (TS-002).
+    expect(filterControlsRegister(rows, "ts-2", "all").map((r) => r.id)).toEqual(["ctl-shared"]);
   });
-  it("exports the visible rows with neutralised formulas", () => {
+
+  it("exports the visible rows with neutralised formulas and every linked threat reference", () => {
     const rows = buildControlsRegister(project(), "max");
-    rows[0].owner = "=cmd()";
-    const [header, first] = controlsRegisterCsv([rows[0]]).split("\r\n");
-    expect(header).toBe('"Ref","Mitigation","Status","Owner","Threat ref","Threat","Asset","Item","Threat risk","Linked attack paths","Description","Mitigation ID","Threat ID"');
+    const shared = rows.find((r) => r.id === "ctl-shared")!;
+    shared.owner = "=cmd()";
+    const [header, first] = controlsRegisterCsv([shared]).split("\r\n");
+    expect(header).toBe('"Ref","Control","Status","Owner","Threats","Highest threat risk","Linked attack paths","Description","Control ID"');
     expect(first).toContain(`"'=cmd()"`);
+    expect(first).toContain('"TS-001; TS-002"');
   });
 
   it("uses the project's risk model, not the default", () => {
-    const threat = makeThreat({ id: "thr-1", attackPaths: [makeAttackPath({ feasibility: FEAS(1) })], mitigations: [makeMitigation({ title: "Control" })] });
-    const proj = makeProject({ items: [makeItem({ assets: [makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })], threatScenarios: [threat] })] })] });
-    expect(buildControlsRegister(proj, "max")[0].risk).toBe(2);
-    expect(buildControlsRegister({ ...proj, riskModel: STRICT_RISK_MODEL }, "max")[0].risk).toBe(5);
+    const threat = makeThreat({ id: "thr-1", attackPaths: [makeAttackPath({ feasibility: FEAS(1) })], controlLinks: [makeControlLink({ controlId: "ctl-1" })] });
+    const controls = [makeControl({ id: "ctl-1", title: "Control" })];
+    const proj = makeProject({ controls, items: [makeItem({ assets: [makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })], threatScenarios: [threat] })] })] });
+    expect(buildControlsRegister(proj, "max")[0].maxRisk).toBe(2);
+    expect(buildControlsRegister({ ...proj, riskModel: STRICT_RISK_MODEL }, "max")[0].maxRisk).toBe(5);
   });
 });

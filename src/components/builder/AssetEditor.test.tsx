@@ -29,12 +29,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   AssetEditor,
+  buildControlDraft,
   buildDamageRecord,
-  buildMitigationRecord,
   buildPathRecord,
   buildThreatRecord,
+  controlSuggestions,
   isRecordSelected,
-  mitigationRemovalSelection,
   recordDomId,
   recordRowClass,
   reconcileRecordSelection,
@@ -43,7 +43,7 @@ import {
 } from "./AssetEditor";
 import type { AssetRecordSelection } from "../../lib/store";
 import type { Asset, AttackPath, DamageScenario, FeasibilityMetrics, ThreatScenario } from "../../lib/types";
-import { FEAS, IMPACT, STRICT_RISK_MODEL, makeAttackPath, makeMitigation } from "../../lib/__fixtures__/project";
+import { FEAS, IMPACT, STRICT_RISK_MODEL, makeAttackPath, makeControl, makeControlLink, makeMitigation, makeProject, makeThreat } from "../../lib/__fixtures__/project";
 import { mitigationsFromTitles, pruneLinkedPaths } from "../../lib/mitigations";
 
 // `mockCurrent` is a `vi.hoisted` mutable holder, not a plain module-scope `let`: `vi.mock`
@@ -105,11 +105,6 @@ describe("threatIdToExpandFor", () => {
     expect(threatIdToExpandFor(selection)).toBe("thr-1");
   });
 
-  it("a mitigation selection expands its parent threat, not its own id", () => {
-    const selection: AssetRecordSelection = { kind: "mitigation", id: "mit-1", threatId: "thr-1" };
-    expect(threatIdToExpandFor(selection)).toBe("thr-1");
-  });
-
   it("a damage selection expands nothing -- it is never nested under a threat", () => {
     const selection: AssetRecordSelection = { kind: "damage", id: "dmg-1" };
     expect(threatIdToExpandFor(selection)).toBeNull();
@@ -120,7 +115,7 @@ describe("threatIdToExpandFor", () => {
   });
 
   // Guards the one degenerate shape resolveAssetRecordSelection's own contract
-  // permits: an attackPath/mitigation hit somehow missing its own threatId
+  // permits: an attackPath hit somehow missing its own threatId
   // (never produced by search.ts's collectSearchHits today, but the function
   // must still degrade to "expand nothing" rather than expanding "undefined").
   it("an attackPath selection with no threatId of its own expands nothing", () => {
@@ -245,10 +240,6 @@ function fixtureAsset(): Asset {
     threatScenarios: [
       threatScenario("thr-1", {
         attackPaths: [attackPath("atk-1", "Stolen credentials replayed"), attackPath("atk-2", "CAN frame injection")],
-        mitigations: [
-          makeMitigation({ id: "mit-1", title: "Rotate session keys" }),
-          makeMitigation({ id: "mit-2", title: "Hardware-backed secure boot" }),
-        ],
       }),
       threatScenario("shared-1"),
     ],
@@ -302,7 +293,6 @@ describe("AssetEditor row wiring", () => {
     // Opened by the expandedThreats initializer, so its nested rows exist --
     // unselected, because the selection names the card, not its contents.
     expect(classOf(markup, recordDomId("attackPath", "atk-1"))).toBe("path-row");
-    expect(classOf(markup, recordDomId("mitigation", "mit-1"))).toBe("mitigation-item fs-sm");
   });
 
   it("an attackPath selection opens its parent threat and lights only that row", () => {
@@ -315,38 +305,31 @@ describe("AssetEditor row wiring", () => {
     expect(classOf(markup, recordDomId("damage", "dmg-1"))).toBe("path-row");
   });
 
-  it("a mitigation selection opens its parent threat and lights only that <li>", () => {
-    const markup = render({ kind: "mitigation", id: "mit-1", threatId: "thr-1" });
-    expect(classOf(markup, recordDomId("mitigation", "mit-1"))).toBe("mitigation-item fs-sm is-selected");
-    expect(classOf(markup, recordDomId("mitigation", "mit-2"))).toBe("mitigation-item fs-sm");
-    expect(classOf(markup, recordDomId("threat", "thr-1"))).toBe("threat-card");
-    expect(classOf(markup, recordDomId("attackPath", "atk-1"))).toBe("path-row");
-  });
-
   it("with no selection every row renders its base class and no threat is open", () => {
     const markup = render(null);
     expect(classOf(markup, recordDomId("damage", "dmg-1"))).toBe("path-row");
     expect(classOf(markup, recordDomId("threat", "thr-1"))).toBe("threat-card");
-    // The counterpart to the auto-expand assertions above: without them this
+    // The counterpart to the auto-expand assertions above: without it this
     // suite could not tell "the initializer opened the parent" from "attack
-    // path and mitigation rows are always rendered".
+    // path rows are always rendered".
     expect(hasRow(markup, recordDomId("attackPath", "atk-1"))).toBe(false);
-    expect(hasRow(markup, recordDomId("mitigation", "mit-1"))).toBe(false);
   });
 });
 
 // ---------------- selection survives edits to the list underneath it ----------------
 
-describe("mitigation selection by record id", () => {
-  it("reconciles a mitigation selection by id", () => {
+describe("reconcileRecordSelection", () => {
+  // Controls are a project-wide registry record now, not a row of `asset` --
+  // store.tsx's `AssetRecordKind`/`resolveAssetRecordSelection` never produce a
+  // "mitigation"-kind selection here any more, but the type still permits one
+  // (until store.tsx retires that kind), and this must drop it unconditionally,
+  // even when a same-shaped legacy record exists to be found.
+  it("drops any kind other than damage, threat or attackPath, whether or not a same-shaped record exists", () => {
     const asset: Asset = { id: "a", name: "A", description: "", securityProperties: [], damageScenarios: [],
       threatScenarios: [{ id: "thr-1", title: "T", description: "", stride: "tampering", attackPaths: [], mitigations: [makeMitigation({ id: "mit-1" })] }] };
-    expect(reconcileRecordSelection(asset, { kind: "mitigation", id: "mit-1", threatId: "thr-1" })).toEqual({ kind: "mitigation", id: "mit-1", threatId: "thr-1" });
-    expect(reconcileRecordSelection(asset, { kind: "mitigation", id: "mit-gone", threatId: "thr-1" })).toBeNull();
+    expect(reconcileRecordSelection(asset, { kind: "mitigation", id: "mit-1", threatId: "thr-1" })).toBeNull();
   });
-});
 
-describe("reconcileRecordSelection", () => {
   // Identity, not equality, on every "kept" case: the effect that calls this
   // hands the result upward only when it differs by reference, so a version
   // returning a fresh-but-equal object would write to TARAView's state on every
@@ -355,7 +338,6 @@ describe("reconcileRecordSelection", () => {
     ["damage", { kind: "damage", id: "dmg-1" } as AssetRecordSelection],
     ["threat", { kind: "threat", id: "thr-1", threatId: "thr-1" } as AssetRecordSelection],
     ["attackPath", { kind: "attackPath", id: "atk-2", threatId: "thr-1" } as AssetRecordSelection],
-    ["mitigation", { kind: "mitigation", id: "mit-2", threatId: "thr-1" } as AssetRecordSelection],
   ])("keeps a live %s selection by identity", (_kind, selection) => {
     expect(reconcileRecordSelection(fixtureAsset(), selection)).toBe(selection);
   });
@@ -364,7 +346,6 @@ describe("reconcileRecordSelection", () => {
     ["damage", { kind: "damage", id: "dmg-gone" } as AssetRecordSelection],
     ["threat", { kind: "threat", id: "thr-gone", threatId: "thr-gone" } as AssetRecordSelection],
     ["attackPath", { kind: "attackPath", id: "atk-gone", threatId: "thr-1" } as AssetRecordSelection],
-    ["mitigation", { kind: "mitigation", id: "mit-gone", threatId: "thr-1" } as AssetRecordSelection],
   ])("drops a %s selection whose record was deleted", (_kind, selection) => {
     expect(reconcileRecordSelection(fixtureAsset(), selection)).toBeNull();
   });
@@ -390,13 +371,19 @@ describe("modal record builders preserve every field of the record being edited"
       architectureSource: { generatedThreatId: "g1", ruleId: "R1", rulePackId: "auto", rulePackVersion: "1", elementIds: ["e1"] },
     };
     const saved = buildThreatRecord(initial, { title: "  New title ", description: "new", stride: "tampering" });
-    expect(saved).toEqual({ ...initial, title: "New title", description: "new", stride: "tampering" });
+    expect(saved).toEqual({ ...initial, title: "New title", description: "new", stride: "tampering", controlLinks: [] });
+  });
+
+  it("buildThreatRecord keeps an existing threat's control links", () => {
+    const initial: ThreatScenario = { id: "thr-1", title: "Old", description: "", stride: "spoofing", attackPaths: [], mitigations: [], controlLinks: [makeControlLink({ controlId: "c1" })] };
+    const saved = buildThreatRecord(initial, { title: "New", description: "", stride: "spoofing" });
+    expect(saved.controlLinks).toEqual([{ controlId: "c1" }]);
   });
 
   it("buildThreatRecord creates a fresh record with empty lists when there is no initial", () => {
     const saved = buildThreatRecord(undefined, { title: "T", description: "", stride: "spoofing" });
     expect(saved.id).toMatch(/^thr_/);
-    expect(saved).toMatchObject({ title: "T", stride: "spoofing", attackPaths: [], mitigations: [] });
+    expect(saved).toMatchObject({ title: "T", stride: "spoofing", attackPaths: [], mitigations: [], controlLinks: [] });
   });
 
   it("buildPathRecord keeps a recorded treatment decision", () => {
@@ -465,24 +452,26 @@ describe("inline feasibility editing", () => {
   });
 });
 
-describe("buildMitigationRecord", () => {
+describe("buildControlDraft", () => {
   it("keeps status and id, trims the title and drops blanks", () => {
-    const initial = makeMitigation({ id: "mit-1", title: "Old", status: "implemented", owner: "H." });
-    const saved = buildMitigationRecord(initial, { title: "  New title ", description: "  ", owner: "", attackPathIds: [] });
-    expect(saved).toEqual({ ...initial, title: "New title", description: undefined, owner: undefined, attackPathIds: undefined });
+    const initial = makeControl({ id: "ctl-1", title: "Old", status: "implemented", owner: "H." });
+    const { control, attackPathIds } = buildControlDraft(initial, { title: "  New title ", description: "  ", owner: "", attackPathIds: [] });
+    expect(control).toEqual({ ...initial, title: "New title", description: undefined, owner: undefined });
+    expect(attackPathIds).toBeUndefined();
   });
-  it("creates a proposed record with linked paths", () => {
-    const saved = buildMitigationRecord(undefined, { title: "Firewall", description: "d", owner: "Team", attackPathIds: ["atk-1"] });
-    expect(saved.id).toMatch(/^mit_/);
-    expect(saved).toMatchObject({ title: "Firewall", description: "d", owner: "Team", status: "proposed", attackPathIds: ["atk-1"] });
+  it("creates a proposed record with linked paths returned separately from the control", () => {
+    const { control, attackPathIds } = buildControlDraft(undefined, { title: "Firewall", description: "d", owner: "Team", attackPathIds: ["atk-1"] });
+    expect(control.id).toMatch(/^ctl_/);
+    expect(control).toMatchObject({ title: "Firewall", description: "d", owner: "Team", status: "proposed" });
+    expect(attackPathIds).toEqual(["atk-1"]);
   });
-  // The modal seeds its checkboxes from the record, so a link to an attack path deleted
-  // while the record still names it would be written straight back on the next save.
+  // The modal seeds its checkboxes from the link being edited, so a link to an attack path
+  // deleted while the link still names it would be written straight back on the next save.
   it("keeps only links the modal actually offered", () => {
-    const initial = makeMitigation({ id: "mit-1", attackPathIds: ["atk-1", "atk-gone"] });
+    const initial = makeControl({ id: "ctl-1" });
     const draft = { title: "Firewall", description: "", owner: "", attackPathIds: ["atk-1", "atk-gone"] };
-    expect(buildMitigationRecord(initial, draft, ["atk-1"]).attackPathIds).toEqual(["atk-1"]);
-    expect(buildMitigationRecord(initial, draft, []).attackPathIds).toBeUndefined();
+    expect(buildControlDraft(initial, draft, ["atk-1"]).attackPathIds).toEqual(["atk-1"]);
+    expect(buildControlDraft(initial, draft, []).attackPathIds).toBeUndefined();
   });
 });
 
@@ -506,31 +495,61 @@ describe("pruneLinkedPaths", () => {
   });
 });
 
-// Spec §7: removing a mitigation clears a selection naming it -- eagerly, in the same
-// commit as the row, because the reconcile effect only re-runs one render later.
-describe("mitigationRemovalSelection", () => {
-  it("clears a selection naming the removed mitigation", () => {
-    expect(mitigationRemovalSelection({ kind: "mitigation", id: "mit-1", threatId: "thr-1" }, "mit-1")).toBeNull();
-  });
-  it("keeps every other selection by identity, including one of another kind sharing the id", () => {
-    const sibling: AssetRecordSelection = { kind: "mitigation", id: "mit-2", threatId: "thr-1" };
-    expect(mitigationRemovalSelection(sibling, "mit-1")).toBe(sibling);
-    const sameIdOtherKind: AssetRecordSelection = { kind: "threat", id: "mit-1", threatId: "mit-1" };
-    expect(mitigationRemovalSelection(sameIdOtherKind, "mit-1")).toBe(sameIdOtherKind);
-    expect(mitigationRemovalSelection(null, "mit-1")).toBeNull();
-  });
-});
-
-describe("mitigation rows", () => {
-  it("renders the reference, status select and owner field for each mitigation", () => {
+describe("control rows", () => {
+  it("renders the reference, title, status select and owner field for each linked control", () => {
+    setMockCurrent({
+      ...DEFAULT_MOCK_CURRENT,
+      controls: [{ id: "ctl-ref", title: "Secure boot", status: "planned", owner: "Platform" }],
+      recordRefs: { ...DEFAULT_MOCK_CURRENT.recordRefs, byId: { ...DEFAULT_MOCK_CURRENT.recordRefs.byId, "ctl-ref": "MT-001" } },
+    });
     const asset: Asset = { id: "ast-ref", name: "Gateway", description: "", securityProperties: [], damageScenarios: [],
-      threatScenarios: [{ id: "thr-ref", title: "T", description: "", stride: "tampering", attackPaths: [],
-        mitigations: [{ id: "mit-ref", title: "Secure boot", status: "planned", owner: "Platform" }] }] };
-    const html = renderToStaticMarkup(<AssetEditor itemId="itm-1" asset={asset} assetRecordSelection={{ kind: "mitigation", id: "mit-ref", threatId: "thr-ref" }} />);
+      threatScenarios: [{ id: "thr-ref", title: "T", description: "", stride: "tampering", attackPaths: [], mitigations: [],
+        controlLinks: [{ controlId: "ctl-ref" }] }] };
+    const html = renderToStaticMarkup(<AssetEditor itemId="itm-1" asset={asset} assetRecordSelection={{ kind: "threat", id: "thr-ref", threatId: "thr-ref" }} />);
     expect(html).toContain('<code class="record-ref">MT-001</code>');
+    expect(html).toContain("Secure boot");
     expect(html).toContain('aria-label="Status of Secure boot"');
     expect(html).toContain('aria-label="Owner of Secure boot"');
     expect(html).toContain('value="planned"');
+    // Only one threat links it in this project, so the shared hint stays off.
+    expect(html).not.toContain("shared ·");
+  });
+
+  it("shows the shared hint once a second threat in the project links the same registry control", () => {
+    // `usage` (controlUsage) walks the whole *project* (mockCurrent.items), not just the
+    // asset being rendered -- so the second linking threat lives there, separately from
+    // the `asset` prop below, exactly as it would for two real threats in different assets.
+    setMockCurrent({
+      ...DEFAULT_MOCK_CURRENT,
+      controls: [{ id: "ctl-shared", title: "Firewall", status: "proposed" }],
+      items: [{
+        id: "itm-1", name: "I", description: "", components: [],
+        assets: [{
+          id: "ast-1", name: "A", description: "", securityProperties: [], damageScenarios: [],
+          threatScenarios: [
+            { id: "thr-1", title: "T1", description: "", stride: "tampering", attackPaths: [], mitigations: [], controlLinks: [{ controlId: "ctl-shared" }] },
+            { id: "thr-2", title: "T2", description: "", stride: "tampering", attackPaths: [], mitigations: [], controlLinks: [{ controlId: "ctl-shared" }] },
+          ],
+        }],
+      }],
+    });
+    const asset: Asset = { id: "ast-1", name: "A", description: "", securityProperties: [], damageScenarios: [],
+      threatScenarios: [{ id: "thr-1", title: "T1", description: "", stride: "tampering", attackPaths: [], mitigations: [], controlLinks: [{ controlId: "ctl-shared" }] }] };
+    const html = renderToStaticMarkup(<AssetEditor itemId="itm-1" asset={asset} assetRecordSelection={{ kind: "threat", id: "thr-1", threatId: "thr-1" }} />);
+    expect(html).toContain("shared · 2 threats");
+  });
+});
+
+describe("controlSuggestions", () => {
+  it("matches registry controls by title or reference, excluding ids the threat already links", () => {
+    const project = makeProject({ controls: [makeControl({ id: "c1", title: "Secure boot" }), makeControl({ id: "c2", title: "Firewall" })] });
+    const linked = makeThreat({ controlLinks: [makeControlLink({ controlId: "c1" })] });
+    expect(controlSuggestions(project, linked, "boot", () => undefined)).toEqual([]);
+    expect(controlSuggestions(project, makeThreat(), "boot", () => undefined).map((c) => c.id)).toEqual(["c1"]);
+  });
+
+  it("returns nothing without a project to search", () => {
+    expect(controlSuggestions(null, makeThreat(), "boot", () => undefined)).toEqual([]);
   });
 });
 

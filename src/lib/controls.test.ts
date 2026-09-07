@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   activeControls, controlsOf, controlUsage, ensureProjectControls, findControlByTitle, isImplemented,
-  linkControlsByTitle, linkedAttackPathIds, mergeControlLinks, mergedStatus, newControl, pruneControlLinks,
+  linkControlsByTitle, linkedAttackPathIds, matchControls, mergeControlLinks, mergedStatus, newControl, pruneControlLinks,
   resolvePendingControls,
 } from "./controls";
 import { makeAsset, makeAttackPath, makeControl, makeControlLink, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
@@ -193,5 +193,40 @@ describe("link maintenance", () => {
     expect(pruned[1]).toBe(threat.controlLinks![1]);
     expect(mergeControlLinks([[{ controlId: "c1", attackPathIds: ["gone"] }], [{ controlId: "c1", attackPathIds: ["p1"] }, { controlId: "c3" }]], attackPaths))
       .toEqual([{ controlId: "c1" }, { controlId: "c3" }]);
+  });
+});
+
+describe("matchControls", () => {
+  const noRefs = () => undefined;
+
+  it("matches by title substring, case-insensitively", () => {
+    const project = makeProject({ controls: [makeControl({ id: "c1", title: "Secure boot" }), makeControl({ id: "c2", title: "Firewall" })] });
+    expect(matchControls(project, "BOOT", [], noRefs).map((c) => c.id)).toEqual(["c1"]);
+  });
+
+  it("matches by reference when the query looks like one", () => {
+    // A plain substring test on whatever `refOf` returns -- the zero-padding a real
+    // `recordRef` produces is that function's concern, not this one's.
+    const project = makeProject({ controls: [makeControl({ id: "c1", title: "Firewall" }), makeControl({ id: "c2", title: "Encryption" })] });
+    const refOf: Record<string, string> = { c1: "MT-1", c2: "MT-2" };
+    expect(matchControls(project, "mt-2", [], (id) => refOf[id]).map((c) => c.id)).toEqual(["c2"]);
+  });
+
+  it("excludes ids already linked", () => {
+    const project = makeProject({ controls: [makeControl({ id: "c1", title: "Secure boot A" }), makeControl({ id: "c2", title: "Secure boot B" })] });
+    expect(matchControls(project, "secure", ["c1"], noRefs).map((c) => c.id)).toEqual(["c2"]);
+  });
+
+  it("caps results at 8, ordered by title", () => {
+    const controls = Array.from({ length: 10 }, (_, i) => makeControl({ id: `c${i}`, title: `Secure boot ${9 - i}` }));
+    const project = makeProject({ controls });
+    const matches = matchControls(project, "secure", [], noRefs);
+    expect(matches).toHaveLength(8);
+    expect(matches.map((c) => c.title)).toEqual(["Secure boot 0", "Secure boot 1", "Secure boot 2", "Secure boot 3", "Secure boot 4", "Secure boot 5", "Secure boot 6", "Secure boot 7"]);
+  });
+
+  it("returns nothing for a blank query", () => {
+    const project = makeProject({ controls: [makeControl({ title: "Secure boot" })] });
+    expect(matchControls(project, "   ", [], noRefs)).toEqual([]);
   });
 });

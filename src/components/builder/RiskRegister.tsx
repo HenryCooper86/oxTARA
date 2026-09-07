@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../../lib/store";
 import { buildRiskRegister, filterRiskRegister, riskRegisterCsv, REGISTER_STATUS_LABELS, type RegisterFilter, type RegisterRiskFilter } from "../../lib/risk-register";
 import { RISK_NAMES } from "../../lib/engine";
@@ -11,9 +11,18 @@ import { AssessmentChanges } from "./AssessmentChanges";
 import { ControlsRegister } from "./ControlsRegister";
 import { IconDownload, IconSearch } from "../icons";
 
-export function RiskRegister({ project, method, onOpen }: { project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit) => void }) {
+export function RiskRegister({ project, method, onOpen, focus }: {
+  project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit) => void;
+  /** Set by TARAView.tsx when a control search hit opens the register directly on the
+   *  Controls tab, naming the row to highlight there. */
+  focus?: { mode: "register" | "changes" | "controls"; id?: string };
+}) {
   const app = useApp();
-  const [mode, setMode] = useState<"register" | "changes" | "controls">("register");
+  const [mode, setMode] = useState<"register" | "changes" | "controls">(focus?.mode ?? "register");
+  // `focus` only changes reference when TARAView.tsx applies a fresh selection (never on
+  // its own pendingSelection-clearing echo), so this needs no echo guard of its own -- same
+  // reasoning as every other Tier-1 consuming effect in this codebase.
+  useEffect(() => { if (focus) setMode(focus.mode); }, [focus]);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<RegisterFilter>("all");
   const [riskFilter, setRiskFilter] = useState<RegisterRiskFilter>("all");
@@ -54,7 +63,7 @@ export function RiskRegister({ project, method, onOpen }: { project: Project; me
         <button type="button" aria-pressed={mode === "controls"} onClick={() => setMode("controls")}>Controls</button>
       </div>
       {mode === "changes" ? <AssessmentChanges project={project} method={method} onOpen={onOpen} />
-        : mode === "controls" ? <ControlsRegister project={project} method={method} onOpen={onOpen} /> : <>
+        : mode === "controls" ? <ControlsRegister project={project} method={method} onOpen={onOpen} highlightId={focus?.mode === "controls" ? focus.id : undefined} /> : <>
       <div className="register-summary" aria-label="Register overview">
         <div><b>{rows.length}</b><span>Assessment rows</span></div>
         <div><b>{counts.assessment}</b><span>Need assessment</span></div>

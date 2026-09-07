@@ -85,6 +85,18 @@ export function controlUsage(project: Project): Map<string, ControlUsage> {
   return usage;
 }
 
+/** Registry controls matching `query` by title or reference, excluding `excludeIds`, at most 8, by title. */
+export function matchControls(project: Pick<Project, "controls">, query: string, excludeIds: readonly string[], refOf: (id: string) => string | undefined): Control[] {
+  const needle = query.trim().toLocaleLowerCase();
+  if (!needle) return [];
+  const excluded = new Set(excludeIds);
+  return (project.controls ?? [])
+    .filter((control) => !excluded.has(control.id)
+      && (control.title.toLocaleLowerCase().includes(needle) || (refOf(control.id) ?? "").toLocaleLowerCase().includes(needle)))
+    .sort((a, b) => a.title.localeCompare(b.title))
+    .slice(0, 8);
+}
+
 const STATUS_RANK: Record<ControlStatus, number> = { proposed: 0, planned: 1, implemented: 2, verified: 3, rejected: 4 };
 
 /** Least advanced non-rejected status, so a merge never promotes; rejected only when every input is. */
