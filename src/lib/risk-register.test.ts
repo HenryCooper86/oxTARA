@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { newAsset, newAttackPath, newDamage, newItem, newProject, newThreat } from "./engine";
 import { buildRiskRegister, filterRiskRegister, riskRegisterCsv } from "./risk-register";
+import { withRecordRefs } from "./record-refs";
 import { assuranceTabForPendingSelection } from "./store";
 import type { Asset } from "./types";
 
@@ -110,5 +111,53 @@ describe("project risk register", () => {
     expect(csv).toContain(asset.threatScenarios[0].attackPaths[0].id);
     expect(csv).toContain('"Not rated"');
     expect(riskRegisterCsv([])).toContain('"Initial risk"');
+  });
+});
+
+describe("references and rationale in the register", () => {
+  it("carries the path and threat references and searches on them", () => {
+    const project = withRecordRefs(projectOf(assetOf()));
+    const [row] = buildRiskRegister(project, "max");
+    expect(row).toMatchObject({ ref: "AP-001", threatRef: "TS-001" });
+    expect(filterRiskRegister([row], "ap-1", "all")).toHaveLength(1);
+    expect(filterRiskRegister([row], "TS-001", "all")).toHaveLength(1);
+    expect(filterRiskRegister([row], "AP-009", "all")).toHaveLength(0);
+  });
+
+  it("uses the threat reference for a path-less row", () => {
+    const project = withRecordRefs(projectOf(newAsset({ threatScenarios: [newThreat()] })));
+    expect(buildRiskRegister(project, "max")[0]).toMatchObject({ ref: "TS-001", threatRef: "TS-001", rationaleGaps: [] });
+  });
+
+  it("flags a missing feasibility rationale, and a missing impact rationale only for a linked damage scenario", () => {
+    const asset = assetOf();
+    const path = asset.threatScenarios[0].attackPaths[0];
+    expect(buildRiskRegister(projectOf(asset), "max")[0].rationaleGaps).toEqual(["feasibility"]);
+    path.feasibilityRationale = "Bench access and a CAN tool";
+    expect(buildRiskRegister(projectOf(asset), "max")[0].rationaleGaps).toEqual([]);
+    path.damageScenarioId = asset.damageScenarios[0].id;
+    expect(buildRiskRegister(projectOf(asset), "max")[0].rationaleGaps).toEqual(["impact"]);
+    asset.damageScenarios[0].impactRationale = "Loss of braking";
+    const [row] = buildRiskRegister(projectOf(asset), "max");
+    expect(row).toMatchObject({ rationaleGaps: [], impactRationale: "Loss of braking", feasibilityRationale: "Bench access and a CAN tool" });
+  });
+
+  it("filters to rows that need rationale", () => {
+    const rows = buildRiskRegister(projectOf(assetOf()), "max");
+    expect(filterRiskRegister(rows, "", "all", "all", true)).toHaveLength(1);
+    rows[0].rationaleGaps = [];
+    expect(filterRiskRegister(rows, "", "all", "all", true)).toHaveLength(0);
+    expect(filterRiskRegister(rows, "", "all", "all", false)).toHaveLength(1);
+  });
+
+  it("exports references and rationale columns", () => {
+    const asset = assetOf();
+    asset.threatScenarios[0].attackPaths[0].feasibilityRationale = "=SUM(A1)";
+    const csv = riskRegisterCsv(buildRiskRegister(withRecordRefs(projectOf(asset)), "max"));
+    const [header, first] = csv.split("\r\n");
+    expect(header).toContain('"Record ref","Threat ref"');
+    expect(header).toContain('"Feasibility rationale","Impact rationale"');
+    expect(first).toContain('"AP-001","TS-001"');
+    expect(first).toContain(`"'=SUM(A1)"`);
   });
 });

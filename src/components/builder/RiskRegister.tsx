@@ -5,7 +5,7 @@ import { isRiskAcceptable, RISK_NAMES } from "../../lib/engine";
 import { downloadInBrowser, slugify } from "../../lib/download";
 import type { SearchHit } from "../../lib/search";
 import type { FeasibilityMethod, Project } from "../../lib/types";
-import { Button, Pill, RiskPill, Select } from "../ui";
+import { Button, Pill, RecordRef, RiskPill, Select } from "../ui";
 import { AssessmentChanges } from "./AssessmentChanges";
 import { IconDownload, IconSearch } from "../icons";
 
@@ -15,10 +15,11 @@ export function RiskRegister({ project, method, onOpen }: { project: Project; me
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<RegisterFilter>("all");
   const [riskFilter, setRiskFilter] = useState<RegisterRiskFilter>("all");
+  const [needsRationale, setNeedsRationale] = useState(false);
   const [exporting, setExporting] = useState(false);
   const exportInFlight = useRef(false);
   const rows = useMemo(() => buildRiskRegister(project, method), [project, method]);
-  const visible = useMemo(() => filterRiskRegister(rows, query, filter, riskFilter), [rows, query, filter, riskFilter]);
+  const visible = useMemo(() => filterRiskRegister(rows, query, filter, riskFilter, needsRationale), [rows, query, filter, riskFilter, needsRationale]);
   const counts = rows.reduce((result, row) => { result[row.status]++; return result; }, { assessment: 0, treatment: 0, recorded: 0, acceptable: 0 });
 
   const exportCsv = async () => {
@@ -67,6 +68,7 @@ export function RiskRegister({ project, method, onOpen }: { project: Project; me
         <div className="register-search"><IconSearch size={16} /><input type="search" className="input" aria-label="Search risk register" placeholder="Find an asset, threat, attack path, or ID…" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
         <Select aria-label="Filter initial risk" value={riskFilter} onChange={(event) => setRiskFilter(event.target.value as RegisterRiskFilter)} options={[{ value: "all", label: "All risk levels" }, { value: "unassessed", label: "Unassessed" }, ...Object.entries(RISK_NAMES).reverse().map(([value, label]) => ({ value, label }))]} />
         <Select aria-label="Filter risk register" value={filter} onChange={(event) => setFilter(event.target.value as RegisterFilter)} options={[{ value: "all", label: "All review states" }, ...Object.entries(REGISTER_STATUS_LABELS).map(([value, label]) => ({ value, label }))]} />
+        <label className="register-check"><input type="checkbox" checked={needsRationale} onChange={(event) => setNeedsRationale(event.target.checked)} />Needs rationale ({rows.filter((row) => row.rationaleGaps.length > 0).length})</label>
       </div>
       <div className="register-result-note"><span role="status">{visible.length} of {rows.length} rows</span><span>Feasibility: {method === "max" ? "maximum" : "average"} · Initial risk, highest first within each review state</span></div>
       <div className="table-wrap register-table-wrap" tabIndex={0} role="region" aria-label="Risk register results">
@@ -76,9 +78,9 @@ export function RiskRegister({ project, method, onOpen }: { project: Project; me
           <tbody>
             {visible.map((row) => (
               <tr key={row.id}>
-                <td><button className="table-row-action register-record" onClick={() => onOpen(row.target)} aria-label={`Open ${row.target.kind === "threat" ? row.threat : row.path} for ${row.asset}`}><b>{row.threat}</b><span>{row.path}</span></button><small>{row.stride}</small></td>
+                <td><button className="table-row-action register-record" onClick={() => onOpen(row.target)} aria-label={`Open ${row.target.kind === "threat" ? row.threat : row.path} for ${row.asset}`}><b><RecordRef value={row.threatRef} /> {row.threat}</b><span><RecordRef value={row.target.kind === "attackPath" ? row.ref : undefined} /> {row.path}</span></button><small>{row.stride}</small></td>
                 <td><b>{row.asset}</b><small>{row.item}</small></td>
-                <td title={row.impactBasis}>{row.risk === null ? <Pill tone="warn">Unassessed</Pill> : <RiskPill value={row.risk} />}</td>
+                <td title={row.impactBasis}>{row.risk === null ? <Pill tone="warn">Unassessed</Pill> : <RiskPill value={row.risk} />}{row.rationaleGaps.length > 0 && <small className="register-gap">No {row.rationaleGaps.join(" or ")} rationale</small>}</td>
                 <td>{row.residual === null ? <span className="muted small">{row.residualNote}</span> : <RiskPill value={row.residual} />}</td>
                 <td><Pill tone={row.status === "assessment" || row.status === "treatment" ? "warn" : "default"}>{REGISTER_STATUS_LABELS[row.status]}</Pill><small>{row.assessmentGap ?? row.decision}</small>
                   {row.risk !== null && !isRiskAcceptable(row.risk) && <Button variant="ghost" size="sm" className="register-treatment-action" ariaLabel={`${row.status === "recorded" ? "Review" : "Record"} decision for ${row.path}`} onClick={() => {
@@ -88,7 +90,7 @@ export function RiskRegister({ project, method, onOpen }: { project: Project; me
                 </td>
               </tr>
             ))}
-            {!visible.length && <tr className="table-empty-row"><td colSpan={5}><b>{rows.length ? "No matching assessment rows" : "No threats recorded yet"}</b><p>{rows.length ? "Try another search or review state." : "Add threat scenarios to an asset to build your risk register. Threats without paths will appear as unassessed."}</p>{rows.length > 0 && <Button variant="subtle" size="sm" onClick={() => { setQuery(""); setFilter("all"); setRiskFilter("all"); }}>Clear filters</Button>}</td></tr>}
+            {!visible.length && <tr className="table-empty-row"><td colSpan={5}><b>{rows.length ? "No matching assessment rows" : "No threats recorded yet"}</b><p>{rows.length ? "Try another search or review state." : "Add threat scenarios to an asset to build your risk register. Threats without paths will appear as unassessed."}</p>{rows.length > 0 && <Button variant="subtle" size="sm" onClick={() => { setQuery(""); setFilter("all"); setRiskFilter("all"); setNeedsRationale(false); }}>Clear filters</Button>}</td></tr>}
           </tbody>
         </table>
       </div>

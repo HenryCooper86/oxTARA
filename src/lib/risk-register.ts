@@ -1,4 +1,5 @@
-import { attackPathRisk, isRiskAcceptable, RISK_NAMES, STRIDE_LABELS, assessmentGap as findAssessmentGap, validImpact, validFeasibility } from "./engine";
+import { attackPathRisk, isRiskAcceptable, RISK_NAMES, STRIDE_LABELS, assessmentGap as findAssessmentGap, hasRationale, validImpact, validFeasibility } from "./engine";
+import { recordRef, parseRecordRefQuery, recordRefMatches } from "./record-refs";
 import { recordedResidualRisk, treatmentComplete, TREATMENT_LABELS } from "./treatment";
 import type { SearchHit } from "./search";
 import type { FeasibilityMethod, Project, RiskValue } from "./types";
@@ -9,6 +10,7 @@ export type RegisterFilter = RegisterStatus | "all";
 export const REGISTER_STATUS_LABELS: Record<RegisterStatus, string> = {
   assessment: "Needs assessment", treatment: "Needs decision", recorded: "Decision recorded", acceptable: "Within threshold",
 };
+export type RationaleGap = "impact" | "feasibility";
 export interface RiskRegisterRow {
   id: string;
   method: FeasibilityMethod;
@@ -16,6 +18,8 @@ export interface RiskRegisterRow {
   asset: string;
   threat: string;
   path: string;
+  ref: string;
+  threatRef: string;
   stride: string;
   impactBasis: string;
   risk: RiskValue | null;
@@ -23,6 +27,9 @@ export interface RiskRegisterRow {
   residualNote: string;
   status: RegisterStatus;
   assessmentGap: string | null;
+  rationaleGaps: RationaleGap[];
+  impactRationale: string;
+  feasibilityRationale: string;
   decision: string;
   target: SearchHit;
 }
@@ -40,14 +47,23 @@ export function buildRiskRegister(project: Project, method: FeasibilityMethod): 
       const validResidual = (!residualRatings?.residualImpact || validImpact(residualRatings.residualImpact))
         && (!residualRatings?.residualFeasibility || validFeasibility(residualRatings.residualFeasibility));
       const status: RegisterStatus = risk === null ? "assessment" : complete ? "recorded" : isRiskAcceptable(risk) ? "acceptable" : "treatment";
+      const rationaleGaps: RationaleGap[] = [];
+      if (path && !hasRationale(path.feasibilityRationale)) rationaleGaps.push("feasibility");
+      if (path && linked && !hasRationale(linked.impactRationale)) rationaleGaps.push("impact");
+      const threatRef = recordRef(project, threat.id) ?? "";
       rows.push({
         id: `${item.id}/${asset.id}/${threat.id}/${path?.id ?? "unassessed"}`,
         method, item: item.name, asset: asset.name, threat: threat.title, path: path?.title ?? "No attack path",
+        ref: (path ? recordRef(project, path.id) : undefined) ?? threatRef, threatRef,
         stride: STRIDE_LABELS[threat.stride],
         impactBasis: assessmentGap ?? (linked ? linked.title : "Maximum impact across asset damage scenarios"),
         risk, residual: path ? recordedResidualRisk(asset, path, method) : null,
         residualNote: !validResidual ? "Ratings need review" : hasResidual && !complete ? "Decision incomplete" : "Not rated",
-        status, assessmentGap, decision: path?.treatment ? TREATMENT_LABELS[path.treatment.option] : "Not recorded",
+        status, assessmentGap,
+        rationaleGaps,
+        impactRationale: linked?.impactRationale?.trim() ?? "",
+        feasibilityRationale: path?.feasibilityRationale?.trim() ?? "",
+        decision: path?.treatment ? TREATMENT_LABELS[path.treatment.option] : "Not recorded",
         target: { kind: path ? "attackPath" : "threat", id: path?.id ?? threat.id, label: path?.title ?? threat.title,
           context: `${item.name} › ${asset.name} › ${threat.title}`, view: "tara", itemId: item.id, assetId: asset.id, threatId: threat.id },
       });
@@ -57,11 +73,15 @@ export function buildRiskRegister(project: Project, method: FeasibilityMethod): 
   return rows.sort((a, b) => order[a.status] - order[b.status] || (b.risk ?? 0) - (a.risk ?? 0));
 }
 
-export function filterRiskRegister(rows: RiskRegisterRow[], query: string, filter: RegisterFilter, riskFilter: RegisterRiskFilter = "all"): RiskRegisterRow[] {
+export function filterRiskRegister(rows: RiskRegisterRow[], query: string, filter: RegisterFilter, riskFilter: RegisterRiskFilter = "all", needsRationale = false): RiskRegisterRow[] {
   const normalized = query.trim().toLocaleLowerCase();
+  // "ap-1" is a reference query and must find AP-001 even though it is not a substring of it.
+  const refQuery = parseRecordRefQuery(query);
   return rows.filter((row) => (filter === "all" || row.status === filter)
     && (riskFilter === "all" || (riskFilter === "unassessed" ? row.risk === null : row.risk === Number(riskFilter)))
-    && [row.item, row.asset, row.threat, row.path, row.stride, row.target.id].some((value) => value.toLocaleLowerCase().includes(normalized)));
+    && (!needsRationale || row.rationaleGaps.length > 0)
+    && ((refQuery !== null && [row.ref, row.threatRef].some((ref) => ref !== "" && recordRefMatches(ref, refQuery)))
+      || [row.item, row.asset, row.threat, row.path, row.stride, row.target.id, row.ref, row.threatRef].some((value) => value.toLocaleLowerCase().includes(normalized))));
 }
 
 /** Quote every field and neutralize spreadsheet formulas in user-authored text. */
@@ -71,11 +91,11 @@ export function riskRegisterCsv(rows: RiskRegisterRow[]): string {
     if (/^[\s]*[=+@-]|^[\t\r\n]/.test(text)) text = "'" + text;
     return '"' + text.replace(/"/g, '""') + '"';
   };
-  const headers = ["Item", "Asset", "Threat", "Attack path", "STRIDE", "Initial risk", "Residual risk", "Review status", "Treatment", "Impact basis", "Feasibility method", "Item ID", "Asset ID", "Threat ID", "Record ID"];
-  const values = rows.map((row) => [row.item, row.asset, row.threat, row.path, row.stride,
+  const headers = ["Item", "Asset", "Threat", "Attack path", "Record ref", "Threat ref", "STRIDE", "Initial risk", "Residual risk", "Review status", "Treatment", "Impact basis", "Feasibility rationale", "Impact rationale", "Feasibility method", "Item ID", "Asset ID", "Threat ID", "Record ID"];
+  const values = rows.map((row) => [row.item, row.asset, row.threat, row.path, row.ref, row.threatRef, row.stride,
     row.risk === null ? "Needs assessment" : `${row.risk} — ${RISK_NAMES[row.risk]}`,
     row.residual === null ? row.residualNote : `${row.residual} — ${RISK_NAMES[row.residual]}`,
-    REGISTER_STATUS_LABELS[row.status], row.decision, row.impactBasis, row.method,
+    REGISTER_STATUS_LABELS[row.status], row.decision, row.impactBasis, row.feasibilityRationale, row.impactRationale, row.method,
     row.target.itemId ?? "", row.target.assetId ?? "", row.target.threatId ?? "", row.target.id]);
   return [headers, ...values].map((row) => row.map(cell).join(",")).join("\r\n");
 }
