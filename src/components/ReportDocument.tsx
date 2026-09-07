@@ -23,6 +23,7 @@ import {
   type ReportReadiness,
 } from "../lib/reporting";
 import { assuranceState, goalComplete } from "../lib/assurance";
+import { MITIGATION_STATUS_LABELS, isImplemented } from "../lib/mitigations";
 import { recordRef } from "../lib/record-refs";
 import { CAL_QUALIFIER, CAL_TABLE, TREATMENT_LABELS } from "../lib/treatment";
 import type { FeasibilityMethod, Project, ReportStudioState, RiskValue } from "../lib/types";
@@ -242,8 +243,8 @@ export function ReportDocument({
                 <td><RiskBand risk={risk.risk} /></td>
                 <td><b>{risk.threatTitle}</b><small>{risk.itemName} / {risk.assetName}</small></td>
                 <td>{risk.pathCount}</td>
-                <td>{risk.mitigationCount}</td>
-                <td><span className={`report-treatment-state ${risk.treatmentState}`}>{risk.treatmentState === "assessment" ? "Needs assessment" : risk.treatmentState === "gap" ? "Gap" : risk.treatmentState === "covered" ? "Proposed" : "Acceptable"}</span></td>
+                <td>{risk.mitigationCount}{risk.implementedMitigationCount > 0 && <small>{risk.implementedMitigationCount} implemented</small>}</td>
+                <td><span className={`report-treatment-state ${risk.treatmentState}`}>{risk.treatmentState === "assessment" ? "Needs assessment" : risk.treatmentState === "gap" ? "Gap" : risk.treatmentState === "covered" ? (risk.implementedMitigationCount > 0 ? "Implemented" : "Proposed") : "Acceptable"}</span></td>
               </tr>
             )) : <tr><td colSpan={5}>No threat scenarios are recorded.</td></tr>}
           </tbody>
@@ -288,7 +289,7 @@ export function ReportDocument({
                 <div key={threat.id}>
                   <div className="report-threat-line">
                     <RiskBand risk={threatRisk(asset, threat, method)} />
-                    <div><b><code className="record-ref">{refOf(threat.id) ?? "—"}</code> {threat.title}</b><span>{threat.attackPaths.length} attack path{threat.attackPaths.length === 1 ? "" : "s"} · {threat.mitigations.length} mitigation{threat.mitigations.length === 1 ? "" : "s"}</span></div>
+                    <div><b><code className="record-ref">{refOf(threat.id) ?? "—"}</code> {threat.title}</b><span>{threat.attackPaths.length} attack path{threat.attackPaths.length === 1 ? "" : "s"} · {threat.mitigations.length} mitigation{threat.mitigations.length === 1 ? "" : "s"} · {threat.mitigations.filter(isImplemented).length} implemented</span></div>
                     <code>{threat.architectureSource?.ruleId ?? threat.stride}</code>
                   </div>
                   {threat.attackPaths.length > 0 && (
@@ -315,6 +316,16 @@ export function ReportDocument({
                         })}
                       </tbody>
                     </table>
+                  )}
+                  {threat.mitigations.length > 0 && (
+                    <ul className="report-mitigation-list">
+                      {threat.mitigations.map((mitigation) => (
+                        <li key={mitigation.id}>
+                          <code className="record-ref">{refOf(mitigation.id) ?? "—"}</code> {mitigation.title} — {MITIGATION_STATUS_LABELS[mitigation.status]}
+                          {mitigation.owner?.trim() && ` · ${mitigation.owner.trim()}`}
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </div>
               ))}

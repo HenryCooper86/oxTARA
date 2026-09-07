@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ReportDocument } from "./ReportDocument";
 import { priorityRisks, reportClaims, reportReadiness, reportStudioState } from "../lib/reporting";
 import { newClaim, newGoal } from "../lib/assurance";
-import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "../lib/__fixtures__/project";
+import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat } from "../lib/__fixtures__/project";
 import { withRecordRefs } from "../lib/record-refs";
 import { mitigationsFromTitles } from "../lib/mitigations";
 import type { Project } from "../lib/types";
@@ -184,5 +184,33 @@ describe("engineering edition detail tables", () => {
     expect(html).toContain('<span class="report-treatment-state gap">Needs assessment</span>');
     // AF and Impact cells both fall back to the em-dash placeholder for an unassessed path.
     expect(html).toContain("<td>—</td><td>—</td>");
+  });
+
+  it("prints each mitigation's status and owner under the threat, engineering-only", () => {
+    const mitigations = [
+      makeMitigation({ title: "Harden bootloader", status: "implemented", owner: "Platform" }),
+      makeMitigation({ title: "Rotate keys", status: "proposed" }),
+    ];
+    const project = withRecordRefs(makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [makeThreat({ mitigations })] })] })] }));
+    const html = renderEngineering(project);
+    expect(html).toContain("2 mitigations · 1 implemented");
+    expect(html).toContain("MT-001");
+    expect(html).toContain("— Implemented · Platform");
+    expect(html).toContain("report-mitigation-list");
+
+    const executive = renderToStaticMarkup(
+      <ReportDocument
+        project={project}
+        method="max"
+        studio={{ ...reportStudioState(project), audience: "executive" }}
+        readiness={reportReadiness(project, "max")}
+        claims={reportClaims(project, "max")}
+        risks={priorityRisks(project, "max")}
+        narrative="n"
+        selectedClaimId=""
+        onSelectClaim={() => {}}
+      />,
+    );
+    expect(executive).not.toContain("report-mitigation-list");
   });
 });

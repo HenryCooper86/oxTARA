@@ -641,7 +641,7 @@ export function deterministicNarrative(project: Project, audience: ReportAudienc
   const action = gaps.length
     ? ` ${gaps.length} priority risk${gaps.length === 1 ? " lacks" : "s lack"} a proposed mitigation and should remain open for treatment.`
     : priority.length
-      ? " Proposed mitigations exist for every high and critical scenario; effectiveness evidence and residual-risk decisions still require engineering review."
+      ? " Mitigations are recorded for every high and critical scenario; effectiveness evidence and residual-risk decisions still require engineering review."
       : " Continue validating assumptions and monitoring architecture changes before release.";
   if (audience === "audit") {
     const readiness = reportReadiness(project, method);

@@ -143,6 +143,7 @@
 .report-detail-table td { padding: 6px; color: var(--report-table-body-ink); border-bottom: 1px solid var(--report-table-body-line); vertical-align: top; font-size: var(--text-print-xs-size); }
 .report-detail-table td > b { display: block; color: var(--report-label-strong); font-size: var(--text-print-xs-size); }
 .report-detail-table td > small { display: block; margin-top: 2px; color: var(--report-faint); font-size: var(--text-print-2xs-size); }
+.report-mitigation-list { margin: 4px 0 10px 70px; padding-left: 14px; font-size: var(--text-print-xs-size); color: var(--report-table-body-ink); }
 .report-damage-table th:first-child, .report-path-table th:first-child { width: 48px; }
 .report-damage-table th:nth-child(n+3):nth-child(-n+6) { width: 34px; }
 .report-damage-table th:nth-child(7) { width: 46px; }
