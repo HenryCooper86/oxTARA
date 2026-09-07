@@ -55,3 +55,21 @@ Validation: nine comparison tests plus browser checks for baseline choice, filte
 Baseline review now includes expandable before/after fields. Engineers can inspect the exact feasibility, linked impact, architecture and treatment values that changed without leaving the comparison. Record identity preserves correct pairing when damage or architecture lists are reordered. Added and removed records show their own fields, while multiline decision text remains readable and missing values remain distinct from blank strings.
 
 Validation: 1,704 frontend tests and 13 Rust tests passed; production build, browser checks and macOS app/DMG packaging passed. The locally built app passes strict code-signature verification with the existing ad-hoc identity; it is not notarized. Evidence and package paths are recorded in `artifacts/field-comparison-2026-09-07/README.md`.
+
+## Assessment worksheet delivered
+
+Every item, asset, damage scenario, threat scenario and attack path now carries a stable
+reference (IT/AS/DS/TS/AP-nnn) shown in the editors, register, CSV, both report formats, baseline
+comparison and global search. References are assigned once, never reused, and live beside the
+records so existing report fingerprints and baselines are unaffected.
+
+Damage scenarios and attack paths accept an optional rationale for their ratings. The register
+flags and filters rows that lack one, the CSV and reports print it, and the baseline comparison
+shows edits to it. Missing rationale is never a gate.
+
+Feasibility metrics are editable directly on the attack-path row. The threat and attack-path
+modals no longer discard fields they do not display (status, justification, attack method,
+rule-pack provenance, a recorded treatment decision).
+
+Validation: 1,742 frontend tests, typecheck, style lint and production build passed. Browser
+evidence is under `artifacts/assessment-worksheet-2026-09-07/`.
