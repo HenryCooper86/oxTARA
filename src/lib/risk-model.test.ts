@@ -35,6 +35,25 @@ describe("validateRiskModel", () => {
   });
 });
 
+describe("the default model is frozen", () => {
+  it("cannot be edited in place by a caller that was handed it", () => {
+    expect(Object.isFrozen(DEFAULT_RISK_MODEL)).toBe(true);
+    expect(Object.isFrozen(DEFAULT_RISK_MODEL.matrix)).toBe(true);
+    expect(Object.isFrozen(DEFAULT_RISK_MODEL.matrix[0])).toBe(true);
+    // `riskModelOf` hands this object out by identity, so an in-place edit anywhere would
+    // rewrite the ISO default for every other caller in the session.
+    expect(() => { DEFAULT_RISK_MODEL.matrix[0][0] = 5; }).toThrow(TypeError);
+    expect(DEFAULT_RISK_MODEL.matrix[0][0]).toBe(1);
+  });
+
+  it("still supports the copy every custom model starts from", () => {
+    const copy = custom();
+    copy.matrix[0][0] = 5;
+    expect(copy.matrix[0][0]).toBe(5);
+    expect(DEFAULT_RISK_MODEL.matrix[0][0]).toBe(1);
+  });
+});
+
 describe("summary and equality", () => {
   it("recognises the default by value and describes both cases", () => {
     expect(isDefaultRiskModel({ matrix: DEFAULT_RISK_MODEL.matrix.map((r) => [...r]), acceptableMax: 2 })).toBe(true);

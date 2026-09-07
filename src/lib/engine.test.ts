@@ -608,7 +608,40 @@ describe("mitigation status semantics", () => {
 });
 
 describe("custom risk model", () => {
+  // Steeper than the default in every cell, and acceptable only at 1.
   const strict: RiskModel = { matrix: [[1, 2, 3, 4, 5], [2, 2, 3, 4, 5], [3, 3, 3, 4, 5], [4, 4, 4, 4, 5], [5, 5, 5, 5, 5]], acceptableMax: 1 };
+  // `strict`'s matrix with a threshold of 4: the only model here whose acceptable maximum is
+  // neither the default's 2 nor a value that leaves every record open, so it is what pins the
+  // two "everything is acceptable" sentences to the project's threshold rather than to 2.
+  const tolerant: RiskModel = { matrix: strict.matrix, acceptableMax: 4 };
+  // Gentler than the default in every cell, at the default threshold: AF 5 x impact 5 is 2
+  // here and 5 by default, so it separates the matrix from the threshold in the risk gates.
+  const flat: RiskModel = { matrix: [[1, 1, 1, 1, 1], [1, 1, 1, 1, 1], [1, 1, 1, 1, 1], [1, 1, 1, 1, 2], [1, 1, 1, 2, 2]], acceptableMax: 2 };
+
+  // AF 1 x impact 5: risk 2 by default, 5 under `strict` — unacceptable under both thresholds.
+  const criticalAsset = () => makeAsset({
+    name: "Telematics ECU",
+    damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+    threatScenarios: [makeThreat({ title: "Rogue update", attackPaths: [makeAttackPath({ title: "Injected firmware", feasibility: FEAS(1) })] })],
+  });
+  // AF 1 x impact 2: risk 1 by default, 2 under `strict`. It straddles the thresholds —
+  // acceptable at the default's 2, open at `strict`'s 1 — which is what pins
+  // `isRiskAcceptable`'s model separately from the matrix: with the same records rated
+  // unacceptable under both models, reading the threshold from the default would go unnoticed.
+  const borderAsset = () => makeAsset({
+    name: "Fleet telemetry",
+    damageScenarios: [makeDamage({ impact: IMPACT(1) })],
+    threatScenarios: [makeThreat({ title: "Passive tracking", attackPaths: [makeAttackPath({ title: "Sniffed link", feasibility: FEAS(1) })] })],
+  });
+  // AF 5 x impact 5: risk 5 by default, 2 under `flat` — the mirror case, pinning the matrix
+  // separately from the threshold.
+  const worstCaseAsset = () => makeAsset({
+    name: "Gateway",
+    damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+    threatScenarios: [makeThreat({ title: "Cross-domain flood", attackPaths: [makeAttackPath({ title: "CAN injection", feasibility: FEAS(5) })] })],
+  });
+  const itemsWith = (...assets: ReturnType<typeof makeAsset>[]) => [makeItem({ name: "Connectivity", assets })];
+
   it("rates through the project's matrix and threshold", () => {
     expect(riskValue(1, 5)).toBe(2);
     expect(riskValue(1, 5, strict)).toBe(5);
@@ -616,21 +649,76 @@ describe("custom risk model", () => {
     expect(isRiskAcceptable(2, strict)).toBe(false);
   });
   it("moves the treatment population and risk counts with the project's model", () => {
-    const path = makeAttackPath({ feasibility: FEAS(1) });
-    const asset = makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })], threatScenarios: [makeThreat({ attackPaths: [path] })] });
-    const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+    const project = makeProject({ items: itemsWith(criticalAsset()) });
     expect(summarizeProject(project, "max").riskCounts[2]).toBe(1);
     expect(projectReadiness(project, "max").openTreatmentCount).toBe(0);
     project.riskModel = strict;
     expect(summarizeProject(project, "max").riskCounts[5]).toBe(1);
     expect(projectReadiness(project, "max").openTreatmentCount).toBe(1);
   });
+  it("gates treatment on the project's threshold and matrix independently", () => {
+    // Rated 2 by `strict`'s matrix, which `strict`'s threshold of 1 leaves open. Reading the
+    // threshold from the default (2) would call it acceptable and count 0.
+    expect(projectReadiness(makeProject({ items: itemsWith(borderAsset()), riskModel: strict }), "max").openTreatmentCount).toBe(1);
+    // The mirror: `flat` rates it 2 and accepts it, while the default matrix rates it 5 and
+    // `flat`'s own threshold would then leave it open.
+    expect(projectReadiness(makeProject({ items: itemsWith(worstCaseAsset()), riskModel: flat }), "max").openTreatmentCount).toBe(0);
+  });
+
+  // One rated threat, deliberately: a project whose only asset has no threat scenarios walks
+  // past sections 2, 3, 4 and the treatment table without evaluating a single risk, so the
+  // report body's model threading would go unpinned and could be dropped with the suite green.
+  const ratedItems = () => itemsWith(criticalAsset(), borderAsset());
+
   it("prints the project's matrix and threshold in the Markdown report", () => {
-    const project = makeProject({ riskModel: strict });
+    const project = makeProject({ items: ratedItems(), riskModel: strict });
     const md = generateReport(project, "max");
     expect(md).toContain("| 1 | 1 | 2 | 3 | 4 | 5 |");
     expect(md).toContain("Values ≤ 1 are considered acceptable");
     expect(md).toContain("custom risk model");
     expect(generateReport(makeProject(), "max")).toContain("Values ≤ 2 are considered acceptable");
+  });
+
+  it("rates every section of the report body through the project's model", () => {
+    // AF 1 x impact 5: risk 2 by default, 5 under `strict`.
+    const md = generateReport(makeProject({ items: ratedItems(), riskModel: strict }), "max");
+    // 2. Risk overview
+    expect(md).toContain("| Connectivity | Telematics ECU | Rogue update | 5 | 1 | **5** |");
+    expect(md).toContain("| Connectivity | Fleet telemetry | Passive tracking | 2 | 1 | **2** |");
+    // 3. Item analysis — threat heading and attack path table
+    expect(md).toContain("Rogue update** (STRIDE: Tampering) — risk value **5** (Critical, priority Critical)");
+    expect(md).toContain("| Injected firmware | adjacent network | 1 | 1 | 1 | 1 | 1 | 1 | 5 | **5** | — |");
+    expect(md).toContain("| Sniffed link | adjacent network | 1 | 1 | 1 | 1 | 1 | 1 | 2 | **2** | — |");
+    // 4. Risk treatment — both are above `strict`'s acceptable max of 1, so both are open
+    expect(md).toContain("- **Critical** Connectivity / Telematics ECU / Rogue update");
+    expect(md).toContain("- **Low** Connectivity / Fleet telemetry / Passive tracking");
+    expect(md).not.toContain("All assessed risks are within acceptable range");
+    // 5. Risk treatment decisions
+    expect(md).toContain("| Rogue update / Injected firmware | 5 | Undecided | No | Not rated |");
+    expect(md).toContain("| Passive tracking / Sniffed link | 2 | Undecided | No | Not rated |");
+    expect(md).not.toContain("No attack paths currently exceed the acceptable risk threshold");
+  });
+
+  it("rates the same records at the default when the project has no model", () => {
+    const md = generateReport(makeProject({ items: ratedItems() }), "max");
+    expect(md).toContain("| Connectivity | Telematics ECU | Rogue update | 5 | 1 | **2** |");
+    expect(md).toContain("| Connectivity | Fleet telemetry | Passive tracking | 2 | 1 | **1** |");
+    expect(md).toContain("Rogue update** (STRIDE: Tampering) — risk value **2** (Low, priority Low)");
+    expect(md).toContain("| Injected firmware | adjacent network | 1 | 1 | 1 | 1 | 1 | 1 | 5 | **2** | — |");
+    expect(md).toContain("| Sniffed link | adjacent network | 1 | 1 | 1 | 1 | 1 | 1 | 2 | **1** | — |");
+    // Both are within the default's acceptable max of 2, so nothing is open and no
+    // treatment decision is due.
+    expect(md).not.toContain("- **Low** Connectivity / Telematics ECU / Rogue update");
+    expect(md).not.toContain("- **None** Connectivity / Fleet telemetry / Passive tracking");
+    expect(md).toContain("All assessed risks are within acceptable range (risk value ≤ 2).");
+    expect(md).toContain("_No attack paths currently exceed the acceptable risk threshold (risk value ≤ 2)._");
+  });
+
+  it("quotes the project's own threshold when everything is acceptable", () => {
+    // Rated 2 by `tolerant`'s matrix and accepted by its threshold of 4, so both sentences
+    // print — and print 4, not the default 2 they used to hard-code.
+    const md = generateReport(makeProject({ items: itemsWith(borderAsset()), riskModel: tolerant }), "max");
+    expect(md).toContain("All assessed risks are within acceptable range (risk value ≤ 4).");
+    expect(md).toContain("_No attack paths currently exceed the acceptable risk threshold (risk value ≤ 4)._");
   });
 });

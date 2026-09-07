@@ -3,16 +3,30 @@
 import { RISK_NAMES } from "./risk-labels";
 import type { AcceptableRiskMax, Project, RiskModel, RiskValue } from "./types";
 
+/** Deep-freezes a matrix so a shared model cannot be edited in place. */
+const freezeMatrix = (rows: RiskValue[][]): RiskValue[][] => {
+  rows.forEach((row) => Object.freeze(row));
+  // `RiskValue[][]` keeps `RiskModel.matrix` one type for stored and default models alike;
+  // the freeze is the guarantee, not the declared type.
+  return Object.freeze(rows) as RiskValue[][];
+};
+
 // ISO/SAE 21434 style 5x5 risk matrix: rows = attack feasibility, cols = impact value.
-export const DEFAULT_RISK_MATRIX: RiskValue[][] = [
+export const DEFAULT_RISK_MATRIX: RiskValue[][] = freezeMatrix([
   [1, 1, 1, 2, 2],
   [1, 1, 2, 2, 3],
   [1, 2, 2, 3, 3],
   [2, 2, 3, 3, 4],
   [2, 3, 3, 4, 5],
-];
+]);
 
-export const DEFAULT_RISK_MODEL: RiskModel = { matrix: DEFAULT_RISK_MATRIX, acceptableMax: 2 };
+/**
+ * Frozen, rows included: `riskModelOf` hands this exact object to every caller that has no
+ * project model of its own, so an editor seeded from it — or any other in-place edit — would
+ * otherwise rewrite the ISO default for the rest of the session. Callers building a custom
+ * model copy the rows (`matrix.map((row) => [...row])`) rather than mutating this one.
+ */
+export const DEFAULT_RISK_MODEL: RiskModel = Object.freeze<RiskModel>({ matrix: DEFAULT_RISK_MATRIX, acceptableMax: 2 });
 export const ACCEPTABLE_MAX_OPTIONS: AcceptableRiskMax[] = [1, 2, 3, 4];
 
 const isRiskValue = (v: unknown): v is RiskValue => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 5;
