@@ -33,8 +33,6 @@ import {
   buildPathRecord,
   buildThreatRecord,
   isRecordSelected,
-  mitigationRemovalSelection,
-  mitigationSelectionIndex,
   recordDomId,
   recordRowClass,
   reconcileRecordSelection,
@@ -43,7 +41,7 @@ import {
 } from "./AssetEditor";
 import type { AssetRecordSelection } from "../../lib/store";
 import type { Asset, AttackPath, DamageScenario, FeasibilityMetrics, ThreatScenario } from "../../lib/types";
-import { FEAS, IMPACT } from "../../lib/__fixtures__/project";
+import { FEAS, IMPACT, makeMitigation } from "../../lib/__fixtures__/project";
 import { mitigationsFromTitles } from "../../lib/mitigations";
 
 // Hoisted by vitest above the imports above. `feasibilityMethod` is the only
@@ -83,8 +81,8 @@ describe("threatIdToExpandFor", () => {
     expect(threatIdToExpandFor(selection)).toBe("thr-1");
   });
 
-  it("a mitigation selection expands its parent threat, not its synthetic id", () => {
-    const selection: AssetRecordSelection = { kind: "mitigation", id: "thr-1::mitigation-0", threatId: "thr-1" };
+  it("a mitigation selection expands its parent threat, not its own id", () => {
+    const selection: AssetRecordSelection = { kind: "mitigation", id: "mit-1", threatId: "thr-1" };
     expect(threatIdToExpandFor(selection)).toBe("thr-1");
   });
 
@@ -116,9 +114,9 @@ describe("isRecordSelected", () => {
 
   it("is false for the same id under a different kind", () => {
     // Guards against a mutation that drops the kind check and matches on id
-    // alone -- a mitigation's synthetic id could otherwise collide with an
-    // unrelated kind's id in principle, and even where ids happen not to
-    // collide today, "same id, wrong kind" must never read as selected.
+    // alone -- two different kinds could in principle share the same id, and
+    // even where ids happen not to collide today, "same id, wrong kind" must
+    // never read as selected.
     expect(isRecordSelected(selection, "attackPath", "thr-1")).toBe(false);
   });
 
@@ -144,7 +142,7 @@ describe("recordRowClass", () => {
 describe("recordDomId", () => {
   it("is stable and unique per kind+id, matching what the row renders and what the scroll effect targets", () => {
     expect(recordDomId("damage", "dmg-1")).toBe("asset-record-damage-dmg-1");
-    expect(recordDomId("mitigation", "thr-1::mitigation-0")).toBe("asset-record-mitigation-thr-1::mitigation-0");
+    expect(recordDomId("mitigation", "mit-1")).toBe("asset-record-mitigation-mit-1");
   });
 
   it("two different kinds sharing the same raw id still produce two different DOM ids", () => {
@@ -166,7 +164,7 @@ describe("threatToggleSelection", () => {
     // search last selected would insert AI-generated records -- and an
     // aiEvidence entry naming them -- into a threat the engineer navigated
     // away from.
-    const stale: AssetRecordSelection = { kind: "mitigation", id: "thr-1::mitigation-0", threatId: "thr-1" };
+    const stale: AssetRecordSelection = { kind: "mitigation", id: "mit-1", threatId: "thr-1" };
     expect(threatToggleSelection(stale, "thr-2", true)).toEqual({ kind: "threat", id: "thr-2", threatId: "thr-2" });
   });
 
@@ -223,7 +221,10 @@ function fixtureAsset(): Asset {
     threatScenarios: [
       threatScenario("thr-1", {
         attackPaths: [attackPath("atk-1", "Stolen credentials replayed"), attackPath("atk-2", "CAN frame injection")],
-        mitigations: mitigationsFromTitles(["Rotate session keys", "Hardware-backed secure boot"]),
+        mitigations: [
+          makeMitigation({ id: "mit-1", title: "Rotate session keys" }),
+          makeMitigation({ id: "mit-2", title: "Hardware-backed secure boot" }),
+        ],
       }),
       threatScenario("shared-1"),
     ],
@@ -277,7 +278,7 @@ describe("AssetEditor row wiring", () => {
     // Opened by the expandedThreats initializer, so its nested rows exist --
     // unselected, because the selection names the card, not its contents.
     expect(classOf(markup, recordDomId("attackPath", "atk-1"))).toBe("path-row");
-    expect(classOf(markup, recordDomId("mitigation", "thr-1::mitigation-0"))).toBe("mitigation-item fs-sm");
+    expect(classOf(markup, recordDomId("mitigation", "mit-1"))).toBe("mitigation-item fs-sm");
   });
 
   it("an attackPath selection opens its parent threat and lights only that row", () => {
@@ -291,9 +292,9 @@ describe("AssetEditor row wiring", () => {
   });
 
   it("a mitigation selection opens its parent threat and lights only that <li>", () => {
-    const markup = render({ kind: "mitigation", id: "thr-1::mitigation-0", threatId: "thr-1" });
-    expect(classOf(markup, recordDomId("mitigation", "thr-1::mitigation-0"))).toBe("mitigation-item fs-sm is-selected");
-    expect(classOf(markup, recordDomId("mitigation", "thr-1::mitigation-1"))).toBe("mitigation-item fs-sm");
+    const markup = render({ kind: "mitigation", id: "mit-1", threatId: "thr-1" });
+    expect(classOf(markup, recordDomId("mitigation", "mit-1"))).toBe("mitigation-item fs-sm is-selected");
+    expect(classOf(markup, recordDomId("mitigation", "mit-2"))).toBe("mitigation-item fs-sm");
     expect(classOf(markup, recordDomId("threat", "thr-1"))).toBe("threat-card");
     expect(classOf(markup, recordDomId("attackPath", "atk-1"))).toBe("path-row");
   });
@@ -306,65 +307,18 @@ describe("AssetEditor row wiring", () => {
     // suite could not tell "the initializer opened the parent" from "attack
     // path and mitigation rows are always rendered".
     expect(hasRow(markup, recordDomId("attackPath", "atk-1"))).toBe(false);
-    expect(hasRow(markup, recordDomId("mitigation", "thr-1::mitigation-0"))).toBe(false);
+    expect(hasRow(markup, recordDomId("mitigation", "mit-1"))).toBe(false);
   });
 });
 
 // ---------------- selection survives edits to the list underneath it ----------------
 
-describe("mitigationSelectionIndex", () => {
-  it("reads the position back out of the synthetic id", () => {
-    expect(mitigationSelectionIndex({ kind: "mitigation", id: "thr-1::mitigation-2" }, "thr-1")).toBe(2);
-  });
-
-  it("is null for a mitigation belonging to a different threat", () => {
-    expect(mitigationSelectionIndex({ kind: "mitigation", id: "thr-9::mitigation-0" }, "thr-1")).toBeNull();
-  });
-
-  it("is null for a kind that has no position at all", () => {
-    expect(mitigationSelectionIndex({ kind: "threat", id: "thr-1", threatId: "thr-1" }, "thr-1")).toBeNull();
-  });
-
-  // `Number("")` is 0, so a bare prefix with nothing after it would otherwise
-  // read as "the first mitigation" and silently move the highlight there.
-  it("is null for an id with no digits after the prefix", () => {
-    expect(mitigationSelectionIndex({ kind: "mitigation", id: "thr-1::mitigation-" }, "thr-1")).toBeNull();
-  });
-
-  it("is null when nothing is selected", () => {
-    expect(mitigationSelectionIndex(null, "thr-1")).toBeNull();
-  });
-});
-
-describe("mitigationRemovalSelection", () => {
-  const second: AssetRecordSelection = { kind: "mitigation", id: "thr-1::mitigation-1", threatId: "thr-1" };
-
-  // The bug this exists for: mitigation ids are positional, so deleting the one
-  // *above* the selected row leaves the id pointing at a different string. Kept
-  // as-is, the highlight would stay lit while the text under it changed.
-  it("drops a selection sitting after the mitigation being deleted", () => {
-    expect(mitigationRemovalSelection(second, "thr-1", 0)).toBeNull();
-  });
-
-  it("drops the selection naming the mitigation being deleted itself", () => {
-    expect(mitigationRemovalSelection(second, "thr-1", 1)).toBeNull();
-  });
-
-  // The other half: an earlier row's id is unaffected by a later deletion, so
-  // dropping it would lose a highlight that is still correct. `toBe` because
-  // the caller compares by identity before handing anything upward.
-  it("keeps a selection sitting before the mitigation being deleted", () => {
-    const first: AssetRecordSelection = { kind: "mitigation", id: "thr-1::mitigation-0", threatId: "thr-1" };
-    expect(mitigationRemovalSelection(first, "thr-1", 1)).toBe(first);
-  });
-
-  it("leaves a mitigation selection in another threat alone", () => {
-    expect(mitigationRemovalSelection(second, "thr-9", 0)).toBe(second);
-  });
-
-  it("leaves a non-mitigation selection alone", () => {
-    const path: AssetRecordSelection = { kind: "attackPath", id: "atk-1", threatId: "thr-1" };
-    expect(mitigationRemovalSelection(path, "thr-1", 0)).toBe(path);
+describe("mitigation selection by record id", () => {
+  it("reconciles a mitigation selection by id", () => {
+    const asset: Asset = { id: "a", name: "A", description: "", securityProperties: [], damageScenarios: [],
+      threatScenarios: [{ id: "thr-1", title: "T", description: "", stride: "tampering", attackPaths: [], mitigations: [makeMitigation({ id: "mit-1" })] }] };
+    expect(reconcileRecordSelection(asset, { kind: "mitigation", id: "mit-1", threatId: "thr-1" })).toEqual({ kind: "mitigation", id: "mit-1", threatId: "thr-1" });
+    expect(reconcileRecordSelection(asset, { kind: "mitigation", id: "mit-gone", threatId: "thr-1" })).toBeNull();
   });
 });
 
@@ -377,7 +331,7 @@ describe("reconcileRecordSelection", () => {
     ["damage", { kind: "damage", id: "dmg-1" } as AssetRecordSelection],
     ["threat", { kind: "threat", id: "thr-1", threatId: "thr-1" } as AssetRecordSelection],
     ["attackPath", { kind: "attackPath", id: "atk-2", threatId: "thr-1" } as AssetRecordSelection],
-    ["mitigation", { kind: "mitigation", id: "thr-1::mitigation-1", threatId: "thr-1" } as AssetRecordSelection],
+    ["mitigation", { kind: "mitigation", id: "mit-2", threatId: "thr-1" } as AssetRecordSelection],
   ])("keeps a live %s selection by identity", (_kind, selection) => {
     expect(reconcileRecordSelection(fixtureAsset(), selection)).toBe(selection);
   });
@@ -386,18 +340,9 @@ describe("reconcileRecordSelection", () => {
     ["damage", { kind: "damage", id: "dmg-gone" } as AssetRecordSelection],
     ["threat", { kind: "threat", id: "thr-gone", threatId: "thr-gone" } as AssetRecordSelection],
     ["attackPath", { kind: "attackPath", id: "atk-gone", threatId: "thr-1" } as AssetRecordSelection],
+    ["mitigation", { kind: "mitigation", id: "mit-gone", threatId: "thr-1" } as AssetRecordSelection],
   ])("drops a %s selection whose record was deleted", (_kind, selection) => {
     expect(reconcileRecordSelection(fixtureAsset(), selection)).toBeNull();
-  });
-
-  // `thr-1` has exactly two mitigations, so index 2 is one past the end -- what
-  // is left behind when the list is shortened under a selection near its tail.
-  it("drops a mitigation selection pointing past the end of a shortened list", () => {
-    expect(reconcileRecordSelection(fixtureAsset(), { kind: "mitigation", id: "thr-1::mitigation-2", threatId: "thr-1" })).toBeNull();
-  });
-
-  it("drops a mitigation selection whose parent threat was deleted", () => {
-    expect(reconcileRecordSelection(fixtureAsset(), { kind: "mitigation", id: "thr-gone::mitigation-0", threatId: "thr-gone" })).toBeNull();
   });
 
   // Guards the "same id, wrong kind" bleed one more time, on the deletion path:

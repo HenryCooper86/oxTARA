@@ -885,12 +885,12 @@ export function resolveTaraSelectionOnEffect(
  * no selection concept anywhere in the app before this (Phase 4 Task 12).
  * `AssetRecordSelection` is the trimmed shape `AssetEditor.tsx` actually
  * needs to highlight the right row and auto-expand its parent threat: the
- * record's own `kind`+`id` (matched 1:1 against a `SearchHit`, whose `id`
- * for a mitigation is search.ts's synthetic `${threatId}::mitigation-N`,
- * not the mitigation record's own id) plus `threatId`, the ancestor a
- * collapsed attack path or mitigation lives under (absent for `damage`,
- * which isn't nested under a threat; present and equal to the record's own
- * `id` for `threat` itself, per `collectSearchHits`).
+ * record's own `kind`+`id` (matched 1:1 against a `SearchHit`'s own `id` --
+ * every one of the four kinds, mitigation included, carries its own record
+ * id) plus `threatId`, the ancestor a collapsed attack path or mitigation
+ * lives under (absent for `damage`, which isn't nested under a threat;
+ * present and equal to the record's own `id` for `threat` itself, per
+ * `collectSearchHits`).
  */
 export type AssetRecordKind = "damage" | "threat" | "attackPath" | "mitigation";
 export interface AssetRecordSelection {

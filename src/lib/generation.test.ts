@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { applyGeneratedItems } from "./generation";
 import { generateStructured, type GenContext } from "./ai";
 import { DEFAULT_AI_SETTINGS } from "./providers";
-import { makeAsset, makeItem, makeProject } from "./__fixtures__/project";
+import { makeAsset, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
 import { ASSET_TEMPLATES } from "./catalog";
 
 /** The offline path `generateStructured` takes when no LLM provider is configured. */
@@ -61,5 +61,17 @@ describe("applyGeneratedItems — the built-in draft payload", () => {
 
     const titles = project.items[0].assets[0].threatScenarios[0].mitigations.map((m) => m.title);
     expect(titles).toEqual(["Secure boot", "Signed updates"]);
+  });
+});
+
+describe("applyGeneratedItems — mitigations", () => {
+  it("inserts records, skips titles already present, and links evidence by id", () => {
+    const threat = makeThreat({ id: "thr-1", mitigations: [makeMitigation({ title: "Secure boot" })] });
+    const project = makeProject({ items: [makeItem({ id: "itm-1", assets: [makeAsset({ id: "ast-1", threatScenarios: [threat] })] })] });
+    const result = applyGeneratedItems(project, "mitigations", ["secure boot", "Audit logging"], { itemId: "itm-1", assetId: "ast-1", threatId: "thr-1" });
+    expect(result.count).toBe(1);
+    expect(threat.mitigations.map((m) => m.title)).toEqual(["Secure boot", "Audit logging"]);
+    expect(result.linkedEntities).toHaveLength(1);
+    expect(result.linkedEntities[0]).toMatchObject({ kind: "mitigation", id: threat.mitigations[1].id, parentId: "thr-1", label: "Audit logging" });
   });
 });

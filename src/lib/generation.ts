@@ -1,7 +1,7 @@
 import { createEvidenceEntityRef } from "./evidence";
 import { newAsset, newAttackPath, newDamage, newThreat } from "./engine";
 import { isRecord } from "./json";
-import { mergeMitigationTitles, mitigationsFromTitles } from "./mitigations";
+import { mergeMitigationTitles, mitigationEvidenceEntity, mitigationsFromTitles } from "./mitigations";
 import type {
   AiEvidenceContext,
   AiEvidenceEntityRef,
@@ -159,7 +159,7 @@ export function applyGeneratedItems(
     const before = target.mitigations.length;
     target.mitigations = mergeMitigationTitles(target.mitigations, items.map(String));
     const inserted = target.mitigations.slice(before);
-    linkedEntities.push(...inserted.map((m) => createEvidenceEntityRef("mitigation", m.title, m.title, undefined, target.id)));
+    linkedEntities.push(...inserted.map((m) => createEvidenceEntityRef("mitigation", mitigationEvidenceEntity(m), m.title, m.id, target.id)));
   } else if (kind === "feasibility") {
     const target = findThreat(project, context.threatId);
     if (!target || !items[0]) return { linkedEntities, count: 0 };

@@ -356,53 +356,6 @@ export function threatToggleSelection(
 }
 
 /**
- * The array position a mitigation selection names inside `threatId`, or null
- * if `selection` isn't a mitigation of that threat.
- *
- * Parsed back out of the id rather than read off a field, because the id is
- * synthetic: search.ts builds `${threat.id}::mitigation-N` from the parent's id
- * plus the position, and that synthetic string is the *only* thing naming which
- * row is selected. A mitigation now carries its own id, so both sides of that
- * scheme retire together rather than one at a time; until then the position is
- * still what a mitigation SearchHit names. The suffix is checked digit-by-digit rather
- * than fed straight to `Number`, which answers 0 for an empty string and would
- * make a bare `${threatId}::mitigation-` read as "the first one".
- */
-export function mitigationSelectionIndex(selection: AssetRecordSelection | null, threatId: string): number | null {
-  if (selection?.kind !== "mitigation") return null;
-  const prefix = `${threatId}::mitigation-`;
-  if (!selection.id.startsWith(prefix)) return null;
-  const suffix = selection.id.slice(prefix.length);
-  if (!/^\d+$/.test(suffix)) return null;
-  return Number(suffix);
-}
-
-/**
- * What the record selection becomes when the mitigation at `removedIndex` of
- * `threatId` is deleted.
- *
- * A mitigation's id is *positional*, so deleting one silently re-points every
- * later id at a different string: delete "Rotate session keys" at index 0 and
- * `thr-1::mitigation-1` stops meaning "Hardware-backed secure boot" and starts
- * meaning whatever moved up into slot 1. The highlight would stay lit on the
- * same row while the row underneath it changed -- worse than losing it, because
- * it now asserts that search found something it did not. Selections *before*
- * the removed index still name exactly the string they always did, so they are
- * kept; the removed one and everything after it are dropped.
- *
- * Only mitigations need this. Every other kind (damage, threat, attack path)
- * carries its record's own uid, which no sibling deletion can transfer.
- */
-export function mitigationRemovalSelection(
-  current: AssetRecordSelection | null,
-  threatId: string,
-  removedIndex: number,
-): AssetRecordSelection | null {
-  const index = mitigationSelectionIndex(current, threatId);
-  return index !== null && index >= removedIndex ? null : current;
-}
-
-/**
  * `selection` if the row it names still exists in `asset`, otherwise null.
  *
  * The reconcile every other panel in the app already does (FunctionalSafety's
@@ -415,12 +368,10 @@ export function mitigationRemovalSelection(
  * no longer there.
  *
  * Deliberately an existence check and nothing cleverer: it does not try to
- * follow a record to a new position, because for the three uid-carrying kinds
- * there is no new position to follow to, and for mitigations the shift is
- * handled at the point of deletion (`mitigationRemovalSelection`), where the
- * removed index is actually known. Here a mitigation is only checked against
- * the array's current length, which is what catches a selection left pointing
- * past the end.
+ * follow a record to a new position -- every one of the four kinds (including
+ * mitigation, now that it carries its own record id) is looked up by that id
+ * directly, so a sibling being added, removed or reordered around it never
+ * moves what this selection names.
  */
 export function reconcileRecordSelection(asset: Asset, selection: AssetRecordSelection | null): AssetRecordSelection | null {
   if (!selection) return null;
@@ -433,10 +384,7 @@ export function reconcileRecordSelection(asset: Asset, selection: AssetRecordSel
   if (selection.kind === "attackPath") {
     return asset.threatScenarios.some((t) => t.attackPaths.some((p) => p.id === selection.id)) ? selection : null;
   }
-  const parent = asset.threatScenarios.find((t) => mitigationSelectionIndex(selection, t.id) !== null);
-  if (!parent) return null;
-  const index = mitigationSelectionIndex(selection, parent.id)!;
-  return index < parent.mitigations.length ? selection : null;
+  return asset.threatScenarios.some((t) => t.mitigations.some((m) => m.id === selection.id)) ? selection : null;
 }
 
 // ---------------- main ----------------
@@ -575,19 +523,16 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
     onSelectRecord?.(next);
   };
 
-  // Paired with the selection fix-up rather than inlined in the row's onClick,
-  // because deleting a mitigation is the one edit that can *move* a selection
-  // onto a different record instead of merely removing one -- see
-  // `mitigationRemovalSelection`. The reconcile effect above cannot cover this:
-  // after the delete, `${threatId}::mitigation-1` still resolves to a row that
-  // exists, just not the one that was searched for.
-  const removeMitigation = (threatId: string, index: number) => {
+  // Clears the selection here rather than relying on the reconcile effect above:
+  // that effect only re-runs once `asset` has already changed identity, one
+  // render after the delete, so clearing eagerly here removes the highlight in
+  // the same commit as the row itself.
+  const removeMitigation = (threatId: string, mitigationId: string) => {
     mutate((a) => {
       const th = a.threatScenarios.find((x) => x.id === threatId);
-      if (th) th.mitigations = th.mitigations.filter((_, j) => j !== index);
+      if (th) th.mitigations = th.mitigations.filter((m) => m.id !== mitigationId);
     }, "Remove mitigation");
-    const next = mitigationRemovalSelection(assetRecordSelection, threatId, index);
-    if (next !== assetRecordSelection) onSelectRecord?.(next);
+    if (assetRecordSelection?.kind === "mitigation" && assetRecordSelection.id === mitigationId) onSelectRecord?.(null);
   };
 
   const addMitigation = (threatId: string) => {
@@ -765,22 +710,14 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                 <div className="section-title section-title-sub">Mitigations</div>
                 {t.mitigations.length === 0 && <div className="muted small mb-6">None yet.</div>}
                 <ul className="mitigation-list">
-                  {t.mitigations.map((m, i) => {
-                    // Mirrors search.ts's collectSearchHits exactly: this synthetic key
-                    // (parent threat id + fixed array position) is what a mitigation
-                    // SearchHit's own `id` carries, and the only way to match one back to
-                    // the exact row it named. A mitigation now has an id of its own, so
-                    // both sides move off the positional scheme together, not separately.
-                    const mitigationId = `${t.id}::mitigation-${i}`;
-                    return (
-                      <li key={m.id} id={recordDomId("mitigation", mitigationId)} className={recordRowClass("mitigation-item fs-sm", isRecordSelected(assetRecordSelection, "mitigation", mitigationId))}>
-                        {m.title}
-                        <button className="icon-btn mitigation-remove-btn" title="Remove" aria-label={`Remove mitigation: ${m.title}`} onClick={() => removeMitigation(t.id, i)}>
-                          <IconTrash size={12} />
-                        </button>
-                      </li>
-                    );
-                  })}
+                  {t.mitigations.map((m) => (
+                    <li key={m.id} id={recordDomId("mitigation", m.id)} className={recordRowClass("mitigation-item fs-sm", isRecordSelected(assetRecordSelection, "mitigation", m.id))}>
+                      {m.title}
+                      <button className="icon-btn mitigation-remove-btn" title="Remove" aria-label={`Remove mitigation: ${m.title}`} onClick={() => removeMitigation(t.id, m.id)}>
+                        <IconTrash size={12} />
+                      </button>
+                    </li>
+                  ))}
                 </ul>
                 {mitigationThreatId === t.id ? (
                   <div className="row">

@@ -16,9 +16,9 @@ import { collectSearchHits, rankSearchHits, SEARCH_KIND_LABELS, type SearchHit }
 import type { Project } from "../../lib/types";
 import { OverlayListbox } from "./listbox";
 
-// Namespaced by kind, not just the record's own id: a mitigation's id is
-// itself derived from its parent threat's id (see search.ts), so without
-// the kind prefix a threat and one of its own mitigations could collide.
+// Namespaced by kind, not just the record's own id: ids are not guaranteed
+// unique across different kinds, so without the kind prefix two hits of
+// different kinds could in principle collide.
 export const optionId = (hit: SearchHit) => `global-search-option-${hit.kind}-${hit.id}`;
 
 export function GlobalSearch({ project, onSelect, onClose }: {

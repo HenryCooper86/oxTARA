@@ -1,4 +1,5 @@
 import type { GenContext, GenResult } from "./ai";
+import { mitigationEvidenceEntity } from "./mitigations";
 import type {
   AiEvidenceDecisionStatus,
   AiEvidenceEntityKind,
@@ -171,9 +172,15 @@ function linkedEntity(project: Project, ref: AiEvidenceEntityRef): unknown {
     }
   }
   if (ref.kind === "mitigation") {
-    // Legacy string-equality semantics: the ref carries the mitigation's title, not its
-    // record id, so a title edit still reads as "edited". Id-based linking lands next.
-    return findThreat(project, ref.parentId)?.mitigations.some((m) => m.title === ref.label) ? ref.label : undefined;
+    const threat = findThreat(project, ref.parentId);
+    if (ref.id) {
+      const record = threat?.mitigations.find((m) => m.id === ref.id)
+        ?? project.items.flatMap((i) => i.assets).flatMap((a) => a.threatScenarios).flatMap((t) => t.mitigations).find((m) => m.id === ref.id);
+      return record ? mitigationEvidenceEntity(record) : undefined;
+    }
+    // Legacy string-equality semantics: an older ref carries only the mitigation's title,
+    // not its record id, so a title edit still reads as "edited".
+    return threat?.mitigations.some((m) => m.title === ref.label) ? ref.label : undefined;
   }
   return undefined;
 }

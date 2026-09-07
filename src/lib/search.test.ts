@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { collectSearchHits, rankSearchHits, searchProject, SEARCH_KINDS, type SearchHit, type SearchKind } from "./search";
 import {
-  FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat,
+  FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat,
 } from "./__fixtures__/project";
 import { newGoal, newClaim } from "./assurance";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
@@ -476,13 +476,12 @@ describe("GlobalSearch", () => {
     expect(markup).toContain(`id="${activeId}"`);
   });
 
-  // Pins the kind-namespacing directly: a mitigation's id is derived from
-  // its parent threat's id (see search.ts), so two hits of different kinds
-  // sharing the same underlying id must still get distinct option ids, or
-  // aria-activedescendant could point at either one.
+  // Pins the kind-namespacing directly: two hits of different kinds could in
+  // principle share the same underlying id, so this checks the option id
+  // still tells them apart, or aria-activedescendant could point at either one.
   it("optionId namespaces by kind, so two different-kind hits sharing an id don't collide", () => {
-    const asMitigation: SearchHit = { kind: "mitigation", id: "thr_1::mitigation-0", label: "X", context: "", view: "tara" };
-    const asThreat: SearchHit = { kind: "threat", id: "thr_1::mitigation-0", label: "X", context: "", view: "tara" };
+    const asMitigation: SearchHit = { kind: "mitigation", id: "mit_1", label: "X", context: "", view: "tara" };
+    const asThreat: SearchHit = { kind: "threat", id: "mit_1", label: "X", context: "", view: "tara" };
     expect(optionId(asMitigation)).not.toBe(optionId(asThreat));
   });
 });
@@ -511,5 +510,15 @@ describe("search by record reference", () => {
   it("renders the reference chip in the global search option", () => {
     const html = renderToStaticMarkup(createElement(GlobalSearch, { project: withRecordRefs(fullProject().project), onSelect: () => {}, onClose: () => {} }));
     expect(html).toContain('<code class="record-ref">AS-001</code>');
+  });
+});
+
+describe("mitigation hits use record ids", () => {
+  it("names the mitigation by its own id and reference", () => {
+    const mitigation = makeMitigation({ id: "mit-search", title: "Secure boot" });
+    const threat = makeThreat({ id: "thr-search", mitigations: [mitigation] });
+    const project = withRecordRefs(makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] }));
+    const hit = collectSearchHits(project).find((h) => h.kind === "mitigation");
+    expect(hit).toMatchObject({ id: "mit-search", label: "Secure boot", threatId: "thr-search", ref: "MT-001" });
   });
 });
