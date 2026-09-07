@@ -11,7 +11,8 @@ import {
   riskBand,
   type OverlayLens,
 } from "./canvas-overlays";
-import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
+import { attackPathRisk } from "./engine";
+import { FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
 import type { Architecture, ArchElement, StrideCat, ThreatScenario } from "./types";
 
 const METHOD = "average" as const;
@@ -148,6 +149,30 @@ describe("lenses", () => {
     const lens: OverlayLens = { ...DEFAULT_LENS, focus: "unacceptable" };
     expect(buildThreatIndex(marginal, METHOD, lens).elements.has("e1")).toBe(false);
     expect(buildThreatIndex({ ...marginal, riskModel: STRICT_RISK_MODEL }, METHOD, lens).elements.has("e1")).toBe(true);
+  });
+
+  // Pins `isRiskAcceptable(risk, model)` at this module's own call site
+  // (canvas-overlays.ts): dropping the `model` argument there would silently keep judging
+  // against the default's threshold of 2, and the straddling case above only ever raises the
+  // threshold (STRICT_RISK_MODEL lowers it to 1) -- this one lowers the population instead,
+  // the direction a dropped argument would get backwards.
+  it("excludes a lenient project's own acceptable risk 4 from the unacceptable focus, includes it by default", () => {
+    // AF 4 (FEAS(4)), impact 5 (IMPACT(4)) -> risk 4 under the default matrix, above the
+    // default's acceptableMax of 2 but exactly LENIENT_RISK_MODEL's acceptableMax of 4.
+    const marginal = makeProject({
+      items: [makeItem({
+        assets: [makeAsset({
+          damageScenarios: [makeDamage({ id: "d4", impact: IMPACT(4) })],
+          threatScenarios: [sourced({ attackPaths: [makeAttackPath({ feasibility: FEAS(4), damageScenarioId: "d4" })] }, ["e1"])],
+        })],
+      })],
+    });
+    const asset = marginal.items[0].assets[0];
+    const path = asset.threatScenarios[0].attackPaths[0];
+    expect(attackPathRisk(asset, path, METHOD)).toBe(4);
+    const lens: OverlayLens = { ...DEFAULT_LENS, focus: "unacceptable" };
+    expect(buildThreatIndex(marginal, METHOD, lens).elements.has("e1")).toBe(true);
+    expect(buildThreatIndex({ ...marginal, riskModel: LENIENT_RISK_MODEL }, METHOD, lens).elements.has("e1")).toBe(false);
   });
 
   it("keeps only open threats under the unmitigated focus", () => {

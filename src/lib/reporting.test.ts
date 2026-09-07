@@ -3,7 +3,7 @@ import {
   deterministicNarrative, priorityRisks, reportClaims, reportExport, reportFingerprint,
   reportReadiness, reportStudioState, treatmentDecisionRows,
 } from "./reporting";
-import { generateReport } from "./engine";
+import { attackPathRisk, generateReport } from "./engine";
 import { assuranceState, newClaim, newGoal } from "./assurance";
 import { CAL_TABLE, residualRisk } from "./treatment";
 import { FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
@@ -622,6 +622,22 @@ describe("treatmentDecisionRows", () => {
   it("is deterministic for the same project", () => {
     const project = completeProject();
     expect(treatmentDecisionRows(project, "max")).toEqual(treatmentDecisionRows(project, "max"));
+  });
+
+  // Pins `isRiskAcceptable(initialRisk, model)` at this function's own call site
+  // (reporting.ts): dropping the `model` argument there would silently keep judging against
+  // the default's threshold of 2 regardless of the project's own model.
+  it("excludes risk 4 once the project raises its threshold to 4, includes it by default", () => {
+    const asset = makeAsset({
+      damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+      threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(4) })] })],
+    });
+    const path = asset.threatScenarios[0].attackPaths[0];
+    // AF 4, impact 5 -> risk 4 under the default matrix, which LENIENT_RISK_MODEL reuses.
+    expect(attackPathRisk(asset, path, "max")).toBe(4);
+    const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+    expect(treatmentDecisionRows(project, "max")).toHaveLength(1);
+    expect(treatmentDecisionRows({ ...project, riskModel: LENIENT_RISK_MODEL }, "max")).toHaveLength(0);
   });
 });
 

@@ -3,7 +3,7 @@ import { CAL_TABLE, calOf, recordedResidualRisk, residualRisk, treatmentComplete
 import { attackPathRisk, projectReadiness } from "./engine";
 import { treatmentDecisionRows } from "./reporting";
 import {
-  FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL,
+  FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL,
 } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import { ensureProjectMitigations } from "./mitigations";
@@ -251,6 +251,24 @@ describe("treatmentSummary", () => {
     const project = makeProject({ items: [makeItem({ assets: [asset] })] });
     expect(treatmentSummary(project, "max")).toEqual({ required: 0, decided: 0 });
     expect(treatmentSummary({ ...project, riskModel: STRICT_RISK_MODEL }, "max")).toEqual({ required: 1, decided: 0 });
+  });
+
+  // Pins `isRiskAcceptable(initialRisk, model)` at this function's own call site
+  // (treatment.ts): dropping the `model` argument there would silently keep judging against
+  // the default's threshold of 2, and the straddling case above only ever raises the
+  // threshold (STRICT_RISK_MODEL lowers it to 1) -- this one lowers required count to zero
+  // instead, the direction a dropped argument would get backwards.
+  it("does not require a decision for risk 4 once the project raises its threshold to 4", () => {
+    const asset = makeAsset({
+      damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+      threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(4) })] })],
+    });
+    const path = asset.threatScenarios[0].attackPaths[0];
+    // AF 4, impact 5 -> risk 4 under the default matrix, which LENIENT_RISK_MODEL reuses.
+    expect(attackPathRisk(asset, path, "max")).toBe(4);
+    const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+    expect(treatmentSummary(project, "max").required).toBe(1);
+    expect(treatmentSummary({ ...project, riskModel: LENIENT_RISK_MODEL }, "max").required).toBe(0);
   });
 });
 

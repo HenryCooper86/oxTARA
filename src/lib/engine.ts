@@ -525,7 +525,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   if (aboveThresholdCount > 0) {
     push(`> ⚠ ${aboveThresholdCount} threat scenario(s) are above the acceptable risk threshold (risk value > ${model.acceptableMax}) and require risk treatment before release.`);
   } else {
-    push(sum.unassessedThreatCount ? `> ${sum.unassessedThreatCount} threat scenario(s) need assessment; risk posture is incomplete.` : "> No threat scenario currently rated high or critical.");
+    push(sum.unassessedThreatCount ? `> ${sum.unassessedThreatCount} threat scenario(s) need assessment; risk posture is incomplete.` : `> No threat scenario currently above the acceptable risk threshold (risk value > ${model.acceptableMax}).`);
   }
   push();
   push("## 2. Risk overview");

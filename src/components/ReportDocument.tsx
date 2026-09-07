@@ -190,7 +190,7 @@ export function ReportDocument({
         <div className={`report-decision-callout ${needsTreatment.length || summary.unassessedThreatCount ? "needs-action" : "clear"}`}>
           <div>
             <span>Decision signal</span>
-            <b>{needsTreatment.length ? `${needsTreatment.length} scenario${needsTreatment.length === 1 ? "" : "s"} above the acceptable risk threshold (risk value > ${model.acceptableMax}) ${needsTreatment.length === 1 ? "requires" : "require"} treatment review` : summary.unassessedThreatCount ? "Assessment incomplete — resolve missing evidence" : "No high or critical scenarios recorded"}</b>
+            <b>{needsTreatment.length ? `${needsTreatment.length} scenario${needsTreatment.length === 1 ? "" : "s"} above the acceptable risk threshold (risk value > ${model.acceptableMax}) ${needsTreatment.length === 1 ? "requires" : "require"} treatment review` : summary.unassessedThreatCount ? "Assessment incomplete — resolve missing evidence" : `No scenario above the acceptable risk threshold (risk value > ${model.acceptableMax})`}</b>
           </div>
           <ClaimMarker id="C-002" active={selectedClaimId === "C-002"} onSelect={onSelectClaim} />
         </div>

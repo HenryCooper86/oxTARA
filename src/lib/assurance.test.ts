@@ -3,11 +3,11 @@ import {
   acceptClaim, assuranceReadiness, assuranceState, assuranceSummary, claimComplete, consumeAssuranceSelection,
   goalComplete, newClaim, newGoal, shouldConsumeAssuranceSelection,
 } from "./assurance";
-import { projectReadiness } from "./engine";
+import { attackPathRisk, projectReadiness } from "./engine";
 import { reportClaims, reportReadiness } from "./reporting";
 import { residualRisk, treatmentSummary } from "./treatment";
 import {
-  FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL,
+  FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL,
 } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import { ensureProjectMitigations } from "./mitigations";
@@ -422,6 +422,26 @@ describe("assuranceReadiness", () => {
     const treatment = readiness.checks.find((check) => check.id === "treatment-decisions");
     expect(treatment?.state).toBe("blocking");
     expect(treatment?.refIds).toEqual([asset.threatScenarios[0].attackPaths[0].id]);
+  });
+
+  // Pins `isRiskAcceptable(initialRisk, model)` at this gate's own call site
+  // (assurance.ts): dropping the `model` argument there would silently keep judging against
+  // the default's threshold of 2 regardless of the project's own model, and the case above
+  // only ever tightens the threshold (risk 5 is unacceptable under any model) -- this one
+  // loosens it instead, the direction a dropped argument would get backwards.
+  it("passes the treatment-decisions gate for risk 4 once the project raises its threshold to 4, with no decision recorded", () => {
+    const asset = makeAsset({
+      damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+      threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(4) })] })],
+    });
+    const path = asset.threatScenarios[0].attackPaths[0];
+    // AF 4, impact 5 -> risk 4 under the default matrix, which LENIENT_RISK_MODEL reuses.
+    expect(attackPathRisk(asset, path, "max")).toBe(4);
+    const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+    const defaultGate = assuranceReadiness(project, "max").checks.find((check) => check.id === "treatment-decisions");
+    expect(defaultGate?.state).toBe("blocking");
+    const lenientGate = assuranceReadiness({ ...project, riskModel: LENIENT_RISK_MODEL }, "max").checks.find((check) => check.id === "treatment-decisions");
+    expect(lenientGate?.state).toBe("passed");
   });
 
   it("does not block goal coverage once the priority threat is linked to a goal", () => {

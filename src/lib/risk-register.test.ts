@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { newAsset, newAttackPath, newDamage, newItem, newProject, newThreat } from "./engine";
+import { attackPathRisk, newAsset, newAttackPath, newDamage, newItem, newProject, newThreat } from "./engine";
 import { buildRiskRegister, filterRiskRegister, riskRegisterCsv } from "./risk-register";
 import { withRecordRefs } from "./record-refs";
 import { assuranceTabForPendingSelection } from "./store";
-import { STRICT_RISK_MODEL } from "./__fixtures__/project";
+import { LENIENT_RISK_MODEL, STRICT_RISK_MODEL } from "./__fixtures__/project";
 import type { Asset } from "./types";
 
 const high = { elapsedTime: 5, specialistExpertise: 5, knowledge: 5, windowOfOpportunity: 5, equipment: 5 };
@@ -122,6 +122,26 @@ describe("project risk register", () => {
     expect(defaultRow).toMatchObject({ risk: 2, acceptable: true, status: "acceptable" });
     const strictRow = buildRiskRegister({ ...project, riskModel: STRICT_RISK_MODEL }, "max")[0];
     expect(strictRow).toMatchObject({ risk: 5, acceptable: false, status: "treatment" });
+  });
+
+  // Pins `isRiskAcceptable(risk, model)` at the register's own call site (risk-register.ts):
+  // dropping the `model` argument there would silently accept the default's threshold of 2
+  // regardless of the project's own model, and every straddling case above uses risk 1 or
+  // risk 5 -- never exactly a lenient project's acceptableMax -- so none of them would catch it.
+  it("treats risk 4 as acceptable once the project raises its threshold to 4, unacceptable by default", () => {
+    const asset = newAsset({
+      name: "Gateway",
+      damageScenarios: [newDamage({ impact: { safety: 4, financial: 0, operational: 0, privacy: 0 } })],
+      threatScenarios: [newThreat({ title: "Firmware rollback", attackPaths: [newAttackPath({ feasibility: { elapsedTime: 4, specialistExpertise: 4, knowledge: 4, windowOfOpportunity: 4, equipment: 4 } })] })],
+    });
+    const project = projectOf(asset);
+    const path = asset.threatScenarios[0].attackPaths[0];
+    // AF 4, impact 5 -> RISK_MATRIX[3][4] = 4 (row 3 = AF 4: [2, 2, 3, 3, 4]).
+    expect(attackPathRisk(asset, path, "max")).toBe(4);
+    const defaultRow = buildRiskRegister(project, "max")[0];
+    expect(defaultRow).toMatchObject({ risk: 4, acceptable: false, status: "treatment" });
+    const lenientRow = buildRiskRegister({ ...project, riskModel: LENIENT_RISK_MODEL }, "max")[0];
+    expect(lenientRow).toMatchObject({ risk: 4, acceptable: true, status: "acceptable" });
   });
 });
 

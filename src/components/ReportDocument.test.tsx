@@ -287,7 +287,8 @@ describe("the project's risk model prints on the report", () => {
     // strict-model case below for the same path rated the other way.
     expect(html).toContain('class="report-risk-band risk-2"');
     expect(html).not.toContain('class="report-risk-band risk-5"');
-    expect(html).toContain("No high or critical scenarios recorded");
+    expect(html).not.toContain("high or critical");
+    expect(html).toContain("No scenario above the acceptable risk threshold (risk value &gt; 2)");
   });
 
   it("prints the custom-matrix summary, threshold and risk-model table for a strict project, counting the same path as a priority risk", () => {
@@ -348,7 +349,8 @@ describe("the decision-signal callout is keyed to the acceptable threshold, not 
     const html = renderReport(project);
     expect(html).not.toContain("requires treatment review");
     expect(html).not.toContain("require treatment review");
-    expect(html).toContain("No high or critical scenarios recorded");
+    expect(html).not.toContain("high or critical");
+    expect(html).toContain("No scenario above the acceptable risk threshold (risk value &gt; 4)");
   });
 
   // AF 1 x impact 2 (IMPACT(1) => safety 1, impactValue 2): risk 1 by default (nothing to

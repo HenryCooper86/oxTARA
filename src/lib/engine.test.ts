@@ -768,6 +768,13 @@ describe("custom risk model", () => {
     });
     const md = generateReport(makeProject({ items: itemsWith(asset), riskModel: LENIENT_RISK_MODEL }), "max");
     expect(md).not.toContain("require risk treatment before release");
-    expect(md).toContain("No threat scenario currently rated high or critical.");
+    expect(md).not.toContain("high or critical");
+    expect(md).toContain("No threat scenario currently above the acceptable risk threshold (risk value > 4).");
+  });
+
+  it("quotes the default threshold in the empty-branch sentence when nothing is above it", () => {
+    const md = generateReport(makeProject({ items: ratedItems() }), "max");
+    expect(md).not.toContain("high or critical");
+    expect(md).toContain("No threat scenario currently above the acceptable risk threshold (risk value > 2).");
   });
 });
