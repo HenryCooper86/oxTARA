@@ -34,6 +34,7 @@ import {
   buildPathRecord,
   buildThreatRecord,
   isRecordSelected,
+  mitigationRemovalSelection,
   recordDomId,
   recordRowClass,
   reconcileRecordSelection,
@@ -42,8 +43,8 @@ import {
 } from "./AssetEditor";
 import type { AssetRecordSelection } from "../../lib/store";
 import type { Asset, AttackPath, DamageScenario, FeasibilityMetrics, ThreatScenario } from "../../lib/types";
-import { FEAS, IMPACT, makeMitigation } from "../../lib/__fixtures__/project";
-import { mitigationsFromTitles } from "../../lib/mitigations";
+import { FEAS, IMPACT, makeAttackPath, makeMitigation } from "../../lib/__fixtures__/project";
+import { mitigationsFromTitles, pruneLinkedPaths } from "../../lib/mitigations";
 
 // Hoisted by vitest above the imports above. `feasibilityMethod` is the only
 // `app` member the render path reads (AssetEditor's FeasGrid row calls
@@ -452,6 +453,49 @@ describe("buildMitigationRecord", () => {
     const saved = buildMitigationRecord(undefined, { title: "Firewall", description: "d", owner: "Team", attackPathIds: ["atk-1"] });
     expect(saved.id).toMatch(/^mit_/);
     expect(saved).toMatchObject({ title: "Firewall", description: "d", owner: "Team", status: "proposed", attackPathIds: ["atk-1"] });
+  });
+  // The modal seeds its checkboxes from the record, so a link to an attack path deleted
+  // while the record still names it would be written straight back on the next save.
+  it("keeps only links the modal actually offered", () => {
+    const initial = makeMitigation({ id: "mit-1", attackPathIds: ["atk-1", "atk-gone"] });
+    const draft = { title: "Firewall", description: "", owner: "", attackPathIds: ["atk-1", "atk-gone"] };
+    expect(buildMitigationRecord(initial, draft, ["atk-1"]).attackPathIds).toEqual(["atk-1"]);
+    expect(buildMitigationRecord(initial, draft, []).attackPathIds).toBeUndefined();
+  });
+});
+
+// What `removePath` writes back after dropping an attack path: the deleted path's id must
+// not survive on any mitigation of the threat (spec §7 -- a link is only ever to a live path).
+describe("pruneLinkedPaths", () => {
+  it("drops dangling links, blanks an emptied list and keeps untouched records by identity", () => {
+    const threat = {
+      attackPaths: [makeAttackPath({ id: "atk-1" })],
+      mitigations: [
+        makeMitigation({ id: "mit-a", attackPathIds: ["atk-1", "atk-gone"] }),
+        makeMitigation({ id: "mit-b", attackPathIds: ["atk-gone"] }),
+        makeMitigation({ id: "mit-c", attackPathIds: ["atk-1"] }),
+        makeMitigation({ id: "mit-d" }),
+      ],
+    };
+    const pruned = pruneLinkedPaths(threat);
+    expect(pruned.map((m) => m.attackPathIds)).toEqual([["atk-1"], undefined, ["atk-1"], undefined]);
+    expect(pruned[2]).toBe(threat.mitigations[2]);
+    expect(pruned[3]).toBe(threat.mitigations[3]);
+  });
+});
+
+// Spec §7: removing a mitigation clears a selection naming it -- eagerly, in the same
+// commit as the row, because the reconcile effect only re-runs one render later.
+describe("mitigationRemovalSelection", () => {
+  it("clears a selection naming the removed mitigation", () => {
+    expect(mitigationRemovalSelection({ kind: "mitigation", id: "mit-1", threatId: "thr-1" }, "mit-1")).toBeNull();
+  });
+  it("keeps every other selection by identity, including one of another kind sharing the id", () => {
+    const sibling: AssetRecordSelection = { kind: "mitigation", id: "mit-2", threatId: "thr-1" };
+    expect(mitigationRemovalSelection(sibling, "mit-1")).toBe(sibling);
+    const sameIdOtherKind: AssetRecordSelection = { kind: "threat", id: "mit-1", threatId: "mit-1" };
+    expect(mitigationRemovalSelection(sameIdOtherKind, "mit-1")).toBe(sameIdOtherKind);
+    expect(mitigationRemovalSelection(null, "mit-1")).toBeNull();
   });
 });
 

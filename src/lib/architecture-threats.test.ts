@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { materializeArchitectureThreat, refreshArchitectureThreat, syncArchitectureThreat } from "./architecture-threats";
 import type { GeneratedThreat } from "./dfd";
-import { FEAS, makeAsset, makeAttackPath, makeItem, makeProject } from "./__fixtures__/project";
+import { FEAS, makeAsset, makeAttackPath, makeItem, makeMitigation, makeProject } from "./__fixtures__/project";
 import { mitigationsFromTitles } from "./mitigations";
 
 const GENERATED: GeneratedThreat = {
@@ -86,6 +86,22 @@ describe("refreshArchitectureThreat", () => {
       duplicate.attackPaths[0].id,
     ]);
     expect(refreshed.attackPaths[2].treatment?.option).toBe("reduce");
+  });
+
+  // Consolidation keeps one canonical path and drops the duplicates' equivalent ones, but
+  // it keeps every duplicate's mitigations -- so a merged record could carry a link to a
+  // path that no longer exists on the threat it now belongs to.
+  it("drops mitigation links to attack paths the consolidation removed", () => {
+    const primary = materializeArchitectureThreat({ ...GENERATED, rulePackVersion: "1.0.0", id: "1.0.0:AUTO-T-001:flow:fl_1" });
+    primary.mitigations = [makeMitigation({ id: "mit-primary", title: "Primary mitigation", attackPathIds: [primary.attackPaths[0].id] })];
+    const duplicate = materializeArchitectureThreat(GENERATED);
+    duplicate.mitigations = [makeMitigation({ id: "mit-duplicate", title: "Duplicate mitigation", attackPathIds: [duplicate.attackPaths[0].id] })];
+
+    const refreshed = refreshArchitectureThreat(primary, [duplicate], GENERATED);
+
+    expect(refreshed.attackPaths.map((path) => path.id)).toEqual([primary.attackPaths[0].id]);
+    expect(refreshed.mitigations.find((m) => m.id === "mit-primary")?.attackPathIds).toEqual([primary.attackPaths[0].id]);
+    expect(refreshed.mitigations.find((m) => m.id === "mit-duplicate")?.attackPathIds).toBeUndefined();
   });
 });
 

@@ -11,7 +11,7 @@ import { Button, Card, Field, IconBtn, Modal, Pill, RecordRef, RiskPill, Select,
 import { IconChevronDown, IconChevronRight, IconEdit, IconPlus, IconTrash, IconWarning } from "../icons";
 import { SEC_PROP_LABELS } from "../../lib/engine";
 import { recordRef } from "../../lib/record-refs";
-import { MITIGATION_STATUSES, MITIGATION_STATUS_LABELS, newMitigation, normalizeMitigationTitle } from "../../lib/mitigations";
+import { MITIGATION_STATUSES, MITIGATION_STATUS_LABELS, newMitigation, normalizeMitigationTitle, pruneLinkedPaths } from "../../lib/mitigations";
 
 const SEC_PROPS: SecProp[] = ["confidentiality", "integrity", "availability", "authenticity", "authorization", "nonRepudiation"];
 const STRIDE: StrideCat[] = ["spoofing", "tampering", "repudiation", "informationDisclosure", "denialOfService", "elevationOfPrivilege"];
@@ -106,16 +106,25 @@ export function buildPathRecord(
   };
 }
 
+/**
+ * `offeredPathIds`, when given, is the set of attack paths the modal actually showed
+ * checkboxes for. The draft's link list is seeded from the record being edited, so a link
+ * to a path deleted since the record was written would otherwise be saved straight back;
+ * filtering here means a save can only ever record links the engineer could see.
+ */
 export function buildMitigationRecord(
   initial: Mitigation | undefined,
   draft: { title: string; description: string; owner: string; attackPathIds: string[] },
+  offeredPathIds?: readonly string[],
 ): Mitigation {
+  const offered = offeredPathIds && new Set(offeredPathIds);
+  const attackPathIds = offered ? draft.attackPathIds.filter((id) => offered.has(id)) : draft.attackPathIds;
   return {
     ...(initial ?? newMitigation()),
     title: draft.title.trim(),
     description: draft.description.trim() || undefined,
     owner: draft.owner.trim() || undefined,
-    attackPathIds: draft.attackPathIds.length ? draft.attackPathIds : undefined,
+    attackPathIds: attackPathIds.length ? attackPathIds : undefined,
   };
 }
 
@@ -291,7 +300,7 @@ function MitigationModal({ open, onClose, initial, attackPaths, refOf, onSave }:
   };
   const save = () => {
     if (!title.trim()) return;
-    onSave(buildMitigationRecord(initial, { title, description, owner, attackPathIds }));
+    onSave(buildMitigationRecord(initial, { title, description, owner, attackPathIds }, attackPaths.map((p) => p.id)));
     onClose();
   };
   return (
@@ -432,6 +441,20 @@ export function threatToggleSelection(
  * directly, so a sibling being added, removed or reordered around it never
  * moves what this selection names.
  */
+/**
+ * What the record selection becomes when a mitigation is removed (spec §7: "removal clears
+ * a matching selection").
+ *
+ * `reconcileRecordSelection` above would eventually drop it too, but only one render later,
+ * once `asset` has changed identity -- so the deleted row's highlight would survive its own
+ * row for a frame. This is the eager half, and it is deliberately narrow: only a
+ * *mitigation* selection naming exactly this id clears, and every other selection comes
+ * back by reference so the caller can skip the state write entirely.
+ */
+export function mitigationRemovalSelection(current: AssetRecordSelection | null, mitigationId: string): AssetRecordSelection | null {
+  return current?.kind === "mitigation" && current.id === mitigationId ? null : current;
+}
+
 export function reconcileRecordSelection(asset: Asset, selection: AssetRecordSelection | null): AssetRecordSelection | null {
   if (!selection) return null;
   if (selection.kind === "damage") {
@@ -568,7 +591,11 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
   const removeThreat = (id: string) => mutate((a) => { a.threatScenarios = a.threatScenarios.filter((x) => x.id !== id); }, "Delete threat scenario");
   const removePath = (threatId: string, id: string) => mutate((a) => {
     const t = a.threatScenarios.find((x) => x.id === threatId);
-    if (t) t.attackPaths = t.attackPaths.filter((x) => x.id !== id);
+    if (!t) return;
+    t.attackPaths = t.attackPaths.filter((x) => x.id !== id);
+    // The deleted path may be linked from this threat's mitigations; a link to a path that
+    // no longer exists is not a link, so it goes in the same edit (and the same undo step).
+    t.mitigations = pruneLinkedPaths(t);
   }, "Delete attack path");
   const saveMitigation = (threatId: string, m: Mitigation) => mutate((a) => {
     const t = a.threatScenarios.find((x) => x.id === threatId);
@@ -598,7 +625,8 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
       const th = a.threatScenarios.find((x) => x.id === threatId);
       if (th) th.mitigations = th.mitigations.filter((m) => m.id !== mitigationId);
     }, "Remove mitigation");
-    if (assetRecordSelection?.kind === "mitigation" && assetRecordSelection.id === mitigationId) onSelectRecord?.(null);
+    const next = mitigationRemovalSelection(assetRecordSelection, mitigationId);
+    if (next !== assetRecordSelection) onSelectRecord?.(next);
   };
 
   const addMitigation = (threatId: string) => {

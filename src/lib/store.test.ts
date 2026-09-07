@@ -1788,9 +1788,9 @@ describe("resolveAssetRecordSelection", () => {
     expect(resolveAssetRecordSelection(theHit)).toEqual({ kind: "attackPath", id: "atk-1", threatId: "thr-1" });
   });
 
-  it("a mitigation hit carries its synthetic id plus its parent threatId", () => {
-    const theHit = hit({ kind: "mitigation", id: "thr-1::mitigation-0", assetId: "asset-1", threatId: "thr-1" });
-    expect(resolveAssetRecordSelection(theHit)).toEqual({ kind: "mitigation", id: "thr-1::mitigation-0", threatId: "thr-1" });
+  it("a mitigation hit carries its record id plus its parent threatId", () => {
+    const theHit = hit({ kind: "mitigation", id: "mit-1", assetId: "asset-1", threatId: "thr-1" });
+    expect(resolveAssetRecordSelection(theHit)).toEqual({ kind: "mitigation", id: "mit-1", threatId: "thr-1" });
   });
 
   it("no pending hit resolves to null", () => {

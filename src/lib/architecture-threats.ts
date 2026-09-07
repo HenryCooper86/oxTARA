@@ -1,5 +1,5 @@
 import { newAttackPath, newThreat } from "./engine";
-import { dedupeMitigations, mergeMitigationTitles, mitigationsFromTitles } from "./mitigations";
+import { dedupeMitigations, mergeMitigationTitles, mitigationsFromTitles, pruneLinkedPaths } from "./mitigations";
 import { architectureThreatIdentity, generatedThreatIdentity, type GeneratedThreat } from "./dfd";
 import type { AttackPath, Project, ThreatScenario } from "./types";
 
@@ -100,14 +100,19 @@ export function refreshArchitectureThreat(
   });
 
   const justifications = uniqueStrings(all.map((threat) => threat.justification));
+  // Every duplicate's mitigations are kept, but its equivalent attack path is not, so the
+  // merged records are pruned against the final path list -- otherwise a consolidated
+  // control keeps linking to a path that no longer exists on the threat it now belongs to.
+  const attackPaths = [canonicalPath, ...preservedExtraPaths];
+  const mitigations = mergeMitigationTitles(dedupeMitigations(all.flatMap((threat) => threat.mitigations)), [generated.recommendation]);
   return {
     ...existing,
     title: template.title,
     description: template.description,
     stride: template.stride,
     attackMethod: template.attackMethod,
-    attackPaths: [canonicalPath, ...preservedExtraPaths],
-    mitigations: mergeMitigationTitles(dedupeMitigations(all.flatMap((threat) => threat.mitigations)), [generated.recommendation]),
+    attackPaths,
+    mitigations: pruneLinkedPaths({ attackPaths, mitigations }),
     justification: justifications.length ? justifications.join("\n\n") : existing.justification,
     architectureSource: template.architectureSource,
   };

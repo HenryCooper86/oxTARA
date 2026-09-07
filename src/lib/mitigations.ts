@@ -61,6 +61,34 @@ export function dedupeMitigations(records: readonly Mitigation[]): Mitigation[] 
   return out;
 }
 
+/**
+ * The links on `m` that still name an attack path of `threat`.
+ *
+ * `attackPathIds` is a pointer into a list the engineer edits underneath it: deleting an
+ * attack path, or consolidating duplicate architecture imports onto one canonical path,
+ * leaves ids naming paths that are gone. Reading the links through this function (never
+ * `m.attackPathIds` directly) is what keeps a dangling id from being counted in the
+ * controls register or written back by the mitigation modal.
+ */
+export function linkedAttackPathIds(threat: Pick<ThreatScenario, "attackPaths">, m: Mitigation): string[] {
+  if (!m.attackPathIds?.length) return [];
+  const live = new Set(threat.attackPaths.map((path) => path.id));
+  return m.attackPathIds.filter((id) => live.has(id));
+}
+
+/**
+ * Every mitigation of `threat` with its dangling links dropped, an emptied list normalised
+ * back to `undefined` ("addresses the whole threat"), and each already-clean record
+ * returned by identity so callers can compare the list without rewriting untouched records.
+ */
+export function pruneLinkedPaths(threat: Pick<ThreatScenario, "attackPaths" | "mitigations">): Mitigation[] {
+  return threat.mitigations.map((m) => {
+    const linked = linkedAttackPathIds(threat, m);
+    if (linked.length === (m.attackPathIds?.length ?? 0)) return m;
+    return { ...m, attackPathIds: linked.length ? linked : undefined };
+  });
+}
+
 export function activeMitigations(threat: Pick<ThreatScenario, "mitigations">): Mitigation[] {
   return threat.mitigations.filter((m) => m.status !== "rejected");
 }
@@ -78,19 +106,53 @@ function isMitigationStatus(value: unknown): value is MitigationStatus {
   return typeof value === "string" && (MITIGATION_STATUSES as readonly string[]).includes(value);
 }
 
-/** True when the entry is already a well-formed record. */
-function isRecord(entry: unknown): entry is Mitigation {
-  return typeof entry === "object" && entry !== null && typeof (entry as Mitigation).id === "string"
-    && typeof (entry as Mitigation).title === "string" && isMitigationStatus((entry as Mitigation).status);
+function isOptionalString(value: unknown): boolean {
+  return value === undefined || typeof value === "string";
 }
 
+/** An optional free-text field: anything that is not a string, and any blank, becomes absent. */
+function optionalText(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/** An optional id list: a non-array becomes absent, non-string members are dropped, empty is absent. */
+function optionalIdList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const ids = value.filter((id): id is string => typeof id === "string");
+  return ids.length ? ids : undefined;
+}
+
+/**
+ * True when the entry is already a well-formed record — every field, not just the three
+ * the search and selection code happens to read. An import file is arbitrary JSON, and a
+ * record accepted here is returned untouched: a `owner: 7` waved through this check
+ * reaches `filterControlsRegister` (`value.toLocaleLowerCase is not a function`) and
+ * `generateReport` (`m.owner?.trim is not a function`) and crashes both views.
+ */
+function isRecord(entry: unknown): entry is Mitigation {
+  if (typeof entry !== "object" || entry === null) return false;
+  const rec = entry as Record<string, unknown>;
+  return typeof rec.id === "string" && typeof rec.title === "string" && isMitigationStatus(rec.status)
+    && isOptionalString(rec.owner) && isOptionalString(rec.description)
+    && (rec.attackPathIds === undefined
+      || (Array.isArray(rec.attackPathIds) && rec.attackPathIds.every((id) => typeof id === "string")));
+}
+
+/** Builds a record field by field — never by spreading the entry, which is untrusted JSON. */
 function migrateEntry(entry: unknown): Mitigation | null {
   if (typeof entry === "string") return entry.trim() ? newMitigation({ title: entry.trim() }) : null;
   if (typeof entry === "object" && entry !== null) {
-    const rec = entry as Partial<Mitigation>;
-    const title = typeof rec.title === "string" ? rec.title : "";
-    if (!title.trim()) return null;
-    return newMitigation({ ...rec, id: typeof rec.id === "string" && rec.id ? rec.id : undefined, title, status: isMitigationStatus(rec.status) ? rec.status : "proposed" });
+    const rec = entry as Record<string, unknown>;
+    const title = typeof rec.title === "string" ? rec.title.trim() : "";
+    if (!title) return null;
+    return newMitigation({
+      id: typeof rec.id === "string" && rec.id ? rec.id : undefined,
+      title,
+      status: isMitigationStatus(rec.status) ? rec.status : "proposed",
+      owner: optionalText(rec.owner),
+      description: optionalText(rec.description),
+      attackPathIds: optionalIdList(rec.attackPathIds),
+    });
   }
   return null;
 }

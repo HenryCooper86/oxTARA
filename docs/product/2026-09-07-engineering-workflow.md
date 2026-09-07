@@ -86,7 +86,7 @@ A mitigation is now a control record, not a bare string: a stable reference (`MT
 
 **Analysis → Risk register → Controls** is a third register mode: every mitigation in the project, one row per record, with its threat, asset, status and owner, threat risk, and linked-path count; searchable, filterable by status, with per-status summary counts and CSV export. Status and owner are editable inline, in the register and on the threat card, without opening a modal — this is deliberate: implementation tracking is engineering bookkeeping, not risk evidence, so it is the daily edit surface, while risk values everywhere stay read-only.
 
-Status and owner now appear everywhere a mitigation is shown: the threat card, the Controls view, the CSV export, both report formats (the Markdown export and Report Studio's engineering edition, which lists each threat's mitigations with status and owner), global search, and the baseline comparison, which diffs mitigations by id.
+Status and owner now appear everywhere a mitigation is shown: the threat card, the Controls view, the CSV export, both report formats (the Markdown export and Report Studio's engineering edition, which lists each threat's mitigations with status and owner), and the baseline comparison, which diffs mitigations by id. Global search lists a mitigation by its reference and title, which is what navigates to the record itself.
 
 Readiness stays continuous: a threat counts as treated when it has at least one mitigation whose status is not rejected — migrated "proposed" records still count. Implemented/verified counts are informational only, surfaced in summaries and reports, never a readiness or report-publication gate.
 

@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
-  activeMitigations, dedupeMitigations, ensureProjectMitigations, isImplemented, mergeMitigationTitles,
-  mitigationEvidenceEntity, mitigationsFromTitles, newMitigation, MITIGATION_STATUSES,
+  activeMitigations, dedupeMitigations, ensureProjectMitigations, isImplemented, linkedAttackPathIds,
+  mergeMitigationTitles, mitigationEvidenceEntity, mitigationsFromTitles, newMitigation, MITIGATION_STATUSES,
 } from "./mitigations";
-import { makeAsset, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
+import { buildControlsRegister, filterControlsRegister } from "./controls-register";
+import { generateReport } from "./engine";
+import { makeAsset, makeAttackPath, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import { ensureProtectedProjectState } from "./store";
-import type { Project } from "./types";
+import type { Mitigation, Project } from "./types";
 
 describe("mitigation records", () => {
   it("creates proposed records with a generated id", () => {
@@ -45,6 +47,23 @@ describe("mitigation records", () => {
 
   it("exposes only title and description as the AI-evidence entity", () => {
     expect(mitigationEvidenceEntity(makeMitigation({ title: "T", description: "D", status: "verified", owner: "X" }))).toEqual({ title: "T", description: "D" });
+  });
+});
+
+// A link is a pointer into a list the engineer edits underneath it: deleting an attack path,
+// or consolidating duplicate architecture imports, leaves ids naming paths that are gone.
+// Every consumer reads the links through this function, so a dangling id is never counted,
+// printed or offered as a live link.
+describe("linkedAttackPathIds", () => {
+  const threat = { attackPaths: [makeAttackPath({ id: "atk-1" }), makeAttackPath({ id: "atk-2" })] };
+
+  it("keeps only ids that still name an attack path of the threat", () => {
+    expect(linkedAttackPathIds(threat, makeMitigation({ attackPathIds: ["atk-2", "atk-gone", "atk-1"] }))).toEqual(["atk-2", "atk-1"]);
+  });
+
+  it("is empty for an unlinked record and for one whose links are all dangling", () => {
+    expect(linkedAttackPathIds(threat, makeMitigation())).toEqual([]);
+    expect(linkedAttackPathIds(threat, makeMitigation({ attackPathIds: ["atk-gone"] }))).toEqual([]);
   });
 });
 
@@ -89,6 +108,42 @@ describe("ensureProjectMitigations", () => {
     const ensured = ensureProtectedProjectState(project);
     expect(ensured.items[0].assets[0].threatScenarios[0].mitigations).toEqual([]);
     expect(ensured.recordRefs?.byId[project.items[0].id]).toBe("IT-001");
+  });
+
+  // An import file is arbitrary JSON. Before this, `migrateEntry` repaired the status and
+  // then spread the rest of the entry through untouched, so `owner: 7` reached
+  // `filterControlsRegister` ("value.toLocaleLowerCase is not a function") and
+  // `generateReport` ("m.owner?.trim is not a function") -- an imported project that
+  // crashed the Controls view and the report the moment either was opened.
+  it("drops wrong-typed optional fields instead of passing them through to the consumers", () => {
+    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [makeThreat()] })] })] });
+    project.items[0].assets[0].threatScenarios[0].mitigations = [
+      { title: " Firewall ", owner: 7, description: 5, attackPathIds: "x", status: "bogus" },
+      { title: "Rate limiting", attackPathIds: ["atk-1", 3] },
+    ] as unknown as Mitigation[];
+
+    const migrated = ensureProjectMitigations(project);
+    const [firewall, rateLimiting] = migrated.items[0].assets[0].threatScenarios[0].mitigations;
+    expect(firewall).toEqual({
+      id: expect.stringMatching(/^mit_/), title: "Firewall", status: "proposed",
+      owner: undefined, description: undefined, attackPathIds: undefined,
+    });
+    expect(rateLimiting.attackPathIds).toEqual(["atk-1"]);
+
+    expect(() => filterControlsRegister(buildControlsRegister(migrated, "max"), "fire", "all")).not.toThrow();
+    expect(() => generateReport(migrated, "max")).not.toThrow();
+  });
+
+  it("repairs a record whose status is valid but whose owner is not a string", () => {
+    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [makeThreat()] })] })] });
+    project.items[0].assets[0].threatScenarios[0].mitigations = [
+      { id: "mit-1", title: "Secure boot", status: "planned", owner: 7 },
+    ] as unknown as Mitigation[];
+
+    const migrated = ensureProjectMitigations(project);
+    expect(migrated).not.toBe(project);
+    expect(migrated.items[0].assets[0].threatScenarios[0].mitigations[0])
+      .toEqual({ id: "mit-1", title: "Secure boot", status: "planned", owner: undefined, description: undefined, attackPathIds: undefined });
   });
 
   it("does not mutate its input", () => {

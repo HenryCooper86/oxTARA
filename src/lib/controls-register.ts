@@ -6,7 +6,7 @@
 // workflow status, then risk (most severe first, unassessed last), then title, so the
 // controls that most need attention surface first.
 import { csvCell } from "./risk-register";
-import { MITIGATION_STATUSES, MITIGATION_STATUS_LABELS } from "./mitigations";
+import { linkedAttackPathIds, MITIGATION_STATUSES, MITIGATION_STATUS_LABELS } from "./mitigations";
 import { threatRisk, RISK_NAMES } from "./engine";
 import { recordRef, parseRecordRefQuery, recordRefMatches } from "./record-refs";
 import type { SearchHit } from "./search";
@@ -53,7 +53,9 @@ export function buildControlsRegister(project: Project, method: FeasibilityMetho
         assetName: asset.name,
         itemName: item.name,
         risk,
-        linkedPaths: mitigation.attackPathIds?.length ?? 0,
+        // Counted through `linkedAttackPathIds`, never off the raw array: a link to an
+        // attack path that has since been deleted is not a link this row can report.
+        linkedPaths: linkedAttackPathIds(threat, mitigation).length,
         target: { kind: "mitigation", id: mitigation.id, label: mitigation.title,
           context: `${item.name} › ${asset.name} › ${threat.title}`, view: "tara",
           itemId: item.id, assetId: asset.id, threatId: threat.id, ref: recordRef(project, mitigation.id) },
