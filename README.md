@@ -192,8 +192,10 @@ Two complementary analyses are combined:
 
 Risk value is computed as `f(impact value, attack feasibility value)` using a 5×5 matrix (ISO/SAE
 21434 style). Attack feasibility defaults to the **maximum** of the five metrics and can be switched
-to their **average** in Settings. Risk values ≤ 2 are treated as acceptable; 3 requires review; 4–5
-require risk treatment. The report documents the matrix and rating scales in full.
+to their **average** in Settings. By default risk values ≤ 2 are treated as acceptable and higher
+values require an explicit treatment decision; each project can carry its own matrix and acceptance
+threshold (Reports → Risk matrix → Edit risk model), which travels with the exported file and is
+printed in the report. The report documents the matrix and rating scales in full.
 
 > **Disclaimer** — this tool supports cybersecurity and functional-safety engineering work products.
 > It does not provide certification and does not replace responsible ISO 26262 or ISO/SAE 21434
