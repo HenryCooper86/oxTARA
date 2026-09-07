@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { formatRecordRef, parseRecordRefQuery, recordRef, recordRefMatches, withRecordRefs } from "./record-refs";
-import { makeAsset, makeAttackPath, makeControl, makeDamage, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
+import { makeAsset, makeAttackPath, makeControl, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import { ensureProjectControls } from "./controls";
-import { ensureProjectMitigations } from "./mitigations";
-import type { Project } from "./types";
+import type { Project, ThreatScenario } from "./types";
+
+/** A threat carrying a legacy per-threat `mitigations` array -- the pre-registry storage
+ *  shape, forced past `ThreatScenario`'s own type (which no longer has the field) to
+ *  exercise `ensureProjectControls`'s migration path directly. */
+function legacyThreat(over: Partial<ThreatScenario>, mitigations: unknown[]): ThreatScenario {
+  return { ...makeThreat(over), mitigations } as unknown as ThreatScenario;
+}
 
 function twoAssetProject(): Project {
   const pathA = makeAttackPath({ id: "atk-a" });
@@ -79,10 +85,11 @@ describe("withRecordRefs", () => {
 
   it("covers every record of the pre-phase-3 fixture deterministically", () => {
     // Migrated first, exactly as store.tsx's ensureProtectedProjectState does: the
-    // fixture's mitigations are still legacy strings, and a string has no id to number.
-    // Both halves start from the SAME migrated project so the comparison is about
-    // reference assignment being deterministic, not about the migration's generated ids.
-    const fixture = ensureProjectMitigations(JSON.parse(JSON.stringify(prePhase3Fixture)) as Project);
+    // fixture's mitigations are still legacy strings, and a string has no id to number --
+    // ensureProjectControls alone folds them into the registry. Both halves start from the
+    // SAME migrated project so the comparison is about reference assignment being
+    // deterministic, not about the migration's generated ids.
+    const fixture = ensureProjectControls(JSON.parse(JSON.stringify(prePhase3Fixture)) as Project);
     const a = withRecordRefs(structuredClone(fixture));
     const b = withRecordRefs(structuredClone(fixture));
     expect(a.recordRefs).toEqual(b.recordRefs);
@@ -94,10 +101,12 @@ describe("withRecordRefs", () => {
         for (const threat of asset.threatScenarios) {
           expect(recordRef(a, threat.id)).toMatch(/^TS-\d{3}$/);
           for (const path of threat.attackPaths) expect(recordRef(a, path.id)).toMatch(/^AP-\d{3}$/);
-          for (const mitigation of threat.mitigations) expect(recordRef(a, mitigation.id)).toMatch(/^MT-\d{3}$/);
         }
       }
     }
+    // Controls are project-wide now, not per-threat -- checked once here rather than
+    // inside the item-tree walk above.
+    for (const control of a.controls) expect(recordRef(a, control.id)).toMatch(/^MT-\d{3}$/);
     expect(new Set(Object.values(a.recordRefs!.byId)).size).toBe(Object.keys(a.recordRefs!.byId).length);
   });
 });
@@ -142,37 +151,33 @@ describe("recordRefMatches", () => {
   });
 });
 
-describe("mitigation references", () => {
-  it("numbers mitigations MT after the threat's attack paths, in document order", () => {
-    const threat = makeThreat({ id: "thr-1", attackPaths: [makeAttackPath({ id: "atk-1" })], mitigations: [makeMitigation({ id: "mit-1" }), makeMitigation({ id: "mit-2" })] });
-    const project = withRecordRefs(makeProject({ items: [makeItem({ id: "itm-1", assets: [makeAsset({ id: "ast-1", threatScenarios: [threat] })] })] }));
-    expect(project.recordRefs?.byId).toMatchObject({ "mit-1": "MT-001", "mit-2": "MT-002", "atk-1": "AP-001" });
-    expect(project.recordRefs?.next.MT).toBe(3);
-  });
-
-  it("repairs a legacy map that predates the MT counter", () => {
-    const threat = makeThreat({ id: "thr-1", mitigations: [makeMitigation({ id: "mit-1" })] });
-    const project = withRecordRefs(makeProject({ items: [makeItem({ id: "itm-1", assets: [makeAsset({ id: "ast-1", threatScenarios: [threat] })] })] }));
-    const legacy = { ...project, recordRefs: { schemaVersion: 1 as const, next: { IT: 2, AS: 2, DS: 1, TS: 2, AP: 1 } as never, byId: { "itm-1": "IT-001", "ast-1": "AS-001", "thr-1": "TS-001" } } };
-    expect(withRecordRefs(legacy).recordRefs?.byId["mit-1"]).toBe("MT-001");
-  });
-
-  it("numbers registry controls MT after the item tree and keeps a migrated control's number", () => {
+describe("registry control references", () => {
+  it("numbers registry controls MT after the item tree, in document order", () => {
     const project = withRecordRefs(makeProject({ controls: [makeControl({ id: "c1" }), makeControl({ id: "c2" })] }));
     expect(project.recordRefs!.byId.c1).toBe("MT-001");
     expect(project.recordRefs!.byId.c2).toBe("MT-002");
-    const migrated = withRecordRefs(ensureProjectControls(withRecordRefs(makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [
-      makeThreat({ mitigations: [makeMitigation({ id: "m1", title: "Same" })] }), makeThreat({ mitigations: [makeMitigation({ id: "m2", title: "same" })] }),
-    ] })] })] }))));
+  });
+
+  it("repairs a legacy map that predates the MT counter", () => {
+    const project = withRecordRefs(makeProject({ controls: [makeControl({ id: "ctl-1" })], items: [makeItem({ id: "itm-1", assets: [makeAsset({ id: "ast-1" })] })] }));
+    const legacy = { ...project, recordRefs: { schemaVersion: 1 as const, next: { IT: 2, AS: 2, DS: 1, TS: 1, AP: 1 } as never, byId: { "itm-1": "IT-001", "ast-1": "AS-001" } } };
+    expect(withRecordRefs(legacy).recordRefs?.byId["ctl-1"]).toBe("MT-001");
+  });
+
+  // A baseline sealed before the registry existed still holds legacy per-threat mitigation
+  // records (`legacyThreat` forges that shape) with their own recordRefs entries -- the
+  // migration must keep the survivor's reference and retire the merged-away one's.
+  it("keeps a migrated control's number and retires the merged-away one", () => {
+    const project = makeProject({
+      items: [makeItem({ assets: [makeAsset({ threatScenarios: [
+        legacyThreat({ id: "t1" }, [{ id: "m1", title: "Same", status: "proposed" }]),
+        legacyThreat({ id: "t2" }, [{ id: "m2", title: "same", status: "proposed" }]),
+      ] })] })],
+    });
+    project.recordRefs = { schemaVersion: 1, next: { IT: 1, AS: 1, DS: 1, TS: 3, AP: 1, MT: 3 }, byId: { "m1": "MT-001", "m2": "MT-002" } };
+    const migrated = withRecordRefs(ensureProjectControls(project));
     expect(migrated.recordRefs!.byId.m1).toBe("MT-001");
     expect(migrated.recordRefs!.byId.m2).toBeUndefined();
     expect(migrated.recordRefs!.next.MT).toBe(3);
-  });
-
-  it("numbers a legacy (un-migrated) threat's mitigations before the registry's controls", () => {
-    const threat = makeThreat({ id: "thr-1", mitigations: [makeMitigation({ id: "m1" })] });
-    const project = withRecordRefs(makeProject({ controls: [makeControl({ id: "c1" })], items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] }));
-    expect(project.recordRefs!.byId.m1).toBe("MT-001");
-    expect(project.recordRefs!.byId.c1).toBe("MT-002");
   });
 });

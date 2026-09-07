@@ -10,17 +10,17 @@ import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import type { Project } from "./types";
 import { GlobalSearch, optionId } from "../components/overlay/GlobalSearch";
 import { withRecordRefs } from "./record-refs";
-import { ensureProjectMitigations } from "./mitigations";
+import { ensureProjectControls } from "./controls";
 
 /** Returns a fresh deep clone every call so no test can leak a mutation into another —
  *  same convention as assurance.test.ts/reporting.test.ts/treatment.test.ts's own
  *  loadPrePhase3Fixture, kept local rather than imported since none of those files
  *  export it and this file is not in this task's scope to add that export to. */
 function loadPrePhase3Fixture(): Project {
-  // Its mitigations are still bare strings on disk; `ensureProjectMitigations` is what
+  // Its mitigations are still bare strings on disk; `ensureProjectControls` is what
   // store.tsx runs at the storage boundary, so this is the shape every consumer of a
   // loaded legacy project actually sees.
-  return ensureProjectMitigations(JSON.parse(JSON.stringify(prePhase3Fixture)) as Project);
+  return ensureProjectControls(JSON.parse(JSON.stringify(prePhase3Fixture)) as Project);
 }
 
 // Imported directly from search.ts (not hand-duplicated here) so this list
@@ -29,11 +29,6 @@ function loadPrePhase3Fixture(): Project {
 // error in search.ts itself (see its AllSearchKindsListed guard), not a
 // silent gap this test file could independently drift out of sync with.
 const ALL_KINDS: SearchKind[] = [...SEARCH_KINDS];
-
-// "mitigation" stays a valid SearchKind (store.tsx's AssetRecordSelection still switches on
-// it, pending Task 5) but collectSearchHits no longer emits it -- control hits replace it.
-// This is the list of kinds a real project's hits can actually carry.
-const PRODUCED_KINDS = ALL_KINDS.filter((kind) => kind !== "mitigation");
 
 /** A project with at least one real record of every searchable kind
  *  spec §4.3 requires, each with a distinctive label so a query can target
@@ -165,19 +160,16 @@ describe("searchProject", () => {
     // Matching only `results.length > 0` here would pass even if most kinds
     // were silently missing — asserting the set pins the whole traversal.
     const kinds = new Set(searchProject(fullProject().project, "").map((hit) => hit.kind));
-    expect(kinds).toEqual(new Set(PRODUCED_KINDS));
+    expect(kinds).toEqual(new Set(ALL_KINDS));
   });
 
-  it.each(PRODUCED_KINDS)("kind %s is reachable by a query that targets only it", (kind) => {
+  it.each(ALL_KINDS)("kind %s is reachable by a query that targets only it", (kind) => {
     const queryByKind: Record<SearchKind, string> = {
       item: "Central Gateway",
       asset: "Gateway ECU Firmware",
       damage: "Unauthorized ECU reflash",
       threat: "Spoofed UDS diagnostic session",
       attackPath: "Rogue diagnostic session hijack",
-      // "mitigation" is never produced by collectSearchHits any more -- kept only so this
-      // Record<SearchKind, string> stays exhaustive; PRODUCED_KINDS never iterates it.
-      mitigation: "",
       control: "Mutual TLS on the diagnostic channel",
       element: "Telematics Processor",
       flow: "OTA Update Channel",
@@ -491,9 +483,9 @@ describe("GlobalSearch", () => {
   // principle share the same underlying id, so this checks the option id
   // still tells them apart, or aria-activedescendant could point at either one.
   it("optionId namespaces by kind, so two different-kind hits sharing an id don't collide", () => {
-    const asMitigation: SearchHit = { kind: "mitigation", id: "mit_1", label: "X", context: "", view: "tara" };
-    const asThreat: SearchHit = { kind: "threat", id: "mit_1", label: "X", context: "", view: "tara" };
-    expect(optionId(asMitigation)).not.toBe(optionId(asThreat));
+    const asControl: SearchHit = { kind: "control", id: "ctl_1", label: "X", context: "", view: "tara" };
+    const asThreat: SearchHit = { kind: "threat", id: "ctl_1", label: "X", context: "", view: "tara" };
+    expect(optionId(asControl)).not.toBe(optionId(asThreat));
   });
 });
 
@@ -538,6 +530,5 @@ describe("control hits use record ids", () => {
     expect(hits).toHaveLength(2);
     expect(hits.find((h) => h.id === "ctl-search")).toMatchObject({ label: "Secure boot", ref: "MT-001", context: "TS-001 · TS-002" });
     expect(hits.find((h) => h.id === "ctl-other")).toMatchObject({ label: "Unused control", ref: "MT-002", context: "Unlinked" });
-    expect(collectSearchHits(project).some((h) => h.kind === "mitigation")).toBe(false);
   });
 });

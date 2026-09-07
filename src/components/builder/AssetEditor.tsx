@@ -90,7 +90,6 @@ export function buildThreatRecord(
     description: draft.description,
     stride: draft.stride,
     attackPaths: initial?.attackPaths ?? [],
-    mitigations: initial?.mitigations ?? [], // transitional -- removed once mitigations.ts retires (Task 5)
     controlLinks: initial?.controlLinks ?? [],
   };
 }
@@ -432,8 +431,8 @@ export function threatIdToExpandFor(selection: AssetRecordSelection | null): str
  * the write target follows the engineer's actual focus.
  *
  * Collapsing clears the selection, but only when the selection actually
- * belongs to the threat being collapsed (its own card, or an attack path or
- * mitigation nested inside it) -- collapsing some *other* card must not drop
+ * belongs to the threat being collapsed (its own card, or an attack path
+ * nested inside it) -- collapsing some *other* card must not drop
  * a target the engineer is still working with. Clearing rather than keeping
  * is deliberate: a collapsed card's contents aren't on screen, so a target
  * left pointing inside one would be invisible again, which is the exact
@@ -466,10 +465,9 @@ export function threatToggleSelection(
  * reordered around it never moves what this selection names.
  *
  * A control selection is not one of the three: controls are project-wide
- * registry records now, not rows of this `asset`, and the store's
- * `AssetRecordKind`/`resolveAssetRecordSelection` never produce one here --
- * so any other kind (mitigation included, until store.tsx retires it) drops
- * out below rather than being followed into `asset` at all.
+ * registry records now, not rows of this `asset`, and `AssetRecordKind` has
+ * no member for one -- the fallback below exists for exhaustiveness, not
+ * because any live selection kind reaches it today.
  */
 export function reconcileRecordSelection(asset: Asset, selection: AssetRecordSelection | null): AssetRecordSelection | null {
   if (!selection) return null;

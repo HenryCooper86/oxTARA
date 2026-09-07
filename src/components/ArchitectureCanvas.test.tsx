@@ -322,7 +322,7 @@ describe("Phase 2A canvas editing decisions", () => {
     const project: Project = {
       id: "project", name: "Canvas", description: "", vehicleType: "Vehicle", version: "1.0",
       standard: "ISO/SAE 21434", createdAt: "2026-08-26T00:00:00.000Z", updatedAt: "2026-08-26T00:00:00.000Z",
-      items: [], architecture: { elements: [], flows: [], boundaries: [vehicle, backend] },
+      items: [], controls: [], architecture: { elements: [], flows: [], boundaries: [vehicle, backend] },
       canvasWorkspace: {
         schemaVersion: 1, layouts: {}, groups: [], collapsedGroupIds: [], savedViews: [],
         lockedObjectKeys: ["trustBoundary:vehicle"],

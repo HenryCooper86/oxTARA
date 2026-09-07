@@ -187,7 +187,7 @@ describe("template instantiation", () => {
     expect(asset.threatScenarios.length).toBe(template.threats.length);
     asset.threatScenarios.forEach((threat, i) => {
       expect(threat.pendingControlTitles).toEqual(template.threats[i].mitigations);
-      expect(threat.controlLinks).toBeUndefined();
+      expect(threat.controlLinks).toEqual([]);
     });
   });
 
@@ -197,7 +197,7 @@ describe("template instantiation", () => {
     expect(threats.length).toBe(template.threats.length);
     threats.forEach((threat, i) => {
       expect(threat.pendingControlTitles).toEqual(template.threats[i].mitigations);
-      expect(threat.controlLinks).toBeUndefined();
+      expect(threat.controlLinks).toEqual([]);
     });
   });
 });

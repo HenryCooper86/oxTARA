@@ -10,7 +10,7 @@ import {
   FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL,
 } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
-import { ensureProjectMitigations } from "./mitigations";
+import { ensureProjectControls } from "./controls";
 import type { SearchHit } from "./search";
 import type { CybersecurityClaim, CybersecurityGoal, Project } from "./types";
 
@@ -24,10 +24,10 @@ import type { CybersecurityClaim, CybersecurityGoal, Project } from "./types";
  * Returns a fresh deep clone every call so no test can leak a mutation into another.
  */
 function loadPrePhase3Fixture(): Project {
-  // Its mitigations are still bare strings on disk; `ensureProjectMitigations` is what
+  // Its mitigations are still bare strings on disk; `ensureProjectControls` is what
   // store.tsx runs at the storage boundary, so this is the shape every consumer of a
   // loaded legacy project actually sees.
-  return ensureProjectMitigations(JSON.parse(JSON.stringify(prePhase3Fixture)) as Project);
+  return ensureProjectControls(JSON.parse(JSON.stringify(prePhase3Fixture)) as Project);
 }
 
 describe("assuranceState", () => {

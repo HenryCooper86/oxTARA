@@ -287,23 +287,6 @@ export interface AttackPath {
   feasibilityRationale?: string;
 }
 
-export type MitigationStatus = ControlStatus;
-
-/**
- * A control recorded against a threat scenario. Was a bare string before the
- * structured-mitigations increment; `ensureProjectMitigations` (mitigations.ts) wraps
- * legacy strings into records at the storage boundary.
- */
-export interface Mitigation {
-  id: string;
-  title: string;
-  description?: string;
-  status: MitigationStatus;
-  owner?: string;
-  /** Attack paths of the same threat this control addresses. Empty/absent means the whole threat. */
-  attackPathIds?: string[];
-}
-
 export type ControlStatus = "proposed" | "planned" | "implemented" | "verified" | "rejected";
 /** A project-wide cybersecurity control. One record, one status, however many threats link to it. */
 export interface Control {
@@ -325,9 +308,8 @@ export interface ThreatScenario {
   description: string;
   stride: StrideCat;
   attackPaths: AttackPath[];
-  mitigations: Mitigation[];
-  /** Registry controls this threat relies on. Absent only on records written before the registry. */
-  controlLinks?: ControlLink[];
+  /** Registry controls this threat relies on. */
+  controlLinks: ControlLink[];
   /**
    * Transient: control titles a producer (catalog, AI, architecture rules, attack knowledge)
    * staged for this threat. `resolvePendingControls` turns them into registry links at the
@@ -414,8 +396,8 @@ export interface Project {
   recordRefs?: RecordRefState;
   /** Risk rating policy. Absent means the ISO/SAE 21434-style default in risk-model.ts. */
   riskModel?: RiskModel;
-  /** The controls registry. Absent only on projects stored before it existed; the boundary adds it. */
-  controls?: Control[];
+  /** The controls registry. */
+  controls: Control[];
   aiEvidence?: AiEvidenceRecord[];
   reportStudio?: ReportStudioState;
   functionalSafety?: FunctionalSafetyState;
@@ -972,7 +954,7 @@ export interface ProjectMeta {
   assetCount?: number;
   threatCount?: number;
   attackPathCount?: number;
-  mitigationCount?: number;
+  controlCount?: number;
   unassessedThreatCount?: number;
   highRiskCount?: number;
   criticalRiskCount?: number;
@@ -1036,8 +1018,8 @@ export interface ProjectSummary {
   assetCount: number;
   threatCount: number;
   attackPathCount: number;
-  mitigationCount: number;
-  implementedMitigationCount: number;
+  controlCount: number;
+  implementedControlCount: number;
   riskCounts: RiskCounts;
   unassessedThreatCount: number;
   worst: { threatTitle: string; assetName: string; risk: RiskValue }[];

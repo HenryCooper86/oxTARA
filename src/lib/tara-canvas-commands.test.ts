@@ -62,6 +62,7 @@ function commandProject(): Project {
     createdAt: "2026-08-26T00:00:00.000Z",
     updatedAt: "2026-08-26T00:00:00.000Z",
     items: [],
+    controls: [],
     architecture: {
       elements: [
         elementFixture(),
@@ -553,7 +554,7 @@ describe("System canvas command lifecycle", () => {
       title: "Duplicate local threat",
       description: "",
       stride: "spoofing" as const,
-      mitigations: [],
+      controlLinks: [],
       attackPaths: [{
         id: "duplicate-path",
         title: "Duplicate local path",

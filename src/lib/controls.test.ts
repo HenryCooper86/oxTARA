@@ -4,8 +4,16 @@ import {
   linkControlsByTitle, linkedAttackPathIds, matchControls, mergeControlLinks, mergeControls, mergedStatus, newControl, pruneControlLinks,
   resolvePendingControls, unlinkControl,
 } from "./controls";
-import { makeAsset, makeAttackPath, makeControl, makeControlLink, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
-import type { AiEvidenceRecord, Project } from "./types";
+import { makeAsset, makeAttackPath, makeControl, makeControlLink, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
+import type { AiEvidenceRecord, Project, ThreatScenario } from "./types";
+
+/** A threat carrying a legacy per-threat `mitigations` array -- the pre-registry storage
+ *  shape (bare strings or partial record objects), forced past `ThreatScenario`'s own type
+ *  (which no longer has the field) to exercise `ensureProjectControls`'s migration path
+ *  directly. `mitigations` is deliberately `unknown[]`: an import file is arbitrary JSON. */
+function legacyThreat(over: Partial<ThreatScenario>, mitigations: unknown[]): ThreatScenario {
+  return { ...makeThreat(over), mitigations } as unknown as ThreatScenario;
+}
 
 function twoThreatProject(): Project {
   // T1 has A (planned, owner Ada, description first-desc, linked to p1) and B;
@@ -13,14 +21,14 @@ function twoThreatProject(): Project {
   // Both A records set BOTH owner and description so the merge test can pin "first
   // non-empty wins" for each field independently of which field happens to be set.
   const p1 = makeAttackPath({ id: "p1" });
-  const t1 = makeThreat({ id: "t1", attackPaths: [p1], mitigations: [
-    makeMitigation({ id: "m-a1", title: "Signed firmware", status: "planned", owner: "Ada", description: "first-desc", attackPathIds: ["p1", "gone"] }),
-    makeMitigation({ id: "m-b", title: "Secure boot", status: "proposed" }),
-  ] });
-  const t2 = makeThreat({ id: "t2", mitigations: [
-    makeMitigation({ id: "m-a2", title: "signed firmware ", status: "implemented", owner: "Grace", description: "HSM-backed" }),
-    makeMitigation({ id: "m-c", title: "Debug lock", status: "rejected" }),
-  ] });
+  const t1 = legacyThreat({ id: "t1", attackPaths: [p1] }, [
+    { id: "m-a1", title: "Signed firmware", status: "planned", owner: "Ada", description: "first-desc", attackPathIds: ["p1", "gone"] },
+    { id: "m-b", title: "Secure boot", status: "proposed" },
+  ]);
+  const t2 = legacyThreat({ id: "t2" }, [
+    { id: "m-a2", title: "signed firmware ", status: "implemented", owner: "Grace", description: "HSM-backed" },
+    { id: "m-c", title: "Debug lock", status: "rejected" },
+  ]);
   const evidence: AiEvidenceRecord = {
     id: "ev-1", createdAt: "2026-01-01T00:00:00.000Z", generationKind: "mitigations", actionLabel: "x", source: "built-in",
     provider: { id: "built-in", label: "Built-in", model: "n/a" } as unknown as AiEvidenceRecord["provider"],
@@ -55,11 +63,11 @@ describe("ensureProjectControls", () => {
     const [t1, t2] = migrated.items[0].assets[0].threatScenarios;
     expect(t1.controlLinks).toEqual([{ controlId: "m-a1", attackPathIds: ["p1"] }, { controlId: "m-b" }]);
     expect(t2.controlLinks).toEqual([{ controlId: "m-a1" }, { controlId: "m-c" }]);
-    expect(t1.mitigations).toEqual([]);
+    expect("mitigations" in t1).toBe(false);
   });
   it("fills a gap from a later duplicate but never lets a later value override an earlier one", () => {
-    const t1 = makeThreat({ id: "g1", mitigations: [makeMitigation({ id: "g-1", title: "Gapped", owner: "Keep-me" })] });
-    const t2 = makeThreat({ id: "g2", mitigations: [makeMitigation({ id: "g-2", title: "gapped", owner: "Ignore-me", description: "Fill-me-in" })] });
+    const t1 = legacyThreat({ id: "g1" }, [{ id: "g-1", title: "Gapped", owner: "Keep-me" }]);
+    const t2 = legacyThreat({ id: "g2" }, [{ id: "g-2", title: "gapped", owner: "Ignore-me", description: "Fill-me-in" }]);
     const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [t1, t2] })] })] });
     delete (project as { controls?: unknown }).controls;
     const merged = ensureProjectControls(project).controls!.find((c) => c.id === "g-1")!;
@@ -92,7 +100,7 @@ describe("ensureProjectControls", () => {
     expect(JSON.stringify(input)).toBe(snapshot);
   });
   it("mints a fresh id when a legacy record's id collides with an existing registry control's id", () => {
-    const threat = makeThreat({ id: "t", mitigations: [makeMitigation({ id: "c1", title: "Renamed away" })] });
+    const threat = legacyThreat({ id: "t" }, [{ id: "c1", title: "Renamed away" }]);
     const project = makeProject({ controls: [makeControl({ id: "c1", title: "Registry title" })], items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
     const migrated = ensureProjectControls(project);
     const ids = migrated.controls!.map((c) => c.id);
@@ -103,10 +111,10 @@ describe("ensureProjectControls", () => {
     expect(migrated.items[0].assets[0].threatScenarios[0].controlLinks).toEqual([{ controlId: renamed.id }]);
   });
   it("drops a blank-title legacy record and retires its reference too", () => {
-    const threat = makeThreat({ id: "t", mitigations: [
-      { id: "blank-1", title: "   ", status: "proposed" } as never,
-      makeMitigation({ id: "m-x", title: "Kept" }),
-    ] });
+    const threat = legacyThreat({ id: "t" }, [
+      { id: "blank-1", title: "   ", status: "proposed" },
+      { id: "m-x", title: "Kept", status: "proposed" },
+    ]);
     const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
     delete (project as { controls?: unknown }).controls;
     project.recordRefs = { schemaVersion: 1, next: { IT: 1, AS: 1, DS: 1, TS: 1, AP: 1, MT: 2 }, byId: { "blank-1": "MT-001", "m-x": "MT-002" } };
@@ -116,10 +124,10 @@ describe("ensureProjectControls", () => {
   it("unions attackPathIds across same-title legacy records within one threat before pruning", () => {
     const p1 = makeAttackPath({ id: "p1" });
     const p2 = makeAttackPath({ id: "p2" });
-    const threat = makeThreat({ id: "t", attackPaths: [p1, p2], mitigations: [
-      makeMitigation({ id: "u-1", title: "Union me", attackPathIds: ["p1", "gone"] }),
-      makeMitigation({ id: "u-2", title: "union me", attackPathIds: ["p2"] }),
-    ] });
+    const threat = legacyThreat({ id: "t", attackPaths: [p1, p2] }, [
+      { id: "u-1", title: "Union me", attackPathIds: ["p1", "gone"] },
+      { id: "u-2", title: "union me", attackPathIds: ["p2"] },
+    ]);
     const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
     delete (project as { controls?: unknown }).controls;
     const migrated = ensureProjectControls(project);
@@ -128,11 +136,54 @@ describe("ensureProjectControls", () => {
   it("merges a legacy title into the FIRST of two same-titled registry controls, matching findControlByTitle", () => {
     const dup1 = makeControl({ id: "dup-1", title: "Shared title" });
     const dup2 = makeControl({ id: "dup-2", title: "Shared title" });
-    const threat = makeThreat({ id: "t", mitigations: [makeMitigation({ id: "legacy-1", title: "shared TITLE" })] });
+    const threat = legacyThreat({ id: "t" }, [{ id: "legacy-1", title: "shared TITLE" }]);
     const project = makeProject({ controls: [dup1, dup2], items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
     const migrated = ensureProjectControls(project);
     expect(migrated.items[0].assets[0].threatScenarios[0].controlLinks).toEqual([{ controlId: "dup-1" }]);
     expect(findControlByTitle(migrated, "Shared title")!.id).toBe("dup-1");
+  });
+
+  // Moved from mitigations.test.ts (deleted with mitigations.ts): the cases specific to the
+  // registry migration's own legacy-input handling, now exercised directly against
+  // ensureProjectControls instead of a since-retired ensureProjectMitigations pre-pass.
+  it("wraps a legacy string mitigation into a proposed control with a link, alongside a sibling record", () => {
+    const threat = legacyThreat({ id: "t1" }, ["Signed updates", { id: "m1", title: "Secure boot", owner: 7 }]);
+    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
+    delete (project as { controls?: unknown }).controls;
+    const migrated = ensureProjectControls(project);
+    expect(migrated.controls!.map((c) => ({ title: c.title, status: c.status, owner: c.owner }))).toEqual([
+      { title: "Signed updates", status: "proposed", owner: undefined },
+      { title: "Secure boot", status: "proposed", owner: undefined }, // owner: 7 is wrong-typed -- dropped
+    ]);
+    const links = migrated.items[0].assets[0].threatScenarios[0].controlLinks;
+    expect(links.map((l) => l.controlId)).toEqual(migrated.controls!.map((c) => c.id));
+    expect(new Set(migrated.controls!.map((c) => c.id)).size).toBe(2);
+  });
+
+  it("strips even an empty mitigations key -- a threat is unclean whenever the key exists at all", () => {
+    const threat = legacyThreat({ id: "t1" }, []);
+    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
+    delete (project as { controls?: unknown }).controls;
+    const migrated = ensureProjectControls(project);
+    const migratedThreat = migrated.items[0].assets[0].threatScenarios[0];
+    expect(migratedThreat.controlLinks).toEqual([]);
+    expect("mitigations" in migratedThreat).toBe(false);
+  });
+
+  it("defaults a legacy record's missing status to proposed", () => {
+    const threat = legacyThreat({ id: "t1" }, [{ id: "m1", title: "Secure boot" }]);
+    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
+    delete (project as { controls?: unknown }).controls;
+    expect(ensureProjectControls(project).controls![0].status).toBe("proposed");
+  });
+
+  it("does not mutate its input when migrating legacy string and record mitigations", () => {
+    const threat = legacyThreat({ id: "t1" }, ["Signed updates", { id: "m1", title: "Secure boot" }]);
+    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
+    delete (project as { controls?: unknown }).controls;
+    const snapshot = JSON.stringify(project);
+    ensureProjectControls(project);
+    expect(JSON.stringify(project)).toBe(snapshot);
   });
 });
 

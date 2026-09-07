@@ -55,7 +55,7 @@ export interface ResolvedControl { control: Control; link: ControlLink }
 /** A threat's controls in link order; a link whose control is gone is skipped, never thrown on. */
 export function controlsOf(project: Pick<Project, "controls">, threat: Pick<ThreatScenario, "controlLinks">): ResolvedControl[] {
   const out: ResolvedControl[] = [];
-  for (const link of threat.controlLinks ?? []) {
+  for (const link of threat.controlLinks) {
     const control = findControl(project, link.controlId);
     if (control) out.push({ control, link });
   }
@@ -78,9 +78,9 @@ export interface ControlUsage { threatIds: string[] }
 /** Which threats link each registry control, in document order; unlinked controls map to an empty list. */
 export function controlUsage(project: Project): Map<string, ControlUsage> {
   const usage = new Map<string, ControlUsage>();
-  for (const control of project.controls ?? []) usage.set(control.id, { threatIds: [] });
+  for (const control of project.controls) usage.set(control.id, { threatIds: [] });
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
-    for (const link of threat.controlLinks ?? []) usage.get(link.controlId)?.threatIds.push(threat.id);
+    for (const link of threat.controlLinks) usage.get(link.controlId)?.threatIds.push(threat.id);
   }
   return usage;
 }
@@ -113,8 +113,6 @@ export function mergedStatus(statuses: readonly ControlStatus[]): ControlStatus 
  * `mutateProject` or freshly built objects). Returns the controls newly linked to this threat.
  */
 export function linkControlsByTitle(project: Project, threat: ThreatScenario, titles: readonly string[]): Control[] {
-  project.controls ??= [];
-  threat.controlLinks ??= [];
   const linked = new Set(threat.controlLinks.map((link) => link.controlId));
   const added: Control[] = [];
   for (const raw of titles) {
@@ -244,8 +242,10 @@ function optionalIdList(value: unknown): string[] | undefined {
 
 interface LegacyRecord { id: string; title: string; status: ControlStatus; owner?: string; description?: string; attackPathIds?: string[] }
 
-/** Builds field by field — the input is stored JSON, never spread. Blank titles are dropped. */
+/** Builds field by field — the input is stored JSON, never spread. Blank titles are dropped.
+ *  A bare string (the pre-structured-mitigations shape) becomes a fresh proposed record. */
 function legacyRecord(entry: unknown): LegacyRecord | null {
+  if (typeof entry === "string") return entry.trim() ? { id: uid("ctl"), title: entry.trim(), status: "proposed" } : null;
   if (typeof entry !== "object" || entry === null) return null;
   const rec = entry as Record<string, unknown>;
   const title = typeof rec.title === "string" ? rec.title.trim() : "";
@@ -298,9 +298,12 @@ function sameLinks(a: readonly ControlLink[] | undefined, b: readonly ControlLin
  * attack-path ids, and defaults the registry to []. A legacy record whose own id collides
  * with an unrelated existing control's id gets a freshly minted id instead of overwriting
  * it (evidence remapped, but that other control's reference is left alone — it still
- * exists). A blank-title record is dropped and its reference retired too. Returns the SAME
- * object when nothing needed to change. Until the legacy field is removed from the type, a
- * migrated threat keeps `mitigations: []`.
+ * exists). A blank-title record is dropped and its reference retired too. A legacy record
+ * may also be a bare string (the pre-structured-mitigations shape): `legacyRecord` wraps it
+ * into a fresh proposed control with no owner/description/attackPathIds. Every migrated
+ * threat comes back with its legacy `mitigations` key stripped entirely — a threat is
+ * unclean whenever it still carries that key, even an empty one. Returns the SAME object
+ * when nothing needed to change.
  */
 export function ensureProjectControls(project: Project): Project {
   let changed = project.controls === undefined;
@@ -372,9 +375,10 @@ export function ensureProjectControls(project: Project): Project {
           const clean = cleanLink(threat, { controlId: control.id, attackPathIds: pathsByControlId.get(control.id) }, byId, seen);
           if (clean) links.push(clean);
         }
-        if (!legacy.length && sameLinks(threat.controlLinks, links)) return threat;
+        if (!("mitigations" in threat) && sameLinks(threat.controlLinks, links)) return threat;
         changed = true;
-        return { ...threat, mitigations: [], controlLinks: links };
+        const { mitigations: _legacy, ...rest } = threat as ThreatScenario & { mitigations?: unknown };
+        return { ...rest, controlLinks: links };
       }),
     })),
   }));

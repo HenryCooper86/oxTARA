@@ -1,7 +1,6 @@
 import { assessmentFieldChanges, type AssessmentFieldChange } from "./assessment-diff";
 import { ensureProjectControls } from "./controls";
 import { canonicalJson, verifyProjectBaseline } from "./governance";
-import { ensureProjectMitigations } from "./mitigations";
 import { recordRef } from "./record-refs";
 import type { SearchHit } from "./search";
 import type { Project, ProjectBaseline } from "./types";
@@ -91,14 +90,13 @@ function recordSnapshotDetails(record: AssessmentRecord, removed: boolean): Asse
 export function compareAssessmentBaseline(project: Project, baseline: ProjectBaseline): { valid: boolean; changes: AssessmentChange[] } {
   if (baseline.snapshot.id !== project.id || !verifyProjectBaseline(baseline)) return { valid: false, changes: [] };
   // Both sides must be normalised the same way, or an untouched threat reads as edited.
-  // A baseline sealed before the registry existed still holds legacy `mitigations` records
-  // on its snapshot; the live project may equally carry a threat added after load whose
-  // `controlLinks` is still `undefined` (`newThreat` never defaults it, and the store's
-  // per-edit choke point only resolves staged titles, not the full migration) -- either
+  // A baseline sealed before the registry existed still holds legacy per-threat mitigation
+  // records (bare strings or partial record shapes) on its snapshot; the live project may
+  // equally carry a threat whose `controlLinks` predates the registry entirely -- either
   // asymmetry, left unfixed on one side only, reads as every control removed or added even
   // though nothing was actually edited.
-  const before = assessmentRecords(ensureProjectControls(ensureProjectMitigations(baseline.snapshot)));
-  const after = assessmentRecords(ensureProjectControls(ensureProjectMitigations(project)));
+  const before = assessmentRecords(ensureProjectControls(baseline.snapshot));
+  const after = assessmentRecords(ensureProjectControls(project));
   const changes: AssessmentChange[] = [];
   for (const [id, record] of after) {
     const previous = before.get(id);

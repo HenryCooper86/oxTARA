@@ -23,7 +23,6 @@ export type SearchKind =
   | "threat"
   | "attackPath"
   | "control"
-  | "mitigation"
   | "element"
   | "flow"
   | "hazardousEvent"
@@ -50,7 +49,7 @@ export type SearchKind =
 // imports this array directly rather than hand-duplicating the list, so the
 // two can never drift apart either.
 export const SEARCH_KINDS = [
-  "item", "asset", "damage", "threat", "attackPath", "control", "mitigation",
+  "item", "asset", "damage", "threat", "attackPath", "control",
   "element", "flow", "hazardousEvent", "goal", "claim",
   "component", "vulnerability", "vexStatement", "testEvidence", "changeImpact",
   "attackKnowledge", "importRecord", "monitor", "monitorFinding", "integration",
@@ -111,7 +110,6 @@ export const SEARCH_KIND_LABELS: Record<SearchKind, string> = {
   threat: "Threat scenarios",
   attackPath: "Attack paths",
   control: "Controls",
-  mitigation: "Mitigations",
   element: "Architecture elements",
   flow: "Flows",
   hazardousEvent: "Hazardous events",
@@ -131,7 +129,7 @@ export const SEARCH_KIND_LABELS: Record<SearchKind, string> = {
 
 /** Breadcrumb-joins non-empty parts with the same separator throughout —
  *  factored out so every multi-ancestor `context` below (asset, damage,
- *  threat, attack path, mitigation) builds its breadcrumb identically. */
+ *  threat, attack path) builds its breadcrumb identically. */
 function crumb(...parts: string[]): string {
   return parts.join(" › ");
 }
@@ -344,7 +342,7 @@ export function collectSearchHits(project: Project): SearchHit[] {
  * command palette's `group`, a closed set of category words nobody types.
  * Matching both fields at equal weight would mean a query like "gateway"
  * surfaced not just the "Gateway" item but every asset, damage scenario,
- * threat, attack path and mitigation *underneath* it too (their `context`
+ * threat and attack path *underneath* it too (their `context`
  * breadcrumb all start with the item's own name), drowning the one hit the
  * user actually typed for. Matching `label` only (the original design)
  * went too far the other way: "gateway firmware" for an asset named

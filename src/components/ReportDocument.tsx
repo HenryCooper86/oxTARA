@@ -253,8 +253,8 @@ export function ReportDocument({
                 <td><RiskBand risk={risk.risk} /></td>
                 <td><b>{risk.threatTitle}</b><small>{risk.itemName} / {risk.assetName}</small></td>
                 <td>{risk.pathCount}</td>
-                <td>{risk.mitigationCount}{risk.implementedMitigationCount > 0 && <small>{risk.implementedMitigationCount} implemented</small>}</td>
-                <td><span className={`report-treatment-state ${risk.treatmentState}`}>{risk.treatmentState === "assessment" ? "Needs assessment" : risk.treatmentState === "gap" ? "Gap" : risk.treatmentState === "covered" ? (risk.implementedMitigationCount > 0 ? "Implemented" : "Proposed") : "Acceptable"}</span></td>
+                <td>{risk.controlCount}{risk.implementedControlCount > 0 && <small>{risk.implementedControlCount} implemented</small>}</td>
+                <td><span className={`report-treatment-state ${risk.treatmentState}`}>{risk.treatmentState === "assessment" ? "Needs assessment" : risk.treatmentState === "gap" ? "Gap" : risk.treatmentState === "covered" ? (risk.implementedControlCount > 0 ? "Implemented" : "Proposed") : "Acceptable"}</span></td>
               </tr>
             )) : <tr><td colSpan={5}>No threat scenarios are recorded.</td></tr>}
           </tbody>
@@ -322,9 +322,8 @@ export function ReportDocument({
                 </table>
               )}
               {asset.threatScenarios.map((threat) => {
-                // Reads through the registry links, never the legacy `threat.mitigations`
-                // array: a migrated project keeps that field at `[]` (see controls.ts's
-                // `ensureProjectControls`), so the real count now only ever comes from here.
+                // Reads through the registry links only — the per-threat mitigation record
+                // this replaced is gone from the type entirely (see controls.ts).
                 const linkedControls = controlsOf(project, threat);
                 return (
                   <div key={threat.id}>

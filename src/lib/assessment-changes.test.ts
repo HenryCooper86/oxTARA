@@ -4,8 +4,7 @@ import { canonicalJson, sha256 } from "./governance";
 import { withRecordRefs } from "./record-refs";
 import { FEAS, IMPACT, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
 import { ensureProjectControls } from "./controls";
-import { ensureProjectMitigations, mitigationsFromTitles } from "./mitigations";
-import type { Project, ProjectBaseline } from "./types";
+import type { Project, ProjectBaseline, ThreatScenario } from "./types";
 
 // Deliberately raw / un-migrated (never run through ensureProjectControls): compareAssessmentBaseline
 // normalises both sides itself now, so this fixture doubles as proof that it does -- see "compares
@@ -183,27 +182,32 @@ describe("field-level baseline evidence", () => {
   // removed, every control added" even though nothing was actually edited. Normalising the
   // baseline's own snapshot through the same migration before diffing is what prevents that.
   it("reports no change comparing a legacy baseline against the same content after migration", () => {
-    const legacyThreat = makeThreat({ id: "t1", mitigations: mitigationsFromTitles(["Secure boot"]) });
-    const legacyAsset = makeAsset({ id: "a1", threatScenarios: [legacyThreat] });
+    // A stable id, not a bare string: a bare string mints a fresh id on every migration, so
+    // migrating the baseline's snapshot and the live project as two independent clones (as
+    // this test does, deliberately) would converge on two DIFFERENT control ids and read as
+    // a spurious edit -- a legacy record shape with an id already fixed on disk does not.
+    const legacyThreatScenario = { ...makeThreat({ id: "t1" }), mitigations: [{ id: "mit-1", title: "Secure boot", status: "proposed" }] } as unknown as ThreatScenario;
+    const legacyAsset = makeAsset({ id: "a1", threatScenarios: [legacyThreatScenario] });
     const legacyProject: Project = makeProject({ id: "legacy-1", items: [makeItem({ id: "i1", assets: [legacyAsset] })] });
     const snapshot = structuredClone(legacyProject);
     const baseline: ProjectBaseline = {
       id: "baseline-legacy", name: "Legacy baseline", createdBy: "owner", createdAt: "2026-09-01T00:00:00Z",
       snapshot, digest: sha256(canonicalJson(snapshot)),
     };
-    const migrated = ensureProjectControls(ensureProjectMitigations(structuredClone(legacyProject)));
+    const migrated = ensureProjectControls(structuredClone(legacyProject));
     expect(compareAssessmentBaseline(migrated, baseline).changes).toEqual([]);
   });
 
-  // The live project needs normalising too, not just the baseline. A threat added after
-  // load (via `newThreat`/`makeThreat`, never re-run through `ensureProjectControls`) keeps
-  // `controlLinks: undefined` forever -- the store's per-edit choke point only resolves
-  // staged titles (a no-op here), never re-migrates. Sealing a baseline right after adding
-  // such a threat, then comparing against the still-unedited live project, must report no
-  // change; normalising only one side reproduces a spurious "Controls: Empty list → Not
-  // recorded" on this exact, never-edited threat.
+  // The live project needs normalising too, not just the baseline. A threat imported (or
+  // hand-restored) from a project that predates the `controlLinks` field entirely has no
+  // key for it at all -- the store's per-edit choke point only resolves staged titles (a
+  // no-op here), never re-migrates. Sealing a baseline right after adding such a threat,
+  // then comparing against the still-unedited live project, must report no change;
+  // normalising only one side reproduces a spurious "Controls: Empty list → Not recorded"
+  // on this exact, never-edited threat.
   it("compares identically whether or not either side has already been through the registry migration", () => {
     const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [makeThreat({ id: "t-fresh" })] })] })] });
+    delete (project.items[0].assets[0].threatScenarios[0] as { controlLinks?: unknown }).controlLinks;
     expect(project.items[0].assets[0].threatScenarios[0].controlLinks).toBeUndefined();
     const snapshot = structuredClone(project);
     const baseline: ProjectBaseline = {

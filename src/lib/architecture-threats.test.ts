@@ -31,7 +31,7 @@ describe("materializeArchitectureThreat", () => {
     });
     expect(threat.attackPaths[0].feasibility).toEqual(FEAS(4));
     expect(threat.pendingControlTitles).toEqual([GENERATED.recommendation]);
-    expect(threat.controlLinks).toBeUndefined();
+    expect(threat.controlLinks).toEqual([]);
   });
 });
 

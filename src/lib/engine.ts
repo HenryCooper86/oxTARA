@@ -146,7 +146,7 @@ export const HARA_LEVEL_LABELS = {
 };
 
 // ---------- helpers ----------
-// `uid` moved to uid.ts so mitigations.ts can use it without an engine↔mitigations
+// `uid` moved to uid.ts so controls.ts can use it without an engine↔controls
 // import cycle; re-exported here (and imported above) so every existing importer
 // and every factory below keeps working.
 export { uid };
@@ -241,7 +241,7 @@ export function summarizeProject(p: Project, method: FeasibilityMethod): Project
   const model = riskModelOf(p);
   const riskCounts: { [k: number]: number } = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   const worst: { threatTitle: string; assetName: string; risk: RiskValue }[] = [];
-  let assetCount = 0, threatCount = 0, attackPathCount = 0, mitigationCount = 0, implementedMitigationCount = 0, unassessedThreatCount = 0;
+  let assetCount = 0, threatCount = 0, attackPathCount = 0, controlCount = 0, implementedControlCount = 0, unassessedThreatCount = 0;
   let safetyGoalCount = 0, safetyRelevantThreatCount = 0;
   for (const item of p.items) {
     safetyGoalCount += item.safetyGoals?.length ?? 0;
@@ -261,15 +261,19 @@ export function summarizeProject(p: Project, method: FeasibilityMethod): Project
     }
   }
   worst.sort((a, b) => b.risk - a.risk);
-  mitigationCount = (p.controls ?? []).length;
-  implementedMitigationCount = (p.controls ?? []).filter(isImplemented).length;
+  // Not `p.controls` bare: `deriveProjectMetas` (store.tsx) deliberately calls this on raw,
+  // not-yet-migrated project data too (to compare against the migrated result), and a
+  // project saved before the registry existed has no `controls` field at all despite the
+  // type now requiring one.
+  controlCount = (p.controls ?? []).length;
+  implementedControlCount = (p.controls ?? []).filter(isImplemented).length;
   return {
     itemCount: p.items.length,
     assetCount,
     threatCount,
     attackPathCount,
-    mitigationCount,
-    implementedMitigationCount,
+    controlCount,
+    implementedControlCount,
     riskCounts,
     unassessedThreatCount,
     worst: worst.slice(0, 8),
@@ -413,8 +417,7 @@ export function newThreat(partial: Partial<ThreatScenario> = {}): ThreatScenario
     description: partial.description ?? "",
     stride: partial.stride ?? "tampering",
     attackPaths: partial.attackPaths ?? [],
-    mitigations: partial.mitigations ?? [],
-    controlLinks: partial.controlLinks,
+    controlLinks: partial.controlLinks ?? [],
     pendingControlTitles: partial.pendingControlTitles,
     status: partial.status,
     justification: partial.justification,
@@ -452,7 +455,7 @@ export function projectMeta(p: Project, method: FeasibilityMethod): ProjectMeta 
     assetCount: summary.assetCount,
     threatCount: summary.threatCount,
     attackPathCount: summary.attackPathCount,
-    mitigationCount: summary.mitigationCount,
+    controlCount: summary.controlCount,
     unassessedThreatCount: summary.unassessedThreatCount,
     highRiskCount: summary.riskCounts[4] ?? 0,
     criticalRiskCount: summary.riskCounts[5] ?? 0,

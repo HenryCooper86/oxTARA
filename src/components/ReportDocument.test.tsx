@@ -6,10 +6,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ReportDocument } from "./ReportDocument";
 import { priorityRisks, reportClaims, reportReadiness, reportStudioState } from "../lib/reporting";
 import { newClaim, newGoal } from "../lib/assurance";
-import { FEAS, IMPACT, LENIENT_RISK_MODEL, STRICT_RISK_MODEL, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeMitigation, makeProject, makeThreat } from "../lib/__fixtures__/project";
+import { FEAS, IMPACT, LENIENT_RISK_MODEL, STRICT_RISK_MODEL, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat } from "../lib/__fixtures__/project";
 import { withRecordRefs } from "../lib/record-refs";
-import { mitigationsFromTitles } from "../lib/mitigations";
-import type { Mitigation, Project } from "../lib/types";
+import type { Control, Project } from "../lib/types";
 
 function renderReport(project: Project): string {
   // Only the "audit" edition renders section 07 (the assurance case), which is where the
@@ -61,7 +60,6 @@ function projectWithClaimLinkStates(): Project {
         threatScenarios: [makeThreat({
           title: "Firmware tampering",
           attackPaths: [makeAttackPath({ feasibility: FEAS(5) })],
-          mitigations: mitigationsFromTitles(["Secure boot with rollback protection"]),
         })],
       })],
     })],
@@ -187,8 +185,8 @@ describe("engineering edition detail tables", () => {
   });
 
   it("prints each linked control's status and owner under the threat, engineering-only", () => {
-    // Read through the registry (`project.controls` + `threat.controlLinks`), not the
-    // legacy `threat.mitigations` array, which a migrated project always keeps at `[]`.
+    // Read through the registry (`project.controls` + `threat.controlLinks`) -- the
+    // per-threat mitigation record this replaced is gone from the type entirely.
     const controls = [
       makeControl({ title: "Harden bootloader", status: "implemented", owner: "Platform" }),
       makeControl({ title: "Rotate keys", status: "proposed" }),
@@ -221,13 +219,12 @@ describe("engineering edition detail tables", () => {
 
 /** One asset with a single threat whose one attack path is high-risk (feasibility 5,
  * impact 4 exceeds the acceptable threshold — see the existing "shows the attack
- * path's own reference..." test above), carrying the given mitigations as registry
- * controls linked to the threat -- `priorityRisks` (reporting.ts) reads the registry,
- * not the legacy per-threat field, for the coverage label this describe block checks. */
-function highRiskThreatWithMitigations(mitigations: Mitigation[]): Project {
+ * path's own reference..." test above), linking the given registry controls to the
+ * threat -- `priorityRisks` (reporting.ts) reads the registry, not a legacy per-threat
+ * field, for the coverage label this describe block checks. */
+function highRiskThreatWithControls(controls: Control[]): Project {
   const path = makeAttackPath({ feasibility: FEAS(5) });
   const damage = makeDamage({ impact: IMPACT(4) });
-  const controls = mitigations.map((m) => makeControl({ id: m.id, title: m.title, status: m.status, owner: m.owner }));
   const controlLinks = controls.map((c) => makeControlLink({ controlId: c.id }));
   return withRecordRefs(makeProject({
     controls,
@@ -237,9 +234,9 @@ function highRiskThreatWithMitigations(mitigations: Mitigation[]): Project {
 
 describe("priority-risk table mitigation coverage label", () => {
   it("labels a covered high risk as Implemented and shows the implemented count when a mitigation is implemented", () => {
-    const project = highRiskThreatWithMitigations([
-      makeMitigation({ status: "implemented" }),
-      makeMitigation({ status: "proposed" }),
+    const project = highRiskThreatWithControls([
+      makeControl({ status: "implemented" }),
+      makeControl({ status: "proposed" }),
     ]);
     const html = renderReport(project);
     expect(html).toContain('<span class="report-treatment-state covered">Implemented</span>');
@@ -247,14 +244,14 @@ describe("priority-risk table mitigation coverage label", () => {
   });
 
   it("labels a covered high risk as Proposed and omits the implemented count when no mitigation is implemented", () => {
-    const project = highRiskThreatWithMitigations([makeMitigation({ status: "proposed" })]);
+    const project = highRiskThreatWithControls([makeControl({ status: "proposed" })]);
     const html = renderReport(project);
     expect(html).toContain('<span class="report-treatment-state covered">Proposed</span>');
     expect(html).not.toContain("implemented</small>");
   });
 
   it("keeps the per-threat mitigation list out of the supplier edition", () => {
-    const project = highRiskThreatWithMitigations([makeMitigation({ status: "implemented", owner: "Platform" })]);
+    const project = highRiskThreatWithControls([makeControl({ status: "implemented", owner: "Platform" })]);
     const supplier = renderToStaticMarkup(
       <ReportDocument
         project={project}

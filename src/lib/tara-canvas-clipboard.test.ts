@@ -50,6 +50,7 @@ function clipboardProject(): Project {
     createdAt: "2026-08-26T00:00:00.000Z",
     updatedAt: "2026-08-26T00:00:00.000Z",
     items: [],
+    controls: [],
     architecture: {
       elements: [
         element({}),

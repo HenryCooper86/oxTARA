@@ -9,7 +9,6 @@ import { applyAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference
 import { assertGovernanceTransition, ensureProjectGovernance } from "./governance";
 import { assertContinuousAssuranceTransition, ensureProjectContinuousAssurance } from "./continuous-assurance";
 import { RECORD_REF_PREFIXES, withRecordRefs } from "./record-refs";
-import { ensureProjectMitigations } from "./mitigations";
 import { ensureProjectControls, resolvePendingControls } from "./controls";
 import {
   executeSystemCanvasCommand,
@@ -77,15 +76,14 @@ export const isTauri = (): boolean =>
 
 /** Additive storage-boundary migration for every protected subsystem, plus display references. */
 export function ensureProtectedProjectState(project: Project): Project {
-  // Order matters, inside out: strings -> records (`ensureProjectMitigations` turns a legacy
-  // bare-string mitigation into a record; a legacy record has no id, so nothing downstream
-  // can reference or link it yet) -> registry (`ensureProjectControls` folds every per-threat
-  // mitigation record into a project-wide control, remapping evidence and references as it
-  // goes) -> staged titles (`resolvePendingControls` turns a producer's staged titles, on a
-  // project that skipped this boundary until now, into registry links) -> references
-  // (`withRecordRefs` needs every record — including every registry control — to exist
-  // first, or it has nothing stable to number).
-  return withRecordRefs(resolvePendingControls(ensureProjectControls(ensureProjectMitigations(ensureProjectContinuousAssurance(ensureProjectGovernance(project))))));
+  // Order matters, inside out: registry (`ensureProjectControls` folds every per-threat
+  // mitigation record — legacy strings and record shapes alike — into a project-wide
+  // control, remapping evidence and references as it goes) -> staged titles
+  // (`resolvePendingControls` turns a producer's staged titles, on a project that skipped
+  // this boundary until now, into registry links) -> references (`withRecordRefs` needs
+  // every record — including every registry control — to exist first, or it has nothing
+  // stable to number).
+  return withRecordRefs(resolvePendingControls(ensureProjectControls(ensureProjectContinuousAssurance(ensureProjectGovernance(project)))));
 }
 
 const LS_PROJECTS = "tara-agent.projects.v1";
@@ -870,7 +868,7 @@ export function createPendingSelectionMutators(ports: PendingSelectionPorts) {
  * (a ref), not just within one call to this function. `pending` is read
  * regardless of its `kind`, matching the behavior this replaces exactly:
  * every "tara"-view SearchHit kind (item/asset, and the damage/threat/
- * attack-path/mitigation kinds nested under them -- see search.ts's
+ * attack-path kinds nested under them -- see search.ts's
  * `collectSearchHits`) carries `itemId`, so a kind this view doesn't fully
  * support yet still lands on the right item, which is deliberate and must
  * not regress here.
@@ -890,19 +888,20 @@ export function resolveTaraSelectionOnEffect(
 }
 
 /**
- * The four record kinds that render as rows *inside* `AssetEditor` --
- * damage scenarios, threat scenarios, attack paths and mitigations -- had
- * no selection concept anywhere in the app before this (Phase 4 Task 12).
+ * The three record kinds that render as rows *inside* `AssetEditor` --
+ * damage scenarios, threat scenarios and attack paths -- had no selection
+ * concept anywhere in the app before this (Phase 4 Task 12). Controls are
+ * a project-wide registry record now, not a row of an asset, so they never
+ * produce one of these (see `resolveAssetRecordSelection` below).
  * `AssetRecordSelection` is the trimmed shape `AssetEditor.tsx` actually
  * needs to highlight the right row and auto-expand its parent threat: the
  * record's own `kind`+`id` (matched 1:1 against a `SearchHit`'s own `id` --
- * every one of the four kinds, mitigation included, carries its own record
- * id) plus `threatId`, the ancestor a collapsed attack path or mitigation
- * lives under (absent for `damage`, which isn't nested under a threat;
- * present and equal to the record's own `id` for `threat` itself, per
- * `collectSearchHits`).
+ * every one of the three kinds carries its own record id) plus `threatId`,
+ * the ancestor a collapsed attack path lives under (absent for `damage`,
+ * which isn't nested under a threat; present and equal to the record's own
+ * `id` for `threat` itself, per `collectSearchHits`).
  */
-export type AssetRecordKind = "damage" | "threat" | "attackPath" | "mitigation";
+export type AssetRecordKind = "damage" | "threat" | "attackPath";
 export interface AssetRecordSelection {
   kind: AssetRecordKind;
   id: string;
@@ -934,7 +933,6 @@ export function resolveAssetRecordSelection(pending: SearchHit | null): AssetRec
     case "damage":
     case "threat":
     case "attackPath":
-    case "mitigation":
       return { kind: pending.kind, id: pending.id, threatId: pending.threatId };
     default:
       return null;

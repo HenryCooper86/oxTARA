@@ -108,8 +108,8 @@ export interface PriorityRiskRow {
   threatTitle: string;
   risk: RiskValue | null;
   pathCount: number;
-  mitigationCount: number;
-  implementedMitigationCount: number;
+  controlCount: number;
+  implementedControlCount: number;
   treatmentState: "covered" | "gap" | "acceptable" | "assessment";
 }
 
@@ -214,8 +214,8 @@ export function priorityRisks(project: Project, method: FeasibilityMethod): Prio
       threatTitle: threat.title,
       risk,
       pathCount: threat.attackPaths.length,
-      mitigationCount: linked.length,
-      implementedMitigationCount: linked.filter(({ control }) => isImplemented(control)).length,
+      controlCount: linked.length,
+      implementedControlCount: linked.filter(({ control }) => isImplemented(control)).length,
       treatmentState: risk === null ? "assessment" : isRiskAcceptable(risk, model) ? "acceptable" : activeControls(project, threat).length ? "covered" : "gap",
     });
   }

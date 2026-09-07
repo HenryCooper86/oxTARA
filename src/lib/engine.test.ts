@@ -295,8 +295,8 @@ describe("summarizeProject", () => {
     expect(summary.attackPathCount).toBe(2);
     // Two threats both link c1 (three links total across the tree), but only two distinct
     // registry controls exist -- the count must not double-count a control shared this way.
-    expect(summary.mitigationCount).toBe(2);
-    expect(summary.implementedMitigationCount).toBe(1);
+    expect(summary.controlCount).toBe(2);
+    expect(summary.implementedControlCount).toBe(1);
   });
 
   it("buckets threats into riskCounts by their computed risk value", () => {
@@ -346,7 +346,7 @@ describe("projectReadiness", () => {
       items: [makeItem({
         assets: [makeAsset({
           damageScenarios: [makeDamage({ impact: IMPACT(4) })],
-          threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(5) })], mitigations: [] })],
+          threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(5) })] })],
         })],
       })],
     });
@@ -407,7 +407,7 @@ describe("projectReadiness", () => {
   it("counts a threat exactly one above the acceptable threshold as an open gap", () => {
     const asset = makeAsset({
       damageScenarios: [makeDamage({ impact: IMPACT(4) })], // impactValue = 5
-      threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(2) })], mitigations: [] })],
+      threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(2) })] })],
     });
     const project = makeProject({ items: [makeItem({ assets: [asset] })] });
     // AF 2, impact 5 -> RISK_MATRIX[1][4] = 3, the first value isRiskAcceptable rejects.
@@ -422,7 +422,7 @@ describe("projectReadiness", () => {
   it("does not count a threat landing exactly on the acceptable threshold", () => {
     const asset = makeAsset({
       damageScenarios: [makeDamage({ impact: IMPACT(3) })], // impactValue = 4
-      threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(1) })], mitigations: [] })],
+      threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(1) })] })],
     });
     const project = makeProject({ items: [makeItem({ assets: [asset] })] });
     // AF 1, impact 4 -> RISK_MATRIX[0][3] = 2, the highest value isRiskAcceptable accepts.
@@ -609,8 +609,8 @@ describe("control status semantics", () => {
       items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })],
     });
     const summary = summarizeProject(project, "max");
-    expect(summary.mitigationCount).toBe(3);
-    expect(summary.implementedMitigationCount).toBe(2);
+    expect(summary.controlCount).toBe(3);
+    expect(summary.implementedControlCount).toBe(2);
   });
 
   it("prints control references, status and owner in the Markdown report", () => {

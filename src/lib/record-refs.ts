@@ -26,7 +26,6 @@ function* recordIds(project: Project): Generator<[string, RecordRefPrefix]> {
       for (const threat of asset.threatScenarios) {
         yield [threat.id, "TS"];
         for (const path of threat.attackPaths) yield [path.id, "AP"];
-        for (const mitigation of threat.mitigations) yield [mitigation.id, "MT"];
       }
     }
   }

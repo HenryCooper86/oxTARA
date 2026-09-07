@@ -43,8 +43,7 @@ import {
 } from "./AssetEditor";
 import type { AssetRecordSelection } from "../../lib/store";
 import type { Asset, AttackPath, DamageScenario, FeasibilityMetrics, ThreatScenario } from "../../lib/types";
-import { FEAS, IMPACT, STRICT_RISK_MODEL, makeAttackPath, makeControl, makeControlLink, makeMitigation, makeProject, makeThreat } from "../../lib/__fixtures__/project";
-import { mitigationsFromTitles, pruneLinkedPaths } from "../../lib/mitigations";
+import { FEAS, IMPACT, STRICT_RISK_MODEL, makeControl, makeControlLink, makeProject, makeThreat } from "../../lib/__fixtures__/project";
 
 // `mockCurrent` is a `vi.hoisted` mutable holder, not a plain module-scope `let`: `vi.mock`
 // factories run before this file's own top-level code (vitest hoists them above every
@@ -56,6 +55,7 @@ import { mitigationsFromTitles, pruneLinkedPaths } from "../../lib/mitigations";
 const { getMockCurrent, setMockCurrent, DEFAULT_MOCK_CURRENT } = vi.hoisted(() => {
   const DEFAULT_MOCK_CURRENT = {
     items: [] as unknown[],
+    controls: [] as unknown[],
     recordRefs: { schemaVersion: 1, next: { IT: 1, AS: 2, DS: 2, TS: 2, AP: 2, MT: 2 }, byId: { "ast-ref": "AS-001", "dmg-ref": "DS-001", "thr-ref": "TS-001", "atk-ref": "AP-001", "mit-ref": "MT-001" } },
   };
   let current: Record<string, unknown> = DEFAULT_MOCK_CURRENT;
@@ -161,7 +161,7 @@ describe("recordRowClass", () => {
 describe("recordDomId", () => {
   it("is stable and unique per kind+id, matching what the row renders and what the scroll effect targets", () => {
     expect(recordDomId("damage", "dmg-1")).toBe("asset-record-damage-dmg-1");
-    expect(recordDomId("mitigation", "mit-1")).toBe("asset-record-mitigation-mit-1");
+    expect(recordDomId("threat", "thr-1")).toBe("asset-record-threat-thr-1");
   });
 
   it("two different kinds sharing the same raw id still produce two different DOM ids", () => {
@@ -183,7 +183,7 @@ describe("threatToggleSelection", () => {
     // search last selected would insert AI-generated records -- and an
     // aiEvidence entry naming them -- into a threat the engineer navigated
     // away from.
-    const stale: AssetRecordSelection = { kind: "mitigation", id: "mit-1", threatId: "thr-1" };
+    const stale: AssetRecordSelection = { kind: "attackPath", id: "atk-1", threatId: "thr-1" };
     expect(threatToggleSelection(stale, "thr-2", true)).toEqual({ kind: "threat", id: "thr-2", threatId: "thr-2" });
   });
 
@@ -223,7 +223,7 @@ function damageScenario(id: string, title: string): DamageScenario {
 }
 
 function threatScenario(id: string, over: Partial<ThreatScenario> = {}): ThreatScenario {
-  return { id, title: `Threat ${id}`, description: "", stride: "tampering", attackPaths: [], mitigations: [], ...over };
+  return { id, title: `Threat ${id}`, description: "", stride: "tampering", attackPaths: [], controlLinks: [], ...over };
 }
 
 // `shared-1` is deliberately both a damage scenario id and a threat scenario
@@ -319,17 +319,6 @@ describe("AssetEditor row wiring", () => {
 // ---------------- selection survives edits to the list underneath it ----------------
 
 describe("reconcileRecordSelection", () => {
-  // Controls are a project-wide registry record now, not a row of `asset` --
-  // store.tsx's `AssetRecordKind`/`resolveAssetRecordSelection` never produce a
-  // "mitigation"-kind selection here any more, but the type still permits one
-  // (until store.tsx retires that kind), and this must drop it unconditionally,
-  // even when a same-shaped legacy record exists to be found.
-  it("drops any kind other than damage, threat or attackPath, whether or not a same-shaped record exists", () => {
-    const asset: Asset = { id: "a", name: "A", description: "", securityProperties: [], damageScenarios: [],
-      threatScenarios: [{ id: "thr-1", title: "T", description: "", stride: "tampering", attackPaths: [], mitigations: [makeMitigation({ id: "mit-1" })] }] };
-    expect(reconcileRecordSelection(asset, { kind: "mitigation", id: "mit-1", threatId: "thr-1" })).toBeNull();
-  });
-
   // Identity, not equality, on every "kept" case: the effect that calls this
   // hands the result upward only when it differs by reference, so a version
   // returning a fresh-but-equal object would write to TARAView's state on every
@@ -366,7 +355,7 @@ describe("reconcileRecordSelection", () => {
 describe("modal record builders preserve every field of the record being edited", () => {
   it("buildThreatRecord keeps status, justification, attack method and architecture provenance", () => {
     const initial: ThreatScenario = {
-      id: "thr-1", title: "Old", description: "old", stride: "spoofing", attackPaths: [], mitigations: mitigationsFromTitles(["Firewall"]),
+      id: "thr-1", title: "Old", description: "old", stride: "spoofing", attackPaths: [], controlLinks: [],
       status: "needsInvestigation", justification: "Seen in pentest", attackMethod: "Replay",
       architectureSource: { generatedThreatId: "g1", ruleId: "R1", rulePackId: "auto", rulePackVersion: "1", elementIds: ["e1"] },
     };
@@ -375,7 +364,7 @@ describe("modal record builders preserve every field of the record being edited"
   });
 
   it("buildThreatRecord keeps an existing threat's control links", () => {
-    const initial: ThreatScenario = { id: "thr-1", title: "Old", description: "", stride: "spoofing", attackPaths: [], mitigations: [], controlLinks: [makeControlLink({ controlId: "c1" })] };
+    const initial: ThreatScenario = { id: "thr-1", title: "Old", description: "", stride: "spoofing", attackPaths: [], controlLinks: [makeControlLink({ controlId: "c1" })] };
     const saved = buildThreatRecord(initial, { title: "New", description: "", stride: "spoofing" });
     expect(saved.controlLinks).toEqual([{ controlId: "c1" }]);
   });
@@ -383,7 +372,7 @@ describe("modal record builders preserve every field of the record being edited"
   it("buildThreatRecord creates a fresh record with empty lists when there is no initial", () => {
     const saved = buildThreatRecord(undefined, { title: "T", description: "", stride: "spoofing" });
     expect(saved.id).toMatch(/^thr_/);
-    expect(saved).toMatchObject({ title: "T", stride: "spoofing", attackPaths: [], mitigations: [], controlLinks: [] });
+    expect(saved).toMatchObject({ title: "T", stride: "spoofing", attackPaths: [], controlLinks: [] });
   });
 
   it("buildPathRecord keeps a recorded treatment decision", () => {
@@ -414,7 +403,7 @@ describe("record references in the asset editor", () => {
     const asset: Asset = {
       id: "ast-ref", name: "Gateway", description: "", securityProperties: [],
       damageScenarios: [{ id: "dmg-ref", title: "Loss of routing", description: "", impact: IMPACT(2) }],
-      threatScenarios: [{ id: "thr-ref", title: "Firewall bypass", description: "", stride: "tampering", mitigations: [],
+      threatScenarios: [{ id: "thr-ref", title: "Firewall bypass", description: "", stride: "tampering", controlLinks: [],
         attackPaths: [{ id: "atk-ref", title: "Debug port", description: "", vector: "physical", feasibility: FEAS(3) }] }],
     };
     const html = renderToStaticMarkup(
@@ -429,7 +418,7 @@ describe("record references in the asset editor", () => {
     const asset: Asset = {
       id: "ast-ref", name: "Gateway", description: "", securityProperties: [],
       damageScenarios: [{ id: "dmg-ref", title: "Loss of routing", description: "", impact: IMPACT(2), impactRationale: "Blocks all safety traffic" }],
-      threatScenarios: [{ id: "thr-ref", title: "Firewall bypass", description: "", stride: "tampering", mitigations: [],
+      threatScenarios: [{ id: "thr-ref", title: "Firewall bypass", description: "", stride: "tampering", controlLinks: [],
         attackPaths: [{ id: "atk-ref", title: "Debug port", description: "", vector: "physical", feasibility: FEAS(3) }] }],
     };
     const html = renderToStaticMarkup(<AssetEditor itemId="itm-1" asset={asset} assetRecordSelection={{ kind: "attackPath", id: "atk-ref", threatId: "thr-ref" }} />);
@@ -442,7 +431,7 @@ describe("inline feasibility editing", () => {
   it("renders an editable metric select per feasibility metric on every attack-path row", () => {
     const asset: Asset = {
       id: "ast-ref", name: "Gateway", description: "", securityProperties: [], damageScenarios: [{ id: "dmg-ref", title: "D", description: "", impact: IMPACT(2) }],
-      threatScenarios: [{ id: "thr-ref", title: "T", description: "", stride: "tampering", mitigations: [],
+      threatScenarios: [{ id: "thr-ref", title: "T", description: "", stride: "tampering", controlLinks: [],
         attackPaths: [{ id: "atk-ref", title: "Debug port", description: "", vector: "physical", feasibility: FEAS(3) }] }],
     };
     const html = renderToStaticMarkup(<AssetEditor itemId="itm-1" asset={asset} assetRecordSelection={{ kind: "attackPath", id: "atk-ref", threatId: "thr-ref" }} />);
@@ -475,26 +464,6 @@ describe("buildControlDraft", () => {
   });
 });
 
-// What `removePath` writes back after dropping an attack path: the deleted path's id must
-// not survive on any mitigation of the threat (spec §7 -- a link is only ever to a live path).
-describe("pruneLinkedPaths", () => {
-  it("drops dangling links, blanks an emptied list and keeps untouched records by identity", () => {
-    const threat = {
-      attackPaths: [makeAttackPath({ id: "atk-1" })],
-      mitigations: [
-        makeMitigation({ id: "mit-a", attackPathIds: ["atk-1", "atk-gone"] }),
-        makeMitigation({ id: "mit-b", attackPathIds: ["atk-gone"] }),
-        makeMitigation({ id: "mit-c", attackPathIds: ["atk-1"] }),
-        makeMitigation({ id: "mit-d" }),
-      ],
-    };
-    const pruned = pruneLinkedPaths(threat);
-    expect(pruned.map((m) => m.attackPathIds)).toEqual([["atk-1"], undefined, ["atk-1"], undefined]);
-    expect(pruned[2]).toBe(threat.mitigations[2]);
-    expect(pruned[3]).toBe(threat.mitigations[3]);
-  });
-});
-
 describe("control rows", () => {
   it("renders the reference, title, status select and owner field for each linked control", () => {
     setMockCurrent({
@@ -503,7 +472,7 @@ describe("control rows", () => {
       recordRefs: { ...DEFAULT_MOCK_CURRENT.recordRefs, byId: { ...DEFAULT_MOCK_CURRENT.recordRefs.byId, "ctl-ref": "MT-001" } },
     });
     const asset: Asset = { id: "ast-ref", name: "Gateway", description: "", securityProperties: [], damageScenarios: [],
-      threatScenarios: [{ id: "thr-ref", title: "T", description: "", stride: "tampering", attackPaths: [], mitigations: [],
+      threatScenarios: [{ id: "thr-ref", title: "T", description: "", stride: "tampering", attackPaths: [],
         controlLinks: [{ controlId: "ctl-ref" }] }] };
     const html = renderToStaticMarkup(<AssetEditor itemId="itm-1" asset={asset} assetRecordSelection={{ kind: "threat", id: "thr-ref", threatId: "thr-ref" }} />);
     expect(html).toContain('<code class="record-ref">MT-001</code>');
@@ -531,14 +500,14 @@ describe("control rows", () => {
         assets: [{
           id: "ast-1", name: "A", description: "", securityProperties: [], damageScenarios: [],
           threatScenarios: [
-            { id: "thr-1", title: "T1", description: "", stride: "tampering", attackPaths: [], mitigations: [], controlLinks: [{ controlId: "ctl-shared" }] },
-            { id: "thr-2", title: "T2", description: "", stride: "tampering", attackPaths: [], mitigations: [], controlLinks: [{ controlId: "ctl-shared" }] },
+            { id: "thr-1", title: "T1", description: "", stride: "tampering", attackPaths: [], controlLinks: [{ controlId: "ctl-shared" }] },
+            { id: "thr-2", title: "T2", description: "", stride: "tampering", attackPaths: [], controlLinks: [{ controlId: "ctl-shared" }] },
           ],
         }],
       }],
     });
     const asset: Asset = { id: "ast-1", name: "A", description: "", securityProperties: [], damageScenarios: [],
-      threatScenarios: [{ id: "thr-1", title: "T1", description: "", stride: "tampering", attackPaths: [], mitigations: [], controlLinks: [{ controlId: "ctl-shared" }] }] };
+      threatScenarios: [{ id: "thr-1", title: "T1", description: "", stride: "tampering", attackPaths: [], controlLinks: [{ controlId: "ctl-shared" }] }] };
     const html = renderToStaticMarkup(<AssetEditor itemId="itm-1" asset={asset} assetRecordSelection={{ kind: "threat", id: "thr-1", threatId: "thr-1" }} />);
     expect(html).toContain("shared · 2 threats");
   });
@@ -565,7 +534,7 @@ describe("attack-path risk uses the project's own risk model", () => {
     return {
       id: "ast-ref", name: "Gateway", description: "", securityProperties: [],
       damageScenarios: [{ id: "dmg-ref", title: "Loss of routing", description: "", impact: IMPACT(4) }],
-      threatScenarios: [{ id: "thr-ref", title: "Firewall bypass", description: "", stride: "tampering", mitigations: [],
+      threatScenarios: [{ id: "thr-ref", title: "Firewall bypass", description: "", stride: "tampering", controlLinks: [],
         attackPaths: [{ id: "atk-ref", title: "Debug port", description: "", vector: "physical", feasibility: FEAS(1) }] }],
     };
   }

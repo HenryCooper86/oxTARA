@@ -36,7 +36,7 @@ const T2 = "2026-08-25T10:02:00.000Z";
 const T3 = "2026-08-25T10:03:00.000Z";
 
 function governedProject(): Project {
-  const threat = makeThreat({ id: "threat-1", title: "Spoof update server", mitigations: [] });
+  const threat = makeThreat({ id: "threat-1", title: "Spoof update server" });
   const base = makeProject({
     id: "project-1",
     items: [makeItem({ id: "item-1", assets: [makeAsset({ id: "asset-1", threatScenarios: [threat] })] })],

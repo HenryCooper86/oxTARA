@@ -54,8 +54,7 @@ describe("ensureProtectedProjectState", () => {
   });
 
   // Order-dependent wiring: a legacy mitigation is a bare string with no id, so it can
-  // only be numbered once ensureProjectMitigations has turned it into a record, and that
-  // record can only be folded into the registry once ensureProjectControls has run.
+  // only be numbered once ensureProjectControls has folded it into a registry control.
   // Running withRecordRefs first leaves the reference map keyed on `undefined` instead,
   // which no other test in the suite would notice.
   it("wraps legacy string mitigations into registry controls with references", () => {
@@ -1801,9 +1800,9 @@ describe("resolveTaraSelectionOnEffect", () => {
 // resolveAssetRecordSelection is the sibling decision TARAView.tsx's same
 // effect uses to capture the record-level slice of an already-consumed
 // pending hit for AssetEditor.tsx (Phase 4 Task 12 -- damage/threat/
-// attackPath/mitigation had no selection concept anywhere in the app
-// before this). See store.tsx's own doc on the function for why this can't
-// just be AssetEditor calling consumePendingSelection itself.
+// attackPath had no selection concept anywhere in the app before this).
+// See store.tsx's own doc on the function for why this can't just be
+// AssetEditor calling consumePendingSelection itself.
 describe("resolveAssetRecordSelection", () => {
   it("a damage hit carries its own id through with no threatId", () => {
     // Damage scenarios aren't nested under a threat -- collectSearchHits
@@ -1823,11 +1822,6 @@ describe("resolveAssetRecordSelection", () => {
     expect(resolveAssetRecordSelection(theHit)).toEqual({ kind: "attackPath", id: "atk-1", threatId: "thr-1" });
   });
 
-  it("a mitigation hit carries its record id plus its parent threatId", () => {
-    const theHit = hit({ kind: "mitigation", id: "mit-1", assetId: "asset-1", threatId: "thr-1" });
-    expect(resolveAssetRecordSelection(theHit)).toEqual({ kind: "mitigation", id: "mit-1", threatId: "thr-1" });
-  });
-
   it("no pending hit resolves to null", () => {
     expect(resolveAssetRecordSelection(null)).toBeNull();
   });
@@ -1835,6 +1829,10 @@ describe("resolveAssetRecordSelection", () => {
   it("an item or asset hit resolves to null -- those are the tree's own selection, not AssetEditor's", () => {
     expect(resolveAssetRecordSelection(hit({ kind: "item", id: "item-1" }))).toBeNull();
     expect(resolveAssetRecordSelection(hit({ kind: "asset", id: "asset-1" }))).toBeNull();
+  });
+
+  it("a control hit resolves to null -- controls are a project-wide registry, not a row of any one asset", () => {
+    expect(resolveAssetRecordSelection(hit({ kind: "control", id: "ctl-1" }))).toBeNull();
   });
 
   it("a kind from an unrelated view resolves to null", () => {
@@ -1939,7 +1937,7 @@ describe("deriveProjectMetas", () => {
   const project = (id: string, updatedAt: string): Project => ({
     id, name: `Project ${id}`, description: "", vehicleType: "passenger",
     version: "1.0.0", standard: "ISO/SAE 21434",
-    createdAt: "2026-01-01T00:00:00.000Z", updatedAt, items: [],
+    createdAt: "2026-01-01T00:00:00.000Z", updatedAt, items: [], controls: [],
   });
 
   it("derives one row per project, newest first", () => {
@@ -1961,7 +1959,7 @@ describe("deriveProjectMetas", () => {
           id: "ast", name: "Asset", description: "", securityProperties: ["integrity"],
           damageScenarios: [{ id: "d", title: "d", description: "", impact: { safety: 4, financial: 0, operational: 0, privacy: 0 } }],
           threatScenarios: [{
-            id: "t", title: "t", description: "", stride: "tampering", mitigations: [],
+            id: "t", title: "t", description: "", stride: "tampering", controlLinks: [],
             attackPaths: [{
               id: "p", title: "p", description: "", vector: "remote",
               feasibility: { elapsedTime: 5, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1 },
@@ -1998,23 +1996,25 @@ describe("deriveProjectMetas", () => {
 
   // A dashboard-reachable regression: a stored project that predates the controls
   // registry (bare-string per-threat mitigations, no `controls`/`controlLinks` at all --
-  // `pre-phase-3-project.json`, the same fixture record-refs.test.ts/mitigations.test.ts
+  // `pre-phase-3-project.json`, the same fixture record-refs.test.ts/controls.test.ts
   // use for exactly this shape) has not necessarily been opened (and therefore re-saved
   // through `ensureProtectedProjectState`) since the registry shipped. Every reader
-  // downstream of it (`activeControls`, `controlsOf`, ...) reads only the registry, so
-  // metering that raw blob straight through `projectMeta` sees zero controls on every
-  // threat and reports inflated treatment gaps and a depressed readiness score for a
-  // project that, once migrated, is actually (partly) treated -- the dashboard would show
-  // different numbers for the same project than opening it does. `deriveProjectMetas`
-  // must run every project through the same boundary first.
+  // downstream of it (`activeControls`, `controlsOf`, ...) now reads `controlLinks`
+  // directly, with no `?? []` fallback -- feeding one raw metering data throws instead of
+  // silently under-counting, which is exactly why `deriveProjectMetas` must run every
+  // project through the same boundary first, not a reason it no longer has to.
   it("derives the same openTreatmentCount and readinessScore for a raw pre-registry project as migrating it first would", () => {
     const raw = JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
     const expected = projectMeta(ensureProtectedProjectState(raw), "max");
     const [actual] = deriveProjectMetas([raw], "max");
     expect(actual.openTreatmentCount).toBe(expected.openTreatmentCount);
     expect(actual.readinessScore).toBe(expected.readinessScore);
-    // Not vacuously equal (e.g. both zero) -- the fixture's legacy mitigations only count
-    // once migrated, so treatment gaps that direct-metering sees actually close.
-    expect(projectMeta(raw, "max").openTreatmentCount).toBeGreaterThan(expected.openTreatmentCount ?? 0);
+    // Not a vacuous equality (e.g. both trivially empty): migration surfaces the fixture's
+    // registry controls, which is exactly what closes its treatment gaps down to zero.
+    expect(expected.controlCount).toBeGreaterThan(0);
+    // Metering the raw blob directly (skipping the boundary `deriveProjectMetas` applies)
+    // now throws rather than silently reporting wrong numbers -- `controlsOf`/`activeControls`
+    // require `controlLinks` to already be an array, which only the migration guarantees.
+    expect(() => projectMeta(raw, "max")).toThrow();
   });
 });

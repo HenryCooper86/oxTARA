@@ -34,6 +34,7 @@ function groupProject(): Project {
     createdAt: "2026-08-26T00:00:00.000Z",
     updatedAt: "2026-08-26T00:00:00.000Z",
     items: [],
+    controls: [],
     architecture: {
       elements: [
         { id: "a", name: "A", kind: "process", description: "", boundaries: ["Vehicle"], position: { x: 100, y: 200 } },

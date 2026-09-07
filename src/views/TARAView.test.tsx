@@ -22,7 +22,6 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Asset, AttackPath, DamageScenario, FeasibilityMetrics, Item, Project, ThreatScenario } from "../lib/types";
 import type { SearchHit } from "../lib/search";
-import { mitigationsFromTitles } from "../lib/mitigations";
 // The literal text of TARAView.tsx, for the one wire below that a static
 // render genuinely cannot reach. Vite's `?raw` imports a module's file content
 // as a plain string (typed via vite/client, referenced from src/vite-env.d.ts).
@@ -70,7 +69,7 @@ function damageScenario(id: string, title: string): DamageScenario {
 }
 
 function threatScenario(id: string, over: Partial<ThreatScenario> = {}): ThreatScenario {
-  return { id, title: `Threat ${id}`, description: "", stride: "tampering", attackPaths: [], mitigations: [], ...over };
+  return { id, title: `Threat ${id}`, description: "", stride: "tampering", attackPaths: [], controlLinks: [], ...over };
 }
 
 function fixtureAsset(): Asset {
@@ -83,7 +82,6 @@ function fixtureAsset(): Asset {
     threatScenarios: [
       threatScenario("thr-1", {
         attackPaths: [attackPath("atk-1", "Stolen credentials replayed"), attackPath("atk-2", "CAN frame injection")],
-        mitigations: mitigationsFromTitles(["Rotate session keys", "Hardware-backed secure boot"]),
       }),
       threatScenario("thr-2"),
     ],
@@ -105,6 +103,7 @@ function fixtureProject(): Project {
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
     items: [fixtureItem()],
+    controls: [],
   };
 }
 

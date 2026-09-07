@@ -8,7 +8,7 @@ import { assuranceState, newClaim, newGoal } from "./assurance";
 import { CAL_TABLE, residualRisk } from "./treatment";
 import { FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
-import { ensureProjectMitigations } from "./mitigations";
+import { ensureProjectControls } from "./controls";
 import type { Project } from "./types";
 
 /** A project that should clear the basic publication gates. */
@@ -39,10 +39,10 @@ function completeProject() {
  * Returns a fresh deep clone every call so no test can leak a mutation into another.
  */
 function loadPrePhase3Fixture(): Project {
-  // Its mitigations are still bare strings on disk; `ensureProjectMitigations` is what
+  // Its mitigations are still bare strings on disk; `ensureProjectControls` is what
   // store.tsx runs at the storage boundary, so this is the shape every consumer of a
   // loaded legacy project actually sees.
-  return ensureProjectMitigations(JSON.parse(JSON.stringify(prePhase3Fixture)) as Project);
+  return ensureProjectControls(JSON.parse(JSON.stringify(prePhase3Fixture)) as Project);
 }
 
 describe("reportStudioState", () => {
@@ -1116,9 +1116,9 @@ describe("treatment state with control status", () => {
       controls: [makeControl({ id: "ctl-rejected", status: "rejected" })],
       items: [makeItem({ assets: [makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })], threatScenarios: [threat] })] })],
     });
-    expect(priorityRisks(project, "max")[0]).toMatchObject({ treatmentState: "gap", mitigationCount: 1, implementedMitigationCount: 0 });
+    expect(priorityRisks(project, "max")[0]).toMatchObject({ treatmentState: "gap", controlCount: 1, implementedControlCount: 0 });
     project.controls!.push(makeControl({ id: "ctl-verified", status: "verified" }));
     threat.controlLinks!.push(makeControlLink({ controlId: "ctl-verified" }));
-    expect(priorityRisks(project, "max")[0]).toMatchObject({ treatmentState: "covered", implementedMitigationCount: 1 });
+    expect(priorityRisks(project, "max")[0]).toMatchObject({ treatmentState: "covered", implementedControlCount: 1 });
   });
 });
