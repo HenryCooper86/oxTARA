@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import { exportProjectByIdFlow, exportProjectFlow, importProjectFlow } from "./project-exchange";
+import { projectMeta } from "./engine";
+import { makeProject } from "./__fixtures__/project";
+import type { AppContext } from "./commands";
+import type { Project } from "./types";
+
+function fakeApp(over: Partial<AppContext> = {}) {
+  const toasts: string[] = [];
+  const imported: Project[] = [];
+  const app = {
+    projects: [],
+    feasibilityMethod: "max",
+    toast: (message: string) => { toasts.push(message); },
+    importProject: async (project: Project) => { imported.push(project); return project; },
+    loadProject: async () => null,
+    ...over,
+  } as unknown as AppContext;
+  return { app, toasts, imported };
+}
+
+const file = (project: Project) => async () => ({ name: "export.json", text: JSON.stringify(project) });
+
+describe("importProjectFlow", () => {
+  it("returns cancelled and toasts nothing when the picker is dismissed", async () => {
+    const { app, toasts, imported } = fakeApp();
+    await expect(importProjectFlow(app, { pick: async () => null })).resolves.toBe("cancelled");
+    expect(toasts).toEqual([]);
+    expect(imported).toEqual([]);
+  });
+
+  it("toasts the parser's sentence for a file that is not a project", async () => {
+    const { app, toasts, imported } = fakeApp();
+    await expect(importProjectFlow(app, { pick: async () => ({ name: "notes.json", text: "{}" }) })).resolves.toBe("invalid");
+    expect(toasts).toEqual(["The file does not contain an oxTARA project."]);
+    expect(imported).toEqual([]);
+  });
+
+  it("imports a project whose id is new without asking", async () => {
+    const project = makeProject({ id: "prj-new", name: "Gateway" });
+    let asked = false;
+    const { app, toasts, imported } = fakeApp();
+    await expect(importProjectFlow(app, { pick: file(project), confirm: () => { asked = true; return false; } })).resolves.toBe("imported");
+    expect(asked).toBe(false);
+    expect(imported.map((entry) => entry.id)).toEqual(["prj-new"]);
+    expect(toasts).toEqual(["Project imported"]);
+  });
+
+  it("asks before replacing a project with the same id, and replaces on yes", async () => {
+    const project = makeProject({ id: "prj-1", name: "Gateway" });
+    const messages: string[] = [];
+    const { app, toasts, imported } = fakeApp({ projects: [projectMeta(project, "max")] });
+    await expect(importProjectFlow(app, { pick: file(project), confirm: (message) => { messages.push(message); return true; } })).resolves.toBe("replaced");
+    expect(messages).toEqual(['Replace the existing project "Gateway"? Its current contents will be overwritten.']);
+    expect(imported).toHaveLength(1);
+    expect(toasts).toEqual(["Project replaced"]);
+  });
+
+  it("writes nothing and says so when the replacement is declined", async () => {
+    const project = makeProject({ id: "prj-1", name: "Gateway" });
+    const { app, toasts, imported } = fakeApp({ projects: [projectMeta(project, "max")] });
+    await expect(importProjectFlow(app, { pick: file(project), confirm: () => false })).resolves.toBe("cancelled");
+    expect(imported).toEqual([]);
+    expect(toasts).toEqual(["Import cancelled"]);
+  });
+
+  it("returns failed without a second toast when the store could not persist", async () => {
+    const project = makeProject({ id: "prj-new" });
+    const { app, toasts } = fakeApp({ importProject: async () => null });
+    await expect(importProjectFlow(app, { pick: file(project) })).resolves.toBe("failed");
+    expect(toasts).toEqual([]);
+  });
+});
+
+describe("export flows", () => {
+  it("writes the package under the revision filename and toasts once", async () => {
+    const project = makeProject({ id: "prj-1", name: "Gateway TARA" });
+    const written: { filename: string; kind: string; filter: string; content: string }[] = [];
+    const { app, toasts } = fakeApp();
+    const save = async (filename: string, content: string, kind: "markdown" | "json" | "csv", filter: string) => { written.push({ filename, content, kind, filter }); return true; };
+    await expect(exportProjectFlow(app, project, { save })).resolves.toBe(true);
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({ filename: expect.stringMatching(/^Gateway-TARA-TARA-R\d+\.json$/), kind: "json", filter: "JSON" });
+    expect(JSON.parse(written[0].content).project.id).toBe("prj-1");
+    expect(toasts).toEqual(["Project package exported"]);
+  });
+
+  it("stays quiet when the save dialog is cancelled and reports a write error", async () => {
+    const project = makeProject();
+    const { app, toasts } = fakeApp();
+    await expect(exportProjectFlow(app, project, { save: async () => false })).resolves.toBe(false);
+    expect(toasts).toEqual([]);
+    await expect(exportProjectFlow(app, project, { save: async () => { throw new Error("disk full"); } })).resolves.toBe(false);
+    expect(toasts).toEqual(["Export failed: Error: disk full"]);
+  });
+
+  it("exports by id through loadProject and toasts when the project cannot be read", async () => {
+    const project = makeProject({ id: "prj-1" });
+    const loads: string[] = [];
+    const { app, toasts } = fakeApp({ loadProject: async (id: string) => { loads.push(id); return id === "prj-1" ? project : null; } });
+    await expect(exportProjectByIdFlow(app, "prj-1", { save: async () => true })).resolves.toBe(true);
+    await expect(exportProjectByIdFlow(app, "missing", { save: async () => true })).resolves.toBe(false);
+    expect(loads).toEqual(["prj-1", "missing"]);
+    expect(toasts).toEqual(["Project package exported", "Project could not be read for export"]);
+  });
+});
