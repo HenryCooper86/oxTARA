@@ -68,7 +68,18 @@ function toThreat(value: unknown): ThreatScenario {
     description: String(rec.description ?? ""),
     stride: isStrideCat(rec.stride) ? rec.stride : "tampering",
     attackPaths: Array.isArray(rec.attackPaths) ? rec.attackPaths.map(toPath) : [],
-    mitigations: mitigationsFromTitles(Array.isArray(rec.mitigations) ? rec.mitigations.map(String) : []),
+    // Both shapes are accepted deliberately. `items` is `unknown[]`, so a producer can hand
+    // this either bare titles (an LLM following the prompt schema) or whole records (any
+    // caller forwarding a real ThreatScenario). `String(record)` would silently write
+    // "[object Object]" as the mitigation title, which is content, not an error -- it would
+    // reach a signed report. Anything that is neither is dropped rather than stringified.
+    mitigations: mitigationsFromTitles(
+      Array.isArray(rec.mitigations)
+        ? rec.mitigations
+          .map((m) => (typeof m === "string" ? m : (m as { title?: unknown })?.title))
+          .filter((title): title is string => typeof title === "string")
+        : [],
+    ),
   });
 }
 

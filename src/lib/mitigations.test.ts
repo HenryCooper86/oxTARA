@@ -5,6 +5,7 @@ import {
 } from "./mitigations";
 import { makeAsset, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
+import { ensureProtectedProjectState } from "./store";
 import type { Project } from "./types";
 
 describe("mitigation records", () => {
@@ -72,6 +73,22 @@ describe("ensureProjectMitigations", () => {
     const repaired = ensureProjectMitigations(partial);
     expect(repaired).not.toBe(partial);
     expect(repaired.items[0].assets[0].threatScenarios[0].mitigations[0].status).toBe("proposed");
+  });
+
+  // A threat written before `mitigations` was a required field (or an import file with the
+  // key omitted) has no array at all. Returning it untouched leaves `record-refs.ts`'s
+  // `for (const mitigation of threat.mitigations)` throwing, which makes the project
+  // unopenable and the import file rejected -- so the migration has to normalise it.
+  it("gives a threat with no mitigations key an empty list the reference pass can walk", () => {
+    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [makeThreat()] })] })] });
+    delete (project.items[0].assets[0].threatScenarios[0] as { mitigations?: unknown }).mitigations;
+
+    const migrated = ensureProjectMitigations(project);
+    expect(migrated.items[0].assets[0].threatScenarios[0].mitigations).toEqual([]);
+
+    const ensured = ensureProtectedProjectState(project);
+    expect(ensured.items[0].assets[0].threatScenarios[0].mitigations).toEqual([]);
+    expect(ensured.recordRefs?.byId[project.items[0].id]).toBe("IT-001");
   });
 
   it("does not mutate its input", () => {

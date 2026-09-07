@@ -458,7 +458,9 @@ function builtInFallback(kind: GenKind, ctx: GenContext, trace: AiEvidenceProvid
           damageScenarios: a.damageScenarios.map((d) => ({ title: d.title, description: d.description, impact: d.impact })),
           threatScenarios: a.threatScenarios.map((t) => ({
             title: t.title, description: t.description, stride: t.stride,
-            attackPaths: t.attackPaths, mitigations: t.mitigations,
+            // Titles, not records: this payload lands in `GenResult.items` (`unknown[]`) and
+            // is re-normalised by generation.ts's `toThreat`, which builds fresh records.
+            attackPaths: t.attackPaths, mitigations: t.mitigations.map((m) => m.title),
           })),
         }],
         ...meta,

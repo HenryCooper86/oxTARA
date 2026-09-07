@@ -107,9 +107,14 @@ export function ensureProjectMitigations(project: Project): Project {
     const assets = item.assets.map((asset) => {
       let assetChanged = false;
       const threatScenarios = asset.threatScenarios.map((threat) => {
-        const raw = (threat.mitigations ?? []) as unknown[];
-        if (raw.every(isRecord)) return threat;
+        // `Array.isArray` first, deliberately: `[].every(isRecord)` is true, so a threat
+        // whose `mitigations` key is missing (or holds something that is not an array)
+        // would otherwise be returned untouched and then make record-refs.ts's
+        // `for (const mitigation of threat.mitigations)` throw -- an unopenable project
+        // and a rejected import file. Falling through normalises it to [].
+        if (Array.isArray(threat.mitigations) && threat.mitigations.every(isRecord)) return threat;
         assetChanged = true;
+        const raw = (Array.isArray(threat.mitigations) ? threat.mitigations : []) as unknown[];
         const mitigations = dedupeMitigations(raw.map(migrateEntry).filter((m): m is Mitigation => m !== null));
         return { ...threat, mitigations };
       });
