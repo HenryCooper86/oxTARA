@@ -514,10 +514,16 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   }
   push(`| **Needs assessment** | ${sum.unassessedThreatCount} | ${((sum.unassessedThreatCount / totalRisk) * 100).toFixed(1)}% |`);
   push();
-  const critical = sum.riskCounts[5] ?? 0;
-  const high = sum.riskCounts[4] ?? 0;
-  if (critical + high > 0) {
-    push(`> ⚠ ${critical + high} threat scenario(s) are rated **high or critical** and require risk treatment before release.`);
+  // This finding states an obligation ("require risk treatment before release"), so its
+  // count is the project's own acceptable threshold, never a fixed high/critical band --
+  // `ACCEPTABLE_MAX_OPTIONS` goes up to 4, and a fixed `>= 4` cutoff would silently disagree
+  // with a project that raises `acceptableMax` (and with this same report's treatment table).
+  let aboveThresholdCount = 0;
+  for (const r of [5, 4, 3, 2, 1] as RiskValue[]) {
+    if (r > model.acceptableMax) aboveThresholdCount += sum.riskCounts[r] ?? 0;
+  }
+  if (aboveThresholdCount > 0) {
+    push(`> ⚠ ${aboveThresholdCount} threat scenario(s) are above the acceptable risk threshold (risk value > ${model.acceptableMax}) and require risk treatment before release.`);
   } else {
     push(sum.unassessedThreatCount ? `> ${sum.unassessedThreatCount} threat scenario(s) need assessment; risk posture is incomplete.` : "> No threat scenario currently rated high or critical.");
   }

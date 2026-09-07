@@ -11,6 +11,7 @@ import {
   attackPathRisk,
   hasRationale,
   impactValue,
+  isRiskAcceptable,
   summarizeProject,
   threatRisk,
 } from "../lib/engine";
@@ -101,7 +102,13 @@ export function ReportDocument({
   const summary = summarizeProject(project, method);
   const model = riskModelOf(project);
   const edition = REPORT_EDITIONS[studio.audience];
-  const priority = risks.filter((risk) => risk.risk !== null && risk.risk >= 4);
+  // The decision-signal callout below states an obligation ("N scenarios require treatment
+  // review"), so its population is the project's own acceptable threshold
+  // (`!isRiskAcceptable`), never a fixed `risk >= 4` — the standard's High/Critical bands do
+  // not move with `model.acceptableMax`, so a fixed cutoff here would silently disagree with
+  // the treatment-decisions table and its own threshold sentence just below (both already
+  // keyed to `model`) whenever a project sets `acceptableMax` above 2.
+  const needsTreatment = risks.filter((risk) => risk.risk !== null && !isRiskAcceptable(risk.risk, model));
   const riskCounts = ([5, 4, 3, 2, 1] as RiskValue[]).map((risk) => ({ risk, count: summary.riskCounts[risk] ?? 0 }));
   const visibleRisks = studio.audience === "executive" ? risks.slice(0, 5) : risks;
   const showEngineering = studio.audience === "engineering" || studio.audience === "audit";
@@ -180,10 +187,10 @@ export function ReportDocument({
             </div>
           ))}
         </div>
-        <div className={`report-decision-callout ${priority.length || summary.unassessedThreatCount ? "needs-action" : "clear"}`}>
+        <div className={`report-decision-callout ${needsTreatment.length || summary.unassessedThreatCount ? "needs-action" : "clear"}`}>
           <div>
             <span>Decision signal</span>
-            <b>{priority.length ? `${priority.length} priority risk${priority.length === 1 ? " requires" : "s require"} treatment review` : summary.unassessedThreatCount ? "Assessment incomplete — resolve missing evidence" : "No high or critical scenarios recorded"}</b>
+            <b>{needsTreatment.length ? `${needsTreatment.length} scenario${needsTreatment.length === 1 ? "" : "s"} above the acceptable risk threshold (risk value > ${model.acceptableMax}) ${needsTreatment.length === 1 ? "requires" : "require"} treatment review` : summary.unassessedThreatCount ? "Assessment incomplete — resolve missing evidence" : "No high or critical scenarios recorded"}</b>
           </div>
           <ClaimMarker id="C-002" active={selectedClaimId === "C-002"} onSelect={onSelectClaim} />
         </div>

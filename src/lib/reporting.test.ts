@@ -6,7 +6,7 @@ import {
 import { generateReport } from "./engine";
 import { assuranceState, newClaim, newGoal } from "./assurance";
 import { CAL_TABLE, residualRisk } from "./treatment";
-import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
+import { FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import { ensureProjectMitigations, mitigationsFromTitles } from "./mitigations";
 import type { Project } from "./types";
@@ -446,6 +446,40 @@ describe("reportClaims", () => {
     expect(ids).toContain("C-009");
   });
 
+  describe("C-002 risk posture", () => {
+    // The statement used to gate on a fixed `risk >= 4` ("rated high or critical"),
+    // independent of the project's own model. `ACCEPTABLE_MAX_OPTIONS` goes up to 4, so a
+    // project that raises its threshold to 4 makes a risk-4 scenario acceptable -- the fixed
+    // band would still claim it "requires an explicit treatment decision".
+    it("does not claim a decision is required once the project's threshold accepts the scenario's risk", () => {
+      // AF 4 x impact 5 (IMPACT(4) => safety 4, impactValue 5): risk 4 under the default
+      // matrix, which `LENIENT_RISK_MODEL` reuses -- and 4 is exactly its acceptableMax.
+      const asset = makeAsset({
+        damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+        threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(4) })] })],
+      });
+      const project = makeProject({ items: [makeItem({ assets: [asset] })], riskModel: LENIENT_RISK_MODEL });
+      const claim = reportClaims(project, "max").find((c) => c.id === "C-002")!;
+      expect(claim.statement).toContain("0 threat scenarios are above the acceptable risk threshold (risk value > 4)");
+      expect(claim.statement).not.toContain("requires an explicit treatment decision");
+      expect(claim.statement).not.toContain("require an explicit treatment decision");
+    });
+
+    // AF 1 x impact 2 (IMPACT(1) => safety 1, impactValue 2): risk 1 by default (fully
+    // acceptable, no obligation at all) but risk 2 under `STRICT_RISK_MODEL` -- above its
+    // acceptableMax of 1. A fixed `risk >= 4` filter would never count this scenario at any
+    // threshold; the project's own threshold must.
+    it("counts a risk-2 threat scenario once the project's threshold makes it unacceptable", () => {
+      const asset = makeAsset({
+        damageScenarios: [makeDamage({ impact: IMPACT(1) })],
+        threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(1) })] })],
+      });
+      const project = makeProject({ items: [makeItem({ assets: [asset] })], riskModel: STRICT_RISK_MODEL });
+      const claim = reportClaims(project, "max").find((c) => c.id === "C-002")!;
+      expect(claim.statement).toContain("1 threat scenario is above the acceptable risk threshold (risk value > 1); it requires an explicit treatment decision");
+    });
+  });
+
   describe("C-008 treatment-decision completeness", () => {
     it("is kind 'treatment' and references every attack path that requires treatment", () => {
       const claim = reportClaims(completeProject(), "max").find((c) => c.id === "C-008")!;
@@ -520,6 +554,29 @@ describe("reportClaims", () => {
       expect(claim.statement).toContain("1 threat scenario above the acceptable risk threshold");
       expect(claim.statement).toContain("still lacks a covering goal");
       expect(claim.statement).toContain("1 goal still lacks a supporting claim");
+    });
+
+    // Pins the count and the label together, not the literal alone: `uncoveredThreatCount`
+    // (this claim's population) and the "above the acceptable risk threshold" wording both
+    // come from the same "goal-coverage" readiness check, but nothing before this test
+    // asserted a *strict*-model population -- a low risk value the project's own threshold
+    // still rejects, which a fixed `risk >= 4` reading would have missed entirely.
+    it("counts a risk-2 uncovered threat once a strict project's threshold rejects it", () => {
+      // AF 1 x impact 2 (IMPACT(1) => safety 1, impactValue 2): risk 1 by default (no goal
+      // coverage required) but risk 2 under `STRICT_RISK_MODEL` -- above its acceptableMax
+      // of 1, so it needs a covering cybersecurity goal. No goals are recorded at all.
+      const asset = makeAsset({
+        damageScenarios: [makeDamage({ impact: IMPACT(1) })],
+        threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(1) })] })],
+      });
+      const project = makeProject({ items: [makeItem({ assets: [asset] })], riskModel: STRICT_RISK_MODEL });
+      // C-009's statement only reports coverage once the assurance workspace has content at
+      // all (`assuranceCounts.goalCount || assuranceCounts.claimCount`) -- an untargeted goal
+      // gives it that content without covering the threat, same as the default-model test
+      // just above.
+      project.assurance = { goals: [newGoal({ statement: "Untargeted goal", threatScenarioIds: [] })], claims: [] };
+      const claim = reportClaims(project, "max").find((c) => c.id === "C-009")!;
+      expect(claim.statement).toContain("1 threat scenario above the acceptable risk threshold still lacks a covering goal");
     });
   });
 });
@@ -832,6 +889,29 @@ describe("deterministicNarrative", () => {
   it("differentiates audiences", () => {
     const project = completeProject();
     expect(deterministicNarrative(project, "executive", "max")).not.toBe(deterministicNarrative(project, "engineering", "max"));
+  });
+
+  // The "mitigations are recorded" credit used to gate on the fixed high/critical band
+  // (`priority`, `risk >= 4`), so a scenario above the threshold at a lower risk value could
+  // never earn it -- and, worse, `gaps` (the "still lacks a mitigation" branch just above it)
+  // was filtered through that same fixed band first, so a low-risk gap under a strict model
+  // would silently fall through to this credit instead.
+  it("credits mitigation coverage for a scenario above the acceptable threshold, not a fixed high/critical band", () => {
+    // AF 1 x impact 2 (IMPACT(1) => safety 1, impactValue 2): risk 1 by default (nothing to
+    // report) but risk 2 under `STRICT_RISK_MODEL` -- above its acceptableMax of 1. An active
+    // mitigation on that threat means it is "covered", not a "gap".
+    const asset = makeAsset({
+      damageScenarios: [makeDamage({ impact: IMPACT(1) })],
+      threatScenarios: [makeThreat({
+        attackPaths: [makeAttackPath({ feasibility: FEAS(1) })],
+        mitigations: [makeMitigation()],
+      })],
+    });
+    const project = makeProject({ items: [makeItem({ assets: [asset] })], riskModel: STRICT_RISK_MODEL });
+    const narrative = deterministicNarrative(project, "engineering", "max");
+    expect(narrative).toContain("Mitigations are recorded for every threat scenario above the acceptable risk threshold");
+    expect(narrative).not.toContain("lack a proposed mitigation");
+    expect(narrative).not.toContain("lacks a proposed mitigation");
   });
 });
 

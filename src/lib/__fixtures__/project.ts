@@ -1,6 +1,7 @@
 // Deterministic builders for tests. Never assert on generated ids or timestamps.
 import { newAsset, newAttackPath, newDamage, newItem, newProject, newThreat } from "../engine";
 import { newMitigation } from "../mitigations";
+import { DEFAULT_RISK_MATRIX } from "../risk-model";
 import type {
   Asset, AttackPath, DamageScenario, FeasibilityMetrics, ImpactRating, Item, Mitigation, Project, RiskModel, ThreatScenario,
 } from "../types";
@@ -32,6 +33,20 @@ Object.freeze(STRICT_RISK_MATRIX);
 export const STRICT_RISK_MODEL: RiskModel = Object.freeze<RiskModel>({
   matrix: STRICT_RISK_MATRIX,
   acceptableMax: 1,
+});
+
+/**
+ * The ISO/SAE 21434 default matrix with `acceptableMax` raised to 4 (the top of
+ * `ACCEPTABLE_MAX_OPTIONS`): a risk-4 ("High") scenario is acceptable under this model,
+ * unlike the default (`acceptableMax` 2). Exists to prove an "obligation" sentence
+ * (treatment required, a decision needed, a mitigation expected) is keyed to the project's
+ * own threshold and not to a fixed `risk >= 4` band -- reuses `DEFAULT_RISK_MATRIX` by
+ * reference, which is already frozen (rows included) in risk-model.ts, so no separate
+ * freeze step is needed here.
+ */
+export const LENIENT_RISK_MODEL: RiskModel = Object.freeze<RiskModel>({
+  matrix: DEFAULT_RISK_MATRIX,
+  acceptableMax: 4,
 });
 
 // IMPORTANT: every builder spreads `over` AFTER the factory call.

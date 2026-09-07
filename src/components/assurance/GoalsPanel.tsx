@@ -172,7 +172,7 @@ export function GoalsPanel({ project }: { project: Project }) {
             <EmptyState
               icon={<IconBadgeCheck size={24} />}
               title="No cybersecurity goals yet"
-              hint="Define the required properties (clause 9.4) that address the high and critical threats in this TARA."
+              hint="Define the required properties (clause 9.4) that address the threats above the acceptable risk threshold in this TARA."
               action={<Button variant="subtle" icon={<IconPlus size={14} />} onClick={() => addGoal()}>Add goal</Button>}
             />
           ) : (

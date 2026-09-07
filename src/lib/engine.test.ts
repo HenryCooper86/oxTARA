@@ -7,7 +7,7 @@ import {
 import { withRecordRefs } from "./record-refs";
 import { mitigationsFromTitles } from "./mitigations";
 import {
-  FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat,
+  FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat,
 } from "./__fixtures__/project";
 import type { FeasibilityMetrics, RiskModel } from "./types";
 
@@ -750,5 +750,24 @@ describe("custom risk model", () => {
     // default's 3 here instead of `strict`'s 5.
     expect(md).toContain("| Rogue update / Injected firmware | 5 | Reduce | Yes | 5 |");
     expect(md).not.toContain("| Rogue update / Injected firmware | 5 | Reduce | Yes | 3 |");
+  });
+
+  // The executive-summary blockquote used to gate on a fixed `riskCounts[5] + riskCounts[4]`
+  // ("high or critical"), independent of the project's own model. `ACCEPTABLE_MAX_OPTIONS`
+  // goes up to 4, so a project that raises its threshold to 4 makes a risk-4 scenario
+  // acceptable -- the fixed band would still call it out as requiring treatment before
+  // release, directly contradicting section 4's own (already model-derived) treatment list
+  // two paragraphs later.
+  it("does not claim a risk-4 scenario requires treatment once the project's threshold accepts it", () => {
+    // AF 4 x impact 5 (IMPACT(4) => safety 4, impactValue 5): risk 4 under the default
+    // matrix, which `LENIENT_RISK_MODEL` reuses -- and 4 is exactly its acceptableMax.
+    const asset = makeAsset({
+      name: "Gateway",
+      damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+      threatScenarios: [makeThreat({ title: "Firmware rollback", attackPaths: [makeAttackPath({ title: "Update channel", feasibility: FEAS(4) })] })],
+    });
+    const md = generateReport(makeProject({ items: itemsWith(asset), riskModel: LENIENT_RISK_MODEL }), "max");
+    expect(md).not.toContain("require risk treatment before release");
+    expect(md).toContain("No threat scenario currently rated high or critical.");
   });
 });

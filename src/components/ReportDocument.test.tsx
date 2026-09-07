@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ReportDocument } from "./ReportDocument";
 import { priorityRisks, reportClaims, reportReadiness, reportStudioState } from "../lib/reporting";
 import { newClaim, newGoal } from "../lib/assurance";
-import { FEAS, IMPACT, STRICT_RISK_MODEL, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat } from "../lib/__fixtures__/project";
+import { FEAS, IMPACT, LENIENT_RISK_MODEL, STRICT_RISK_MODEL, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat } from "../lib/__fixtures__/project";
 import { withRecordRefs } from "../lib/record-refs";
 import { mitigationsFromTitles } from "../lib/mitigations";
 import type { Mitigation, Project } from "../lib/types";
@@ -295,10 +295,10 @@ describe("the project's risk model prints on the report", () => {
     expect(html).toContain("Custom matrix · acceptable up to none (1)");
     expect(html).toContain("risk value &gt; 1");
     // Same FEAS(1)/IMPACT(4) path as the default-model case above, now risk 5 ("Critical")
-    // and counted as a priority risk -- absent from that count under the default model.
+    // and counted in the decision callout -- absent from that count under the default model.
     expect(html).toContain('class="report-risk-band risk-5"');
     expect(html).not.toContain('class="report-risk-band risk-2"');
-    expect(html).toContain("1 priority risk requires treatment review");
+    expect(html).toContain("1 scenario above the acceptable risk threshold (risk value &gt; 1) requires treatment review");
 
     // The compact risk-model table: 5x5, cell text is RISK_NAMES of the matrix cell.
     const tableStart = html.indexOf('class="report-risk-model-table"');
@@ -327,5 +327,43 @@ describe("the project's risk model prints on the report", () => {
     expect(cellTexts).toHaveLength(25);
     expect(cellTexts[4]).toBe("None");
     expect(cellTexts.slice(20, 25)).toEqual(["Critical", "Critical", "Critical", "Critical", "Critical"]);
+  });
+});
+
+describe("the decision-signal callout is keyed to the acceptable threshold, not a fixed high/critical band", () => {
+  // The callout used to gate on a fixed `risk >= 4` ("N priority risks require treatment
+  // review"), independent of the project's own model. `ACCEPTABLE_MAX_OPTIONS` goes up to 4,
+  // so a project that raises its threshold to 4 makes a risk-4 scenario acceptable -- the
+  // fixed band would still claim it requires treatment review.
+  it("does not claim a decision is required once the project's threshold accepts the scenario's risk", () => {
+    // AF 4 x impact 5 (IMPACT(4) => safety 4, impactValue 5): risk 4 under the default
+    // matrix, which `LENIENT_RISK_MODEL` reuses -- and 4 is exactly its acceptableMax.
+    const project = makeProject({
+      riskModel: LENIENT_RISK_MODEL,
+      items: [makeItem({ assets: [makeAsset({
+        damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+        threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(4) })] })],
+      })] })],
+    });
+    const html = renderReport(project);
+    expect(html).not.toContain("requires treatment review");
+    expect(html).not.toContain("require treatment review");
+    expect(html).toContain("No high or critical scenarios recorded");
+  });
+
+  // AF 1 x impact 2 (IMPACT(1) => safety 1, impactValue 2): risk 1 by default (nothing to
+  // report) but risk 2 under `STRICT_RISK_MODEL` -- above its acceptableMax of 1. A fixed
+  // `risk >= 4` filter would never count this scenario at any threshold; the project's own
+  // threshold must.
+  it("counts a risk-2 threat scenario once the project's threshold makes it unacceptable", () => {
+    const project = makeProject({
+      riskModel: STRICT_RISK_MODEL,
+      items: [makeItem({ assets: [makeAsset({
+        damageScenarios: [makeDamage({ impact: IMPACT(1) })],
+        threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(1) })] })],
+      })] })],
+    });
+    const html = renderReport(project);
+    expect(html).toContain("1 scenario above the acceptable risk threshold (risk value &gt; 1) requires treatment review");
   });
 });

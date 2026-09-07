@@ -531,7 +531,12 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
   const summary = summarizeProject(project, method);
   const readiness = projectReadiness(project, method);
   const risks = priorityRisks(project, method);
-  const priority = risks.filter((risk) => risk.risk !== null && risk.risk >= 4);
+  const model = riskModelOf(project);
+  // C-002 states an obligation ("N threat scenarios ... require an explicit treatment
+  // decision"), so its population is the project's own acceptable threshold
+  // (`!isRiskAcceptable`), never a fixed `risk >= 4` -- the standard's High/Critical bands
+  // do not move with `model.acceptableMax`.
+  const aboveThreshold = risks.filter((risk) => risk.risk !== null && !isRiskAcceptable(risk.risk, model));
   const functionalSafety = safetySummary(project);
   const safetyEvents = functionalSafetyState(project).hazardousEvents;
   const safetyRefs: ReportSourceRef[] = safetyEvents.map((event) => ({ kind: "hazardousEvent", id: event.id, label: `${event.title} (${effectiveAsil(event)})` }));
@@ -556,10 +561,10 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
     {
       id: "C-002",
       title: "Risk posture",
-      statement: `${priority.length} threat scenario${priority.length === 1 ? " is" : "s are"} rated high or critical${priority.length ? `; ${priority.length === 1 ? "it requires" : "they require"} an explicit treatment decision` : ""}.${summary.unassessedThreatCount ? ` ${summary.unassessedThreatCount} threat scenario${summary.unassessedThreatCount === 1 ? " needs" : "s need"} assessment before risk posture is complete.` : ""}`,
+      statement: `${aboveThreshold.length} threat scenario${aboveThreshold.length === 1 ? " is" : "s are"} above the acceptable risk threshold (risk value > ${model.acceptableMax})${aboveThreshold.length ? `; ${aboveThreshold.length === 1 ? "it requires" : "they require"} an explicit treatment decision` : ""}.${summary.unassessedThreatCount ? ` ${summary.unassessedThreatCount} threat scenario${summary.unassessedThreatCount === 1 ? " needs" : "s need"} assessment before risk posture is complete.` : ""}`,
       kind: "risk",
       confidence: "deterministic",
-      sourceRefs: risks.filter((risk) => risk.risk === null || risk.risk >= 4).map((risk) => ({ kind: "threat", id: risk.threatId, label: risk.threatTitle })),
+      sourceRefs: risks.filter((risk) => risk.risk === null || !isRiskAcceptable(risk.risk, model)).map((risk) => ({ kind: "threat", id: risk.threatId, label: risk.threatTitle })),
     },
     {
       id: "C-003",
@@ -636,8 +641,18 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
 export function deterministicNarrative(project: Project, audience: ReportAudience, method: FeasibilityMethod): string {
   const summary = summarizeProject(project, method);
   const risks = priorityRisks(project, method);
+  // Fixed on purpose: `priority` (and the `top`/`focus` severity framing it feeds) describes
+  // the standard's own High/Critical bands, independent of any project's acceptable
+  // threshold -- that describes-the-scale sentence is fine mixed-band or not.
   const priority = risks.filter((risk) => risk.risk !== null && risk.risk >= 4);
-  const gaps = priority.filter((risk) => risk.treatmentState === "gap");
+  const model = riskModelOf(project);
+  // `action` below states an obligation ("N scenarios ... should remain open for treatment" /
+  // "Mitigations are recorded for every scenario ..."), so -- unlike `priority` above -- it
+  // must be keyed to the project's own acceptable threshold, never the fixed high/critical
+  // band: a project can set `acceptableMax` below 4, and a risk-2 scenario missing a
+  // mitigation is exactly as much an open gap as a risk-5 one.
+  const aboveThreshold = risks.filter((risk) => risk.risk !== null && !isRiskAcceptable(risk.risk, model));
+  const gaps = aboveThreshold.filter((risk) => risk.treatmentState === "gap");
   const assetLabel = `${summary.assetCount} asset${summary.assetCount === 1 ? "" : "s"}`;
   const threatLabel = `${summary.threatCount} threat scenario${summary.threatCount === 1 ? "" : "s"}`;
   const pathLabel = `${summary.attackPathCount} attack path${summary.attackPathCount === 1 ? "" : "s"}`;
@@ -649,9 +664,9 @@ export function deterministicNarrative(project: Project, audience: ReportAudienc
   const focus = (top.length ? ` The most material assessed scenarios are ${top.join(" and ")}.` : " No high or critical threat scenarios are currently recorded.")
     + (summary.unassessedThreatCount ? ` ${summary.unassessedThreatCount} threat scenario(s) need assessment; risk posture remains incomplete.` : "");
   const action = gaps.length
-    ? ` ${gaps.length} priority risk${gaps.length === 1 ? " lacks" : "s lack"} a proposed mitigation and should remain open for treatment.`
-    : priority.length
-      ? " Mitigations are recorded for every high and critical scenario; effectiveness evidence and residual-risk decisions still require engineering review."
+    ? ` ${gaps.length} threat scenario${gaps.length === 1 ? "" : "s"} above the acceptable risk threshold (risk value > ${model.acceptableMax}) ${gaps.length === 1 ? "lacks" : "lack"} a proposed mitigation and should remain open for treatment.`
+    : aboveThreshold.length
+      ? " Mitigations are recorded for every threat scenario above the acceptable risk threshold; effectiveness evidence and residual-risk decisions still require engineering review."
       : " Continue validating assumptions and monitoring architecture changes before release.";
   if (audience === "audit") {
     const readiness = reportReadiness(project, method);
