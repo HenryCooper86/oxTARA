@@ -986,15 +986,18 @@ and in the pushed row:
         feasibilityRationale: path?.feasibilityRationale?.trim() ?? "",
 ```
 
-Filter:
+Filter (import `parseRecordRefQuery, recordRefMatches` from `./record-refs` as well):
 
 ```ts
 export function filterRiskRegister(rows: RiskRegisterRow[], query: string, filter: RegisterFilter, riskFilter: RegisterRiskFilter = "all", needsRationale = false): RiskRegisterRow[] {
   const normalized = query.trim().toLocaleLowerCase();
+  // "ap-1" is a reference query and must find AP-001 even though it is not a substring of it.
+  const refQuery = parseRecordRefQuery(query);
   return rows.filter((row) => (filter === "all" || row.status === filter)
     && (riskFilter === "all" || (riskFilter === "unassessed" ? row.risk === null : row.risk === Number(riskFilter)))
     && (!needsRationale || row.rationaleGaps.length > 0)
-    && [row.item, row.asset, row.threat, row.path, row.stride, row.target.id, row.ref, row.threatRef].some((value) => value.toLocaleLowerCase().includes(normalized)));
+    && ((refQuery !== null && [row.ref, row.threatRef].some((ref) => ref !== "" && recordRefMatches(ref, refQuery)))
+      || [row.item, row.asset, row.threat, row.path, row.stride, row.target.id, row.ref, row.threatRef].some((value) => value.toLocaleLowerCase().includes(normalized))));
 }
 ```
 
