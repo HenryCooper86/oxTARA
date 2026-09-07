@@ -73,3 +73,9 @@ rule-pack provenance, a recorded treatment decision).
 
 Validation: 1,742 frontend tests, typecheck, style lint and production build passed. Browser
 evidence is under `artifacts/assessment-worksheet-2026-09-07/`.
+
+## Project file exchange delivered
+
+Engineers can import a TARA from any file oxTARA writes (the Report Studio package, the on-disk document, or a bare project) from the dashboard or the command palette. The project keeps its id; a same-id project is replaced only after an explicit confirmation, so a re-import never silently overwrites work. Every project card exports the full package without opening the project, and Report Studio, the risk register and the evidence ledger now share one save-dialog path.
+
+Validation: 1,762 frontend tests, typecheck, style lint and production build passed. Browser evidence is under `artifacts/project-file-exchange-2026-09-07/`.

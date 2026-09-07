@@ -74,7 +74,9 @@ knowledge base — so it works fully offline too.
   mandatory rationale, explicit engineer acceptance and reviewer-gated baseline approval. Safety
   goals capture safe state, FTTI and verification intent, while the **TARA↔HARA interface** traces
   cybersecurity damage scenarios without mixing cyber risk and ASIL.
-- **Persistence** — projects auto-save as JSON in the OS application-data directory.
+- **Persistence** — projects auto-save as JSON in the OS application-data directory. Projects can
+  be imported from an exported file and exported from any dashboard card, keeping the file's id;
+  a same-id project is replaced only after confirmation.
 
 ## Tech stack
 
