@@ -6,7 +6,8 @@
 // select, so an engineer can change the rating policy without leaving the tab.
 import React, { useState } from "react";
 import { IconCheck, IconRefresh, IconWarning } from "./icons";
-import { Banner, Button, Card, Select } from "./ui";
+import { Banner, Button, Card, Field, Select } from "./ui";
+import type { AppContext } from "../lib/commands";
 import { RISK_LABELS, RISK_NAMES } from "../lib/engine";
 import {
   ACCEPTABLE_MAX_OPTIONS,
@@ -64,6 +65,21 @@ export function applyRiskModel(p: Project, draft: RiskModel): void {
   else p.riskModel = cloneModel(draft);
 }
 
+/** The undo label Save records — one place so the editor and its test can't drift apart. */
+export const RISK_MODEL_EDIT_LABEL = "Update risk model";
+
+/**
+ * Pure Save behaviour: applies the draft under one undo-able mutation, then toasts the
+ * outcome. Takes only the two store functions it needs (not the whole app context) so a
+ * test can drive it with plain `vi.fn()` spies and assert the exact label, the mutator's
+ * effect on a project, and the exact toast sentence — none of which a static render of the
+ * component (whose Save button a `renderToStaticMarkup` test can't click) can pin.
+ */
+export function saveRiskModel(app: Pick<AppContext, "mutateProject" | "toast">, draft: RiskModel): void {
+  app.mutateProject((p) => applyRiskModel(p, draft), RISK_MODEL_EDIT_LABEL);
+  app.toast(isDefaultRiskModel(draft) ? "Risk model reset to the ISO/SAE 21434 default" : "Risk model updated — every risk value now follows it");
+}
+
 /** One heatmap grid: the axis header row plus a row per feasibility value. In read mode a
  *  cell is the count and the risk name; in edit mode it keeps the count and adds a select. */
 function MatrixGrid({ heat, model, editing, onCellChange }: {
@@ -84,7 +100,7 @@ function MatrixGrid({ heat, model, editing, onCellChange }: {
           {row.map((count, impactIndex) => {
             const risk = model.matrix[feasibilityIndex][impactIndex];
             return (
-              <div key={impactIndex} className={`report-matrix-cell ${editing ? "risk-model-cell" : ""}`} style={{ background: riskColor(risk) }}>
+              <div key={impactIndex} className={editing ? "report-matrix-cell risk-model-cell" : "report-matrix-cell"} style={{ background: riskColor(risk) }}>
                 <b>{count || "—"}</b>
                 {editing ? (
                   <Select
@@ -148,8 +164,7 @@ export function RiskModelEditor({ project, heat, initialEditing = false, initial
   }
 
   function save() {
-    app.mutateProject((p) => applyRiskModel(p, draft), "Update risk model");
-    app.toast(isDefaultRiskModel(draft) ? "Risk model reset to the ISO/SAE 21434 default" : "Risk model updated — every risk value now follows it");
+    saveRiskModel(app, draft);
     setEditing(false);
   }
 
@@ -171,12 +186,14 @@ export function RiskModelEditor({ project, heat, initialEditing = false, initial
   return (
     <Card className="report-matrix-card">
       <div className="risk-model-toolbar">
-        <Select
-          aria-label="Acceptable up to"
-          value={String(draft.acceptableMax)}
-          options={ACCEPTABLE_MAX_OPTIONS.map((v) => ({ value: String(v), label: `${RISK_NAMES[v]} (${v})` }))}
-          onChange={(e) => changeThreshold(Number(e.target.value) as AcceptableRiskMax)}
-        />
+        <Field label="Acceptable up to">
+          <Select
+            aria-label="Acceptable up to"
+            value={String(draft.acceptableMax)}
+            options={ACCEPTABLE_MAX_OPTIONS.map((v) => ({ value: String(v), label: `${RISK_NAMES[v]} (${v})` }))}
+            onChange={(e) => changeThreshold(Number(e.target.value) as AcceptableRiskMax)}
+          />
+        </Field>
         <Button variant="ghost" size="sm" icon={<IconRefresh size={14} />} onClick={resetToDefault}>Reset to ISO/SAE 21434 default</Button>
         <Button variant="primary" size="sm" icon={<IconCheck size={14} />} onClick={save} disabled={!!validation || unchanged}>Save</Button>
         <Button variant="ghost" size="sm" onClick={cancel}>Cancel</Button>
