@@ -84,18 +84,20 @@ export function filterRiskRegister(rows: RiskRegisterRow[], query: string, filte
       || [row.item, row.asset, row.threat, row.path, row.stride, row.target.id, row.ref, row.threatRef].some((value) => value.toLocaleLowerCase().includes(normalized))));
 }
 
+/** Quote a field and neutralize spreadsheet formulas in user-authored text — shared by every CSV export. */
+export function csvCell(value: string | number): string {
+  let text = String(value);
+  if (/^[\s]*[=+@-]|^[\t\r\n]/.test(text)) text = "'" + text;
+  return '"' + text.replace(/"/g, '""') + '"';
+}
+
 /** Quote every field and neutralize spreadsheet formulas in user-authored text. */
 export function riskRegisterCsv(rows: RiskRegisterRow[]): string {
-  const cell = (value: string | number) => {
-    let text = String(value);
-    if (/^[\s]*[=+@-]|^[\t\r\n]/.test(text)) text = "'" + text;
-    return '"' + text.replace(/"/g, '""') + '"';
-  };
   const headers = ["Item", "Asset", "Threat", "Attack path", "Record ref", "Threat ref", "STRIDE", "Initial risk", "Residual risk", "Review status", "Treatment", "Impact basis", "Feasibility rationale", "Impact rationale", "Feasibility method", "Item ID", "Asset ID", "Threat ID", "Record ID"];
   const values = rows.map((row) => [row.item, row.asset, row.threat, row.path, row.ref, row.threatRef, row.stride,
     row.risk === null ? "Needs assessment" : `${row.risk} — ${RISK_NAMES[row.risk]}`,
     row.residual === null ? row.residualNote : `${row.residual} — ${RISK_NAMES[row.residual]}`,
     REGISTER_STATUS_LABELS[row.status], row.decision, row.impactBasis, row.feasibilityRationale, row.impactRationale, row.method,
     row.target.itemId ?? "", row.target.assetId ?? "", row.target.threatId ?? "", row.target.id]);
-  return [headers, ...values].map((row) => row.map(cell).join(",")).join("\r\n");
+  return [headers, ...values].map((row) => row.map(csvCell).join(",")).join("\r\n");
 }

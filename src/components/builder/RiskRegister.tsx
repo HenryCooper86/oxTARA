@@ -8,11 +8,12 @@ import type { SearchHit } from "../../lib/search";
 import type { FeasibilityMethod, Project } from "../../lib/types";
 import { Button, Pill, RecordRef, RiskPill, Select } from "../ui";
 import { AssessmentChanges } from "./AssessmentChanges";
+import { ControlsRegister } from "./ControlsRegister";
 import { IconDownload, IconSearch } from "../icons";
 
 export function RiskRegister({ project, method, onOpen }: { project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit) => void }) {
   const app = useApp();
-  const [mode, setMode] = useState<"register" | "changes">("register");
+  const [mode, setMode] = useState<"register" | "changes" | "controls">("register");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<RegisterFilter>("all");
   const [riskFilter, setRiskFilter] = useState<RegisterRiskFilter>("all");
@@ -50,8 +51,10 @@ export function RiskRegister({ project, method, onOpen }: { project: Project; me
       <div className="register-view-switch" role="group" aria-label="Risk register view">
         <button type="button" aria-pressed={mode === "register"} onClick={() => setMode("register")}>All assessments</button>
         <button type="button" aria-pressed={mode === "changes"} onClick={() => setMode("changes")}>Changes since baseline</button>
+        <button type="button" aria-pressed={mode === "controls"} onClick={() => setMode("controls")}>Controls</button>
       </div>
-      {mode === "changes" ? <AssessmentChanges project={project} method={method} onOpen={onOpen} /> : <>
+      {mode === "changes" ? <AssessmentChanges project={project} method={method} onOpen={onOpen} />
+        : mode === "controls" ? <ControlsRegister project={project} method={method} onOpen={onOpen} /> : <>
       <div className="register-summary" aria-label="Register overview">
         <div><b>{rows.length}</b><span>Assessment rows</span></div>
         <div><b>{counts.assessment}</b><span>Need assessment</span></div>

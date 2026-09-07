@@ -1316,6 +1316,11 @@
 .register-view-switch { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; width: fit-content; margin-bottom: 20px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-sunken); }
 .register-view-switch button { padding: 8px 12px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font: inherit; font-size: var(--text-xs-size); cursor: pointer; }
 .register-view-switch button[aria-pressed="true"] { background: var(--surface-raised); color: var(--text-primary); }
+
+/* Controls view: one row per mitigation, status/owner editable inline */
+.controls-register-actions { display: flex; justify-content: flex-end; margin-bottom: var(--space-4); }
+.controls-table td select, .controls-table td input { min-width: 120px; }
+
 .assessment-changes { display: flex; flex-direction: column; gap: 16px; }
 .assessment-changes-heading, .assessment-changes-lifecycle { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .assessment-changes-heading h3 { margin: 0; font-size: var(--text-lg-size); }
