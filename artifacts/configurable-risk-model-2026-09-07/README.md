@@ -10,7 +10,7 @@ report follows the project's model.
 
 - `npx tsc --noEmit` — clean.
 - `npm run lint:styles` — "Styles OK."
-- `npm run test:run` — 95 files / 1,862 tests passed (baseline before this branch: 92 files /
+- `npm run test:run` — 95 files / 1,867 tests passed (baseline before this branch: 92 files /
   1,804 tests).
 - `npm run build` — production build succeeded.
 

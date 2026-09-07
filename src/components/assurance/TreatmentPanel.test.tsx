@@ -10,8 +10,8 @@ import {
   draftKey, pruneDrafts, treatmentAttackFeasibility, treatmentDraftDiffers, treatmentDraftFromPath,
   type TreatmentDraft,
 } from "./TreatmentPanel";
-import { attackFeasibility } from "../../lib/engine";
-import { FEAS, IMPACT, STRICT_RISK_MODEL, makeAsset, makeAttackPath, makeItem, makeProject, makeThreat } from "../../lib/__fixtures__/project";
+import { attackFeasibility, attackPathRisk } from "../../lib/engine";
+import { FEAS, IMPACT, LENIENT_RISK_MODEL, STRICT_RISK_MODEL, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "../../lib/__fixtures__/project";
 import type { AttackPath, Project } from "../../lib/types";
 
 // A static render never reaches an effect (no attack paths need treatment below, so
@@ -217,5 +217,35 @@ describe("empty-state hints name the project's own acceptable threshold, not a h
   it("reads 'risk value 1 or below' once the project carries the strict risk model", () => {
     const html = renderToStaticMarkup(<TreatmentPanel project={makeProject({ riskModel: STRICT_RISK_MODEL })} />);
     expect(html).toContain("risk value 1 or below");
+  });
+});
+
+describe("collectTreatmentEntries's threshold, via the nav list it feeds", () => {
+  // AF 4 x impact 5 (IMPACT(4) => safety 4, impactValue 5): risk 4 under the default
+  // matrix, which `LENIENT_RISK_MODEL` reuses -- and 4 is exactly its acceptableMax.
+  // Pins `isRiskAcceptable(risk, model)` at `collectTreatmentEntries`'s own call site
+  // (TreatmentPanel.tsx): dropping the `model` argument there would silently keep judging
+  // against the default's threshold of 2 regardless of the project's own model, and the
+  // strict-model case above (in the sibling describe block) only ever tightens the
+  // threshold -- this one loosens it instead, the direction a dropped argument would get
+  // backwards.
+  function lenientProject() {
+    const path = makeAttackPath({ title: "Update channel", feasibility: FEAS(4) });
+    const asset = makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })], threatScenarios: [makeThreat({ attackPaths: [path] })] });
+    expect(attackPathRisk(asset, path, "max")).toBe(4);
+    return makeProject({ items: [makeItem({ assets: [asset] })] });
+  }
+
+  it("lists the path and requires treatment by default", () => {
+    const html = renderToStaticMarkup(<TreatmentPanel project={lenientProject()} />);
+    expect(html).not.toContain("No treatment required");
+    expect(html).toContain("Update channel");
+  });
+
+  it("shows the empty-state hint and drops the path once the project raises its threshold to 4", () => {
+    const project = lenientProject();
+    const html = renderToStaticMarkup(<TreatmentPanel project={{ ...project, riskModel: LENIENT_RISK_MODEL }} />);
+    expect(html).toContain("No treatment required");
+    expect(html).not.toContain("Update channel");
   });
 });

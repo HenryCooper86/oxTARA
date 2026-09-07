@@ -104,4 +104,4 @@ Every projection follows the project's model, not a built-in constant: attack-pa
 
 Intended one-time effects: saving a custom model changes the report fingerprint (an approved report returns to "needs review") and the baseline comparison lists "Risk model" under project scope for every path row, with recorded decisions flagged for review. Out of scope, deliberately: the attack-feasibility method (maximum vs average) stays an app-wide setting, impact aggregation is unchanged, and there is no organisation-level default for new projects (duplicate a project via export/import to carry a model).
 
-Validation: 1,862 frontend tests, typecheck, style lint and production build passed. Browser evidence is under `artifacts/configurable-risk-model-2026-09-07/`.
+Validation: 1,867 frontend tests, typecheck, style lint and production build passed. Browser evidence is under `artifacts/configurable-risk-model-2026-09-07/`.

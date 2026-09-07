@@ -253,6 +253,24 @@ describe("reportReadiness", () => {
     });
   });
 
+  describe("priority-risk treatment", () => {
+    // Pins `isRiskAcceptable(risk, model)` at this gate's own call site (reporting.ts,
+    // `highWithoutTreatment`): dropping the `model` argument there would silently keep
+    // judging against the default's threshold of 2 regardless of the project's own model.
+    it("passes for risk 4 with no mitigation once the project raises its threshold to 4, blocks by default", () => {
+      const asset = makeAsset({
+        damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+        threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(4) })] })],
+      });
+      const path = asset.threatScenarios[0].attackPaths[0];
+      // AF 4, impact 5 -> risk 4 under the default matrix, which LENIENT_RISK_MODEL reuses.
+      expect(attackPathRisk(asset, path, "max")).toBe(4);
+      const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+      expect(check(project, "treatment").state).toBe("blocking");
+      expect(check({ ...project, riskModel: LENIENT_RISK_MODEL }, "treatment").state).toBe("passed");
+    });
+  });
+
   describe("cybersecurity assurance case", () => {
     it("blocks on an uncovered high or critical threat and cites that threat", () => {
       const project = completeProject(); // one critical threat, no goals at all
@@ -421,6 +439,22 @@ describe("priorityRisks", () => {
     const strictRow = priorityRisks({ ...project, riskModel: STRICT_RISK_MODEL }, "max")[0];
     expect(strictRow).toMatchObject({ risk: 5, treatmentState: "gap" });
   });
+
+  // Pins `isRiskAcceptable(risk, model)` at this function's own call site (reporting.ts):
+  // dropping the `model` argument there would silently keep judging against the default's
+  // threshold of 2 regardless of the project's own model.
+  it("marks risk 4 acceptable once the project raises its threshold to 4, a gap by default", () => {
+    const asset = makeAsset({
+      damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+      threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(4) })] })],
+    });
+    const path = asset.threatScenarios[0].attackPaths[0];
+    // AF 4, impact 5 -> risk 4 under the default matrix, which LENIENT_RISK_MODEL reuses.
+    expect(attackPathRisk(asset, path, "max")).toBe(4);
+    const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+    expect(priorityRisks(project, "max")[0].treatmentState).toBe("gap");
+    expect(priorityRisks({ ...project, riskModel: LENIENT_RISK_MODEL }, "max")[0].treatmentState).toBe("acceptable");
+  });
 });
 
 describe("reportClaims", () => {
@@ -477,6 +511,26 @@ describe("reportClaims", () => {
       const project = makeProject({ items: [makeItem({ assets: [asset] })], riskModel: STRICT_RISK_MODEL });
       const claim = reportClaims(project, "max").find((c) => c.id === "C-002")!;
       expect(claim.statement).toContain("1 threat scenario is above the acceptable risk threshold (risk value > 1); it requires an explicit treatment decision");
+    });
+
+    // Pins `isRiskAcceptable(risk.risk, model)` at this claim's own `sourceRefs` call site
+    // (reporting.ts): dropping the `model` argument there would silently keep citing the
+    // threat regardless of the project's own model, even though the statement above it
+    // already reads 0.
+    it("cites the threat in sourceRefs by default, drops it once the project's threshold accepts risk 4", () => {
+      const asset = makeAsset({
+        damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+        threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(4) })] })],
+      });
+      const threatId = asset.threatScenarios[0].id;
+      const path = asset.threatScenarios[0].attackPaths[0];
+      // AF 4, impact 5 -> risk 4 under the default matrix, which LENIENT_RISK_MODEL reuses.
+      expect(attackPathRisk(asset, path, "max")).toBe(4);
+      const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+      const defaultClaim = reportClaims(project, "max").find((c) => c.id === "C-002")!;
+      expect(defaultClaim.sourceRefs.map((ref) => ref.id)).toEqual([threatId]);
+      const lenientClaim = reportClaims({ ...project, riskModel: LENIENT_RISK_MODEL }, "max").find((c) => c.id === "C-002")!;
+      expect(lenientClaim.sourceRefs).toEqual([]);
     });
   });
 
