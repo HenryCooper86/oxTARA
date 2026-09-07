@@ -6,12 +6,12 @@ import {
   attackPathRisk, assessmentGap, validImpact, assetMaxImpact, asilOf, damageAsil, hasRationale, impactValue, isSafetyRelevant, newAttackPath, newDamage, newThreat,
   threatAsil, threatRisk, uid,
 } from "../../lib/engine";
-import type { Asset, Asil, AttackPath, DamageScenario, FeasibilityMetrics, HaraRating, ImpactRating, RiskValue, SafetyGoal, SecProp, StrideCat, ThreatScenario, ThreatStatus } from "../../lib/types";
+import type { Asset, Asil, AttackPath, DamageScenario, FeasibilityMetrics, HaraRating, ImpactRating, Mitigation, MitigationStatus, RiskValue, SafetyGoal, SecProp, StrideCat, ThreatScenario, ThreatStatus } from "../../lib/types";
 import { Button, Card, Field, IconBtn, Modal, Pill, RecordRef, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
 import { IconChevronDown, IconChevronRight, IconEdit, IconPlus, IconTrash, IconWarning } from "../icons";
 import { SEC_PROP_LABELS } from "../../lib/engine";
 import { recordRef } from "../../lib/record-refs";
-import { newMitigation, normalizeMitigationTitle } from "../../lib/mitigations";
+import { MITIGATION_STATUSES, MITIGATION_STATUS_LABELS, newMitigation, normalizeMitigationTitle } from "../../lib/mitigations";
 
 const SEC_PROPS: SecProp[] = ["confidentiality", "integrity", "availability", "authenticity", "authorization", "nonRepudiation"];
 const STRIDE: StrideCat[] = ["spoofing", "tampering", "repudiation", "informationDisclosure", "denialOfService", "elevationOfPrivilege"];
@@ -103,6 +103,19 @@ export function buildPathRecord(
     damageScenarioId: draft.damageScenarioId || undefined,
     feasibility: draft.feasibility,
     feasibilityRationale: draft.feasibilityRationale.trim() || undefined,
+  };
+}
+
+export function buildMitigationRecord(
+  initial: Mitigation | undefined,
+  draft: { title: string; description: string; owner: string; attackPathIds: string[] },
+): Mitigation {
+  return {
+    ...(initial ?? newMitigation()),
+    title: draft.title.trim(),
+    description: draft.description.trim() || undefined,
+    owner: draft.owner.trim() || undefined,
+    attackPathIds: draft.attackPathIds.length ? draft.attackPathIds : undefined,
   };
 }
 
@@ -257,6 +270,52 @@ function PathModal({ open, onClose, initial, damageOptions, onSave }: {
   );
 }
 
+function MitigationModal({ open, onClose, initial, attackPaths, refOf, onSave }: {
+  open: boolean; onClose: () => void; initial?: Mitigation;
+  attackPaths: AttackPath[]; refOf: (id: string) => string | undefined; onSave: (m: Mitigation) => void;
+}) {
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [owner, setOwner] = useState(initial?.owner ?? "");
+  const [attackPathIds, setAttackPathIds] = useState<string[]>(initial?.attackPathIds ?? []);
+  React.useEffect(() => {
+    if (open) {
+      setTitle(initial?.title ?? "");
+      setDescription(initial?.description ?? "");
+      setOwner(initial?.owner ?? "");
+      setAttackPathIds(initial?.attackPathIds ?? []);
+    }
+  }, [open, initial]);
+  const toggleAttackPath = (id: string) => {
+    setAttackPathIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+  const save = () => {
+    if (!title.trim()) return;
+    onSave(buildMitigationRecord(initial, { title, description, owner, attackPathIds }));
+    onClose();
+  };
+  return (
+    <Modal open={open} title={initial ? "Edit mitigation" : "Add mitigation"} onClose={onClose}
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!title.trim()}>Save</Button></>}>
+      <Field label="Title"><TextInput autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Rotate session keys" /></Field>
+      <Field label="Description"><TextArea value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+      <Field label="Owner"><TextInput value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="Owner" /></Field>
+      {attackPaths.length > 0 && (
+        <Field label="Addresses attack paths">
+          <div className="col gap-4">
+            {attackPaths.map((p) => (
+              <label key={p.id} className="row gap-8">
+                <input type="checkbox" checked={attackPathIds.includes(p.id)} onChange={() => toggleAttackPath(p.id)} />
+                <span className="small"><RecordRef value={refOf(p.id)} /> · {p.title}</span>
+              </label>
+            ))}
+          </div>
+        </Field>
+      )}
+    </Modal>
+  );
+}
+
 // ---------------- record selection (Phase 4 Task 12) ----------------
 //
 // Damage scenarios, threat scenarios, attack paths and mitigations had no
@@ -401,6 +460,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
   const [editingDamage, setEditingDamage] = useState<DamageScenario | null>(null);
   const [editingThreat, setEditingThreat] = useState<ThreatScenario | null>(null);
   const [editingPath, setEditingPath] = useState<{ path: AttackPath; threatId: string } | null>(null);
+  const [editingMitigation, setEditingMitigation] = useState<{ mitigation: Mitigation; threatId: string } | null>(null);
   // Seeded from the incoming selection rather than always empty, so a search
   // hit that mounts this editor cold renders its target's parent threat
   // already open in the *first* commit -- the row is then in the markup for
@@ -510,6 +570,12 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
     const t = a.threatScenarios.find((x) => x.id === threatId);
     if (t) t.attackPaths = t.attackPaths.filter((x) => x.id !== id);
   }, "Delete attack path");
+  const saveMitigation = (threatId: string, m: Mitigation) => mutate((a) => {
+    const t = a.threatScenarios.find((x) => x.id === threatId);
+    if (!t) return;
+    const idx = t.mitigations.findIndex((x) => x.id === m.id);
+    if (idx >= 0) t.mitigations[idx] = m; else t.mitigations.push(m);
+  }, "Edit mitigation");
 
   const toggleThreat = (id: string) => {
     const willExpand = !expandedThreats.has(id);
@@ -712,7 +778,31 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                 <ul className="mitigation-list">
                   {t.mitigations.map((m) => (
                     <li key={m.id} id={recordDomId("mitigation", m.id)} className={recordRowClass("mitigation-item fs-sm", isRecordSelected(assetRecordSelection, "mitigation", m.id))}>
-                      {m.title}
+                      <RecordRef value={refOf(m.id)} />
+                      <span>{m.title}</span>
+                      <Select
+                        className="mitigation-status"
+                        aria-label={`Status of ${m.title}`}
+                        value={m.status}
+                        onChange={(e) => mutate((a) => {
+                          const th = a.threatScenarios.find((x) => x.id === t.id);
+                          const target = th?.mitigations.find((x) => x.id === m.id);
+                          if (target) target.status = e.target.value as MitigationStatus;
+                        }, "Update mitigation status")}
+                        options={MITIGATION_STATUSES.map((s) => ({ value: s, label: MITIGATION_STATUS_LABELS[s] }))}
+                      />
+                      <TextInput
+                        className="mitigation-owner"
+                        aria-label={`Owner of ${m.title}`}
+                        placeholder="Owner"
+                        value={m.owner ?? ""}
+                        onChange={(e) => mutate((a) => {
+                          const th = a.threatScenarios.find((x) => x.id === t.id);
+                          const target = th?.mitigations.find((x) => x.id === m.id);
+                          if (target) target.owner = e.target.value;
+                        }, "Update mitigation owner")}
+                      />
+                      <IconBtn icon={<IconEdit size={13} />} title="Edit" onClick={() => { setEditingMitigation({ mitigation: m, threatId: t.id }); setOpen("mitigation"); }} />
                       <button className="icon-btn mitigation-remove-btn" title="Remove" aria-label={`Remove mitigation: ${m.title}`} onClick={() => removeMitigation(t.id, m.id)}>
                         <IconTrash size={12} />
                       </button>
@@ -742,6 +832,10 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
       <ThreatModal open={open === "threat"} onClose={() => setOpen(null)} initial={editingThreat ?? undefined} onSave={saveThreat} />
       <PathModal open={open === "path"} onClose={() => setOpen(null)} initial={editingPath && editingPath.path.id ? editingPath.path : undefined} damageOptions={damageOptions}
         onSave={(p) => { if (editingPath) savePath(editingPath.threatId, p); }} />
+      <MitigationModal open={open === "mitigation"} onClose={() => setOpen(null)} initial={editingMitigation?.mitigation}
+        attackPaths={asset.threatScenarios.find((x) => x.id === editingMitigation?.threatId)?.attackPaths ?? []}
+        refOf={refOf}
+        onSave={(m) => { if (editingMitigation) saveMitigation(editingMitigation.threatId, m); }} />
     </div>
   );
 }

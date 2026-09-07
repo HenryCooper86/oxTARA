@@ -189,7 +189,17 @@
    the 1px border grows each row ~6px, which is the accepted cost of having a
    box the ring can be drawn on at all -- zeroing it would clip the ring
    against the neighbouring row's text. */
-.mitigation-item { padding: 2px 6px 2px 0; border: 1px solid transparent; border-radius: var(--radius-sm); }
+.mitigation-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+  gap: var(--space-2);
+  align-items: center;
+  padding: 2px 6px 2px 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+}
+.mitigation-status { min-width: 130px; }
+.mitigation-owner { max-width: 180px; }
 
 /* Search-selected record highlight (Phase 4 Task 12) -- damage scenario,
    threat scenario, attack path and mitigation rows had no selection concept

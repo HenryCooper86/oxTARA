@@ -30,6 +30,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   AssetEditor,
   buildDamageRecord,
+  buildMitigationRecord,
   buildPathRecord,
   buildThreatRecord,
   isRecordSelected,
@@ -57,7 +58,7 @@ vi.mock("../../lib/store", () => ({
     mutateProject: () => {},
     current: {
       items: [],
-      recordRefs: { schemaVersion: 1, next: { IT: 1, AS: 2, DS: 2, TS: 2, AP: 2 }, byId: { "ast-ref": "AS-001", "dmg-ref": "DS-001", "thr-ref": "TS-001", "atk-ref": "AP-001" } },
+      recordRefs: { schemaVersion: 1, next: { IT: 1, AS: 2, DS: 2, TS: 2, AP: 2, MT: 2 }, byId: { "ast-ref": "AS-001", "dmg-ref": "DS-001", "thr-ref": "TS-001", "atk-ref": "AP-001", "mit-ref": "MT-001" } },
     },
   }),
 }));
@@ -438,5 +439,31 @@ describe("inline feasibility editing", () => {
     expect(html).toContain('aria-label="Elapsed time — Debug port"');
     expect(html).toContain('aria-label="Equipment — Debug port"');
     expect((html.match(/feas-cell-select/g) ?? []).length).toBe(5);
+  });
+});
+
+describe("buildMitigationRecord", () => {
+  it("keeps status and id, trims the title and drops blanks", () => {
+    const initial = makeMitigation({ id: "mit-1", title: "Old", status: "implemented", owner: "H." });
+    const saved = buildMitigationRecord(initial, { title: "  New title ", description: "  ", owner: "", attackPathIds: [] });
+    expect(saved).toEqual({ ...initial, title: "New title", description: undefined, owner: undefined, attackPathIds: undefined });
+  });
+  it("creates a proposed record with linked paths", () => {
+    const saved = buildMitigationRecord(undefined, { title: "Firewall", description: "d", owner: "Team", attackPathIds: ["atk-1"] });
+    expect(saved.id).toMatch(/^mit_/);
+    expect(saved).toMatchObject({ title: "Firewall", description: "d", owner: "Team", status: "proposed", attackPathIds: ["atk-1"] });
+  });
+});
+
+describe("mitigation rows", () => {
+  it("renders the reference, status select and owner field for each mitigation", () => {
+    const asset: Asset = { id: "ast-ref", name: "Gateway", description: "", securityProperties: [], damageScenarios: [],
+      threatScenarios: [{ id: "thr-ref", title: "T", description: "", stride: "tampering", attackPaths: [],
+        mitigations: [{ id: "mit-ref", title: "Secure boot", status: "planned", owner: "Platform" }] }] };
+    const html = renderToStaticMarkup(<AssetEditor itemId="itm-1" asset={asset} assetRecordSelection={{ kind: "mitigation", id: "mit-ref", threatId: "thr-ref" }} />);
+    expect(html).toContain('<code class="record-ref">MT-001</code>');
+    expect(html).toContain('aria-label="Status of Secure boot"');
+    expect(html).toContain('aria-label="Owner of Secure boot"');
+    expect(html).toContain('value="planned"');
   });
 });
