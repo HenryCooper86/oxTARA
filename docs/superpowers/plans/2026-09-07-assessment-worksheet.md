@@ -19,9 +19,7 @@
 - References are never reused after deletion and never change once assigned.
 - Missing rationale is surfaced, never enforced: readiness, `assessmentGap` and report publication gates are unchanged.
 - The risk register remains a read-only projection.
-- Commit after every task with the trailer lines:
-  `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>` and
-  `Claude-Session: https://claude.ai/code/session_017Wd4McB5jtr1ERgeT8sNYS`.
+- Commit after every task.
 - Run `npx vitest run <file>` for the task's test file, and `npm run test:run` before each commit.
 
 ---
