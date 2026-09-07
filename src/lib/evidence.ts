@@ -171,7 +171,9 @@ function linkedEntity(project: Project, ref: AiEvidenceEntityRef): unknown {
     }
   }
   if (ref.kind === "mitigation") {
-    return findThreat(project, ref.parentId)?.mitigations.includes(ref.label) ? ref.label : undefined;
+    // Legacy string-equality semantics: the ref carries the mitigation's title, not its
+    // record id, so a title edit still reads as "edited". Id-based linking lands next.
+    return findThreat(project, ref.parentId)?.mitigations.some((m) => m.title === ref.label) ? ref.label : undefined;
   }
   return undefined;
 }

@@ -237,7 +237,7 @@ describe("reusable attack knowledge", () => {
 
     project = applyAttackKnowledge(project, "knowledge-rev-2", "threat-1", "owner", "Applied during update review", T3, "application-1", "caudit-apply");
     expect(project.items[0].assets[0].threatScenarios[0].attackMethod).toBe("Deliver a forged firmware package");
-    expect(project.items[0].assets[0].threatScenarios[0].mitigations).toContain("Validate signing certificate lifetime");
+    expect(project.items[0].assets[0].threatScenarios[0].mitigations.map((m) => m.title)).toContain("Validate signing certificate lifetime");
     expect(project.continuousAssurance?.knowledgeApplications[0]).toMatchObject({
       threatId: "threat-1",
       revisionId: "knowledge-rev-2",

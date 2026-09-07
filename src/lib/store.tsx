@@ -9,6 +9,7 @@ import { applyAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference
 import { assertGovernanceTransition, ensureProjectGovernance } from "./governance";
 import { assertContinuousAssuranceTransition, ensureProjectContinuousAssurance } from "./continuous-assurance";
 import { RECORD_REF_PREFIXES, withRecordRefs } from "./record-refs";
+import { ensureProjectMitigations } from "./mitigations";
 import {
   executeSystemCanvasCommand,
   prepareSystemCanvasCommand,
@@ -75,7 +76,9 @@ export const isTauri = (): boolean =>
 
 /** Additive storage-boundary migration for every protected subsystem, plus display references. */
 export function ensureProtectedProjectState(project: Project): Project {
-  return withRecordRefs(ensureProjectContinuousAssurance(ensureProjectGovernance(project)));
+  // `ensureProjectMitigations` runs before `withRecordRefs`: a legacy string mitigation has
+  // no id, so references can only be assigned once every mitigation is a record.
+  return withRecordRefs(ensureProjectMitigations(ensureProjectContinuousAssurance(ensureProjectGovernance(project))));
 }
 
 const LS_PROJECTS = "tara-agent.projects.v1";
@@ -884,11 +887,10 @@ export function resolveTaraSelectionOnEffect(
  * needs to highlight the right row and auto-expand its parent threat: the
  * record's own `kind`+`id` (matched 1:1 against a `SearchHit`, whose `id`
  * for a mitigation is search.ts's synthetic `${threatId}::mitigation-N`,
- * not a real record id -- mitigations are plain strings, not their own
- * record) plus `threatId`, the ancestor a collapsed attack path or
- * mitigation lives under (absent for `damage`, which isn't nested under a
- * threat; present and equal to the record's own `id` for `threat` itself,
- * per `collectSearchHits`).
+ * not the mitigation record's own id) plus `threatId`, the ancestor a
+ * collapsed attack path or mitigation lives under (absent for `damage`,
+ * which isn't nested under a threat; present and equal to the record's own
+ * `id` for `threat` itself, per `collectSearchHits`).
  */
 export type AssetRecordKind = "damage" | "threat" | "attackPath" | "mitigation";
 export interface AssetRecordSelection {

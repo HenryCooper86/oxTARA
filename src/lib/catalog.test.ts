@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSET_TEMPLATES, suggestFeasibility, templateFor } from "./catalog";
+import { ASSET_TEMPLATES, draftAsset, suggestFeasibility, templateFor } from "./catalog";
 import { evidenceFingerprint } from "./evidence";
 import type { AttackPathTemplate } from "./catalog";
 import type { FeasibilityMetrics } from "./types";
@@ -177,5 +177,14 @@ describe("no rating is a flat tuple", () => {
       .filter((path) => new Set(METRICS.map((metric) => path.feasibility[metric])).size === 1)
       .map((path) => `${path.asset} / ${path.title}`);
     expect(flat).toEqual([]);
+  });
+});
+
+describe("template instantiation", () => {
+  it("instantiates template mitigations as proposed records", () => {
+    const asset = draftAsset(ASSET_TEMPLATES[0].name, "");
+    const mitigations = asset.threatScenarios.flatMap((t) => t.mitigations);
+    expect(mitigations.length).toBeGreaterThan(0);
+    expect(mitigations.every((m) => typeof m.id === "string" && m.status === "proposed" && m.title.length > 0)).toBe(true);
   });
 });

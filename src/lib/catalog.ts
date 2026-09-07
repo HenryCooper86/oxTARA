@@ -4,6 +4,7 @@ import type {
   Asset, DamageScenario, FeasibilityMetrics, ImpactRating, SecProp, StrideCat, ThreatScenario,
 } from "./types";
 import { newAttackPath, newDamage, newThreat, uid } from "./engine";
+import { mitigationsFromTitles } from "./mitigations";
 
 export interface AttackPathTemplate {
   title: string;
@@ -786,7 +787,7 @@ export function draftAsset(name: string, description: string): Asset {
         vector: ap.vector,
         feasibility: { ...ap.feasibility },
       })),
-      mitigations: [...th.mitigations],
+      mitigations: mitigationsFromTitles(th.mitigations),
     })),
   };
   return asset;
@@ -813,7 +814,7 @@ export function draftThreats(name: string, description: string): ThreatScenario[
       vector: ap.vector,
       feasibility: { ...ap.feasibility },
     })),
-    mitigations: [...th.mitigations],
+    mitigations: mitigationsFromTitles(th.mitigations),
   }));
 }
 

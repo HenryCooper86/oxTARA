@@ -35,7 +35,7 @@ import { addBomComponent, ensureProjectContinuousAssurance } from "./continuous-
 import { newProject } from "./engine";
 import { readCanvasWorkspace } from "./tara-canvas-workspace";
 import { withRecordRefs } from "./record-refs";
-import { makeProject, makeThreat } from "./__fixtures__/project";
+import { makeAsset, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
 // The literal text of store.tsx, for the source-level applyCurrent guard
 // below -- Vite's `?raw` suffix imports a module's file content as a
 // plain string (typed via vite/client, referenced from src/vite-env.d.ts;
@@ -50,6 +50,20 @@ describe("ensureProtectedProjectState", () => {
     expect(JSON.stringify(ensured.items)).toBe(before);
     expect(ensured.recordRefs?.byId[legacy.items[0].id]).toBe("IT-001");
     expect(ensured.recordRefs?.byId[legacy.items[0].assets[0].id]).toBe("AS-001");
+  });
+
+  // Order-dependent wiring: a legacy mitigation is a bare string with no id, so it can
+  // only be numbered once ensureProjectMitigations has turned it into a record. Running
+  // withRecordRefs first leaves the reference map keyed on `undefined` instead, which no
+  // other test in the suite would notice.
+  it("wraps legacy string mitigations into records before assigning their references", () => {
+    const threat = makeThreat();
+    const legacy = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
+    (threat as unknown as { mitigations: string[] }).mitigations = ["Secure boot"];
+    const ensured = ensureProtectedProjectState(legacy);
+    const [mitigation] = ensured.items[0].assets[0].threatScenarios[0].mitigations;
+    expect(mitigation).toMatchObject({ title: "Secure boot", status: "proposed" });
+    expect(ensured.recordRefs?.byId[mitigation.id]).toBe("MT-001");
   });
 });
 

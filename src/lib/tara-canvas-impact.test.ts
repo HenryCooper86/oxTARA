@@ -5,6 +5,7 @@ import {
   impactKey,
   removalImpact,
 } from "./tara-canvas-impact";
+import { mitigationsFromTitles } from "./mitigations";
 
 function flowFixture(over: Partial<DataFlow> = {}): DataFlow {
   return {
@@ -46,7 +47,7 @@ function projectWithArchitectureThreat(): Project {
           title: "Spoof diagnostic traffic",
           description: "",
           stride: "spoofing",
-          mitigations: ["Authenticate diagnostic clients"],
+          mitigations: mitigationsFromTitles(["Authenticate diagnostic clients"]),
           attackPaths: [{
             id: "remote-diag",
             title: "Remote diagnostics",

@@ -6,6 +6,7 @@ import {
   FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat,
 } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
+import { ensureProjectMitigations } from "./mitigations";
 import type { Project } from "./types";
 
 /**
@@ -18,7 +19,10 @@ import type { Project } from "./types";
  * Returns a fresh deep clone every call so no test can leak a mutation into another.
  */
 function loadPrePhase3Fixture(): Project {
-  return JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
+  // Its mitigations are still bare strings on disk; `ensureProjectMitigations` is what
+  // store.tsx runs at the storage boundary, so this is the shape every consumer of a
+  // loaded legacy project actually sees.
+  return ensureProjectMitigations(JSON.parse(JSON.stringify(prePhase3Fixture)) as Project);
 }
 
 describe("residualRisk", () => {

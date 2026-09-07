@@ -8,6 +8,7 @@ import { priorityRisks, reportClaims, reportReadiness, reportStudioState } from 
 import { newClaim, newGoal } from "../lib/assurance";
 import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "../lib/__fixtures__/project";
 import { withRecordRefs } from "../lib/record-refs";
+import { mitigationsFromTitles } from "../lib/mitigations";
 import type { Project } from "../lib/types";
 
 function renderReport(project: Project): string {
@@ -60,7 +61,7 @@ function projectWithClaimLinkStates(): Project {
         threatScenarios: [makeThreat({
           title: "Firmware tampering",
           attackPaths: [makeAttackPath({ feasibility: FEAS(5) })],
-          mitigations: ["Secure boot with rollback protection"],
+          mitigations: mitigationsFromTitles(["Secure boot with rollback protection"]),
         })],
       })],
     })],

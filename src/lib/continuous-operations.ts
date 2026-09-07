@@ -37,6 +37,7 @@ import {
   withContinuousAssuranceState,
 } from "./continuous-assurance";
 import { canonicalJson, sha256 } from "./governance";
+import { mergeMitigationTitles } from "./mitigations";
 
 export const ATTACK_KNOWLEDGE_KIND_LABELS: Record<AttackKnowledgeKind, string> = {
   attackPattern: "Attack pattern",
@@ -630,7 +631,7 @@ function updateThreatFromKnowledge(
         return {
           ...threat,
           attackMethod: attackMethod || undefined,
-          mitigations: uniqueAssuranceValues([...threat.mitigations, ...mitigations]),
+          mitigations: mergeMitigationTitles(threat.mitigations, mitigations),
         };
       }),
     })),

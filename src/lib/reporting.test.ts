@@ -8,6 +8,7 @@ import { assuranceState, newClaim, newGoal } from "./assurance";
 import { CAL_TABLE, residualRisk } from "./treatment";
 import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
+import { ensureProjectMitigations, mitigationsFromTitles } from "./mitigations";
 import type { Project } from "./types";
 
 /** A project that should clear the basic publication gates. */
@@ -20,7 +21,7 @@ function completeProject() {
         threatScenarios: [makeThreat({
           title: "Firmware tampering",
           attackPaths: [makeAttackPath({ feasibility: FEAS(5) })],
-          mitigations: ["Secure boot with rollback protection"],
+          mitigations: mitigationsFromTitles(["Secure boot with rollback protection"]),
         })],
       })],
     })],
@@ -37,7 +38,10 @@ function completeProject() {
  * Returns a fresh deep clone every call so no test can leak a mutation into another.
  */
 function loadPrePhase3Fixture(): Project {
-  return JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
+  // Its mitigations are still bare strings on disk; `ensureProjectMitigations` is what
+  // store.tsx runs at the storage boundary, so this is the shape every consumer of a
+  // loaded legacy project actually sees.
+  return ensureProjectMitigations(JSON.parse(JSON.stringify(prePhase3Fixture)) as Project);
 }
 
 describe("reportStudioState", () => {
@@ -400,7 +404,7 @@ describe("reportClaims", () => {
     });
 
     it("reports the path as undecided when no risk-treatment decision is recorded", () => {
-      // completeProject() has a mitigation *string* but no formal RiskTreatmentDecision —
+      // completeProject() has a mitigation *record* but no formal RiskTreatmentDecision —
       // C-007 tracks the former, C-008 tracks the latter; they must not read the same signal.
       const claim = reportClaims(completeProject(), "max").find((c) => c.id === "C-008")!;
       expect(claim.statement).toContain("0 of 1");

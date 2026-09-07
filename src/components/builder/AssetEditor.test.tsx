@@ -44,6 +44,7 @@ import {
 import type { AssetRecordSelection } from "../../lib/store";
 import type { Asset, AttackPath, DamageScenario, FeasibilityMetrics, ThreatScenario } from "../../lib/types";
 import { FEAS, IMPACT } from "../../lib/__fixtures__/project";
+import { mitigationsFromTitles } from "../../lib/mitigations";
 
 // Hoisted by vitest above the imports above. `feasibilityMethod` is the only
 // `app` member the render path reads (AssetEditor's FeasGrid row calls
@@ -222,7 +223,7 @@ function fixtureAsset(): Asset {
     threatScenarios: [
       threatScenario("thr-1", {
         attackPaths: [attackPath("atk-1", "Stolen credentials replayed"), attackPath("atk-2", "CAN frame injection")],
-        mitigations: ["Rotate session keys", "Hardware-backed secure boot"],
+        mitigations: mitigationsFromTitles(["Rotate session keys", "Hardware-backed secure boot"]),
       }),
       threatScenario("shared-1"),
     ],
@@ -415,7 +416,7 @@ describe("reconcileRecordSelection", () => {
 describe("modal record builders preserve every field of the record being edited", () => {
   it("buildThreatRecord keeps status, justification, attack method and architecture provenance", () => {
     const initial: ThreatScenario = {
-      id: "thr-1", title: "Old", description: "old", stride: "spoofing", attackPaths: [], mitigations: ["Firewall"],
+      id: "thr-1", title: "Old", description: "old", stride: "spoofing", attackPaths: [], mitigations: mitigationsFromTitles(["Firewall"]),
       status: "needsInvestigation", justification: "Seen in pentest", attackMethod: "Replay",
       architectureSource: { generatedThreatId: "g1", ruleId: "R1", rulePackId: "auto", rulePackVersion: "1", elementIds: ["e1"] },
     };

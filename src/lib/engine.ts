@@ -6,6 +6,7 @@ import type {
 } from "./types";
 import { evidenceReviewStatus, GEN_KIND_LABELS } from "./evidence";
 import { recordRef } from "./record-refs";
+import { uid } from "./uid";
 import { CAL_TABLE, TREATMENT_LABELS, recordedResidualRisk, treatmentComplete, treatmentSummary } from "./treatment";
 
 // ---------- labels ----------
@@ -163,9 +164,10 @@ export const HARA_LEVEL_LABELS = {
 };
 
 // ---------- helpers ----------
-export function uid(prefix = "id"): string {
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-}
+// `uid` moved to uid.ts so mitigations.ts can use it without an engine↔mitigations
+// import cycle; re-exported here (and imported above) so every existing importer
+// and every factory below keeps working.
+export { uid };
 
 export function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, Math.round(v)));
@@ -611,7 +613,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
         if (threat.mitigations.length) {
           push();
           push("_Mitigations:_");
-          threat.mitigations.forEach((m) => push(`- ${esc(m)}`));
+          threat.mitigations.forEach((m) => push(`- ${esc(m.title)}`));
         }
         push();
       });

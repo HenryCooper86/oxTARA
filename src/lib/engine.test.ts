@@ -5,6 +5,7 @@ import {
   threatAsil, threatRisk,
 } from "./engine";
 import { withRecordRefs } from "./record-refs";
+import { mitigationsFromTitles } from "./mitigations";
 import {
   FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat,
 } from "./__fixtures__/project";
@@ -278,7 +279,7 @@ describe("summarizeProject", () => {
             makeAsset({
               damageScenarios: [makeDamage({ impact: IMPACT(4) })],
               threatScenarios: [
-                makeThreat({ attackPaths: [makeAttackPath(), makeAttackPath()], mitigations: ["Sign firmware"] }),
+                makeThreat({ attackPaths: [makeAttackPath(), makeAttackPath()], mitigations: mitigationsFromTitles(["Sign firmware"]) }),
               ],
             }),
             makeAsset(),
@@ -355,7 +356,7 @@ describe("projectReadiness", () => {
           damageScenarios: [makeDamage({ impact: IMPACT(4) })],
           threatScenarios: [makeThreat({
             attackPaths: [makeAttackPath({ feasibility: FEAS(5) })],
-            mitigations: ["Secure boot with rollback protection"],
+            mitigations: mitigationsFromTitles(["Secure boot with rollback protection"]),
           })],
         })],
       })],
@@ -379,7 +380,7 @@ describe("projectReadiness", () => {
           damageScenarios: [makeDamage({ impact: IMPACT(4) })],
           threatScenarios: [makeThreat({
             attackPaths: [makeAttackPath({ feasibility: FEAS(5) })],
-            mitigations: ["Secure boot with rollback protection"],
+            mitigations: mitigationsFromTitles(["Secure boot with rollback protection"]),
           })],
         })],
       })],
@@ -444,7 +445,7 @@ describe("projectReadiness — treatmentDecision step", () => {
           damageScenarios: [makeDamage({ impact: IMPACT(4) })],
           threatScenarios: [makeThreat({
             attackPaths: [makeAttackPath({ feasibility: FEAS(5) })],
-            mitigations: ["Secure boot with rollback protection"],
+            mitigations: mitigationsFromTitles(["Secure boot with rollback protection"]),
           })],
         })],
       })],

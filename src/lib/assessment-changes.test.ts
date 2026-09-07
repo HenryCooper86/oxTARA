@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { compareAssessmentBaseline } from "./assessment-changes";
 import { canonicalJson, sha256 } from "./governance";
 import { withRecordRefs } from "./record-refs";
-import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
+import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
 import type { ProjectBaseline } from "./types";
 
 function fixture() {
@@ -151,6 +151,17 @@ describe("field-level baseline evidence", () => {
     const added = compareAssessmentBaseline(project, baseline).changes.find((change) => change.state === "added")!;
     expect(added.details).toContainEqual({ group: "Attack path", field: "Title", before: "Not recorded", after: "Service access" });
     expect(added.details.some((detail) => detail.group === "Scope")).toBe(false);
+  });
+
+  it("shows a mitigation status change as a per-record field change", () => {
+    const { project, baseline, asset } = fixture();
+    const mitigation = makeMitigation({ id: "mit-1", title: "Secure boot" });
+    asset.threatScenarios[0].mitigations = [mitigation];
+    const sealedProject = structuredClone(project);
+    const sealed = { ...baseline, snapshot: structuredClone(sealedProject), digest: sha256(canonicalJson(structuredClone(sealedProject))) };
+    mitigation.status = "implemented";
+    const [change] = compareAssessmentBaseline(project, sealed).changes;
+    expect(change.details).toContainEqual(expect.objectContaining({ group: "Threat and controls", field: expect.stringContaining("Secure boot [mit-1]"), before: expect.stringContaining("proposed"), after: expect.stringContaining("implemented") }));
   });
 });
 

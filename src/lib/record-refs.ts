@@ -1,4 +1,4 @@
-// oxTARA — human-readable record references (IT-001, AS-001, DS-001, TS-001, AP-001).
+// oxTARA — human-readable record references (IT-001, AS-001, DS-001, TS-001, AP-001, MT-001).
 //
 // References live in `project.recordRefs`, a sibling map, not on the records (see the
 // RecordRefState doc in types.ts for why). `withRecordRefs` is the only writer and is
@@ -6,14 +6,14 @@
 // (`ensureProtectedProjectState`) and `updateProject`. Everything else only reads.
 import type { Project, RecordRefPrefix } from "./types";
 
-export const RECORD_REF_PREFIXES: readonly RecordRefPrefix[] = ["IT", "AS", "DS", "TS", "AP"];
+export const RECORD_REF_PREFIXES: readonly RecordRefPrefix[] = ["IT", "AS", "DS", "TS", "AP", "MT"];
 
 export function formatRecordRef(prefix: RecordRefPrefix, n: number): string {
   return `${prefix}-${String(n).padStart(3, "0")}`;
 }
 
 function emptyCounters(): Record<RecordRefPrefix, number> {
-  return { IT: 1, AS: 1, DS: 1, TS: 1, AP: 1 };
+  return { IT: 1, AS: 1, DS: 1, TS: 1, AP: 1, MT: 1 };
 }
 
 /** Every record id with its prefix, in document order — the order a fresh project is numbered in. */
@@ -26,6 +26,7 @@ function* recordIds(project: Project): Generator<[string, RecordRefPrefix]> {
       for (const threat of asset.threatScenarios) {
         yield [threat.id, "TS"];
         for (const path of threat.attackPaths) yield [path.id, "AP"];
+        for (const mitigation of threat.mitigations) yield [mitigation.id, "MT"];
       }
     }
   }

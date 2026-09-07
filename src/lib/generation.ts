@@ -1,6 +1,7 @@
 import { createEvidenceEntityRef } from "./evidence";
 import { newAsset, newAttackPath, newDamage, newThreat } from "./engine";
 import { isRecord } from "./json";
+import { mergeMitigationTitles, mitigationsFromTitles } from "./mitigations";
 import type {
   AiEvidenceContext,
   AiEvidenceEntityRef,
@@ -67,7 +68,7 @@ function toThreat(value: unknown): ThreatScenario {
     description: String(rec.description ?? ""),
     stride: isStrideCat(rec.stride) ? rec.stride : "tampering",
     attackPaths: Array.isArray(rec.attackPaths) ? rec.attackPaths.map(toPath) : [],
-    mitigations: Array.isArray(rec.mitigations) ? rec.mitigations.map(String) : [],
+    mitigations: mitigationsFromTitles(Array.isArray(rec.mitigations) ? rec.mitigations.map(String) : []),
   });
 }
 
@@ -144,9 +145,10 @@ export function applyGeneratedItems(
   } else if (kind === "mitigations") {
     const target = findThreat(project, context.threatId);
     if (!target) return { linkedEntities, count: 0 };
-    const inserted = items.map(String).filter((mitigation) => !target.mitigations.includes(mitigation));
-    target.mitigations.push(...inserted);
-    linkedEntities.push(...inserted.map((mitigation) => createEvidenceEntityRef("mitigation", mitigation, mitigation, undefined, target.id)));
+    const before = target.mitigations.length;
+    target.mitigations = mergeMitigationTitles(target.mitigations, items.map(String));
+    const inserted = target.mitigations.slice(before);
+    linkedEntities.push(...inserted.map((m) => createEvidenceEntityRef("mitigation", m.title, m.title, undefined, target.id)));
   } else if (kind === "feasibility") {
     const target = findThreat(project, context.threatId);
     if (!target || !items[0]) return { linkedEntities, count: 0 };

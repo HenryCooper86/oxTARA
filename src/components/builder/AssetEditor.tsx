@@ -11,6 +11,7 @@ import { Button, Card, Field, IconBtn, Modal, Pill, RecordRef, RiskPill, Select,
 import { IconChevronDown, IconChevronRight, IconEdit, IconPlus, IconTrash, IconWarning } from "../icons";
 import { SEC_PROP_LABELS } from "../../lib/engine";
 import { recordRef } from "../../lib/record-refs";
+import { newMitigation, normalizeMitigationTitle } from "../../lib/mitigations";
 
 const SEC_PROPS: SecProp[] = ["confidentiality", "integrity", "availability", "authenticity", "authorization", "nonRepudiation"];
 const STRIDE: StrideCat[] = ["spoofing", "tampering", "repudiation", "informationDisclosure", "denialOfService", "elevationOfPrivilege"];
@@ -358,11 +359,12 @@ export function threatToggleSelection(
  * The array position a mitigation selection names inside `threatId`, or null
  * if `selection` isn't a mitigation of that threat.
  *
- * Parsed back out of the id rather than read off a field, because there is no
- * field: a mitigation is a plain string on `ThreatScenario.mitigations` with no
- * id of its own, so search.ts synthesises `${threat.id}::mitigation-N` from the
- * parent's id plus the position, and that synthetic string is the *only* thing
- * naming which row is selected. The suffix is checked digit-by-digit rather
+ * Parsed back out of the id rather than read off a field, because the id is
+ * synthetic: search.ts builds `${threat.id}::mitigation-N` from the parent's id
+ * plus the position, and that synthetic string is the *only* thing naming which
+ * row is selected. A mitigation now carries its own id, so both sides of that
+ * scheme retire together rather than one at a time; until then the position is
+ * still what a mitigation SearchHit names. The suffix is checked digit-by-digit rather
  * than fed straight to `Number`, which answers 0 for an empty string and would
  * make a bare `${threatId}::mitigation-` read as "the first one".
  */
@@ -593,7 +595,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
     if (!m) return;
     mutate((a) => {
       const t = a.threatScenarios.find((x) => x.id === threatId);
-      if (t && !t.mitigations.includes(m)) t.mitigations.push(m);
+      if (t && !t.mitigations.some((x) => normalizeMitigationTitle(x.title) === normalizeMitigationTitle(m))) t.mitigations.push(newMitigation({ title: m }));
     }, "Add mitigation");
     setMitigationDraft("");
     setMitigationThreatId(null);
@@ -764,16 +766,16 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                 {t.mitigations.length === 0 && <div className="muted small mb-6">None yet.</div>}
                 <ul className="mitigation-list">
                   {t.mitigations.map((m, i) => {
-                    // Mirrors search.ts's collectSearchHits exactly -- a mitigation
-                    // has no id of its own (a plain string on ThreatScenario.mitigations),
-                    // so this synthetic key (parent threat id + fixed array position) is
-                    // what a mitigation SearchHit's own `id` carries, and the only way
-                    // to match one back to the exact row it named.
+                    // Mirrors search.ts's collectSearchHits exactly: this synthetic key
+                    // (parent threat id + fixed array position) is what a mitigation
+                    // SearchHit's own `id` carries, and the only way to match one back to
+                    // the exact row it named. A mitigation now has an id of its own, so
+                    // both sides move off the positional scheme together, not separately.
                     const mitigationId = `${t.id}::mitigation-${i}`;
                     return (
-                      <li key={i} id={recordDomId("mitigation", mitigationId)} className={recordRowClass("mitigation-item fs-sm", isRecordSelected(assetRecordSelection, "mitigation", mitigationId))}>
-                        {m}
-                        <button className="icon-btn mitigation-remove-btn" title="Remove" aria-label={`Remove mitigation: ${m}`} onClick={() => removeMitigation(t.id, i)}>
+                      <li key={m.id} id={recordDomId("mitigation", mitigationId)} className={recordRowClass("mitigation-item fs-sm", isRecordSelected(assetRecordSelection, "mitigation", mitigationId))}>
+                        {m.title}
+                        <button className="icon-btn mitigation-remove-btn" title="Remove" aria-label={`Remove mitigation: ${m.title}`} onClick={() => removeMitigation(t.id, i)}>
                           <IconTrash size={12} />
                         </button>
                       </li>

@@ -287,13 +287,30 @@ export interface AttackPath {
   feasibilityRationale?: string;
 }
 
+export type MitigationStatus = "proposed" | "planned" | "implemented" | "verified" | "rejected";
+
+/**
+ * A control recorded against a threat scenario. Was a bare string before the
+ * structured-mitigations increment; `ensureProjectMitigations` (mitigations.ts) wraps
+ * legacy strings into records at the storage boundary.
+ */
+export interface Mitigation {
+  id: string;
+  title: string;
+  description?: string;
+  status: MitigationStatus;
+  owner?: string;
+  /** Attack paths of the same threat this control addresses. Empty/absent means the whole threat. */
+  attackPathIds?: string[];
+}
+
 export interface ThreatScenario {
   id: string;
   title: string;
   description: string;
   stride: StrideCat;
   attackPaths: AttackPath[];
-  mitigations: string[];
+  mitigations: Mitigation[];
   // Microsoft-TMT-style threat properties
   status?: ThreatStatus;
   justification?: string;
@@ -326,10 +343,10 @@ export interface Item {
   safetyGoals?: SafetyGoal[];
 }
 
-export type RecordRefPrefix = "IT" | "AS" | "DS" | "TS" | "AP";
+export type RecordRefPrefix = "IT" | "AS" | "DS" | "TS" | "AP" | "MT";
 
 /**
- * Project-scoped, human-readable references ("AP-007") for the five TARA record
+ * Project-scoped, human-readable references ("AP-007") for the six TARA record
  * kinds. Kept in a sibling map rather than on the records: `reportFingerprint`
  * hashes `project.items` wholesale and the baseline comparison walks the records,
  * so a field on every record would demote every approved report and list a

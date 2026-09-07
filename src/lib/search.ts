@@ -183,16 +183,16 @@ export function collectSearchHits(project: Project): SearchHit[] {
         }
 
         threat.mitigations.forEach((mitigation, index) => {
-          // Mitigations are plain strings on `ThreatScenario.mitigations`,
-          // not their own record with an id — `${threat.id}::mitigation-N`
-          // derives a stable id from the one real id available (the parent
-          // threat's) plus this mitigation's fixed position in that
-          // threat's own array, not from this hit's position in the
-          // overall search-result list, so it stays fixed across
-          // re-ranking the same way every other kind's id (already the
-          // record's own) does.
+          // `${threat.id}::mitigation-N` derives a stable id from the one id
+          // this hit used to have available (the parent threat's) plus this
+          // mitigation's fixed position in that threat's own array, not from
+          // this hit's position in the overall search-result list, so it stays
+          // fixed across re-ranking the same way every other kind's id (already
+          // the record's own) does. A mitigation now carries its own id, so this
+          // positional scheme is on its way out; the switch happens in one move
+          // together with AssetEditor's matching positional selection helpers.
           hits.push({
-            kind: "mitigation", id: `${threat.id}::mitigation-${index}`, label: mitigation,
+            kind: "mitigation", id: `${threat.id}::mitigation-${index}`, label: mitigation.title,
             context: crumb(item.name, asset.name, threat.title), view: "tara",
             itemId: item.id, assetId: asset.id, threatId: threat.id,
           });

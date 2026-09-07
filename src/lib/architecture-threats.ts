@@ -1,4 +1,5 @@
 import { newAttackPath, newThreat } from "./engine";
+import { dedupeMitigations, mergeMitigationTitles, mitigationsFromTitles } from "./mitigations";
 import { architectureThreatIdentity, generatedThreatIdentity, type GeneratedThreat } from "./dfd";
 import type { AttackPath, Project, ThreatScenario } from "./types";
 
@@ -34,7 +35,7 @@ export function materializeArchitectureThreat(generated: GeneratedThreat): Threa
       description: generated.attackMethod,
       feasibility: generated.feasibility,
     })],
-    mitigations: [generated.recommendation],
+    mitigations: mitigationsFromTitles([generated.recommendation]),
     architectureSource: {
       generatedThreatId: generated.id,
       ruleId: generated.ruleId,
@@ -106,7 +107,7 @@ export function refreshArchitectureThreat(
     stride: template.stride,
     attackMethod: template.attackMethod,
     attackPaths: [canonicalPath, ...preservedExtraPaths],
-    mitigations: uniqueStrings([...all.flatMap((threat) => threat.mitigations), generated.recommendation]),
+    mitigations: mergeMitigationTitles(dedupeMitigations(all.flatMap((threat) => threat.mitigations)), [generated.recommendation]),
     justification: justifications.length ? justifications.join("\n\n") : existing.justification,
     architectureSource: template.architectureSource,
   };

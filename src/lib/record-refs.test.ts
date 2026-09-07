@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { formatRecordRef, parseRecordRefQuery, recordRef, recordRefMatches, withRecordRefs } from "./record-refs";
-import { makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
+import { makeAsset, makeAttackPath, makeDamage, makeItem, makeMitigation, makeProject, makeThreat } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
+import { ensureProjectMitigations } from "./mitigations";
 import type { Project } from "./types";
 
 function twoAssetProject(): Project {
@@ -21,7 +22,7 @@ describe("withRecordRefs", () => {
       "itm-1": "IT-001", "ast-1": "AS-001", "dmg-1": "DS-001", "thr-1": "TS-001", "atk-a": "AP-001", "atk-b": "AP-002",
       "ast-2": "AS-002", "dmg-2": "DS-002",
     });
-    expect(project.recordRefs?.next).toEqual({ IT: 2, AS: 3, DS: 3, TS: 2, AP: 3 });
+    expect(project.recordRefs?.next).toEqual({ IT: 2, AS: 3, DS: 3, TS: 2, AP: 3, MT: 1 });
   });
 
   it("is idempotent and returns the same object when nothing changed", () => {
@@ -76,9 +77,13 @@ describe("withRecordRefs", () => {
   });
 
   it("covers every record of the pre-phase-3 fixture deterministically", () => {
-    const fixture = JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
-    const a = withRecordRefs(fixture);
-    const b = withRecordRefs(JSON.parse(JSON.stringify(prePhase3Fixture)) as Project);
+    // Migrated first, exactly as store.tsx's ensureProtectedProjectState does: the
+    // fixture's mitigations are still legacy strings, and a string has no id to number.
+    // Both halves start from the SAME migrated project so the comparison is about
+    // reference assignment being deterministic, not about the migration's generated ids.
+    const fixture = ensureProjectMitigations(JSON.parse(JSON.stringify(prePhase3Fixture)) as Project);
+    const a = withRecordRefs(structuredClone(fixture));
+    const b = withRecordRefs(structuredClone(fixture));
     expect(a.recordRefs).toEqual(b.recordRefs);
     for (const item of a.items) {
       expect(recordRef(a, item.id)).toMatch(/^IT-\d{3}$/);
@@ -88,6 +93,7 @@ describe("withRecordRefs", () => {
         for (const threat of asset.threatScenarios) {
           expect(recordRef(a, threat.id)).toMatch(/^TS-\d{3}$/);
           for (const path of threat.attackPaths) expect(recordRef(a, path.id)).toMatch(/^AP-\d{3}$/);
+          for (const mitigation of threat.mitigations) expect(recordRef(a, mitigation.id)).toMatch(/^MT-\d{3}$/);
         }
       }
     }
@@ -132,5 +138,21 @@ describe("recordRefMatches", () => {
     expect(recordRefMatches("AP-017", "AP-7")).toBe(false);
     expect(recordRefMatches("AP-007", "AP-")).toBe(true);
     expect(recordRefMatches("DS-007", "AP-7")).toBe(false);
+  });
+});
+
+describe("mitigation references", () => {
+  it("numbers mitigations MT after the threat's attack paths, in document order", () => {
+    const threat = makeThreat({ id: "thr-1", attackPaths: [makeAttackPath({ id: "atk-1" })], mitigations: [makeMitigation({ id: "mit-1" }), makeMitigation({ id: "mit-2" })] });
+    const project = withRecordRefs(makeProject({ items: [makeItem({ id: "itm-1", assets: [makeAsset({ id: "ast-1", threatScenarios: [threat] })] })] }));
+    expect(project.recordRefs?.byId).toMatchObject({ "mit-1": "MT-001", "mit-2": "MT-002", "atk-1": "AP-001" });
+    expect(project.recordRefs?.next.MT).toBe(3);
+  });
+
+  it("repairs a legacy map that predates the MT counter", () => {
+    const threat = makeThreat({ id: "thr-1", mitigations: [makeMitigation({ id: "mit-1" })] });
+    const project = withRecordRefs(makeProject({ items: [makeItem({ id: "itm-1", assets: [makeAsset({ id: "ast-1", threatScenarios: [threat] })] })] }));
+    const legacy = { ...project, recordRefs: { schemaVersion: 1 as const, next: { IT: 2, AS: 2, DS: 1, TS: 2, AP: 1 } as never, byId: { "itm-1": "IT-001", "ast-1": "AS-001", "thr-1": "TS-001" } } };
+    expect(withRecordRefs(legacy).recordRefs?.byId["mit-1"]).toBe("MT-001");
   });
 });

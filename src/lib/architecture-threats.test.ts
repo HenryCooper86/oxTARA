@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { materializeArchitectureThreat, refreshArchitectureThreat, syncArchitectureThreat } from "./architecture-threats";
 import type { GeneratedThreat } from "./dfd";
 import { FEAS, makeAsset, makeAttackPath, makeItem, makeProject } from "./__fixtures__/project";
+import { mitigationsFromTitles } from "./mitigations";
 
 const GENERATED: GeneratedThreat = {
   id: "1.1.0:AUTO-T-001:flow:fl_1",
@@ -38,7 +39,7 @@ describe("refreshArchitectureThreat", () => {
     const existing = materializeArchitectureThreat({ ...GENERATED, rulePackVersion: "1.0.0", id: "1.0.0:AUTO-T-001:flow:fl_1", title: "Old title", feasibility: FEAS(1) });
     existing.status = "mitigated";
     existing.justification = "Reviewed by the gateway owner.";
-    existing.mitigations = ["Engineer-authored gateway control"];
+    existing.mitigations = mitigationsFromTitles(["Engineer-authored gateway control"]);
     existing.attackPaths[0] = {
       ...existing.attackPaths[0],
       damageScenarioId: "dmg_1",
@@ -60,25 +61,25 @@ describe("refreshArchitectureThreat", () => {
     expect(refreshed.attackPaths[0].damageScenarioId).toBe("dmg_1");
     expect(refreshed.attackPaths[0].treatment).toEqual({ option: "retain", rationale: "Accepted by the security board." });
     expect(refreshed.attackPaths[0].feasibility).toEqual(FEAS(4));
-    expect(refreshed.mitigations).toEqual(["Engineer-authored gateway control", GENERATED.recommendation]);
+    expect(refreshed.mitigations.map((m) => m.title)).toEqual(["Engineer-authored gateway control", GENERATED.recommendation]);
   });
 
   it("merges duplicate evidence and preserves a conflicting treatment as an extra path", () => {
     const primary = materializeArchitectureThreat({ ...GENERATED, rulePackVersion: "1.0.0", id: "1.0.0:AUTO-T-001:flow:fl_1" });
     primary.justification = "Primary review note";
-    primary.mitigations = ["Primary mitigation"];
+    primary.mitigations = mitigationsFromTitles(["Primary mitigation"]);
     primary.attackPaths[0].treatment = { option: "retain", rationale: "Primary decision" };
 
     const duplicate = materializeArchitectureThreat(GENERATED);
     duplicate.justification = "Duplicate review note";
-    duplicate.mitigations = ["Duplicate mitigation"];
+    duplicate.mitigations = mitigationsFromTitles(["Duplicate mitigation"]);
     duplicate.attackPaths[0].treatment = { option: "reduce", rationale: "Conflicting decision" };
     duplicate.attackPaths.push(makeAttackPath({ title: "Engineer-added validation path" }));
 
     const refreshed = refreshArchitectureThreat(primary, [duplicate], GENERATED);
 
     expect(refreshed.justification).toBe("Primary review note\n\nDuplicate review note");
-    expect(refreshed.mitigations).toEqual(["Primary mitigation", "Duplicate mitigation", GENERATED.recommendation]);
+    expect(refreshed.mitigations.map((m) => m.title)).toEqual(["Primary mitigation", "Duplicate mitigation", GENERATED.recommendation]);
     expect(refreshed.attackPaths.map((path) => path.id)).toEqual([
       primary.attackPaths[0].id,
       duplicate.attackPaths[1].id,

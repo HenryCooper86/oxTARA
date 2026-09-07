@@ -10,13 +10,17 @@ import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import type { Project } from "./types";
 import { GlobalSearch, optionId } from "../components/overlay/GlobalSearch";
 import { withRecordRefs } from "./record-refs";
+import { ensureProjectMitigations, mitigationsFromTitles } from "./mitigations";
 
 /** Returns a fresh deep clone every call so no test can leak a mutation into another —
  *  same convention as assurance.test.ts/reporting.test.ts/treatment.test.ts's own
  *  loadPrePhase3Fixture, kept local rather than imported since none of those files
  *  export it and this file is not in this task's scope to add that export to. */
 function loadPrePhase3Fixture(): Project {
-  return JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
+  // Its mitigations are still bare strings on disk; `ensureProjectMitigations` is what
+  // store.tsx runs at the storage boundary, so this is the shape every consumer of a
+  // loaded legacy project actually sees.
+  return ensureProjectMitigations(JSON.parse(JSON.stringify(prePhase3Fixture)) as Project);
 }
 
 // Imported directly from search.ts (not hand-duplicated here) so this list
@@ -39,7 +43,7 @@ function fullProject(): {
   const threat = makeThreat({
     title: "Spoofed UDS diagnostic session",
     attackPaths: [attackPath],
-    mitigations: ["Mutual TLS on the diagnostic channel"],
+    mitigations: mitigationsFromTitles(["Mutual TLS on the diagnostic channel"]),
   });
   const damage = makeDamage({ title: "Unauthorized ECU reflash", impact: IMPACT(2) });
   const asset = makeAsset({

@@ -22,6 +22,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Asset, AttackPath, DamageScenario, FeasibilityMetrics, Item, Project, ThreatScenario } from "../lib/types";
 import type { SearchHit } from "../lib/search";
+import { mitigationsFromTitles } from "../lib/mitigations";
 // The literal text of TARAView.tsx, for the one wire below that a static
 // render genuinely cannot reach. Vite's `?raw` imports a module's file content
 // as a plain string (typed via vite/client, referenced from src/vite-env.d.ts).
@@ -82,7 +83,7 @@ function fixtureAsset(): Asset {
     threatScenarios: [
       threatScenario("thr-1", {
         attackPaths: [attackPath("atk-1", "Stolen credentials replayed"), attackPath("atk-2", "CAN frame injection")],
-        mitigations: ["Rotate session keys", "Hardware-backed secure boot"],
+        mitigations: mitigationsFromTitles(["Rotate session keys", "Hardware-backed secure boot"]),
       }),
       threatScenario("thr-2"),
     ],
