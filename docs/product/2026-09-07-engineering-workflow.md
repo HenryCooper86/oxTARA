@@ -79,3 +79,17 @@ evidence is under `artifacts/assessment-worksheet-2026-09-07/`.
 Engineers can import a TARA from any file oxTARA writes (the Report Studio package, the on-disk document, or a bare project) from the dashboard or the command palette. The project keeps its id; a same-id project is replaced only after an explicit confirmation, so a re-import never silently overwrites work. Every project card exports the full package without opening the project, and Report Studio, the risk register and the evidence ledger now share one save-dialog path.
 
 Validation: 1,762 frontend tests, typecheck, style lint and production build passed. Browser evidence is under `artifacts/project-file-exchange-2026-09-07/`.
+
+## Structured mitigations delivered
+
+A mitigation is now a control record, not a bare string: a stable reference (`MT-001`), a status (proposed, planned, implemented, verified or rejected), an optional owner, an optional description and the attack paths of its threat it addresses. The migration wraps every existing string into a "proposed" record the first time a project is opened; catalog template data is unchanged and is converted only when a template is instantiated.
+
+**Analysis → Risk register → Controls** is a third register mode: every mitigation in the project, one row per record, with its threat, asset, status and owner, threat risk, and linked-path count; searchable, filterable by status, with per-status summary counts and CSV export. Status and owner are editable inline, in the register and on the threat card, without opening a modal — this is deliberate: implementation tracking is engineering bookkeeping, not risk evidence, so it is the daily edit surface, while risk values everywhere stay read-only.
+
+Status and owner now appear everywhere a mitigation is shown: the threat card, the Controls view, the CSV export, both report formats (the Markdown export and Report Studio's engineering edition, which lists each threat's mitigations with status and owner), global search, and the baseline comparison, which diffs mitigations by id.
+
+Readiness stays continuous: a threat counts as treated when it has at least one mitigation whose status is not rejected — migrated "proposed" records still count. Implemented/verified counts are informational only, surfaced in summaries and reports, never a readiness or report-publication gate.
+
+One-time effects: the migration rewrites threat data, so the report fingerprint of every project with mitigations changes on first open, demoting previously approved reports to "needs review" once, as the calculation-model change did; and baselines sealed before the migration show "Mitigations" changed on every threat in the first comparison after it.
+
+Validation: 1,794 frontend tests, typecheck, style lint and production build passed. Browser evidence is under `artifacts/structured-mitigations-2026-09-07/`.

@@ -26,7 +26,9 @@ knowledge base — so it works fully offline too.
   and search. Attack-path feasibility metrics are editable directly on the row, without opening a
   modal. Damage scenarios and attack paths accept an optional rating rationale, flagged in the
   register when missing. Editing a threat or attack path through its modal now preserves every
-  field, including status, justification and a recorded treatment decision.
+  field, including status, justification and a recorded treatment decision. Mitigations are
+  control records with a reference, status, owner and linked attack paths, tracked project-wide in
+  the Controls view.
 - **Project-wide risk register** — review attack paths across every asset in **Analysis → Risk register**.
   Combine search, initial-risk and review-state filters; keep incomplete assessments visible; open
   source records or treatment decisions directly; and export the visible rows with traceable IDs to CSV.
