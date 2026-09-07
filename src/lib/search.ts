@@ -13,6 +13,7 @@ import type { View } from "./store";
 import type { ArchElement, Project } from "./types";
 import { fuzzyRank } from "./fuzzy";
 import { CHANGE_IMPACT_STATUS_LABELS, TEST_EVIDENCE_OUTCOME_LABELS, VEX_STATUS_LABELS } from "./continuous-assurance";
+import { parseRecordRefQuery, recordRef, recordRefMatches } from "./record-refs";
 
 export type SearchKind =
   | "item"
@@ -95,6 +96,8 @@ export interface SearchHit {
   itemId?: string;
   assetId?: string;
   threatId?: string;
+  /** Display reference ("AP-007") for item-tree records; absent for every other kind. */
+  ref?: string;
 }
 
 export const SEARCH_KIND_LABELS: Record<SearchKind, string> = {
@@ -149,33 +152,33 @@ export function collectSearchHits(project: Project): SearchHit[] {
     hits.push({
       kind: "item", id: item.id, label: item.name,
       context: item.description || "No description", view: "tara",
-      itemId: item.id,
+      itemId: item.id, ref: recordRef(project, item.id),
     });
 
     for (const asset of item.assets) {
       hits.push({
         kind: "asset", id: asset.id, label: asset.name, context: item.name, view: "tara",
-        itemId: item.id, assetId: asset.id,
+        itemId: item.id, assetId: asset.id, ref: recordRef(project, asset.id),
       });
 
       for (const damage of asset.damageScenarios) {
         hits.push({
           kind: "damage", id: damage.id, label: damage.title, context: crumb(item.name, asset.name), view: "tara",
-          itemId: item.id, assetId: asset.id,
+          itemId: item.id, assetId: asset.id, ref: recordRef(project, damage.id),
         });
       }
 
       for (const threat of asset.threatScenarios) {
         hits.push({
           kind: "threat", id: threat.id, label: threat.title, context: crumb(item.name, asset.name), view: "tara",
-          itemId: item.id, assetId: asset.id, threatId: threat.id,
+          itemId: item.id, assetId: asset.id, threatId: threat.id, ref: recordRef(project, threat.id),
         });
 
         for (const path of threat.attackPaths) {
           hits.push({
             kind: "attackPath", id: path.id, label: path.title,
             context: crumb(item.name, asset.name, threat.title), view: "tara",
-            itemId: item.id, assetId: asset.id, threatId: threat.id,
+            itemId: item.id, assetId: asset.id, threatId: threat.id, ref: recordRef(project, path.id),
           });
         }
 
@@ -317,22 +320,25 @@ export function collectSearchHits(project: Project): SearchHit[] {
 }
 
 /**
- * Ranks an already-collected hit list against `query`, in two strictly
- * ordered tiers: every hit whose own `label` matches (tier 1, ranked by
- * `fuzzyRank` against `label` alone), then every REMAINING hit whose
- * `label + " " + context` matches (tier 2, ranked the same way against
- * that wider key) — every tier-2 hit sorts strictly below every tier-1
- * hit, regardless of score.
+ * Ranks an already-collected hit list against `query`, in up to three
+ * strictly ordered tiers: when `query` parses as a record reference
+ * (`parseRecordRefQuery`, e.g. "ap-1"), every hit whose own `ref` matches it
+ * (`recordRefMatches`) comes first (tier 0, sorted by `ref` itself with
+ * numeric collation, so "AP-2" sorts before "AP-10"); then every REMAINING
+ * hit whose own `label` matches (tier 1, ranked by `fuzzyRank` against
+ * `label` alone); then every hit still remaining whose `label + " " +
+ * context` matches (tier 2, ranked the same way against that wider key) —
+ * every tier sorts strictly below the one before it, regardless of score.
  *
  * Composed from two separate `fuzzyRank` calls rather than hand-rolling
  * `fuzzyScore` comparisons directly, for two reasons: it reuses fuzzyRank's
  * own filter+sort+stable-tie-break behavior instead of re-deriving it, and
  * it inherits fuzzyRank's documented empty-query contract ("returns every
- * item unchanged and in order") for free — for `query === ""`, tier 1
- * already *is* every hit in traversal order, and tier 2 contributes
- * nothing (every hit is already in tier 1's `seen` set), so no separate
- * empty-query branch is needed here either, the same way CommandPalette.tsx
- * never needs one.
+ * item unchanged and in order") for free — for `query === ""`,
+ * `parseRecordRefQuery` returns `null` so tier 0 is empty, tier 1 already
+ * *is* every hit in traversal order, and tier 2 contributes nothing (every
+ * hit is already in tier 1's `seen` set), so no separate empty-query branch
+ * is needed here either, the same way CommandPalette.tsx never needs one.
  *
  * Demoting context-only matches (rather than matching label+context at
  * equal weight) matters specifically for search, where `context` is
@@ -349,10 +355,17 @@ export function collectSearchHits(project: Project): SearchHit[] {
  * word appears complete in the asset's own label.
  */
 export function rankSearchHits(hits: SearchHit[], query: string): SearchHit[] {
-  const byLabel = fuzzyRank(query, hits, (hit) => hit.label);
-  const seen = new Set(byLabel);
-  const byContext = fuzzyRank(query, hits, (hit) => `${hit.label} ${hit.context}`).filter((hit) => !seen.has(hit));
-  return [...byLabel, ...byContext];
+  const refQuery = parseRecordRefQuery(query);
+  const byRef = refQuery
+    ? hits.filter((hit) => hit.ref !== undefined && recordRefMatches(hit.ref, refQuery))
+        .sort((a, b) => a.ref!.localeCompare(b.ref!, undefined, { numeric: true }))
+    : [];
+  const seen = new Set(byRef);
+  const rest = hits.filter((hit) => !seen.has(hit));
+  const byLabel = fuzzyRank(query, rest, (hit) => hit.label);
+  for (const hit of byLabel) seen.add(hit);
+  const byContext = fuzzyRank(query, rest, (hit) => `${hit.label} ${hit.context}`).filter((hit) => !seen.has(hit));
+  return [...byRef, ...byLabel, ...byContext];
 }
 
 /**

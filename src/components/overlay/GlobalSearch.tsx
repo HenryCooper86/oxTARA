@@ -50,7 +50,7 @@ export function GlobalSearch({ project, onSelect, onClose }: {
       optionClassName={() => "gsearch-option"}
       renderOption={(hit) => (
         <>
-          <span className="gsearch-option-label">{hit.label}</span>
+          <span className="gsearch-option-label">{hit.ref && <code className="record-ref">{hit.ref}</code>}{hit.ref ? " " : ""}{hit.label}</span>
           <span className="gsearch-option-context">{hit.context}</span>
         </>
       )}

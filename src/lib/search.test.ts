@@ -9,6 +9,7 @@ import { newGoal, newClaim } from "./assurance";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import type { Project } from "./types";
 import { GlobalSearch, optionId } from "../components/overlay/GlobalSearch";
+import { withRecordRefs } from "./record-refs";
 
 /** Returns a fresh deep clone every call so no test can leak a mutation into another —
  *  same convention as assurance.test.ts/reporting.test.ts/treatment.test.ts's own
@@ -479,5 +480,32 @@ describe("GlobalSearch", () => {
     const asMitigation: SearchHit = { kind: "mitigation", id: "thr_1::mitigation-0", label: "X", context: "", view: "tara" };
     const asThreat: SearchHit = { kind: "threat", id: "thr_1::mitigation-0", label: "X", context: "", view: "tara" };
     expect(optionId(asMitigation)).not.toBe(optionId(asThreat));
+  });
+});
+
+describe("search by record reference", () => {
+  it("carries the reference on item-tree hits and ranks reference matches first", () => {
+    const { project } = fullProject();
+    const withRefs = withRecordRefs(project);
+    const hits = collectSearchHits(withRefs);
+    const path = hits.find((hit) => hit.kind === "attackPath");
+    expect(path?.ref).toBe("AP-001");
+    expect(hits.find((hit) => hit.kind === "element")?.ref).toBeUndefined();
+    const ranked = rankSearchHits(hits, "ap-1");
+    expect(ranked[0]).toBe(path);
+    const byPrefix = rankSearchHits(hits, "ds-");
+    expect(byPrefix[0].kind).toBe("damage");
+  });
+
+  it("does not treat a bare two-letter query as a reference", () => {
+    const hits = collectSearchHits(withRecordRefs(fullProject().project));
+    const withoutRefs = hits.map((hit) => ({ ...hit, ref: undefined }));
+    const labels = (ranked: SearchHit[]) => ranked.map((hit) => `${hit.kind}:${hit.id}`);
+    expect(labels(rankSearchHits(hits, "as"))).toEqual(labels(rankSearchHits(withoutRefs, "as")));
+  });
+
+  it("renders the reference chip in the global search option", () => {
+    const html = renderToStaticMarkup(createElement(GlobalSearch, { project: withRecordRefs(fullProject().project), onSelect: () => {}, onClose: () => {} }));
+    expect(html).toContain('<code class="record-ref">AS-001</code>');
   });
 });
