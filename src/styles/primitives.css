@@ -101,6 +101,8 @@
 .risk-high { color: var(--risk-high-fg); border-color: var(--risk-high-border); background: var(--risk-high-bg); }
 .risk-critical { color: var(--risk-critical-fg); border-color: var(--risk-critical-border); background: var(--risk-critical-bg); }
 
+.record-ref { display: inline-block; padding: 0 var(--space-1); border-radius: var(--radius-sm); background: var(--surface-sunken); border: 1px solid var(--border-subtle); color: var(--text-secondary); font: var(--text-2xs-size) / var(--text-2xs-line) var(--font-mono); letter-spacing: var(--text-2xs-track); white-space: nowrap; }
+
 /* ---------- forms ---------- */
 .field { display: flex; flex-direction: column; gap: 5px; }
 .field-label { font-size: var(--text-xs-size); font-weight: 600; color: var(--text-secondary); }

@@ -3,7 +3,7 @@
 // "./ui"` / `"../components/ui"` keeps resolving exactly as before.
 export { Button, IconBtn } from "./button";
 export { Card } from "./card";
-export { Pill, StridePill, RiskPill } from "./pill";
+export { Pill, StridePill, RiskPill, RecordRef } from "./pill";
 export { Field, TextInput, TextArea, Select } from "./inputs";
 export { Toggle } from "./toggle";
 export { TagInput } from "./tag-input";

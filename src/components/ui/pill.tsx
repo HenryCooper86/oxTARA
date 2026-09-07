@@ -22,3 +22,9 @@ export function RiskPill({ value, showLabel = true }: { value: RiskValue | null;
     </span>
   );
 }
+
+/** The short display reference of a TARA record ("AP-007"). Renders nothing when absent. */
+export function RecordRef({ value }: { value?: string }) {
+  if (!value) return null;
+  return <code className="record-ref">{value}</code>;
+}

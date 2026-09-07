@@ -3,12 +3,14 @@ import React, { useState } from "react";
 import { useApp } from "../../lib/store";
 import { ASIL_ORDER, newAsset, uid } from "../../lib/engine";
 import type { Asset, Asil, Item, SafetyGoal } from "../../lib/types";
-import { Button, Card, Field, IconBtn, Modal, Pill, Select, TagInput, TextArea, TextInput } from "../ui";
+import { Button, Card, Field, IconBtn, Modal, Pill, RecordRef, Select, TagInput, TextArea, TextInput } from "../ui";
 import { IconCar, IconEdit, IconPlus, IconTrash } from "../icons";
 import { SEC_PROP_LABELS } from "../../lib/engine";
+import { recordRef } from "../../lib/record-refs";
 
 export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset: (id: string) => void }) {
   const app = useApp();
+  const refOf = (id: string) => recordRef(app.current, id);
   const [editingMeta, setEditingMeta] = useState(false);
   const [name, setName] = useState(item.name);
   const [description, setDescription] = useState(item.description);
@@ -73,7 +75,7 @@ export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset:
   return (
     <div className="col">
       <Card
-        title={item.name}
+        title={<><RecordRef value={refOf(item.id)} /> {item.name}</>}
         subtitle={item.description || "No description"}
         actions={<Button variant="ghost" size="sm" icon={<IconEdit size={14} />} onClick={() => { setName(item.name); setDescription(item.description); setEditingMeta(true); }}>Edit</Button>}
       >
@@ -131,7 +133,7 @@ export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset:
                       inline styles) — this className is the first time the accent tint
                       actually renders */}
                   <IconCar size={16} className="text-accent" />
-                  <b className="fs-sm">{a.name}</b>
+                  <RecordRef value={refOf(a.id)} /><b className="fs-sm">{a.name}</b>
                 </div>
                 <button className="icon-btn icon-btn-danger" title="Delete asset" aria-label={`Delete asset ${a.name}`} onClick={(e) => { e.stopPropagation(); removeAsset(a.id); }}>
                   <IconTrash size={14} />

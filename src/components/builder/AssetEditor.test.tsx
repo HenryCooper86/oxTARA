@@ -49,8 +49,18 @@ import { FEAS, IMPACT } from "../../lib/__fixtures__/project";
 // `app` member the render path reads (AssetEditor's FeasGrid row calls
 // `attackFeasibility(ap.feasibility, app.feasibilityMethod)`); `mutateProject`
 // is captured by the edit/delete handlers but never called by a static render.
+// `current` carries a project whose `recordRefs` map is what `refOf` (backed
+// by `recordRef` from lib/record-refs) reads to render each row's reference
+// chip.
 vi.mock("../../lib/store", () => ({
-  useApp: () => ({ feasibilityMethod: "max", mutateProject: () => {} }),
+  useApp: () => ({
+    feasibilityMethod: "max",
+    mutateProject: () => {},
+    current: {
+      items: [],
+      recordRefs: { schemaVersion: 1, next: { IT: 1, AS: 2, DS: 2, TS: 2, AP: 2 }, byId: { "ast-ref": "AS-001", "dmg-ref": "DS-001", "thr-ref": "TS-001", "atk-ref": "AP-001" } },
+    },
+  }),
 }));
 
 describe("threatIdToExpandFor", () => {
@@ -432,5 +442,22 @@ describe("modal record builders preserve every field of the record being edited"
     const initial: DamageScenario = { id: "dmg-1", title: "Old", description: "", impact: IMPACT(2), hara: { severity: 1, exposure: 1, controllability: 1 }, safetyGoalId: "sg-1" };
     const saved = buildDamageRecord(initial, { title: "New", description: "", impact: IMPACT(3), hara: undefined, safetyGoalId: "" });
     expect(saved).toEqual({ ...initial, title: "New", impact: IMPACT(3), hara: undefined, safetyGoalId: undefined });
+  });
+});
+
+describe("record references in the asset editor", () => {
+  it("renders the reference chip before each record title", () => {
+    const asset: Asset = {
+      id: "ast-ref", name: "Gateway", description: "", securityProperties: [],
+      damageScenarios: [{ id: "dmg-ref", title: "Loss of routing", description: "", impact: IMPACT(2) }],
+      threatScenarios: [{ id: "thr-ref", title: "Firewall bypass", description: "", stride: "tampering", mitigations: [],
+        attackPaths: [{ id: "atk-ref", title: "Debug port", description: "", vector: "physical", feasibility: FEAS(3) }] }],
+    };
+    const html = renderToStaticMarkup(
+      <AssetEditor itemId="itm-1" asset={asset} assetRecordSelection={{ kind: "attackPath", id: "atk-ref", threatId: "thr-ref" }} />,
+    );
+    for (const ref of ["AS-001", "DS-001", "TS-001", "AP-001"]) {
+      expect(html).toContain(`<code class="record-ref">${ref}</code>`);
+    }
   });
 });

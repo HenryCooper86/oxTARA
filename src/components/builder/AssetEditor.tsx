@@ -7,9 +7,10 @@ import {
   threatAsil, threatRisk, uid,
 } from "../../lib/engine";
 import type { Asset, Asil, AttackPath, DamageScenario, FeasibilityMetrics, HaraRating, ImpactRating, RiskValue, SafetyGoal, SecProp, StrideCat, ThreatScenario, ThreatStatus } from "../../lib/types";
-import { Button, Card, Field, IconBtn, Modal, Pill, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
+import { Button, Card, Field, IconBtn, Modal, Pill, RecordRef, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
 import { IconChevronDown, IconChevronRight, IconEdit, IconPlus, IconTrash, IconWarning } from "../icons";
 import { SEC_PROP_LABELS } from "../../lib/engine";
+import { recordRef } from "../../lib/record-refs";
 
 const SEC_PROPS: SecProp[] = ["confidentiality", "integrity", "availability", "authenticity", "authorization", "nonRepudiation"];
 const STRIDE: StrideCat[] = ["spoofing", "tampering", "repudiation", "informationDisclosure", "denialOfService", "elevationOfPrivilege"];
@@ -434,6 +435,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
   onSelectRecord?: (selection: AssetRecordSelection | null) => void;
 }) {
   const app = useApp();
+  const refOf = (id: string) => recordRef(app.current, id);
   const [open, setOpen] = useState<string | null>(null); // null | "damage" | "threat" | "path"
   const [editingDamage, setEditingDamage] = useState<DamageScenario | null>(null);
   const [editingThreat, setEditingThreat] = useState<ThreatScenario | null>(null);
@@ -597,7 +599,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
       <Card>
         <div className="row justify-between">
           <div>
-            <div className="card-title asset-title">{asset.name}</div>
+            <div className="card-title asset-title"><RecordRef value={refOf(asset.id)} /> {asset.name}</div>
             <div className="card-subtitle">{asset.description || "No description"}</div>
           </div>
           <Pill tone="accent">impact value {maxImpact}</Pill>
@@ -619,7 +621,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
           <div key={d.id} id={recordDomId("damage", d.id)} className={recordRowClass("path-row", isRecordSelected(assetRecordSelection, "damage", d.id))}>
             <div className="col flex-1 gap-4">
               <div className="row row-wrap gap-8">
-                <b className="fs-sm">{d.title}</b>
+                <RecordRef value={refOf(d.id)} /><b className="fs-sm">{d.title}</b>
                 <RiskPill value={RISK_LABELS[impactValue(d.impact) as RiskValue] === "none" ? 1 : (impactValue(d.impact) as RiskValue)} showLabel={false} />
                 <span className="muted-2 small">impact {impactValue(d.impact)}</span>
                 {damageAsil(d) && <AsilPill asil={damageAsil(d)!} />}
@@ -656,7 +658,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
               {expanded ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
               <div className="threat-body-flex">
                 <div className="row row-wrap gap-8">
-                  <b className="fs-sm">{t.title}</b>
+                  <RecordRef value={refOf(t.id)} /><b className="fs-sm">{t.title}</b>
                   <StridePill stride={t.stride} />
                   <RiskPill value={risk} />
                   {isSafetyRelevant(tAsil) && <Pill tone="danger">ASIL {tAsil} safety-relevant</Pill>}
@@ -709,7 +711,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                     <div key={ap.id} id={recordDomId("attackPath", ap.id)} className={recordRowClass("path-row", isRecordSelected(assetRecordSelection, "attackPath", ap.id))}>
                       <div className="col flex-1 gap-4">
                         <div className="row row-wrap gap-8">
-                          <b className="fs-sm">{ap.title}</b>
+                          <RecordRef value={refOf(ap.id)} /><b className="fs-sm">{ap.title}</b>
                           <Pill>{ap.vector}</Pill>
                           <RiskPill value={rv} showLabel={false} />
                           <span className="muted-2 small">{rv === null ? assessmentGap(asset, ap) : `AF ${af} · risk ${rv}`}</span>
