@@ -173,6 +173,13 @@ function legacyRecord(entry: unknown): LegacyRecord | null {
   };
 }
 
+/** The raw id of a dropped (e.g. blank-title) legacy entry, so its reference can still be retired. */
+function rawLegacyId(entry: unknown): string | undefined {
+  if (typeof entry !== "object" || entry === null) return undefined;
+  const id = (entry as Record<string, unknown>).id;
+  return typeof id === "string" && id ? id : undefined;
+}
+
 function repairControl(entry: unknown): Control | null {
   const rec = legacyRecord(entry);
   return rec ? { id: rec.id, title: rec.title, description: rec.description, status: rec.status, owner: rec.owner } : null;
@@ -198,11 +205,15 @@ function sameLinks(a: readonly ControlLink[] | undefined, b: readonly ControlLin
 /**
  * Storage-boundary migration and repair. Folds every per-threat mitigation record into the
  * registry (first record per normalised title becomes the control and keeps its id; later
- * ones merge into it and their ids are retired), gives every threat its links, remaps
- * AI-evidence references to retired ids, deletes their reference-map entries, drops links
- * to missing controls and duplicate links, prunes linked attack-path ids, and defaults the
- * registry to []. Returns the SAME object when nothing needed to change. Until the legacy
- * field is removed from the type, a migrated threat keeps `mitigations: []`.
+ * ones merge into it, unioning their linked attack paths, and their ids are retired), gives
+ * every threat its links, remaps AI-evidence references to retired ids, deletes their
+ * reference-map entries, drops links to missing controls and duplicate links, prunes linked
+ * attack-path ids, and defaults the registry to []. A legacy record whose own id collides
+ * with an unrelated existing control's id gets a freshly minted id instead of overwriting
+ * it (evidence remapped, but that other control's reference is left alone — it still
+ * exists). A blank-title record is dropped and its reference retired too. Returns the SAME
+ * object when nothing needed to change. Until the legacy field is removed from the type, a
+ * migrated threat keeps `mitigations: []`.
  */
 export function ensureProjectControls(project: Project): Project {
   let changed = project.controls === undefined;
@@ -214,8 +225,20 @@ export function ensureProjectControls(project: Project): Project {
     controls.push(control);
   }
   const byId = new Map(controls.map((control) => [control.id, control]));
-  const byTitle = new Map(controls.map((control) => [normalizeControlTitle(control.title), control]));
+  // First-wins, matching `findControlByTitle`: a corrupted registry with two controls
+  // sharing a normalised title must merge a legacy record into the same one `findControlByTitle` would.
+  const byTitle = new Map<string, Control>();
+  for (const control of controls) {
+    const key = normalizeControlTitle(control.title);
+    if (!byTitle.has(key)) byTitle.set(key, control);
+  }
+  // Ids that no longer exist anywhere: evidence pointing at them is remapped AND their
+  // reference-map entry is deleted (a merged-away legacy record, or a dropped blank-title one).
   const retired = new Map<string, string>();
+  const dropped = new Set<string>();
+  // Ids that still belong to a DIFFERENT, still-existing control (a legacy record's own id
+  // collided with it): evidence is remapped, but the id keeps its reference-map entry.
+  const collisionRemap = new Map<string, string>();
 
   const items = project.items.map((item) => ({
     ...item,
@@ -229,13 +252,24 @@ export function ensureProjectControls(project: Project): Project {
           if (clean) links.push(clean);
         }
         const legacy = legacyMitigations(threat);
+        // Same-title legacy records within this one threat resolve to the same control but
+        // must not each open their own link — their attack-path ids are unioned first and a
+        // single link is emitted per control, in first-appearance order.
+        const order: Control[] = [];
+        const pathsByControlId = new Map<string, string[]>();
         for (const entry of legacy) {
           const rec = legacyRecord(entry);
-          if (!rec) continue;
+          if (!rec) {
+            const id = rawLegacyId(entry);
+            if (id) dropped.add(id);
+            continue;
+          }
           const key = normalizeControlTitle(rec.title);
           let control = byTitle.get(key);
           if (!control) {
-            control = { id: rec.id, title: rec.title, description: rec.description, status: rec.status, owner: rec.owner };
+            const id = byId.has(rec.id) ? uid("ctl") : rec.id;
+            if (id !== rec.id) collisionRemap.set(rec.id, id);
+            control = { id, title: rec.title, description: rec.description, status: rec.status, owner: rec.owner };
             controls.push(control); byId.set(control.id, control); byTitle.set(key, control);
           } else {
             if (control.id !== rec.id) retired.set(rec.id, control.id);
@@ -243,7 +277,12 @@ export function ensureProjectControls(project: Project): Project {
             control.description ??= rec.description;
             control.owner ??= rec.owner;
           }
-          const clean = cleanLink(threat, { controlId: control.id, attackPathIds: rec.attackPathIds }, byId, seen);
+          let paths = pathsByControlId.get(control.id);
+          if (!paths) { paths = []; pathsByControlId.set(control.id, paths); order.push(control); }
+          for (const id of rec.attackPathIds ?? []) if (!paths.includes(id)) paths.push(id);
+        }
+        for (const control of order) {
+          const clean = cleanLink(threat, { controlId: control.id, attackPathIds: pathsByControlId.get(control.id) }, byId, seen);
           if (clean) links.push(clean);
         }
         if (!legacy.length && sameLinks(threat.controlLinks, links)) return threat;
@@ -254,12 +293,16 @@ export function ensureProjectControls(project: Project): Project {
   }));
   if (!changed) return project;
 
+  const remapEvidenceId = (id: string): string | undefined => retired.get(id) ?? collisionRemap.get(id);
   const aiEvidence = project.aiEvidence?.map((record): AiEvidenceRecord => ({
     ...record,
-    linkedEntities: record.linkedEntities.map((ref) => (ref.kind === "mitigation" && ref.id && retired.has(ref.id) ? { ...ref, id: retired.get(ref.id)! } : ref)),
+    linkedEntities: record.linkedEntities.map((ref) => {
+      const newId = ref.kind === "mitigation" && ref.id ? remapEvidenceId(ref.id) : undefined;
+      return newId ? { ...ref, id: newId } : ref;
+    }),
   }));
   const recordRefs = project.recordRefs
-    ? { ...project.recordRefs, byId: Object.fromEntries(Object.entries(project.recordRefs.byId).filter(([id]) => !retired.has(id))) }
+    ? { ...project.recordRefs, byId: Object.fromEntries(Object.entries(project.recordRefs.byId).filter(([id]) => !retired.has(id) && !dropped.has(id))) }
     : undefined;
   return {
     ...project,

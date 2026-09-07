@@ -168,4 +168,11 @@ describe("mitigation references", () => {
     expect(migrated.recordRefs!.byId.m2).toBeUndefined();
     expect(migrated.recordRefs!.next.MT).toBe(3);
   });
+
+  it("numbers a legacy (un-migrated) threat's mitigations before the registry's controls", () => {
+    const threat = makeThreat({ id: "thr-1", mitigations: [makeMitigation({ id: "m1" })] });
+    const project = withRecordRefs(makeProject({ controls: [makeControl({ id: "c1" })], items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] }));
+    expect(project.recordRefs!.byId.m1).toBe("MT-001");
+    expect(project.recordRefs!.byId.c1).toBe("MT-002");
+  });
 });
