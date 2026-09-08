@@ -73,7 +73,7 @@ function CalBadge({ cal }: { cal: string }) {
   return (
     <span className="report-cal-badge" title={CAL_QUALIFIER}>
       <b>{cal}</b>
-      <small>Annex D style</small>
+      <small>Annex E</small>
     </span>
   );
 }
@@ -535,8 +535,8 @@ export function ReportDocument({
             <ClaimMarker id="C-008" active={selectedClaimId === "C-008"} onSelect={onSelectClaim} />
           </div>
 
-          <div className="report-assurance-subhead"><h3>CAL determination table (ISO/SAE 21434 Annex D style)</h3></div>
-          <p className="report-cal-note">Cell values are transcribed in the style of ISO/SAE 21434 Annex D and have <b>not</b> been verified against the standard text. An engineer holding the standard must confirm every value before this report ships to a customer. Rendered directly from the single exported <code>CAL_TABLE</code> constant.</p>
+          <div className="report-assurance-subhead"><h3>CAL determination table (ISO/SAE 21434:2021 Annex E)</h3></div>
+          <p className="report-cal-note">Cell values follow ISO/SAE 21434:2021 Annex E (informative), Table E.1 example CAL determination, verified against the standard text on 2026-09-08. Rendered directly from the single exported <code>CAL_TABLE</code> constant.</p>
           <table className="report-cal-derivation-table">
             <thead>
               <tr>

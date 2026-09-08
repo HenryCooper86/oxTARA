@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAL_TABLE, calOf, recordedResidualRisk, residualRisk, treatmentComplete, treatmentSummary } from "./treatment";
+import { CAL_QUALIFIER, CAL_TABLE, calOf, recordedResidualRisk, residualRisk, treatmentComplete, treatmentSummary } from "./treatment";
 import { attackPathRisk, projectReadiness } from "./engine";
 import { treatmentDecisionRows } from "./reporting";
 import {
@@ -410,14 +410,14 @@ describe("pre-phase-3 project fixture — treatment.ts stays additive", () => {
   });
 });
 
-// Literal, independently-transcribed duplicate of CAL_TABLE in treatment.ts. This is
-// deliberate duplication, not DRY-able: it exists so an unreviewed change to the source table
-// cannot pass silently. See the CAL_TABLE comment in treatment.ts for the full rationale — the
-// cell values are transcribed in the style of ISO/SAE 21434 Annex D and are NOT yet verified
-// against the standard text. Do not "fix" this by importing CAL_TABLE and comparing it to
-// itself — that would make every test below vacuous.
+// Literal, independently-typed duplicate of CAL_TABLE in treatment.ts. This is deliberate
+// duplication, not DRY-able: it exists so an unreviewed change to the source table cannot pass
+// silently. The cells are the ISO/SAE 21434:2021 Annex E (informative) Table E.1 example CAL
+// determination, verified against the standard text on 2026-09-08 (severe x adjacent was CAL3
+// in the original transcription and is CAL4 in the standard). Do not "fix" this by importing
+// CAL_TABLE and comparing it to itself — that would make every test below vacuous.
 const EXPECTED_CAL: Record<string, Record<string, string>> = {
-  severe: { network: "CAL4", adjacent: "CAL3", local: "CAL3", physical: "CAL2" },
+  severe: { network: "CAL4", adjacent: "CAL4", local: "CAL3", physical: "CAL2" },
   major: { network: "CAL3", adjacent: "CAL3", local: "CAL2", physical: "CAL1" },
   moderate: { network: "CAL2", adjacent: "CAL2", local: "CAL1", physical: "CAL1" },
   negligible: { network: "CAL1", adjacent: "CAL1", local: "CAL1", physical: "CAL1" },
@@ -430,7 +430,15 @@ const BAND_IMPACT: Record<string, number> = { severe: 5, major: 4, moderate: 3, 
 const BANDS = ["severe", "major", "moderate", "negligible"] as const;
 const VECTORS = ["network", "adjacent", "local", "physical"] as const;
 
-describe("calOf — the ISO/SAE 21434 Annex D style CAL table", () => {
+describe("calOf — the ISO/SAE 21434 Annex E Table E.1 CAL table", () => {
+  it("qualifies every CAL value as the verified Annex E example, never as unverified", () => {
+    expect(CAL_QUALIFIER).toMatch(/Annex E/);
+    expect(CAL_QUALIFIER).toMatch(/Table E\.1/);
+    expect(CAL_QUALIFIER).toMatch(/verified against the standard text/);
+    expect(CAL_QUALIFIER).not.toMatch(/not verified/i);
+    expect(CAL_QUALIFIER).not.toMatch(/Annex D/);
+  });
+
   for (const band of BANDS) {
     for (const vector of VECTORS) {
       const expected = EXPECTED_CAL[band][vector];

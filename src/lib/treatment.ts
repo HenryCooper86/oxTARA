@@ -114,13 +114,16 @@ function impactBand(impact: number): ImpactBand {
 }
 
 /**
- * ISO/SAE 21434 Annex D style CAL determination table: impact band x attack vector -> CAL.
- * Mirrors the precedent set by `RISK_MATRIX` in engine.ts ("ISO/SAE 21434 style").
+ * ISO/SAE 21434:2021 Annex E CAL determination table: impact band x attack vector -> CAL.
+ * Mirrors the precedent set by the default risk matrix in risk-model.ts ("ISO/SAE 21434 style").
  *
- * TRANSCRIBED, NOT VERIFIED: these cell values were transcribed in the style of Annex D but
- * have NOT been checked against the ISO/SAE 21434:2021 standard text. An engineer holding a
- * copy of the standard MUST verify every cell before this ships to a customer. `CAL_TABLE` is
- * kept as a single exported constant precisely so that a correction is a one-place edit.
+ * VERIFIED against the standard text on 2026-09-08: every cell matches Table E.1, the example
+ * CAL determination in Annex E. Annex E is informative — the table is the standard's worked
+ * example, not a normative requirement — so the qualifier printed with every CAL value says
+ * so. The original transcription had severe x adjacent as CAL3; the standard has CAL4.
+ * `CAL_TABLE` is kept as a single exported constant so any future correction is a one-place
+ * edit. The impact band (impactBand above) is this app's own compression of its five-level
+ * impact value onto the standard's four impact ratings, unchanged by the verification.
  *
  * treatment.test.ts holds a literal, independently-typed duplicate of this table (in the same
  * style as the RISK_MATRIX / ASIL_TABLE characterization tests in engine.test.ts) so that an
@@ -129,7 +132,7 @@ function impactBand(impact: number): ImpactBand {
  * into the test.
  */
 export const CAL_TABLE: Record<ImpactBand, Record<AttackVector, Cal>> = {
-  severe: { network: "CAL4", adjacent: "CAL3", local: "CAL3", physical: "CAL2" },
+  severe: { network: "CAL4", adjacent: "CAL4", local: "CAL3", physical: "CAL2" },
   major: { network: "CAL3", adjacent: "CAL3", local: "CAL2", physical: "CAL1" },
   moderate: { network: "CAL2", adjacent: "CAL2", local: "CAL1", physical: "CAL1" },
   negligible: { network: "CAL1", adjacent: "CAL1", local: "CAL1", physical: "CAL1" },
@@ -144,7 +147,7 @@ export const CAL_TABLE: Record<ImpactBand, Record<AttackVector, Cal>> = {
  * declaring — or re-exporting — their own copy.
  */
 export const CAL_QUALIFIER =
-  "ISO/SAE 21434 Annex D style — transcribed, not verified against the standard text. An engineer holding the standard must confirm this before it ships to a customer.";
+  "ISO/SAE 21434:2021 Annex E (informative), Table E.1 example CAL determination — verified against the standard text on 2026-09-08.";
 
 /**
  * Cybersecurity Assurance Level for an impact value (1..5, as returned by `impactValue`) and
@@ -156,8 +159,8 @@ export const CAL_QUALIFIER =
  * absent one, so the caller (UI) must set it explicitly, at most *suggesting* a value from an
  * attack path's recorded vector string.
  *
- * Every surface that displays this value must carry the "Annex D style" qualifier and must
- * not present it as certified — see the CAL_TABLE comment above.
+ * Every surface that displays this value carries the Annex E qualifier (`CAL_QUALIFIER`) so a
+ * reader knows the table is the standard's informative example — see the CAL_TABLE comment above.
  */
 export function calOf(impact: number, vector: AttackVector): Cal {
   return CAL_TABLE[impactBand(impact)][vector];

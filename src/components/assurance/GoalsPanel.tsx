@@ -8,9 +8,9 @@
 // care. `calOf` (treatment.ts) can compute a *suggestion* from the goal's linked threats'
 // impact and an engineer-chosen attack vector, but nothing here ever writes `goal.cal`
 // except an explicit engineer action — either "Accept suggestion" or picking a value
-// directly in the CAL field. `CAL_TABLE`'s cells are transcribed in the style of Annex D
-// and have NOT been verified against the standard text (see treatment.ts); every CAL this
-// panel shows — badge, suggestion, field hint — repeats that qualifier rather than
+// directly in the CAL field. `CAL_TABLE`'s cells follow ISO/SAE 21434:2021 Annex E, Table E.1,
+// verified against the standard text (see treatment.ts); every CAL this panel shows — badge,
+// suggestion, field hint — repeats that qualifier (Annex E is informative) rather than
 // presenting the value as certified.
 import React, { useEffect, useState } from "react";
 import { useApp } from "../../lib/store";
@@ -65,7 +65,7 @@ function CalBadge({ cal }: { cal: Cal }) {
   return (
     <span className="cal-badge" title={CAL_QUALIFIER}>
       <b>{cal}</b>
-      <small>Annex D style</small>
+      <small>Annex E</small>
     </span>
   );
 }

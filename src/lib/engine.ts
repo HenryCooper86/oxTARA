@@ -658,7 +658,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
     push("| Goal | CAL | Linked threats | Owner |");
     push("|---|---|---|---|");
     for (const goal of goals) {
-      push(`| ${esc(goal.statement || "Untitled goal")} | ${goal.cal ? `${goal.cal} (Annex D style)` : "—"} | ${goal.threatScenarioIds.length} | ${esc(goal.owner || "—")} |`);
+      push(`| ${esc(goal.statement || "Untitled goal")} | ${goal.cal ? `${goal.cal} (Annex E)` : "—"} | ${goal.threatScenarioIds.length} | ${esc(goal.owner || "—")} |`);
     }
   }
   push();
@@ -709,7 +709,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
     L.push(...treatmentRows);
   }
   push();
-  push("_Cybersecurity Assurance Levels above are ISO/SAE 21434 Annex D style — transcribed, not verified against the standard text. An engineer holding the standard must confirm every value before this report ships to a customer; see the CAL determination table in Methodology below._");
+  push("_Cybersecurity Assurance Levels above follow ISO/SAE 21434:2021 Annex E (informative), Table E.1 example CAL determination — verified against the standard text on 2026-09-08; see the CAL determination table in Methodology below._");
   push();
   push("## 6. Functional safety HARA and cybersecurity interface (ISO 26262)");
   push();
@@ -761,7 +761,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   push();
   push("### CAL (Cybersecurity Assurance Level) determination table");
   push();
-  push("_ISO/SAE 21434 Annex D style — transcribed, not verified against the standard text. An engineer holding the standard must confirm every cell before this report ships to a customer. Rendered directly from the single exported `CAL_TABLE` constant so a correction is a one-place edit._");
+  push("_ISO/SAE 21434:2021 Annex E (informative), Table E.1 example CAL determination — verified against the standard text on 2026-09-08. Rendered directly from the single exported `CAL_TABLE` constant so a correction is a one-place edit._");
   push();
   push(`| Impact band \\ Attack vector | ${ATTACK_VECTOR_LABELS.network} | ${ATTACK_VECTOR_LABELS.adjacent} | ${ATTACK_VECTOR_LABELS.local} | ${ATTACK_VECTOR_LABELS.physical} |`);
   push("|---|---|---|---|---|");

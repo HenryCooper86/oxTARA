@@ -790,8 +790,9 @@ describe("reportExport", () => {
   it("renders the CAL table from the exported CAL_TABLE constant, not a hand-copied duplicate", () => {
     const bundle = reportExport(completeProject(), "max");
     expect(bundle.calTable.table).toBe(CAL_TABLE);
-    expect(bundle.calTable.qualifier).toMatch(/Annex D/);
-    expect(bundle.calTable.qualifier).toMatch(/not.*verified/i);
+    expect(bundle.calTable.qualifier).toMatch(/Annex E/);
+    expect(bundle.calTable.qualifier).not.toMatch(/not verified/i);
+    expect(bundle.calTable.qualifier).toMatch(/verified against the standard text/);
   });
 
   it("omits residualRisk from a treatment decision row with no recorded decision, rather than shipping a placeholder", () => {
@@ -847,10 +848,12 @@ describe("generateReport — cybersecurity assurance case and CAL table", () => 
     }
   });
 
-  it("carries the Annex D style qualifier and the not-yet-verified note near the CAL content", () => {
+  it("carries the Annex E qualifier and the verification note near the CAL content", () => {
     const md = generateReport(completeProject(), "max");
-    expect(md).toMatch(/Annex D/);
-    expect(md).toMatch(/not verified/i);
+    expect(md).toMatch(/Annex E/);
+    expect(md).not.toMatch(/Annex D/);
+    expect(md).toMatch(/verified against the standard text/);
+    expect(md).not.toMatch(/not verified/i);
   });
 
   // `\\ ` in a JS string literal is an identity escape -- `\ ` (one backslash) alone

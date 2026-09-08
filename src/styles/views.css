@@ -1193,7 +1193,7 @@
 .assurance-record-section-title small { margin-top: 1px; color: var(--text-tertiary); font-size: var(--text-2xs-size); line-height: 1.4; }
 
 /* ---------- Goals tab: CAL badge, security-property toggles, threat-link picker ----------
-   Every CAL display carries the "Annex D style" qualifier (see treatment.ts CAL_TABLE) —
+   Every CAL display carries the "Annex E" qualifier (see treatment.ts CAL_TABLE) —
    the compact badge shows it as visible text plus a full-disclaimer tooltip; the
    suggestion box and field hint below carry the full sentence. */
 .cal-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; background: var(--accent-subtle); border: 1px solid var(--accent-border); border-radius: var(--radius-full); cursor: help; }
