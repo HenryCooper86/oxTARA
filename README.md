@@ -35,6 +35,8 @@ knowledge base — so it works fully offline too.
   A **Controls** view lists every project-wide control once, with the threats it covers, inline
   status and owner, merge and delete; controls are shared records that threats link to, so one
   measure is tracked once and quoted once (`MT-004`).
+  Each control shows its latest test-evidence outcome, and a row action seals new evidence
+  against it through the same immutable path as the Continuous Assurance view.
 - **Daily change review** — compare assessment records with a sealed baseline, identify changed
   supporting evidence and potentially stale treatment decisions, inspect exact before/after values,
   and jump to the affected record.
