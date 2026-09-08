@@ -22,10 +22,13 @@ describe("evidenceForControl", () => {
       evidence({ id: "e1", executedAt: "2026-09-01T00:00:00.000Z" }),
       evidence({ id: "e2", executedAt: "2026-09-03T00:00:00.000Z", recordedAt: "2026-09-03T01:00:00.000Z" }),
       evidence({ id: "e3", executedAt: "2026-09-03T00:00:00.000Z", recordedAt: "2026-09-03T02:00:00.000Z" }),
+      evidence({ id: "e0", executedAt: "2026-08-01T00:00:00.000Z", recordedAt: "2026-09-30T00:00:00.000Z" }),
       evidence({ id: "other", executedAt: "2026-09-09T00:00:00.000Z", controlIds: ["c2"] }),
       evidence({ id: "legacy", executedAt: "2026-09-09T00:00:00.000Z", controlIds: undefined }),
     ]);
-    expect(evidenceForControl(project, "c1").map((r) => r.id)).toEqual(["e3", "e2", "e1"]);
+    // e0's recordedAt is the latest of all, but its executedAt is the earliest — it must
+    // still sort last, proving the order is by executedAt first, not by recordedAt alone.
+    expect(evidenceForControl(project, "c1").map((r) => r.id)).toEqual(["e3", "e2", "e1", "e0"]);
     expect(evidenceForControl(project, "c9")).toEqual([]);
   });
 });
@@ -58,14 +61,19 @@ describe("controlEvidenceAdvisories", () => {
       makeControl({ id: "c3", title: "Latest failed", status: "planned" }),
       makeControl({ id: "c4", title: "Proposed, nothing", status: "proposed" }),
       makeControl({ id: "c5", title: "Passed then failed", status: "implemented" }),
+      makeControl({ id: "c6", title: "Implemented, only a fail", status: "implemented" }),
     ];
     const project = projectWith([
       evidence({ id: "e2", executedAt: "2026-09-02T00:00:00.000Z", controlIds: ["c2"] }),
       evidence({ id: "e3", executedAt: "2026-09-02T00:00:00.000Z", controlIds: ["c3"], outcome: "failed" }),
       evidence({ id: "e5a", executedAt: "2026-09-01T00:00:00.000Z", controlIds: ["c5"], outcome: "passed" }),
       evidence({ id: "e5b", executedAt: "2026-09-02T00:00:00.000Z", controlIds: ["c5"], outcome: "failed" }),
+      evidence({ id: "e6", executedAt: "2026-09-02T00:00:00.000Z", controlIds: ["c6"], outcome: "failed" }),
     ], controls);
-    expect(controlEvidenceAdvisories(project).map((a) => [a.controlId, a.kind])).toEqual([["c1", "unverified"], ["c3", "failing"], ["c5", "failing"]]);
+    // c6 is both "implemented with no passing record" and "latest record failed" — both
+    // advisory conditions are true at once, and only the branch order decides which one
+    // wins. It must be reported once, as failing.
+    expect(controlEvidenceAdvisories(project).map((a) => [a.controlId, a.kind])).toEqual([["c1", "unverified"], ["c3", "failing"], ["c5", "failing"], ["c6", "failing"]]);
     expect(controlEvidenceAdvisories(project)[0]).toMatchObject({ title: "No evidence yet", ref: undefined });
   });
 });

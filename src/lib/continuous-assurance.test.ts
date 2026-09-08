@@ -50,6 +50,30 @@ function governedWithControl(): Project {
   return ensureProjectContinuousAssurance(project, T0, "caudit-genesis");
 }
 
+/**
+ * `assuranceStateHash`'s exact field list, replicated here (it is not exported) so a test can
+ * reseal an audit entry's `stateHash` after hand-editing the state it was sealed over, the same
+ * way `continuous-assurance.ts` computes it internally.
+ */
+function assuranceStateHashOf(state: NonNullable<Project["continuousAssurance"]>): string {
+  return sha256(canonicalJson({
+    schemaVersion: state.schemaVersion,
+    components: state.components,
+    vulnerabilities: state.vulnerabilities,
+    vexStatements: state.vexStatements,
+    testEvidence: state.testEvidence,
+    changeImpacts: state.changeImpacts,
+    knowledgeRevisions: state.knowledgeRevisions,
+    knowledgeApplications: state.knowledgeApplications,
+    importRecords: state.importRecords,
+    monitors: state.monitors,
+    monitorRuns: state.monitorRuns,
+    monitorFindings: state.monitorFindings,
+    integrations: state.integrations,
+    integrationSyncs: state.integrationSyncs,
+  }));
+}
+
 function withComponent(project = governedProject()): Project {
   return addBomComponent(project, {
     name: "OpenSSL",
@@ -208,11 +232,45 @@ describe("test evidence and change impact", () => {
   });
 
   it("keeps verifying a record sealed before controlIds existed", () => {
-    const { recordDigest: _d, ...unsigned } = governedWithControl().continuousAssurance!.testEvidence[0] ?? recordTestEvidence(governedWithControl(), { title: "Old", type: "unit", outcome: "passed", executedAt: T3 }, "owner", T3, "evidence-old", "caudit-old").continuousAssurance!.testEvidence[0];
+    const project = recordTestEvidence(governedWithControl(), { title: "Old", type: "unit", outcome: "passed", executedAt: T3 }, "owner", T3, "evidence-old", "caudit-old");
+    const { recordDigest: _d, ...unsigned } = project.continuousAssurance!.testEvidence[0];
     delete (unsigned as { controlIds?: string[] }).controlIds;
     const legacy = { ...unsigned, recordDigest: sha256(canonicalJson(unsigned)) } as TestEvidenceRecord;
     expect(legacy.controlIds).toBeUndefined();
     expect(verifyTestEvidence(legacy)).toBe(true);
+  });
+
+  it("keeps verifying continuous-assurance history when a genuinely legacy record (no controlIds key) sits behind a newly sealed one", () => {
+    // Seal one record the normal way, then reshape it — and the audit entry that sealed it —
+    // into what a pre-this-change record looked like: no `controlIds` key at all, with its
+    // own digest and the chain's stateHash/hash recomputed over that exact shape. This is the
+    // state a real project migrated from an earlier build would carry.
+    const sealed = recordTestEvidence(governedWithControl(), { title: "Old", type: "unit", outcome: "passed", executedAt: T3 }, "owner", T3, "evidence-old", "caudit-old");
+    const state = sealed.continuousAssurance!;
+    const legacyRecord = { ...state.testEvidence[0] } as TestEvidenceRecord & { controlIds?: string[] };
+    delete legacyRecord.controlIds;
+    const { recordDigest: _oldRecordDigest, ...unsignedRecord } = legacyRecord;
+    legacyRecord.recordDigest = sha256(canonicalJson(unsignedRecord));
+
+    const legacyState: NonNullable<Project["continuousAssurance"]> = { ...state, testEvidence: [legacyRecord] };
+    const sealingEntry = state.auditLog[state.auditLog.length - 1];
+    const { hash: _oldEntryHash, ...unsignedEntry } = sealingEntry;
+    const resealedEntry = { ...unsignedEntry, stateHash: assuranceStateHashOf(legacyState) };
+    const legacyProject: Project = {
+      ...sealed,
+      continuousAssurance: {
+        ...legacyState,
+        auditLog: [...state.auditLog.slice(0, -1), { ...resealedEntry, hash: sha256(canonicalJson(resealedEntry)) }],
+      },
+    };
+    expect(verifyContinuousAssuranceHistory(legacyProject.continuousAssurance!)).toEqual({ valid: true });
+
+    const after = recordTestEvidence(legacyProject, {
+      title: "New with a control", type: "integration", outcome: "passed", executedAt: T3, controlIds: ["ctl-1"],
+    }, "owner", T3, "evidence-new", "caudit-new");
+    expect(after.continuousAssurance!.testEvidence[0].controlIds).toBeUndefined();
+    expect(after.continuousAssurance!.testEvidence[1].controlIds).toEqual(["ctl-1"]);
+    expect(verifyContinuousAssuranceHistory(after.continuousAssurance!)).toEqual({ valid: true });
   });
 
   it("requires independent approval before a change can be implemented", () => {

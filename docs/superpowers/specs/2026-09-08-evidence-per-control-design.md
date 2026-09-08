@@ -31,8 +31,8 @@ it; the readiness panel warns when a control marked implemented has never had a 
    with that control. Both entry points commit through `app.commitContinuousAssurance` with the
    governance acting member; without the `recordEvidence` permission the seal button is disabled
    and the hint reads as it does in Continuous Assurance today.
-3. **Derived module** `src/lib/control-evidence.ts` (pure; imports `./types`, `./controls`,
-   `./continuous-assurance` labels only):
+3. **Derived module** `src/lib/control-evidence.ts` (pure; imports `./continuous-assurance`
+   (labels), `./record-refs` and `./types` only):
    - `evidenceForControl(project, controlId): TestEvidenceRecord[]` — newest `executedAt` first.
    - `controlEvidenceSummary(project, controlId): ControlEvidenceSummary` where
      `ControlEvidenceSummary = { count: number; passed: number; failed: number; latest?: { id;
@@ -47,7 +47,7 @@ it; the readiness panel warns when a control marked implemented has never had a 
 4. **Surfaces.**
    - Controls view (`controls-register.ts` / `ControlsRegister.tsx`): `ControlsRow.evidence:
      ControlEvidenceSummary`; an **Evidence** column showing `evidenceLabel` with a tone (passed
-     → success, failed → danger, blocked/notRun → warn, none → muted); CSV gains "Evidence"
+     → success, failed → danger, blocked → warn, notRun → default (muted), none → muted); CSV gains "Evidence"
      (the same label) and "Evidence records" (count). Row action "Record evidence…" opens the
      modal; the label of the resulting audit entry is unchanged ("<title> recorded as passed").
    - Threat card control rows: after the shared badge, a hint `· 2 · Passed` / `· 1 · Failed`
@@ -103,7 +103,7 @@ it; the readiness panel warns when a control marked implemented has never had a 
   modal (the action is "record evidence for this control"); other controls can be added.
 - Sealing from the modal closes it and toasts the existing success message; the new record
   appears in the Controls view column immediately.
-- Tones: passed → `success`, failed → `danger`, blocked and notRun → `warn`, none → muted "—".
+- Tones: passed → `success`, failed → `danger`, blocked → `warn`, notRun → `default`, none → muted "—".
 - Ordering inside `evidenceForControl`: `executedAt` descending, then `recordedAt` descending.
 
 ## 5. Effects and compatibility
