@@ -849,7 +849,12 @@ describe("generateReport — cybersecurity assurance case and CAL table", () => 
   });
 
   it("carries the Annex E qualifier and the verification note near the CAL content", () => {
-    const md = generateReport(completeProject(), "max");
+    const project = completeProject();
+    const threatId = project.items[0].assets[0].threatScenarios[0].id;
+    // A goal WITH a CAL so the goal-row label in the Markdown assurance table is covered too.
+    project.assurance = { goals: [newGoal({ statement: "Goal", threatScenarioIds: [threatId], attackVector: "adjacent", cal: "CAL4" })], claims: [] };
+    const md = generateReport(project, "max");
+    expect(md).toMatch(/CAL4 \(Annex E\)/);
     expect(md).toMatch(/Annex E/);
     expect(md).not.toMatch(/Annex D/);
     expect(md).toMatch(/verified against the standard text/);

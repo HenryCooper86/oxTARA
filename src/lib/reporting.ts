@@ -820,7 +820,8 @@ export interface ReportExport {
   treatmentDecisions: (Omit<TreatmentDecisionRow, "residualRisk"> & { residualRisk?: RiskValue })[];
   calTable: {
     /** Rendered from the single exported `CAL_TABLE` constant (treatment.ts) — never a
-     * hand-copied duplicate. See `CAL_QUALIFIER`: NOT verified against the standard text. */
+     * hand-copied duplicate. See `CAL_QUALIFIER`: the ISO/SAE 21434:2021 Annex E (informative)
+     * Table E.1 example, verified against the standard text on 2026-09-08. */
     table: Record<string, Record<string, Cal>>;
     qualifier: string;
   };

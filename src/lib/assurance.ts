@@ -339,12 +339,13 @@ export function assuranceReadiness(project: Project, method: FeasibilityMethod):
   // but not finished, rather than every goal with no CAL at all. Two reasons: no existing
   // project sets a CAL, so the wider trigger would warn on every project unconditionally,
   // which is signal for nobody; and the fastest in-app remedy is "Accept suggestion",
-  // which writes a value straight from `CAL_TABLE` -- transcribed, and by that table's own
-  // doc comment NOT verified against the standard text. A wide trigger would create soft
-  // pressure to clear the warning by accepting an unverified value. Scoping to "started,
-  // not finished" keeps the same signal (a goal an engineer is actively determining CAL
-  // for, left half done) without dinging -- or nudging toward an unverified table -- a
-  // team that deliberately hasn't started CAL on a goal at all.
+  // which writes a value straight from `CAL_TABLE` -- the standard's Annex E example,
+  // verified but informative, so choosing a CAL is still an engineering decision about the
+  // goal's attack vector, not a lookup to rubber-stamp. A wide trigger would create soft
+  // pressure to clear the warning by accepting the suggestion without that decision.
+  // Scoping to "started, not finished" keeps the same signal (a goal an engineer is actively
+  // determining CAL for, left half done) without dinging a team that deliberately hasn't
+  // started CAL on a goal at all.
   const goalsMissingCal = state.goals.filter((goal) => goalComplete(goal) && !!goal.attackVector && !goal.cal);
 
   const claimedGoalIds = supportedGoalIds(state.claims);

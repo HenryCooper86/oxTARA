@@ -24,7 +24,7 @@ The CSV includes model IDs, impact basis, and feasibility method. User-authored 
 
 ## Priority status
 
-1. **Consistent assessment quality across product surfaces — delivered.** Calculation model v2 and compatibility coverage are described below. Independent methodology-table validation remains open: `src/lib/treatment.ts` still identifies the CAL table as transcribed and unverified.
+1. **Consistent assessment quality across product surfaces — delivered.** Calculation model v2 and compatibility coverage are described below. Independent methodology-table validation is delivered: the CAL table was verified against ISO/SAE 21434:2021 Annex E, Table E.1 (see "CAL table verified" below).
 2. **Context-correct threat reuse — delivered.** Template matching now respects whole terms and asset identity. Gateway and charging regressions are covered.
 3. **Change-focused daily review — delivered as baseline comparison.** Engineers can identify changed assessment records and potentially stale decisions using existing sealed baselines, with direct navigation into the existing editors and lifecycle workbench.
 
