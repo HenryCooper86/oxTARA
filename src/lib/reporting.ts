@@ -9,10 +9,11 @@ import {
   threatRisk,
   uid,
 } from "./engine";
-import { activeControls, controlsOf, isImplemented } from "./controls";
+import { controlsOf, isImplemented } from "./controls";
 import { controlEvidenceAdvisories } from "./control-evidence";
 import { activeProvider, OFFLINE_PROVIDER, providerCandidates } from "./providers";
 import { riskModelOf } from "./risk-model";
+import { isTreated, readinessPolicyOf } from "./readiness-policy";
 import {
   effectiveAsil,
   functionalSafetyState,
@@ -154,6 +155,10 @@ export function reportFingerprint(project: Project, method: FeasibilityMethod): 
       // a project that predates this feature hashes an identical payload to before and keeps its
       // exact pre-existing fingerprint.
       ...(project.riskModel ? { riskModel: project.riskModel } : {}),
+      // The readiness policy changes what the report claims about treatment, so an approved
+      // report must notice a switch — conditional on the field so untouched projects keep their
+      // fingerprint.
+      ...(project.readinessPolicy ? { readinessPolicy: project.readinessPolicy } : {}),
       // Control status/owner used to live inside `items` and were hashed there; the registry
       // moves them out, so it is hashed here. Conditional on non-empty so a project without
       // controls keeps its pre-registry fingerprint.
@@ -202,6 +207,7 @@ function assetRefs(project: Project): ReportSourceRef[] {
 
 export function priorityRisks(project: Project, method: FeasibilityMethod): PriorityRiskRow[] {
   const model = riskModelOf(project);
+  const policy = readinessPolicyOf(project);
   const rows: PriorityRiskRow[] = [];
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
     const risk = threatRisk(asset, threat, method, model);
@@ -217,7 +223,7 @@ export function priorityRisks(project: Project, method: FeasibilityMethod): Prio
       pathCount: threat.attackPaths.length,
       controlCount: linked.length,
       implementedControlCount: linked.filter(({ control }) => isImplemented(control)).length,
-      treatmentState: risk === null ? "assessment" : isRiskAcceptable(risk, model) ? "acceptable" : activeControls(project, threat).length ? "covered" : "gap",
+      treatmentState: risk === null ? "assessment" : isRiskAcceptable(risk, model) ? "acceptable" : isTreated(project, threat, policy) ? "covered" : "gap",
     });
   }
   return rows.sort((a, b) => (b.risk ?? 6) - (a.risk ?? 6) || b.pathCount - a.pathCount || a.threatTitle.localeCompare(b.threatTitle));
@@ -354,9 +360,10 @@ function assuranceCheckRefs(project: Project, check: AssuranceReadinessCheck): R
 
 export function reportReadiness(project: Project, method: FeasibilityMethod): ReportReadiness {
   const model = riskModelOf(project);
+  const policy = readinessPolicyOf(project);
   const assets = project.items.flatMap((item) => item.assets);
   const threats = assets.flatMap((asset) => asset.threatScenarios.map((threat) => ({ asset, threat })));
-  const highWithoutTreatment = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method, model); return risk !== null && !isRiskAcceptable(risk, model); }) && activeControls(project, threat).length === 0);
+  const highWithoutTreatment = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method, model); return risk !== null && !isRiskAcceptable(risk, model); }) && !isTreated(project, threat, policy));
   const unassessed = threats.filter(({ asset, threat }) => threatRisk(asset, threat, method, model) === null);
   const withoutPaths = threats.filter(({ threat }) => threat.attackPaths.length === 0);
   const evidence = evidenceCounts(project);
@@ -423,7 +430,13 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
     {
       id: "treatment",
       label: "Priority-risk treatment",
-      detail: highWithoutTreatment.length ? `${highWithoutTreatment.length} risk${highWithoutTreatment.length === 1 ? " has" : "s have"} no mitigation.` : "Every assessed risk above the acceptance threshold has a proposed treatment.",
+      detail: highWithoutTreatment.length
+        ? (policy.treatment === "verified"
+          ? `${highWithoutTreatment.length} risk${highWithoutTreatment.length === 1 ? " has" : "s have"} no verified, tested control.`
+          : `${highWithoutTreatment.length} risk${highWithoutTreatment.length === 1 ? " has" : "s have"} no mitigation.`)
+        : (policy.treatment === "verified"
+          ? "Every assessed risk above the acceptance threshold has a verified control with passing evidence."
+          : "Every assessed risk above the acceptance threshold has a proposed treatment."),
       state: highWithoutTreatment.length ? "blocking" : "passed",
       sourceRefs: highWithoutTreatment.map(({ threat }) => ({ kind: "threat", id: threat.id, label: threat.title })),
     },
@@ -674,6 +687,7 @@ export function deterministicNarrative(project: Project, audience: ReportAudienc
   // mitigation is exactly as much an open gap as a risk-5 one.
   const aboveThreshold = risks.filter((risk) => risk.risk !== null && !isRiskAcceptable(risk.risk, model));
   const gaps = aboveThreshold.filter((risk) => risk.treatmentState === "gap");
+  const policy = readinessPolicyOf(project);
   const assetLabel = `${summary.assetCount} asset${summary.assetCount === 1 ? "" : "s"}`;
   const threatLabel = `${summary.threatCount} threat scenario${summary.threatCount === 1 ? "" : "s"}`;
   const pathLabel = `${summary.attackPathCount} attack path${summary.attackPathCount === 1 ? "" : "s"}`;
@@ -685,9 +699,11 @@ export function deterministicNarrative(project: Project, audience: ReportAudienc
   const focus = (top.length ? ` The most material assessed scenarios are ${top.join(" and ")}.` : " No high or critical threat scenarios are currently recorded.")
     + (summary.unassessedThreatCount ? ` ${summary.unassessedThreatCount} threat scenario(s) need assessment; risk posture remains incomplete.` : "");
   const action = gaps.length
-    ? ` ${gaps.length} threat scenario${gaps.length === 1 ? "" : "s"} above the acceptable risk threshold (risk value > ${model.acceptableMax}) ${gaps.length === 1 ? "lacks" : "lack"} a proposed mitigation and should remain open for treatment.`
+    ? ` ${gaps.length} threat scenario${gaps.length === 1 ? "" : "s"} above the acceptable risk threshold (risk value > ${model.acceptableMax}) ${gaps.length === 1 ? "lacks" : "lack"} ${policy.treatment === "verified" ? "a verified, tested control" : "a proposed mitigation"} and should remain open for treatment.`
     : aboveThreshold.length
-      ? " Mitigations are recorded for every threat scenario above the acceptable risk threshold; effectiveness evidence and residual-risk decisions still require engineering review."
+      ? (policy.treatment === "verified"
+        ? " Verified controls with passing evidence cover every threat scenario above the acceptable risk threshold; residual-risk decisions still require engineering review."
+        : " Mitigations are recorded for every threat scenario above the acceptable risk threshold; effectiveness evidence and residual-risk decisions still require engineering review.")
       : " Continue validating assumptions and monitoring architecture changes before release.";
   if (audience === "audit") {
     const readiness = reportReadiness(project, method);

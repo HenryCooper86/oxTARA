@@ -337,6 +337,16 @@ describe("the project's risk model prints on the report", () => {
   });
 });
 
+describe("the readiness policy line prints next to the risk model", () => {
+  it("prints the default label for a default project and the strict label for a verified-only project", () => {
+    const project = projectWithFeas1Impact4();
+    expect(renderReport(project)).toContain("Readiness policy: Any active control");
+
+    const strictProject: Project = { ...project, readinessPolicy: { treatment: "verified" } };
+    expect(renderReport(strictProject)).toContain("Readiness policy: A verified control with passing evidence");
+  });
+});
+
 describe("the decision-signal callout is keyed to the acceptable threshold, not a fixed high/critical band", () => {
   // The callout used to gate on a fixed `risk >= 4` ("N priority risks require treatment
   // review"), independent of the project's own model. `ACCEPTABLE_MAX_OPTIONS` goes up to 4,

@@ -1,17 +1,18 @@
 // oxTARA — ISO/SAE 21434 flavoured assessment engine
 import type {
   AttackPath, AttackVector, Asset, Asil, CybersecurityClaimStatus, DamageScenario, FeasibilityMethod, FeasibilityMetrics,
-  HaraRating, ImpactRating, Item, Project, ProjectMeta, ProjectReadiness, ProjectSummary, RiskModel, RiskValue,
+  HaraRating, ImpactRating, Item, Project, ProjectMeta, ProjectReadiness, ProjectSummary, ReadinessStep, RiskModel, RiskValue,
   SecProp, StrideCat, ThreatScenario,
 } from "./types";
 import { evidenceReviewStatus, GEN_KIND_LABELS } from "./evidence";
-import { activeControls, controlsOf, CONTROL_STATUS_LABELS, isImplemented } from "./controls";
+import { controlsOf, CONTROL_STATUS_LABELS, isImplemented } from "./controls";
 import { controlEvidenceSummary, evidenceLabel } from "./control-evidence";
 import { recordRef } from "./record-refs";
 import { RISK_LABELS, RISK_NAMES, RISK_ORDER } from "./risk-labels";
 import { DEFAULT_RISK_MODEL, isDefaultRiskModel, riskModelOf } from "./risk-model";
 import { uid } from "./uid";
 import { CAL_TABLE, TREATMENT_LABELS, recordedResidualRisk, treatmentComplete, treatmentSummary } from "./treatment";
+import { isTreated, readinessPolicyOf, readinessPolicySummary, treatingControls, treatmentPolicyHint } from "./readiness-policy";
 
 // ---------- labels ----------
 export const SEC_PROP_LABELS: Record<SecProp, string> = {
@@ -284,6 +285,7 @@ export function summarizeProject(p: Project, method: FeasibilityMethod): Project
 /** A product-facing view of how far an analysis has progressed towards a reviewable TARA. */
 export function projectReadiness(p: Project, method: FeasibilityMethod): ProjectReadiness {
   const model = riskModelOf(p);
+  const policy = readinessPolicyOf(p);
   const items = p.items;
   const assets = items.flatMap((item) => item.assets);
   const threats = assets.flatMap((asset) => asset.threatScenarios.map((threat) => ({ asset, threat })));
@@ -299,7 +301,7 @@ export function projectReadiness(p: Project, method: FeasibilityMethod): Project
   // failed 11 tests, not one of them a readiness treatment-gate test). Same
   // divergence class already closed at treatment.ts:65.
   const treatmentRequired = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method, model); return risk !== null && !isRiskAcceptable(risk, model); }));
-  const treated = treatmentRequired.filter(({ threat }) => activeControls(p, threat).length > 0);
+  const treated = treatmentRequired.filter(({ threat }) => isTreated(p, threat, policy));
 
   const ratio = (done: number, total: number, empty = 0) => total > 0 ? done / total : empty;
   const itemQuality = ratio(items.filter((item) => item.description.trim().length > 0).length, items.length);
@@ -326,15 +328,15 @@ export function projectReadiness(p: Project, method: FeasibilityMethod): Project
     scopeProgress, assetProgress, damageProgress, threatProgress, pathProgress, treatmentProgress,
     treatmentDecisionProgress,
   ];
-  const definitions = [
+  const definitions: ReadonlyArray<readonly [ReadinessStep["id"], string, string]> = [
     ["scope", "Item definition", "Define the system boundary and operating context."],
     ["assets", "Asset coverage", "Identify valuable assets and security properties."],
     ["damage", "Damage analysis", "Describe damage scenarios and rate their impact."],
     ["threats", "Threat coverage", "Map credible STRIDE threat scenarios to every asset."],
     ["paths", "Attack paths", "Assess attack paths and feasibility for each threat."],
-    ["treatment", "Risk treatment", "Add controls for every risk requiring treatment."],
+    ["treatment", "Risk treatment", treatmentPolicyHint(policy)],
     ["treatmentDecision", "Treatment decisions", "Record an explicit avoid/reduce/share/retain decision, with rationale, for every risk above acceptable."],
-  ] as const;
+  ];
   const steps = definitions.map(([id, label, detail], index) => ({
     id,
     label,
@@ -471,6 +473,7 @@ function esc(s: string): string {
 
 export function generateReport(p: Project, method: FeasibilityMethod): string {
   const model = riskModelOf(p);
+  const policy = readinessPolicyOf(p);
   const sum = summarizeProject(p, method);
   const reportStudio = p.reportStudio;
   const functionalSafety = p.functionalSafety;
@@ -634,8 +637,9 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
         const r = threatRisk(asset, threat, method, model);
         if (r !== null && !isRiskAcceptable(r, model)) {
           const linked = controlsOf(p, threat);
+          const verifiedTally = policy.treatment === "verified" ? `, ${treatingControls(p, threat, policy).length} verified with evidence` : "";
           open.push(
-            `- **${RISK_NAMES[r]}** ${esc(item.name)} / ${esc(asset.name)} / ${esc(threat.title)} — ${linked.length ? `controls defined (${linked.length}, ${linked.filter(({ control }) => isImplemented(control)).length} implemented)` : "⚠ no controls"}`,
+            `- **${RISK_NAMES[r]}** ${esc(item.name)} / ${esc(asset.name)} / ${esc(threat.title)} — ${linked.length ? `controls defined (${linked.length}, ${linked.filter(({ control }) => isImplemented(control)).length} implemented${verifiedTally})` : "⚠ no controls"}`,
           );
         }
       }
@@ -753,6 +757,8 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   push("## 8. Methodology");
   push();
   push(`Risk value = f(impact value, attack feasibility value) using the 5×5 matrix below (${isDefaultRiskModel(model) ? "ISO/SAE 21434 style" : "custom risk model"}).`);
+  push();
+  push(`Readiness policy: ${readinessPolicySummary(policy)}.`);
   push();
   push("| AF \\ Impact | 1 | 2 | 3 | 4 | 5 |");
   push("|---|---|---|---|---|---|");

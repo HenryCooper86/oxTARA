@@ -482,6 +482,82 @@ describe("projectReadiness — treatmentDecision step", () => {
   });
 });
 
+describe("projectReadiness — readiness policy", () => {
+  // Same fixture as "closes the treatment gap once a control exists" above: one proposed
+  // control, one threat requiring treatment.
+  const treatmentGapProject = () => makeProject({
+    controls: [makeControl({ id: "c1", title: "Secure boot with rollback protection" })],
+    items: [makeItem({
+      assets: [makeAsset({
+        damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+        threatScenarios: [makeThreat({
+          attackPaths: [makeAttackPath({ feasibility: FEAS(5) })],
+          controlLinks: [makeControlLink({ controlId: "c1" })],
+        })],
+      })],
+    })],
+  });
+
+  it("counts the gap open under the strict policy while the control is only proposed, with the strict step hint", () => {
+    const project = { ...treatmentGapProject(), readinessPolicy: { treatment: "verified" as const } };
+    const readiness = projectReadiness(project, "max");
+    expect(readiness.openTreatmentCount).toBe(1);
+    expect(readiness.steps.find((s) => s.id === "treatment")?.detail)
+      .toBe("Verify a control with passing evidence for every risk requiring treatment.");
+  });
+
+  it("closes the gap once the control is verified with a passing evidence record", () => {
+    const project = treatmentGapProject();
+    project.readinessPolicy = { treatment: "verified" };
+    project.controls![0].status = "verified";
+    project.continuousAssurance = {
+      schemaVersion: 2, components: [], vulnerabilities: [], vexStatements: [],
+      testEvidence: [{
+        id: "evidence_1", title: "Bench test", type: "integration", outcome: "passed",
+        executedAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner",
+        componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["c1"], recordDigest: "digest",
+      }],
+      changeImpacts: [], knowledgeRevisions: [], knowledgeApplications: [], importRecords: [],
+      monitors: [], monitorRuns: [], monitorFindings: [], integrations: [], integrationSyncs: [], auditLog: [],
+    };
+    expect(projectReadiness(project, "max").openTreatmentCount).toBe(0);
+  });
+
+  it("keeps the default project's treatment step detail at the default hint", () => {
+    const detail = projectReadiness(makeProject(), "max").steps.find((s) => s.id === "treatment")?.detail;
+    expect(detail).toBe("Add controls for every risk requiring treatment.");
+  });
+});
+
+describe("generateReport — readiness policy", () => {
+  const treatmentGapProject = () => makeProject({
+    controls: [makeControl({ id: "c1", title: "Secure boot with rollback protection" })],
+    items: [makeItem({
+      assets: [makeAsset({
+        damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+        threatScenarios: [makeThreat({
+          attackPaths: [makeAttackPath({ feasibility: FEAS(5) })],
+          controlLinks: [makeControlLink({ controlId: "c1" })],
+        })],
+      })],
+    })],
+  });
+
+  it("appends the verified-with-evidence tally to the treatment line and prints the strict methodology line", () => {
+    const project = { ...treatmentGapProject(), readinessPolicy: { treatment: "verified" as const } };
+    const md = generateReport(project, "max");
+    expect(md).toContain("controls defined (1, 0 implemented, 0 verified with evidence)");
+    expect(md).toContain("Readiness policy: A verified control with passing evidence.");
+  });
+
+  it("omits the verified-with-evidence tally and prints the default methodology line", () => {
+    const md = generateReport(treatmentGapProject(), "max");
+    expect(md).toContain("controls defined (1, 0 implemented)");
+    expect(md).not.toContain("verified with evidence");
+    expect(md).toContain("Readiness policy: Any active control.");
+  });
+});
+
 describe("countByStride", () => {
   it("returns a zero count for every STRIDE category on an empty project", () => {
     const counts = countByStride(makeProject({ items: [] }));

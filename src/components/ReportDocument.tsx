@@ -28,6 +28,7 @@ import { CONTROL_STATUS_LABELS, controlsOf, controlUsage, isImplemented } from "
 import { controlEvidenceSummary, evidenceLabel } from "../lib/control-evidence";
 import { recordRef } from "../lib/record-refs";
 import { riskModelOf, riskModelSummary } from "../lib/risk-model";
+import { readinessPolicyOf, readinessPolicySummary } from "../lib/readiness-policy";
 import { CAL_QUALIFIER, CAL_TABLE, TREATMENT_LABELS } from "../lib/treatment";
 import type { FeasibilityMethod, Project, ReportStudioState, RiskValue } from "../lib/types";
 import {
@@ -273,6 +274,7 @@ export function ReportDocument({
           <div className="report-risk-model-head">
             <h3>Risk model</h3>
             <p>{riskModelSummary(model)}</p>
+            <p>Readiness policy: {readinessPolicySummary(readinessPolicyOf(project))}</p>
           </div>
           <table className="report-risk-model-table">
             <thead>

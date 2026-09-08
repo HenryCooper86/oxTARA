@@ -198,6 +198,17 @@ describe("reportFingerprint", () => {
     const roundTripped = JSON.parse(JSON.stringify(project)) as Project;
     expect(reportFingerprint(project, "max")).toBe(reportFingerprint(roundTripped, "max"));
   });
+
+  // Same reasoning as the risk-model and assurance-case cases above: the readiness policy
+  // changes what the report claims about treatment, so an approved report must notice a
+  // switch — but only when the field is set, so a project that never had one keeps its
+  // exact existing fingerprint (pinned separately by the legacy golden test above).
+  it("changes when a readiness policy is set, leaving a project without the field unaffected", () => {
+    const project = completeProject();
+    const before = reportFingerprint(project, "max");
+    const strict: Project = { ...project, readinessPolicy: { treatment: "verified" } };
+    expect(reportFingerprint(strict, "max")).not.toBe(before);
+  });
 });
 
 describe("reportReadiness", () => {
@@ -408,6 +419,46 @@ describe("reportReadiness", () => {
     });
   });
 
+  describe("priority-risk treatment — readiness policy", () => {
+    function withVerifiedEvidence(project: Project, controlId: string): Project {
+      project.continuousAssurance = {
+        ...(project.continuousAssurance ?? ({} as never)),
+        testEvidence: [{
+          id: "evidence_1", title: "Bench test", type: "integration", outcome: "passed",
+          executedAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner",
+          componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: [controlId], recordDigest: "digest",
+        }],
+      } as Project["continuousAssurance"];
+      return project;
+    }
+
+    it("blocks with the strict detail for a proposed-only control, and passes with the strict detail once verified with passing evidence", () => {
+      const project: Project = { ...completeProject(), readinessPolicy: { treatment: "verified" } };
+      const gate = check(project, "treatment");
+      expect(gate.state).toBe("blocking");
+      expect(gate.detail).toBe("1 risk has no verified, tested control.");
+
+      project.controls![0].status = "verified";
+      withVerifiedEvidence(project, "ctl-secure-boot");
+      const passedGate = check(project, "treatment");
+      expect(passedGate.state).toBe("passed");
+      expect(passedGate.detail).toBe("Every assessed risk above the acceptance threshold has a verified control with passing evidence.");
+    });
+
+    it("leaves the default policy's detail strings unchanged", () => {
+      const project = completeProject();
+      expect(check(project, "treatment")).toMatchObject({
+        state: "passed",
+        detail: "Every assessed risk above the acceptance threshold has a proposed treatment.",
+      });
+      project.items[0].assets[0].threatScenarios[0].controlLinks = [];
+      expect(check(project, "treatment")).toMatchObject({
+        state: "blocking",
+        detail: "1 risk has no mitigation.",
+      });
+    });
+  });
+
   describe("cybersecurity assurance case", () => {
     it("blocks on an uncovered high or critical threat and cites that threat", () => {
       const project = completeProject(); // one critical threat, no goals at all
@@ -591,6 +642,27 @@ describe("priorityRisks", () => {
     const project = makeProject({ items: [makeItem({ assets: [asset] })] });
     expect(priorityRisks(project, "max")[0].treatmentState).toBe("gap");
     expect(priorityRisks({ ...project, riskModel: LENIENT_RISK_MODEL }, "max")[0].treatmentState).toBe("acceptable");
+  });
+});
+
+describe("priorityRisks — readiness policy", () => {
+  it("marks a proposed control's high risk as a gap under the strict policy, and covered once verified with passing evidence", () => {
+    const project: Project = { ...completeProject(), readinessPolicy: { treatment: "verified" } };
+    const threatId = project.items[0].assets[0].threatScenarios[0].id;
+    const gapRow = priorityRisks(project, "max").find((row) => row.threatId === threatId);
+    expect(gapRow?.treatmentState).toBe("gap");
+
+    project.controls![0].status = "verified";
+    project.continuousAssurance = {
+      ...(project.continuousAssurance ?? ({} as never)),
+      testEvidence: [{
+        id: "evidence_1", title: "Bench test", type: "integration", outcome: "passed",
+        executedAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner",
+        componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["ctl-secure-boot"], recordDigest: "digest",
+      }],
+    } as Project["continuousAssurance"];
+    const coveredRow = priorityRisks(project, "max").find((row) => row.threatId === threatId);
+    expect(coveredRow?.treatmentState).toBe("covered");
   });
 });
 
@@ -1127,6 +1199,29 @@ describe("deterministicNarrative", () => {
     expect(narrative).toContain("Mitigations are recorded for every threat scenario above the acceptable risk threshold");
     expect(narrative).not.toContain("lack a proposed mitigation");
     expect(narrative).not.toContain("lacks a proposed mitigation");
+  });
+});
+
+describe("deterministicNarrative — readiness policy", () => {
+  it("uses the strict gap phrase and coverage sentence under the verified policy", () => {
+    const project: Project = { ...completeProject(), readinessPolicy: { treatment: "verified" } };
+    const gapNarrative = deterministicNarrative(project, "engineering", "max");
+    expect(gapNarrative).toContain("a verified, tested control");
+    expect(gapNarrative).not.toContain("a proposed mitigation");
+
+    project.controls![0].status = "verified";
+    project.continuousAssurance = {
+      ...(project.continuousAssurance ?? ({} as never)),
+      testEvidence: [{
+        id: "evidence_1", title: "Bench test", type: "integration", outcome: "passed",
+        executedAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner",
+        componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["ctl-secure-boot"], recordDigest: "digest",
+      }],
+    } as Project["continuousAssurance"];
+    const coveredNarrative = deterministicNarrative(project, "engineering", "max");
+    expect(coveredNarrative).toContain(
+      "Verified controls with passing evidence cover every threat scenario above the acceptable risk threshold; residual-risk decisions still require engineering review.",
+    );
   });
 });
 
