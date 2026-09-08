@@ -200,7 +200,10 @@ Risk value is computed as `f(impact value, attack feasibility value)` using a 5�
 to their **average** in Settings. By default risk values ≤ 2 are treated as acceptable and higher
 values require an explicit treatment decision; each project can carry its own matrix and acceptance
 threshold (Reports → Risk matrix → Edit risk model), which travels with the exported file and is
-printed in the report. The report documents the matrix and rating scales in full.
+printed in the report. A project can also require a verified control with passing evidence before
+a risk counts as treated (Reports → Risk matrix, "Treatment counts as done when"), and that choice
+likewise travels with the exported file and is part of the report fingerprint. The report
+documents the matrix and rating scales in full.
 
 > **Disclaimer** — this tool supports cybersecurity and functional-safety engineering work products.
 > It does not provide certification and does not replace responsible ISO 26262 or ISO/SAE 21434

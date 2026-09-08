@@ -139,3 +139,40 @@ Those surfaces are the Controls view (an Evidence column and the CSV), the threa
 Status stays the engineer's decision: the readiness check warns, it never blocks, and "verified" remains selectable without evidence. Out of scope, deliberately: editing links after sealing, evidence on attack paths or assurance-case claims, evidence in the baseline comparison or the report fingerprint. Effects: none on fingerprints or baselines; the readiness score gains one check for every project, so a project with no advisories scores slightly higher and one with an implemented control never tested scores slightly lower. Sealed evidence follows a control merge (it stays attributed to the survivor even though the record still names the merged-away id), and deleting a control that carries sealed evidence now asks for confirmation, whether or not that control is linked to any threat.
 
 Validation: 1,973 frontend tests, typecheck, style lint and production build passed. Browser evidence is under `artifacts/evidence-per-control-2026-09-08/`.
+
+## Verified-only readiness gate delivered
+
+A project can now decide what "treated" means. The new field lives next to the risk model:
+`project.readinessPolicy`, absent by default, which keeps today's rule (any non-rejected linked
+control treats a threat). Setting it to the strict option writes `{ treatment: "verified" }`;
+resetting it deletes the field again, and it rides in the report fingerprint only when it is
+present, so a project that never touches the policy keeps its fingerprint and its approved
+reports.
+
+The definition itself has one home: `isTreated` in `src/lib/readiness-policy.ts` takes the
+project, the threat and the policy, and decides whether the threat's linked controls satisfy it
+— under the default policy any active control does; under the strict policy only a control whose
+status is verified and whose latest sealed evidence record passed. Every surface that used to ask
+this question now asks it through that one function, so switching the policy moves them all
+together: the analysis pulse and the dashboard's readiness tiles, the report's priority
+threat-scenario rows and its "Priority-risk treatment" publication gate, the report's
+control-coverage narrative statement, the Markdown report's treatment line and methodology line,
+and Report Studio's methodology line. A control's own status is never changed by the policy — a
+status click alone does not close a strict gap without a passing evidence record behind it.
+
+What does not change: decision gates, the assurance case, the register's review state, the
+baseline comparison, and the canvas "unmitigated" lens, which keys on a threat's own status and
+has no notion of a readiness policy.
+
+**Reports → Risk matrix** carries the editor, a new card under the heatmap: "Treatment counts as
+done when" selects between the two options, Save stays disabled until the selection actually
+changes, a warning appears once it does ("Switching the readiness policy demotes an approved
+report and can reopen treatment gaps."), and a caption under the control states the policy in
+force. Saving and resetting each toast the change.
+
+Out of scope, deliberately: no per-threat override of the policy, no rule based on evidence age,
+and no automatic change to a control's status — the policy only changes which existing statuses
+and evidence outcomes count, never what an engineer records.
+
+Validation: 2,001 frontend tests, typecheck, style lint and production build passed. Browser
+evidence is under `artifacts/verified-only-readiness-gate-2026-09-08/`.
