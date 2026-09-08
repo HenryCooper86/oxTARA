@@ -3,11 +3,16 @@
 // and disabled while others stay free to toggle, an empty registry says so instead of
 // showing a blank list, and the seal button's enabled state tracks both the pure
 // `evidenceFormCanSeal` predicate and the acting governance member's `recordEvidence`
-// permission -- pinned against the rendered `disabled` attribute, not just the predicate
-// in isolation, so a wiring regression (predicate right, JSX wrong) still fails this.
+// permission -- pinned against the rendered `disabled` attribute via the `initialDraft`
+// test/pre-fill seam (a draft that already has a title and an execution time), not just
+// the predicate in isolation, so a wiring regression (predicate right, JSX wrong) still
+// fails this.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { TestEvidenceForm, evidenceFormCanSeal } from "./TestEvidenceForm";
+import {
+  EVIDENCE_SEALED_TOAST, TestEvidenceForm, evidenceFormCanSeal, evidenceFormPayload, evidenceFormReset, localDateTimeValue,
+  type TestEvidenceDraft,
+} from "./TestEvidenceForm";
 import { makeControl, makeProject } from "../../lib/__fixtures__/project";
 import { withRecordRefs } from "../../lib/record-refs";
 import type { GovernanceRole, Project, ProjectGovernance } from "../../lib/types";
@@ -65,12 +70,18 @@ describe("TestEvidenceForm", () => {
     expect(button).toContain("disabled=\"\"");
   });
 
-  it("enables the seal button once the acting member is permitted (no other input required by the static seam)", () => {
-    const html = renderToStaticMarkup(<TestEvidenceForm project={project()} />);
-    // Title and executedAt are blank on mount, so the button legitimately renders disabled
-    // here too -- this pins that the permission gate ISN'T what's disabling it by checking
-    // the predicate directly below instead of asserting on this render's markup.
-    expect(html).toContain("Seal evidence record");
+  it("renders the seal button enabled once a permitted member's pre-filled draft has a title and execution time", () => {
+    const html = renderToStaticMarkup(<TestEvidenceForm project={project()} initialDraft={{ title: "TLS suite", executedAt: "2026-01-01T00:00" }} />);
+    const button = html.slice(html.indexOf("Seal evidence record") - 300, html.indexOf("Seal evidence record"));
+    expect(button).not.toContain('disabled=""');
+  });
+
+  it("keeps the seal button disabled for the very same pre-filled draft when the acting member lacks permission", () => {
+    const html = renderToStaticMarkup(
+      <TestEvidenceForm project={project({ governance: governance("observer") })} initialDraft={{ title: "TLS suite", executedAt: "2026-01-01T00:00" }} />,
+    );
+    const button = html.slice(html.indexOf("Seal evidence record") - 300, html.indexOf("Seal evidence record"));
+    expect(button).toContain('disabled=""');
   });
 });
 
@@ -89,5 +100,90 @@ describe("evidenceFormCanSeal", () => {
 
   it("is true once title, execution time and permission are all present", () => {
     expect(evidenceFormCanSeal({ title: "T", executedAt: "x" }, true)).toBe(true);
+  });
+});
+
+function fullDraft(over: Partial<TestEvidenceDraft> = {}): TestEvidenceDraft {
+  return {
+    title: "TLS suite", type: "integration", outcome: "passed", tool: "pytest", executedAt: "2026-03-04T09:30",
+    artifactUri: "artifact://ci/run-1", artifactHash: "sha256:abc", componentId: "comp-1", vulnerabilityId: "vuln-1",
+    notes: "n", controlIds: ["c1", "c2"], ...over,
+  };
+}
+
+describe("evidenceFormPayload", () => {
+  it("converts the datetime-local executedAt string to an ISO instant", () => {
+    expect(evidenceFormPayload(fullDraft()).executedAt).toBe(new Date("2026-03-04T09:30").toISOString());
+  });
+
+  it("wraps a chosen component and vulnerability into single-element arrays", () => {
+    const payload = evidenceFormPayload(fullDraft());
+    expect(payload.componentIds).toEqual(["comp-1"]);
+    expect(payload.vulnerabilityIds).toEqual(["vuln-1"]);
+  });
+
+  it("empties the component and vulnerability arrays when nothing is selected", () => {
+    const payload = evidenceFormPayload(fullDraft({ componentId: "", vulnerabilityId: "" }));
+    expect(payload.componentIds).toEqual([]);
+    expect(payload.vulnerabilityIds).toEqual([]);
+  });
+
+  it("passes every linked control id through unchanged", () => {
+    expect(evidenceFormPayload(fullDraft()).controlIds).toEqual(["c1", "c2"]);
+  });
+
+  it("carries title, type, outcome, tool, artifact fields and notes through unchanged", () => {
+    const payload = evidenceFormPayload(fullDraft());
+    expect(payload.title).toBe("TLS suite");
+    expect(payload.type).toBe("integration");
+    expect(payload.outcome).toBe("passed");
+    expect(payload.tool).toBe("pytest");
+    expect(payload.artifactUri).toBe("artifact://ci/run-1");
+    expect(payload.artifactHash).toBe("sha256:abc");
+    expect(payload.notes).toBe("n");
+  });
+});
+
+describe("evidenceFormReset", () => {
+  it("clears title, tool, artifact fields, linked component/vulnerability and notes", () => {
+    const reset = evidenceFormReset(fullDraft(), new Set());
+    expect(reset.title).toBe("");
+    expect(reset.tool).toBe("");
+    expect(reset.artifactUri).toBe("");
+    expect(reset.artifactHash).toBe("");
+    expect(reset.componentId).toBe("");
+    expect(reset.vulnerabilityId).toBe("");
+    expect(reset.notes).toBe("");
+  });
+
+  it("keeps type, outcome and executedAt untouched", () => {
+    const reset = evidenceFormReset(fullDraft(), new Set());
+    expect(reset.type).toBe("integration");
+    expect(reset.outcome).toBe("passed");
+    expect(reset.executedAt).toBe("2026-03-04T09:30");
+  });
+
+  it("keeps only the locked control ids and drops every other one", () => {
+    expect(evidenceFormReset(fullDraft({ controlIds: ["c1", "c2", "c3"] }), new Set(["c2"])).controlIds).toEqual(["c2"]);
+  });
+
+  it("keeps no controls at all when nothing is locked", () => {
+    expect(evidenceFormReset(fullDraft(), new Set()).controlIds).toEqual([]);
+  });
+});
+
+describe("localDateTimeValue", () => {
+  it("formats a fixed local Date as YYYY-MM-DDTHH:mm", () => {
+    expect(localDateTimeValue(new Date(2026, 8, 8, 3, 5))).toBe("2026-09-08T03:05");
+  });
+
+  it("zero-pads a single-digit month, day, hour and minute", () => {
+    expect(localDateTimeValue(new Date(2026, 0, 2, 4, 7))).toBe("2026-01-02T04:07");
+  });
+});
+
+describe("EVIDENCE_SEALED_TOAST", () => {
+  it("is the exact string the component toasts on a successful seal", () => {
+    expect(EVIDENCE_SEALED_TOAST).toBe("Test evidence sealed");
   });
 });

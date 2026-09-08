@@ -224,7 +224,7 @@
 .control-suggestions li button { width: 100%; display: flex; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-3); border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; border-radius: var(--radius-sm); }
 .control-suggestions li button:hover, .control-suggestions li button:focus-visible { background: var(--surface-raised); }
 .control-suggestions small { margin-left: auto; color: var(--text-tertiary); }
-.control-evidence-pill { margin-left: var(--space-2); }
+.control-evidence-pill { margin-left: var(--space-2); white-space: nowrap; }
 .controls-table tr.is-selected { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 .feas-cell b { display: block; font-size: var(--text-md-size); }
 .feas-cell span { font-size: var(--text-2xs-size); color: var(--text-tertiary); letter-spacing: 0.3px; }
@@ -410,6 +410,11 @@
 .continuous-empty b { color: var(--text-primary); font-size: var(--text-sm-size); }
 .continuous-empty span { max-width: 450px; font-size: var(--text-xs-size); }
 .continuous-form { display: flex; flex-direction: column; gap: 10px; padding: 13px; }
+/* TestEvidenceForm renders this same `.continuous-form` inside ControlsRegister's Modal
+   too, whose `.modal-body` already carries its own `padding: var(--space-4) 18px` --
+   without this override the form doubled up on padding there (13px of its own nested
+   inside the modal body's 18px), narrower than everywhere else the form appears. */
+.modal-body .continuous-form { padding: 0; }
 .continuous-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
 .continuous-warning { display: flex; align-items: flex-start; gap: 9px; margin: 13px 13px 0; padding: 10px; color: var(--status-warning-fg); border: 1px solid var(--status-warning-border); border-radius: var(--radius-md); background: var(--status-warning-bg); font-size: var(--text-2xs-size); line-height: 1.4; }
 .continuous-record-list, .continuous-vulnerability-list, .continuous-change-list, .continuous-history-list { display: flex; flex-direction: column; }
@@ -1311,11 +1316,22 @@
 .register-table td { vertical-align: top; padding-block: var(--space-4); }
 .register-table td:first-child { width: 34%; }
 .register-table td:nth-child(2) { width: 20%; }
-/* The controls register adds a sixth (Actions) column carrying a select and a button --
-   the risk register's two-column percentage pins leave too little room for it, so this
-   table gets its own wider floor and lets every column size to its own content instead. */
-.controls-table { min-width: 980px; }
+/* The controls register adds a seventh (Evidence) column and an Actions column now
+   carrying a select and TWO buttons (Record evidence…, Delete) -- the risk register's
+   two-column percentage pins leave too little room for either, so this table gets its own
+   wider floor and lets every column size to its own content instead. Floor raised (was
+   980px, sized for a single-button Actions cell) once the Record evidence… button joined
+   Delete there: at 980px the Actions cell no longer had room for both without wrapping
+   (observed wrapping the buttons onto two lines at a ~1493px browser width, where the
+   table's available space was still short of the 980px floor once the surrounding chrome
+   is subtracted). */
+.controls-table { min-width: 1200px; }
 .controls-table td:first-child, .controls-table td:nth-child(2) { width: auto; }
+/* Belt-and-suspenders alongside the raised floor above: even if some future column change
+   narrows the Actions cell again, the buttons stay on one line and the table scrolls
+   horizontally (`.register-table-wrap` already sets `overflow-x: auto`) instead of
+   wrapping their text onto a second line. */
+.controls-table td.row.gap-8 .btn { white-space: nowrap; }
 .register-table small, .register-record span { display: block; color: var(--text-secondary); font-size: var(--text-2xs-size); line-height: 1.5; margin-top: 5px; }
 .register-record b { font-weight: 600; }
 .register-record:hover b { color: var(--accent-text); text-decoration: underline; }

@@ -4,8 +4,8 @@
 // as its own jump-target button, and the row `highlightId` selects.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ControlsRegister } from "./ControlsRegister";
-import { threatJumpHit, type ControlsRowThreat } from "../../lib/controls-register";
+import { ControlsRegister, evidenceModalProps } from "./ControlsRegister";
+import { buildControlsRegister, threatJumpHit, type ControlsRowThreat } from "../../lib/controls-register";
 import { withRecordRefs } from "../../lib/record-refs";
 import { makeAsset, makeControl, makeControlLink, makeItem, makeProject, makeThreat } from "../../lib/__fixtures__/project";
 import type { Project, TestEvidenceRecord } from "../../lib/types";
@@ -152,6 +152,24 @@ describe("ControlsRegister — evidence", () => {
   it("spans the empty-row message across all seven columns", () => {
     const html = renderToStaticMarkup(<ControlsRegister project={withRecordRefs(makeProject())} method="max" onOpen={() => {}} />);
     expect(html).toContain('<td colSpan="7">');
+  });
+});
+
+describe("evidenceModalProps", () => {
+  it("titles the modal, and locks/pre-fills the row's own control id, and no other", () => {
+    const [row] = buildControlsRegister(actionsProject(), "max");
+    expect(evidenceModalProps(row)).toEqual({
+      title: `Record evidence for ${row.ref} ${row.title}`,
+      initialControlIds: [row.id],
+      lockedControlIds: [row.id],
+    });
+  });
+
+  it("gives each row its own title and own locked id, not the other row's", () => {
+    const [rowA, rowB] = buildControlsRegister(actionsProject(), "max");
+    expect(evidenceModalProps(rowA).title).toBe("Record evidence for MT-001 A");
+    expect(evidenceModalProps(rowB).title).toBe("Record evidence for MT-002 B");
+    expect(evidenceModalProps(rowA).lockedControlIds).not.toEqual(evidenceModalProps(rowB).lockedControlIds);
   });
 });
 

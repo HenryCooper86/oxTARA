@@ -134,8 +134,12 @@
 .report-controls h3 { font-size: var(--text-print-sm-size); text-transform: uppercase; letter-spacing: 0.06em; color: var(--report-caption); margin: 0 0 6px; }
 /* The controls appendix table also carries .report-risk-table, whose last-column width
    (80px, sized for the risk table's own short last-column values) it would otherwise
-   inherit. A control's threat-reference list is often longer, so give it back the rest
-   of the row instead of wrapping hard inside 80px. */
+   inherit. This override exempts whichever column is actually LAST from that pin: that
+   used to be Threats (often a longer reference list, needing more than 80px); the Evidence
+   column added after Threats made Evidence the new last column instead, so this override
+   now exempts Evidence -- Threats keeps sharing the row's remaining space the same
+   unconstrained way the Control column already does (neither ever had its own nth-child
+   width rule), so nothing there regresses. */
 .report-controls-table th:last-child { width: auto; }
 .report-risk-band { display: inline-flex; padding: 2px 6px; color: var(--report-band-default-fg); background: var(--report-band-default-bg); border: 1px solid var(--report-band-default-border); border-radius: var(--radius-full); font-size: var(--text-print-2xs-size); font-weight: 700; text-transform: uppercase; }
 .report-risk-band.risk-5 { color: var(--report-swatch-red-fg); background: var(--report-swatch-red-bg); border-color: var(--report-swatch-red-border); }.report-risk-band.risk-4 { color: var(--report-swatch-orange-fg); background: var(--report-swatch-orange-bg); border-color: var(--report-swatch-orange-border); }.report-risk-band.risk-3 { color: var(--report-swatch-amber-fg); background: var(--report-swatch-amber-bg); border-color: var(--report-swatch-amber-border); }.report-risk-band.risk-2 { color: var(--report-swatch-green-fg); background: var(--report-swatch-green-bg); border-color: var(--report-swatch-green-border); }

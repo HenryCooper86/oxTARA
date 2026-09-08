@@ -11,6 +11,14 @@ import { Button, Modal, Pill, RecordRef, RiskPill, Select, TextInput } from "../
 import { IconDownload, IconPlus, IconSearch } from "../icons";
 import { TestEvidenceForm } from "../assurance/TestEvidenceForm";
 
+/** The `TestEvidenceForm` props the "Record evidence…" modal opens with, for one row --
+ *  pulled out pure because a static render can't seed `evidenceFor` (it's local state set
+ *  by a click) to exercise the modal's own title/lock wiring, so this is the seam that
+ *  actually pins it. */
+export function evidenceModalProps(row: ControlsRow): { title: string; initialControlIds: string[]; lockedControlIds: string[] } {
+  return { title: `Record evidence for ${row.ref} ${row.title}`, initialControlIds: [row.id], lockedControlIds: [row.id] };
+}
+
 export function ControlsRegister({ project, method, onOpen, highlightId }: { project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit) => void; highlightId?: string }) {
   const app = useApp();
   const [query, setQuery] = useState("");
@@ -83,6 +91,8 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
     }
   };
 
+  const evidenceModal = evidenceFor ? evidenceModalProps(evidenceFor) : null;
+
   return (
     <section className="controls-register" aria-label="Controls register">
       <div className="controls-register-actions">
@@ -146,8 +156,8 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
         </table>
       </div>
       <p className="register-footnote">One row per control. Status and owner track implementation and are editable here; threat risk is read-only and comes from the assessed attack paths.</p>
-      <Modal open={evidenceFor !== null} title={evidenceFor ? `Record evidence for ${evidenceFor.ref} ${evidenceFor.title}` : ""} onClose={() => setEvidenceFor(null)}>
-        {evidenceFor && <TestEvidenceForm project={project} initialControlIds={[evidenceFor.id]} lockedControlIds={[evidenceFor.id]} onSealed={() => setEvidenceFor(null)} />}
+      <Modal open={evidenceModal !== null} title={evidenceModal?.title ?? ""} onClose={() => setEvidenceFor(null)}>
+        {evidenceModal && <TestEvidenceForm project={project} initialControlIds={evidenceModal.initialControlIds} lockedControlIds={evidenceModal.lockedControlIds} onSealed={() => setEvidenceFor(null)} />}
       </Modal>
     </section>
   );

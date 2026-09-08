@@ -532,6 +532,12 @@ describe("control rows", () => {
     const html = renderToStaticMarkup(<AssetEditor itemId="itm-1" asset={asset} assetRecordSelection={{ kind: "threat", id: "thr-ref", threatId: "thr-ref" }} />);
     expect(html).toContain('control-evidence-pill');
     expect(html).toContain('1 · Passed');
+    // Nested INSIDE the title <span>, not a sibling of it -- `.mitigation-item` is a
+    // 6-track CSS grid and the <li> already has exactly 6 other direct children
+    // (RecordRef, the status select, the owner input, edit and unlink buttons), so a
+    // pill rendered as a 7th direct child pushes the row onto a second grid line instead
+    // of sitting beside the title.
+    expect(html).toContain('<span>Secure boot<span class="pill pill-success control-evidence-pill">1 · Passed</span></span>');
   });
 
   it("renders no control-evidence pill for a control without any evidence", () => {

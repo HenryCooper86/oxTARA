@@ -848,8 +848,10 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                     return (
                       <li key={control.id} className="mitigation-item fs-sm">
                         <RecordRef value={refOf(control.id)} />
-                        <span>{control.title}{shared > 1 && <small className="muted"> · shared · {shared} threats</small>}</span>
-                        {evidence.latest && <Pill className="control-evidence-pill" tone={evidenceTone(evidence.latest.outcome)}>{evidenceLabel(evidence)}</Pill>}
+                        <span>
+                          {control.title}{shared > 1 && <small className="muted"> · shared · {shared} threats</small>}
+                          {evidence.latest && <Pill className="control-evidence-pill" tone={evidenceTone(evidence.latest.outcome)}>{evidenceLabel(evidence)}</Pill>}
+                        </span>
                         <Select
                           className="mitigation-status"
                           aria-label={`Status of ${control.title}`}

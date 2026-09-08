@@ -396,7 +396,13 @@ export function ContinuousAssurance() {
                 {[...state.testEvidence].reverse().map((record) => <article id={`continuous-evidence-${record.id}`} tabIndex={-1} className={`continuous-record ${searchTarget === `evidence-${record.id}` ? "is-search-target" : ""}`} key={record.id}>
                   <div className="continuous-record-icon"><IconBadgeCheck size={19} /></div>
                   <div className="continuous-record-main"><span>{TEST_EVIDENCE_TYPE_LABELS[record.type]} · executed {shortDate(record.executedAt)}</span><b>{record.title}</b><p>{record.tool || "Tool not recorded"}{record.notes ? ` · ${record.notes}` : ""}</p><code>sha256:{record.recordDigest}</code></div>
-                  <div className="continuous-record-meta"><Pill tone={evidenceTone(record.outcome)}>{TEST_EVIDENCE_OUTCOME_LABELS[record.outcome]}</Pill><small>{record.componentIds.map((id) => componentNames.get(id)).filter(Boolean).join(", ") || "Project-wide"}</small>{(record.controlIds ?? []).length ? <small>{(record.controlIds ?? []).map((id) => recordRef(project, id) ?? id).join(", ")}</small> : null}</div>
+                  <div className="continuous-record-meta"><Pill tone={evidenceTone(record.outcome)}>{TEST_EVIDENCE_OUTCOME_LABELS[record.outcome]}</Pill><small>{record.componentIds.map((id) => componentNames.get(id)).filter(Boolean).join(", ") || "Project-wide"}</small>{(() => {
+                    // Only ids that still resolve to a reference are shown -- a control
+                    // deleted after the evidence sealed it must not surface its raw,
+                    // meaningless id. Same rule `search.ts`'s testEvidence hit applies.
+                    const controlRefs = (record.controlIds ?? []).map((id) => recordRef(project, id)).filter((ref): ref is string => !!ref);
+                    return controlRefs.length ? <small>{controlRefs.join(", ")}</small> : null;
+                  })()}</div>
                 </article>)}
               </div>
             )}
