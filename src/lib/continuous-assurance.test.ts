@@ -17,10 +17,13 @@ import {
 import {
   GovernanceAuthorizationError,
   addGovernanceMember,
+  canonicalJson,
   createProjectBaseline,
   ensureProjectGovernance,
+  sha256,
 } from "./governance";
-import type { Project } from "./types";
+import { makeControl, makeProject } from "./__fixtures__/project";
+import type { Project, TestEvidenceRecord } from "./types";
 
 const T0 = "2026-08-25T10:00:00.000Z";
 const T1 = "2026-08-25T10:01:00.000Z";
@@ -29,6 +32,18 @@ const T3 = "2026-08-25T10:03:00.000Z";
 
 function governedProject(): Project {
   let project = ensureProjectGovernance(newProject({ id: "project-1", name: "Gateway" }), T0, "gaudit-genesis");
+  project = addGovernanceMember(project, { name: "Ava Owner", role: "owner" }, undefined, T0, "owner", "gaudit-owner");
+  project = addGovernanceMember(project, { name: "Priya Approver", role: "approver" }, "owner", T0, "approver", "gaudit-approver");
+  project = addGovernanceMember(project, { name: "Olivia Observer", role: "observer" }, "owner", T0, "observer", "gaudit-observer");
+  return ensureProjectContinuousAssurance(project, T0, "caudit-genesis");
+}
+
+function governedWithControl(): Project {
+  let project = ensureProjectGovernance(
+    makeProject({ id: "project-1", name: "Gateway", controls: [makeControl({ id: "ctl-1", title: "Signed firmware" })] }),
+    T0,
+    "gaudit-genesis",
+  );
   project = addGovernanceMember(project, { name: "Ava Owner", role: "owner" }, undefined, T0, "owner", "gaudit-owner");
   project = addGovernanceMember(project, { name: "Priya Approver", role: "approver" }, "owner", T0, "approver", "gaudit-approver");
   project = addGovernanceMember(project, { name: "Olivia Observer", role: "observer" }, "owner", T0, "observer", "gaudit-observer");
@@ -176,6 +191,28 @@ describe("test evidence and change impact", () => {
     const snapshot = project.governance!.baselines[0].snapshot;
     expect(snapshot.continuousAssurance?.testEvidence[0].id).toBe("evidence-1");
     expect(snapshot.continuousAssurance?.auditLog).toHaveLength(4);
+  });
+
+  it("seals the controls a test-evidence record verifies and rejects unknown controls", () => {
+    let project = governedWithControl(); // the file's governed helper with controls: [makeControl({ id: "ctl-1" })]
+    project = recordTestEvidence(project, {
+      title: "Firmware signature check", type: "penetration", outcome: "passed", executedAt: T3, controlIds: [" ctl-1 ", "ctl-1"],
+    }, "owner", T3, "evidence-ctl", "caudit-evidence-ctl");
+    const testEvidence = project.continuousAssurance!.testEvidence;
+    const record = testEvidence[testEvidence.length - 1];
+    expect(record.controlIds).toEqual(["ctl-1"]);
+    expect(verifyTestEvidence(record)).toBe(true);
+    expect(verifyTestEvidence({ ...record, controlIds: [] })).toBe(false);
+    expect(() => recordTestEvidence(project, { title: "Bad", type: "unit", outcome: "passed", executedAt: T3, controlIds: ["ctl-x"] }, "owner", T3, "evidence-bad", "caudit-bad"))
+      .toThrow("Control ctl-x does not exist in this project.");
+  });
+
+  it("keeps verifying a record sealed before controlIds existed", () => {
+    const { recordDigest: _d, ...unsigned } = governedWithControl().continuousAssurance!.testEvidence[0] ?? recordTestEvidence(governedWithControl(), { title: "Old", type: "unit", outcome: "passed", executedAt: T3 }, "owner", T3, "evidence-old", "caudit-old").continuousAssurance!.testEvidence[0];
+    delete (unsigned as { controlIds?: string[] }).controlIds;
+    const legacy = { ...unsigned, recordDigest: sha256(canonicalJson(unsigned)) } as TestEvidenceRecord;
+    expect(legacy.controlIds).toBeUndefined();
+    expect(verifyTestEvidence(legacy)).toBe(true);
   });
 
   it("requires independent approval before a change can be implemented", () => {

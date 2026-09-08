@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import { controlEvidenceAdvisories, controlEvidenceSummary, evidenceForControl, evidenceLabel, evidenceTone } from "./control-evidence";
+import { makeControl, makeProject } from "./__fixtures__/project";
+import type { Project, TestEvidenceRecord } from "./types";
+
+function evidence(over: Partial<TestEvidenceRecord> & Pick<TestEvidenceRecord, "id" | "executedAt">): TestEvidenceRecord {
+  return {
+    title: `Evidence ${over.id}`, type: "integration", outcome: "passed", recordedAt: over.executedAt, recordedBy: "owner",
+    componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["c1"], recordDigest: "digest", ...over,
+  };
+}
+
+function projectWith(records: TestEvidenceRecord[], controls = [makeControl({ id: "c1", title: "Signed firmware", status: "implemented" })]): Project {
+  const project = makeProject({ controls });
+  project.continuousAssurance = { ...(project.continuousAssurance ?? ({} as never)), testEvidence: records } as Project["continuousAssurance"];
+  return project;
+}
+
+describe("evidenceForControl", () => {
+  it("returns the control's records newest executedAt first, then newest recordedAt", () => {
+    const project = projectWith([
+      evidence({ id: "e1", executedAt: "2026-09-01T00:00:00.000Z" }),
+      evidence({ id: "e2", executedAt: "2026-09-03T00:00:00.000Z", recordedAt: "2026-09-03T01:00:00.000Z" }),
+      evidence({ id: "e3", executedAt: "2026-09-03T00:00:00.000Z", recordedAt: "2026-09-03T02:00:00.000Z" }),
+      evidence({ id: "other", executedAt: "2026-09-09T00:00:00.000Z", controlIds: ["c2"] }),
+      evidence({ id: "legacy", executedAt: "2026-09-09T00:00:00.000Z", controlIds: undefined }),
+    ]);
+    expect(evidenceForControl(project, "c1").map((r) => r.id)).toEqual(["e3", "e2", "e1"]);
+    expect(evidenceForControl(project, "c9")).toEqual([]);
+  });
+});
+
+describe("controlEvidenceSummary and evidenceLabel", () => {
+  it("counts outcomes and names the latest record", () => {
+    const project = projectWith([
+      evidence({ id: "e1", executedAt: "2026-09-01T00:00:00.000Z", outcome: "failed" }),
+      evidence({ id: "e2", executedAt: "2026-09-02T00:00:00.000Z", outcome: "passed", title: "Pen test" }),
+    ]);
+    const summary = controlEvidenceSummary(project, "c1");
+    expect(summary).toEqual({ count: 2, passed: 1, failed: 1, latest: { id: "e2", title: "Pen test", outcome: "passed", executedAt: "2026-09-02T00:00:00.000Z" } });
+    expect(evidenceLabel(summary)).toBe("2 · Passed");
+    expect(evidenceLabel(controlEvidenceSummary(project, "none"))).toBe("—");
+    expect(evidenceLabel({ count: 1, passed: 0, failed: 0, latest: { id: "x", title: "x", outcome: "blocked", executedAt: "2026-09-02T00:00:00.000Z" } })).toBe("1 · Blocked");
+  });
+  it("maps outcomes to tones", () => {
+    expect(evidenceTone("passed")).toBe("success");
+    expect(evidenceTone("failed")).toBe("danger");
+    expect(evidenceTone("blocked")).toBe("warn");
+    expect(evidenceTone("notRun")).toBe("default");
+  });
+});
+
+describe("controlEvidenceAdvisories", () => {
+  it("flags implemented or verified controls without passing evidence, and controls whose latest evidence failed", () => {
+    const controls = [
+      makeControl({ id: "c1", title: "No evidence yet", status: "implemented" }),
+      makeControl({ id: "c2", title: "Verified with a pass", status: "verified" }),
+      makeControl({ id: "c3", title: "Latest failed", status: "planned" }),
+      makeControl({ id: "c4", title: "Proposed, nothing", status: "proposed" }),
+      makeControl({ id: "c5", title: "Passed then failed", status: "implemented" }),
+    ];
+    const project = projectWith([
+      evidence({ id: "e2", executedAt: "2026-09-02T00:00:00.000Z", controlIds: ["c2"] }),
+      evidence({ id: "e3", executedAt: "2026-09-02T00:00:00.000Z", controlIds: ["c3"], outcome: "failed" }),
+      evidence({ id: "e5a", executedAt: "2026-09-01T00:00:00.000Z", controlIds: ["c5"], outcome: "passed" }),
+      evidence({ id: "e5b", executedAt: "2026-09-02T00:00:00.000Z", controlIds: ["c5"], outcome: "failed" }),
+    ], controls);
+    expect(controlEvidenceAdvisories(project).map((a) => [a.controlId, a.kind])).toEqual([["c1", "unverified"], ["c3", "failing"], ["c5", "failing"]]);
+    expect(controlEvidenceAdvisories(project)[0]).toMatchObject({ title: "No evidence yet", ref: undefined });
+  });
+});

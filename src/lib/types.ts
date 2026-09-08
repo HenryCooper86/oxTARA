@@ -608,6 +608,8 @@ export interface TestEvidenceRecord {
   componentIds: string[];
   vulnerabilityIds: string[];
   threatIds: string[];
+  /** Registry controls this evidence verifies. Absent on records sealed before the field existed; readers treat that as none. */
+  controlIds?: string[];
   recordDigest: string;
 }
 
@@ -901,6 +903,7 @@ export type ReportSourceKind =
   | "damage"
   | "threat"
   | "attackPath"
+  | "control"
   | "architecture"
   | "aiEvidence"
   | "hazardousEvent"

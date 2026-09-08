@@ -291,6 +291,10 @@ function projectThreatIds(project: Project): Set<string> {
   return new Set(project.items.flatMap((item) => item.assets.flatMap((asset) => asset.threatScenarios.map((threat) => threat.id))));
 }
 
+function projectControlIds(project: Project): Set<string> {
+  return new Set((project.controls ?? []).map((control) => control.id));
+}
+
 // Phase 6 operations live in a separate module, but share this subsystem's
 // single authorization and cryptographic append path. Export narrow aliases
 // rather than duplicating either invariant there.
@@ -541,7 +545,7 @@ export function recordVexStatement(
 
 export function recordTestEvidence(
   project: Project,
-  input: Pick<TestEvidenceRecord, "title" | "type" | "outcome" | "executedAt"> & Partial<Pick<TestEvidenceRecord, "tool" | "artifactUri" | "artifactHash" | "notes" | "componentIds" | "vulnerabilityIds" | "threatIds">>,
+  input: Pick<TestEvidenceRecord, "title" | "type" | "outcome" | "executedAt"> & Partial<Pick<TestEvidenceRecord, "tool" | "artifactUri" | "artifactHash" | "notes" | "componentIds" | "vulnerabilityIds" | "threatIds" | "controlIds">>,
   actorId?: string,
   occurredAt = new Date().toISOString(),
   evidenceId = generatedId("evidence"),
@@ -555,9 +559,11 @@ export function recordTestEvidence(
   const componentIds = uniqueTrimmed(input.componentIds);
   const vulnerabilityIds = uniqueTrimmed(input.vulnerabilityIds);
   const threatIds = uniqueTrimmed(input.threatIds);
+  const controlIds = uniqueTrimmed(input.controlIds);
   assertKnownIds("Component", componentIds, new Set(state.components.map((component) => component.id)));
   assertKnownIds("Vulnerability", vulnerabilityIds, new Set(state.vulnerabilities.map((vulnerability) => vulnerability.id)));
   assertKnownIds("Threat", threatIds, projectThreatIds(project));
+  assertKnownIds("Control", controlIds, projectControlIds(project));
   const unsigned: Omit<TestEvidenceRecord, "recordDigest"> = {
     id: evidenceId,
     title,
@@ -573,6 +579,7 @@ export function recordTestEvidence(
     componentIds,
     vulnerabilityIds,
     threatIds,
+    controlIds,
   };
   const evidence: TestEvidenceRecord = { ...unsigned, recordDigest: sha256(canonicalJson(unsigned)) };
   const next = appendAudit({ ...state, testEvidence: [...state.testEvidence, evidence] }, {
