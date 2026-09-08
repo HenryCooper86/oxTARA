@@ -9,6 +9,7 @@ import {
   IconWarning,
   IconX,
 } from "../components/icons";
+import { ReadinessPolicyEditor } from "../components/ReadinessPolicyEditor";
 import { ReportDocument } from "../components/ReportDocument";
 import { RiskModelEditor } from "../components/RiskModelEditor";
 import { Button, EmptyState, Pill, Tabs } from "../components/ui";
@@ -357,6 +358,7 @@ export function Reports() {
         <div className="report-secondary-view">
           <div className="report-secondary-heading"><div><span>Risk distribution</span><h2>Risk matrix heatmap</h2></div><p>Cell count shows assessed attack paths at each feasibility and impact combination. {summary?.unassessedThreatCount ? `${summary.unassessedThreatCount} threat scenario(s) still need assessment; paths without valid ratings are excluded.` : ""}</p></div>
           <RiskModelEditor project={project} heat={heat} />
+          <ReadinessPolicyEditor project={project} />
         </div>
       )}
 
