@@ -209,6 +209,26 @@ describe("reportFingerprint", () => {
     const strict: Project = { ...project, readinessPolicy: { treatment: "verified" } };
     expect(reportFingerprint(strict, "max")).not.toBe(before);
   });
+
+  // The fingerprint hashes the effective policy (`readinessPolicyOf`, default on anything
+  // invalid) rather than the raw stored field, so a project with a garbage `treatment` value
+  // must fingerprint identically to a project with no policy at all.
+  it("hashes an invalid stored readiness policy the same as no policy at all", () => {
+    const project = completeProject();
+    const withoutPolicy = reportFingerprint(project, "max");
+    const invalid: Project = { ...project, readinessPolicy: { treatment: "strict" as never } };
+    expect(reportFingerprint(invalid, "max")).toBe(withoutPolicy);
+  });
+
+  // Same fixture, the other direction: a genuinely valid non-default policy must still be
+  // distinguished from the field-less project once the fingerprint is reading the effective
+  // policy rather than the raw field.
+  it("still distinguishes a valid non-default readiness policy from the field-less project", () => {
+    const project = completeProject();
+    const withoutPolicy = reportFingerprint(project, "max");
+    const strict: Project = { ...project, readinessPolicy: { treatment: "verified" } };
+    expect(reportFingerprint(strict, "max")).not.toBe(withoutPolicy);
+  });
 });
 
 describe("reportReadiness", () => {
@@ -740,6 +760,21 @@ describe("reportClaims", () => {
       expect(defaultClaim.sourceRefs.map((ref) => ref.id)).toEqual([threatId]);
       const lenientClaim = reportClaims({ ...project, riskModel: LENIENT_RISK_MODEL }, "max").find((c) => c.id === "C-002")!;
       expect(lenientClaim.sourceRefs).toEqual([]);
+    });
+  });
+
+  describe("C-007 treatment coverage", () => {
+    // completeProject() has one proposed control linked to the threat above threshold --
+    // treated under the default `active` policy, so it must not count as an open priority
+    // risk there; the strict `verified` policy requires passing evidence, which this
+    // project has none of, so the same threat opens a gap under it.
+    it("counts the threat above threshold as an open priority risk under the strict policy, but not under the default", () => {
+      const project: Project = { ...completeProject(), readinessPolicy: { treatment: "verified" } };
+      const claim = reportClaims(project, "max").find((c) => c.id === "C-007")!;
+      expect(claim.statement.startsWith("1 priority risk remains")).toBe(true);
+
+      const defaultClaim = reportClaims(completeProject(), "max").find((c) => c.id === "C-007")!;
+      expect(defaultClaim.statement.startsWith("1 priority risk remains")).toBe(false);
     });
   });
 

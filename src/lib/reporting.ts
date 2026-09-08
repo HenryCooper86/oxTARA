@@ -13,7 +13,7 @@ import { controlsOf, isImplemented } from "./controls";
 import { controlEvidenceAdvisories } from "./control-evidence";
 import { activeProvider, OFFLINE_PROVIDER, providerCandidates } from "./providers";
 import { riskModelOf } from "./risk-model";
-import { isTreated, readinessPolicyOf } from "./readiness-policy";
+import { isDefaultReadinessPolicy, isTreated, readinessPolicyOf } from "./readiness-policy";
 import {
   effectiveAsil,
   functionalSafetyState,
@@ -132,6 +132,7 @@ export function reportStudioState(project: Project): ReportStudioState {
 }
 
 export function reportFingerprint(project: Project, method: FeasibilityMethod): string {
+  const policy = readinessPolicyOf(project);
   return evidenceFingerprint({
     project: {
       id: project.id,
@@ -156,9 +157,10 @@ export function reportFingerprint(project: Project, method: FeasibilityMethod): 
       // exact pre-existing fingerprint.
       ...(project.riskModel ? { riskModel: project.riskModel } : {}),
       // The readiness policy changes what the report claims about treatment, so an approved
-      // report must notice a switch — conditional on the field so untouched projects keep their
-      // fingerprint.
-      ...(project.readinessPolicy ? { readinessPolicy: project.readinessPolicy } : {}),
+      // report must notice a switch. The fingerprint carries the policy the report actually
+      // applies (an invalid stored value falls back to the default), omitted whenever that
+      // policy is the default so untouched projects keep their fingerprint.
+      ...(isDefaultReadinessPolicy(policy) ? {} : { readinessPolicy: { treatment: policy.treatment } }),
       // Control status/owner used to live inside `items` and were hashed there; the registry
       // moves them out, so it is hashed here. Conditional on non-empty so a project without
       // controls keeps its pre-registry fingerprint.
