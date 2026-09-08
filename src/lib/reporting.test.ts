@@ -286,6 +286,12 @@ describe("reportReadiness", () => {
       expect(c.state).toBe("warning");
       expect(c.detail).toBe("2 controls marked implemented or verified without passing evidence; 1 with failing latest evidence.");
     });
+
+    it("sits between treatment-decisions and architecture in the readiness check order", () => {
+      const ids = reportReadiness(completeProject(), "max").checks.map((c) => c.id);
+      expect(ids[ids.indexOf("control-evidence") - 1]).toBe("treatment-decisions");
+      expect(ids[ids.indexOf("control-evidence") + 1]).toBe("architecture");
+    });
   });
 
   /** completeProject() plus an assurance case that clears every clause 9.4–9.5 gate. */

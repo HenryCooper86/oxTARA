@@ -511,6 +511,40 @@ describe("control rows", () => {
     const html = renderToStaticMarkup(<AssetEditor itemId="itm-1" asset={asset} assetRecordSelection={{ kind: "threat", id: "thr-1", threatId: "thr-1" }} />);
     expect(html).toContain("shared · 2 threats");
   });
+
+  it("renders the control-evidence pill for a control with a passing test-evidence record", () => {
+    setMockCurrent({
+      ...DEFAULT_MOCK_CURRENT,
+      controls: [{ id: "ctl-ref", title: "Secure boot", status: "planned", owner: "Platform" }],
+      // Cast: only the field `controlEvidenceSummary` reads (`testEvidence`) is filled in,
+      // same seam `reporting.test.ts`'s own evidence fixtures use.
+      continuousAssurance: {
+        testEvidence: [{
+          id: "e1", title: "Boot test", type: "integration", outcome: "passed", executedAt: "2026-01-01T00:00:00.000Z",
+          recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner", componentIds: [], vulnerabilityIds: [], threatIds: [],
+          controlIds: ["ctl-ref"], recordDigest: "digest",
+        }],
+      } as unknown,
+    });
+    const asset: Asset = { id: "ast-ref", name: "Gateway", description: "", securityProperties: [], damageScenarios: [],
+      threatScenarios: [{ id: "thr-ref", title: "T", description: "", stride: "tampering", attackPaths: [],
+        controlLinks: [{ controlId: "ctl-ref" }] }] };
+    const html = renderToStaticMarkup(<AssetEditor itemId="itm-1" asset={asset} assetRecordSelection={{ kind: "threat", id: "thr-ref", threatId: "thr-ref" }} />);
+    expect(html).toContain('control-evidence-pill');
+    expect(html).toContain('1 · Passed');
+  });
+
+  it("renders no control-evidence pill for a control without any evidence", () => {
+    setMockCurrent({
+      ...DEFAULT_MOCK_CURRENT,
+      controls: [{ id: "ctl-ref", title: "Secure boot", status: "planned", owner: "Platform" }],
+    });
+    const asset: Asset = { id: "ast-ref", name: "Gateway", description: "", securityProperties: [], damageScenarios: [],
+      threatScenarios: [{ id: "thr-ref", title: "T", description: "", stride: "tampering", attackPaths: [],
+        controlLinks: [{ controlId: "ctl-ref" }] }] };
+    const html = renderToStaticMarkup(<AssetEditor itemId="itm-1" asset={asset} assetRecordSelection={{ kind: "threat", id: "thr-ref", threatId: "thr-ref" }} />);
+    expect(html).not.toContain('control-evidence-pill');
+  });
 });
 
 describe("controlSuggestions", () => {

@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../../lib/store";
 import { CONTROL_STATUSES, CONTROL_STATUS_LABELS, createControlByTitle, deleteControl, mergeControls } from "../../lib/controls";
 import { buildControlsRegister, controlsRegisterCsv, filterControlsRegister, threatJumpHit, type ControlsRow } from "../../lib/controls-register";
+import { evidenceLabel, evidenceTone } from "../../lib/control-evidence";
 import { slugify } from "../../lib/download";
 import { saveTextFile } from "../../lib/file-exchange";
 import type { SearchHit } from "../../lib/search";
 import type { Control, ControlStatus, FeasibilityMethod, Project } from "../../lib/types";
-import { Button, Pill, RecordRef, RiskPill, Select, TextInput } from "../ui";
+import { Button, Modal, Pill, RecordRef, RiskPill, Select, TextInput } from "../ui";
 import { IconDownload, IconPlus, IconSearch } from "../icons";
+import { TestEvidenceForm } from "../assurance/TestEvidenceForm";
 
 export function ControlsRegister({ project, method, onOpen, highlightId }: { project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit) => void; highlightId?: string }) {
   const app = useApp();
@@ -15,6 +17,7 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
   const [status, setStatus] = useState<ControlStatus | "all">("all");
   const [exporting, setExporting] = useState(false);
   const [newTitle, setNewTitle] = useState<string | null>(null);
+  const [evidenceFor, setEvidenceFor] = useState<ControlsRow | null>(null);
   const exportInFlight = useRef(false);
   const rows = useMemo(() => buildControlsRegister(project, method), [project, method]);
   const visible = useMemo(() => filterControlsRegister(rows, query, status), [rows, query, status]);
@@ -107,7 +110,7 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
       <div className="table-wrap register-table-wrap" tabIndex={0} role="region" aria-label="Controls register results">
         <table className="table register-table controls-table">
           <caption className="sr-only">Controls and their implementation status across {project.name}</caption>
-          <thead><tr><th scope="col">Control</th><th scope="col">Threats</th><th scope="col">Highest risk</th><th scope="col">Status</th><th scope="col">Owner</th><th scope="col">Actions</th></tr></thead>
+          <thead><tr><th scope="col">Control</th><th scope="col">Threats</th><th scope="col">Highest risk</th><th scope="col">Status</th><th scope="col">Owner</th><th scope="col">Evidence</th><th scope="col">Actions</th></tr></thead>
           <tbody>
             {visible.map((row) => (
               <tr key={row.id} id={`control-row-${row.id}`} className={row.id === highlightId ? "is-selected" : undefined} aria-current={row.id === highlightId ? "true" : undefined}>
@@ -129,18 +132,23 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
                   options={CONTROL_STATUSES.map((s) => ({ value: s, label: CONTROL_STATUS_LABELS[s] }))} /></td>
                 <td><TextInput className="mitigation-owner" aria-label={`Owner of ${row.title}`} placeholder="Owner" value={row.owner}
                   onChange={(event) => editControl(row.id, (c) => { c.owner = event.target.value; }, "Update control owner")} /></td>
+                <td><Pill tone={row.evidence.latest ? evidenceTone(row.evidence.latest.outcome) : "default"}>{evidenceLabel(row.evidence)}</Pill></td>
                 <td className="row gap-8">
                   <Select aria-label={`Merge ${row.ref} ${row.title} into`} value="" onChange={(e) => mergeInto(row, e.target.value)}
                     options={[{ value: "", label: "Merge into…" }, ...rows.filter((r) => r.id !== row.id).map((r) => ({ value: r.id, label: `${r.ref} ${r.title}` }))]} />
+                  <Button variant="ghost" size="sm" ariaLabel={`Record evidence for ${row.ref} ${row.title}`} onClick={() => setEvidenceFor(row)}>Record evidence…</Button>
                   <Button variant="ghost" size="sm" ariaLabel={`Delete control ${row.ref} ${row.title}`} onClick={() => remove(row)}>Delete</Button>
                 </td>
               </tr>
             ))}
-            {!visible.length && <tr className="table-empty-row"><td colSpan={6}><b>{rows.length ? "No matching controls" : "No controls recorded yet"}</b><p>{rows.length ? "Try another search or status." : "Add controls to a threat scenario to build your controls register."}</p>{rows.length > 0 && <Button variant="subtle" size="sm" onClick={() => { setQuery(""); setStatus("all"); }}>Clear filters</Button>}</td></tr>}
+            {!visible.length && <tr className="table-empty-row"><td colSpan={7}><b>{rows.length ? "No matching controls" : "No controls recorded yet"}</b><p>{rows.length ? "Try another search or status." : "Add controls to a threat scenario to build your controls register."}</p>{rows.length > 0 && <Button variant="subtle" size="sm" onClick={() => { setQuery(""); setStatus("all"); }}>Clear filters</Button>}</td></tr>}
           </tbody>
         </table>
       </div>
       <p className="register-footnote">One row per control. Status and owner track implementation and are editable here; threat risk is read-only and comes from the assessed attack paths.</p>
+      <Modal open={evidenceFor !== null} title={evidenceFor ? `Record evidence for ${evidenceFor.ref} ${evidenceFor.title}` : ""} onClose={() => setEvidenceFor(null)}>
+        {evidenceFor && <TestEvidenceForm project={project} initialControlIds={[evidenceFor.id]} lockedControlIds={[evidenceFor.id]} onSealed={() => setEvidenceFor(null)} />}
+      </Modal>
     </section>
   );
 }

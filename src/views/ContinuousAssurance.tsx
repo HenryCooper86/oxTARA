@@ -5,8 +5,6 @@ import type {
   ChangeImpactLevel,
   ChangeImpactStatus,
   Project,
-  TestEvidenceOutcome,
-  TestEvidenceType,
   VexJustification,
   VexStatement,
   VexStatus,
@@ -25,13 +23,15 @@ import {
   addVulnerability,
   continuousAssuranceSummary,
   createChangeImpactAssessment,
-  recordTestEvidence,
   recordVexStatement,
   setChangeImpactStatus,
 } from "../lib/continuous-assurance";
+import { evidenceTone } from "../lib/control-evidence";
 import { governanceMemberCan, governancePermissions, selectGovernanceActor } from "../lib/governance";
+import { recordRef } from "../lib/record-refs";
 import { Button, EmptyState, Field, Pill, Select, Tabs, TextArea, TextInput } from "../components/ui";
 import { IconBadgeCheck, IconCheck, IconFile, IconPlus, IconRefresh, IconShield, IconWarning } from "../components/icons";
+import { TestEvidenceForm } from "../components/assurance/TestEvidenceForm";
 import { ContinuousOperations } from "./ContinuousOperations";
 
 type AssuranceTab = "inventory" | "vulnerabilities" | "evidence" | "changes" | "operations" | "history";
@@ -44,10 +44,6 @@ const VEX_STATUS_OPTIONS = (Object.keys(VEX_STATUS_LABELS) as VexStatus[])
   .map((value) => ({ value, label: VEX_STATUS_LABELS[value] }));
 const VEX_JUSTIFICATION_OPTIONS = (Object.keys(VEX_JUSTIFICATION_LABELS) as VexJustification[])
   .map((value) => ({ value, label: VEX_JUSTIFICATION_LABELS[value] }));
-const EVIDENCE_TYPE_OPTIONS = (Object.keys(TEST_EVIDENCE_TYPE_LABELS) as TestEvidenceType[])
-  .map((value) => ({ value, label: TEST_EVIDENCE_TYPE_LABELS[value] }));
-const EVIDENCE_OUTCOME_OPTIONS = (Object.keys(TEST_EVIDENCE_OUTCOME_LABELS) as TestEvidenceOutcome[])
-  .map((value) => ({ value, label: TEST_EVIDENCE_OUTCOME_LABELS[value] }));
 const IMPACT_OPTIONS = (Object.keys(CHANGE_IMPACT_LEVEL_LABELS) as ChangeImpactLevel[])
   .map((value) => ({ value, label: CHANGE_IMPACT_LEVEL_LABELS[value] }));
 const ASSURANCE_DATE_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -67,13 +63,6 @@ function vexTone(status: VexStatus | "unassessed"): "default" | "success" | "war
   if (status === "fixed" || status === "notAffected") return "success";
   if (status === "affected") return "danger";
   if (status === "underInvestigation") return "warn";
-  return "default";
-}
-
-function evidenceTone(outcome: TestEvidenceOutcome): "default" | "success" | "warn" | "danger" {
-  if (outcome === "passed") return "success";
-  if (outcome === "failed") return "danger";
-  if (outcome === "blocked") return "warn";
   return "default";
 }
 
@@ -99,7 +88,6 @@ export function ContinuousAssurance() {
   const [componentDraft, setComponentDraft] = useState({ name: "", version: "", type: "library" as BomComponentType, supplier: "", purl: "", licenses: "" });
   const [vulnerabilityDraft, setVulnerabilityDraft] = useState({ cveId: "", summary: "", severity: "high" as VulnerabilitySeverity, cvssScore: "", source: "", componentId: "" });
   const [vexDraft, setVexDraft] = useState({ vulnerabilityId: "", componentId: "", status: "underInvestigation" as VexStatus, justification: "vulnerableCodeNotInExecutePath" as VexJustification, impactStatement: "", actionStatement: "" });
-  const [evidenceDraft, setEvidenceDraft] = useState(() => ({ title: "", type: "integration" as TestEvidenceType, outcome: "passed" as TestEvidenceOutcome, tool: "", executedAt: new Date().toISOString().slice(0, 16), artifactUri: "", artifactHash: "", componentId: "", vulnerabilityId: "", notes: "" }));
   const [changeDraft, setChangeDraft] = useState({ title: "", summary: "", impact: "medium" as ChangeImpactLevel, baselineId: "", componentId: "", vulnerabilityId: "", evidenceId: "", requiredActions: "" });
   const [changeNotes, setChangeNotes] = useState<Record<string, string>>({});
   const [searchTarget, setSearchTarget] = useState<string | null>(null);
@@ -174,7 +162,6 @@ export function ContinuousAssurance() {
   const active = activeMembers.find((member) => member.id === activeId);
   const canManageInventory = governanceMemberCan(governance, activeId, "manageInventory");
   const canTriage = governanceMemberCan(governance, activeId, "triageVulnerabilities");
-  const canRecordEvidence = governanceMemberCan(governance, activeId, "recordEvidence");
   const canAssessChanges = governanceMemberCan(governance, activeId, "assessChanges");
   const canApprove = governanceMemberCan(governance, activeId, "approveWork");
   const selectedVulnerability = state.vulnerabilities.find((vulnerability) => vulnerability.id === vexDraft.vulnerabilityId);
@@ -228,22 +215,6 @@ export function ContinuousAssurance() {
       actionStatement: vexDraft.actionStatement,
     }, activeId), "Immutable VEX statement recorded");
     if (committed) setVexDraft((draft) => ({ ...draft, impactStatement: "", actionStatement: "" }));
-  }
-
-  function recordEvidence() {
-    const committed = commit((current) => recordTestEvidence(current, {
-      title: evidenceDraft.title,
-      type: evidenceDraft.type,
-      outcome: evidenceDraft.outcome,
-      tool: evidenceDraft.tool,
-      executedAt: new Date(evidenceDraft.executedAt).toISOString(),
-      artifactUri: evidenceDraft.artifactUri,
-      artifactHash: evidenceDraft.artifactHash,
-      notes: evidenceDraft.notes,
-      componentIds: evidenceDraft.componentId ? [evidenceDraft.componentId] : [],
-      vulnerabilityIds: evidenceDraft.vulnerabilityId ? [evidenceDraft.vulnerabilityId] : [],
-    }, activeId), "Test evidence sealed");
-    if (committed) setEvidenceDraft((draft) => ({ ...draft, title: "", tool: "", artifactUri: "", artifactHash: "", componentId: "", vulnerabilityId: "", notes: "" }));
   }
 
   function createChange() {
@@ -425,7 +396,7 @@ export function ContinuousAssurance() {
                 {[...state.testEvidence].reverse().map((record) => <article id={`continuous-evidence-${record.id}`} tabIndex={-1} className={`continuous-record ${searchTarget === `evidence-${record.id}` ? "is-search-target" : ""}`} key={record.id}>
                   <div className="continuous-record-icon"><IconBadgeCheck size={19} /></div>
                   <div className="continuous-record-main"><span>{TEST_EVIDENCE_TYPE_LABELS[record.type]} · executed {shortDate(record.executedAt)}</span><b>{record.title}</b><p>{record.tool || "Tool not recorded"}{record.notes ? ` · ${record.notes}` : ""}</p><code>sha256:{record.recordDigest}</code></div>
-                  <div className="continuous-record-meta"><Pill tone={evidenceTone(record.outcome)}>{TEST_EVIDENCE_OUTCOME_LABELS[record.outcome]}</Pill><small>{record.componentIds.map((id) => componentNames.get(id)).filter(Boolean).join(", ") || "Project-wide"}</small></div>
+                  <div className="continuous-record-meta"><Pill tone={evidenceTone(record.outcome)}>{TEST_EVIDENCE_OUTCOME_LABELS[record.outcome]}</Pill><small>{record.componentIds.map((id) => componentNames.get(id)).filter(Boolean).join(", ") || "Project-wide"}</small>{(record.controlIds ?? []).length ? <small>{(record.controlIds ?? []).map((id) => recordRef(project, id) ?? id).join(", ")}</small> : null}</div>
                 </article>)}
               </div>
             )}
@@ -433,18 +404,7 @@ export function ContinuousAssurance() {
           <aside className="continuous-panel continuous-side-panel">
             <div className="continuous-panel-head"><div><span>Irreversible action</span><b>Seal test evidence</b></div><IconBadgeCheck size={18} /></div>
             <div className="continuous-warning"><IconWarning size={17} /><span>Evidence cannot be edited or deleted. Corrections must be recorded as a new evidence entry.</span></div>
-            <div className="continuous-form">
-              <Field label="Evidence title"><TextInput value={evidenceDraft.title} onChange={(event) => setEvidenceDraft((draft) => ({ ...draft, title: event.target.value }))} placeholder="TLS regression suite" /></Field>
-              <div className="continuous-form-row"><Field label="Type"><Select value={evidenceDraft.type} onChange={(event) => setEvidenceDraft((draft) => ({ ...draft, type: event.target.value as TestEvidenceType }))} options={EVIDENCE_TYPE_OPTIONS} /></Field><Field label="Outcome"><Select value={evidenceDraft.outcome} onChange={(event) => setEvidenceDraft((draft) => ({ ...draft, outcome: event.target.value as TestEvidenceOutcome }))} options={EVIDENCE_OUTCOME_OPTIONS} /></Field></div>
-              <Field label="Executed at"><TextInput type="datetime-local" value={evidenceDraft.executedAt} onChange={(event) => setEvidenceDraft((draft) => ({ ...draft, executedAt: event.target.value }))} /></Field>
-              <Field label="Tool or lab"><TextInput value={evidenceDraft.tool} onChange={(event) => setEvidenceDraft((draft) => ({ ...draft, tool: event.target.value }))} placeholder="pytest 8.3 / supplier lab" /></Field>
-              <Field label="Linked component"><Select value={evidenceDraft.componentId} onChange={(event) => setEvidenceDraft((draft) => ({ ...draft, componentId: event.target.value }))} options={[{ value: "", label: "Project-wide" }, ...state.components.map((component) => ({ value: component.id, label: `${component.name} ${component.version}` }))]} /></Field>
-              <Field label="Linked CVE"><Select value={evidenceDraft.vulnerabilityId} onChange={(event) => setEvidenceDraft((draft) => ({ ...draft, vulnerabilityId: event.target.value }))} options={[{ value: "", label: "No CVE link" }, ...state.vulnerabilities.map((vulnerability) => ({ value: vulnerability.id, label: vulnerability.cveId }))]} /></Field>
-              <Field label="Artifact URI"><TextInput value={evidenceDraft.artifactUri} onChange={(event) => setEvidenceDraft((draft) => ({ ...draft, artifactUri: event.target.value }))} placeholder="artifact://ci/run/1842" /></Field>
-              <Field label="Artifact hash"><TextInput value={evidenceDraft.artifactHash} onChange={(event) => setEvidenceDraft((draft) => ({ ...draft, artifactHash: event.target.value }))} placeholder="sha256:…" /></Field>
-              <Field label="Notes"><TextArea rows={3} value={evidenceDraft.notes} onChange={(event) => setEvidenceDraft((draft) => ({ ...draft, notes: event.target.value }))} /></Field>
-              <Button disabled={!canRecordEvidence || !evidenceDraft.title.trim() || !evidenceDraft.executedAt} onClick={recordEvidence}>Seal evidence record</Button>
-            </div>
+            <TestEvidenceForm project={project} />
           </aside>
         </div>
       )}

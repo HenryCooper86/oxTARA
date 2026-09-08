@@ -433,4 +433,28 @@ describe("controls appendix", () => {
     const html = renderEngineering(project);
     expect(html).not.toContain("report-controls-table");
   });
+
+  it("adds an Evidence column showing the control's count and latest outcome, and a dash without evidence", () => {
+    const controls = [
+      makeControl({ id: "evidenced", title: "Harden bootloader", status: "implemented" }),
+      makeControl({ id: "bare", title: "Rotate keys", status: "proposed" }),
+    ];
+    const project = withRecordRefs(makeProject({ controls }));
+    // Cast: only the field the appendix's `controlEvidenceSummary` call reads
+    // (`testEvidence`) is filled in, same seam `reporting.test.ts`'s evidence fixtures use.
+    project.continuousAssurance = {
+      ...(project.continuousAssurance ?? ({} as never)),
+      testEvidence: [{
+        id: "e1", title: "Boot test", type: "integration", outcome: "passed", executedAt: "2026-01-01T00:00:00.000Z",
+        recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner", componentIds: [], vulnerabilityIds: [], threatIds: [],
+        controlIds: ["evidenced"], recordDigest: "digest",
+      }],
+    } as Project["continuousAssurance"];
+    const html = renderEngineering(project);
+    expect(html).toContain("report-controls-table");
+    const section = html.slice(html.indexOf("report-controls-table"));
+    expect(section).toContain("<th>Evidence</th>");
+    expect(section).toContain("1 · Passed");
+    expect(section).toContain(">—<");
+  });
 });

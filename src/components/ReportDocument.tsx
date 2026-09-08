@@ -25,6 +25,7 @@ import {
 } from "../lib/reporting";
 import { assuranceState, goalComplete } from "../lib/assurance";
 import { CONTROL_STATUS_LABELS, controlsOf, controlUsage, isImplemented } from "../lib/controls";
+import { controlEvidenceSummary, evidenceLabel } from "../lib/control-evidence";
 import { recordRef } from "../lib/record-refs";
 import { riskModelOf, riskModelSummary } from "../lib/risk-model";
 import { CAL_QUALIFIER, CAL_TABLE, TREATMENT_LABELS } from "../lib/treatment";
@@ -376,7 +377,7 @@ export function ReportDocument({
             <div className="report-controls">
               <h3>Controls</h3>
               <table className="report-risk-table report-controls-table">
-                <thead><tr><th>Ref</th><th>Control</th><th>Status</th><th>Owner</th><th>Threats</th></tr></thead>
+                <thead><tr><th>Ref</th><th>Control</th><th>Status</th><th>Owner</th><th>Threats</th><th>Evidence</th></tr></thead>
                 <tbody>
                   {project.controls.map((control) => {
                     const threats = usage.get(control.id)?.threatIds.map((id) => refOf(id)).filter(Boolean) ?? [];
@@ -387,6 +388,7 @@ export function ReportDocument({
                         <td>{CONTROL_STATUS_LABELS[control.status]}</td>
                         <td>{control.owner?.trim() || "—"}</td>
                         <td>{threats.length ? threats.join(", ") : "Unlinked"}</td>
+                        <td>{evidenceLabel(controlEvidenceSummary(project, control.id))}</td>
                       </tr>
                     );
                   })}

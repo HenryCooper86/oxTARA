@@ -8,10 +8,27 @@ import { ControlsRegister } from "./ControlsRegister";
 import { threatJumpHit, type ControlsRowThreat } from "../../lib/controls-register";
 import { withRecordRefs } from "../../lib/record-refs";
 import { makeAsset, makeControl, makeControlLink, makeItem, makeProject, makeThreat } from "../../lib/__fixtures__/project";
+import type { Project, TestEvidenceRecord } from "../../lib/types";
 
 vi.mock("../../lib/store", () => ({
-  useApp: () => ({ mutateProject: () => {}, toast: () => {}, current: null }),
+  useApp: () => ({ mutateProject: () => {}, toast: () => {}, commitContinuousAssurance: () => {}, current: null }),
 }));
+
+/** Seals `records` onto `project.continuousAssurance`, filling only the fields this test
+ *  file's assertions touch -- cast rather than a full `ContinuousAssuranceState`, same as
+ *  `reporting.test.ts`'s own `withEvidence` helper. */
+function withEvidence(project: Project, records: TestEvidenceRecord[]): Project {
+  project.continuousAssurance = { ...(project.continuousAssurance ?? ({} as never)), testEvidence: records } as Project["continuousAssurance"];
+  return project;
+}
+
+function evidenceRecord(over: Partial<TestEvidenceRecord> & Pick<TestEvidenceRecord, "id" | "controlIds">): TestEvidenceRecord {
+  return {
+    title: `Evidence ${over.id}`, type: "integration", outcome: "passed", executedAt: "2026-01-01T00:00:00.000Z",
+    recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner", componentIds: [], vulnerabilityIds: [], threatIds: [],
+    recordDigest: "digest", ...over,
+  };
+}
 
 function project() {
   const linked = makeThreat({ id: "thr-1", title: "Bypass", controlLinks: [makeControlLink({ controlId: "ctl-linked" })] });
@@ -109,6 +126,32 @@ describe("ControlsRegister — registry actions", () => {
   it("adds an Actions column header", () => {
     const html = renderToStaticMarkup(<ControlsRegister project={actionsProject()} method="max" onOpen={() => {}} />);
     expect(html).toContain('<th scope="col">Actions</th>');
+  });
+});
+
+describe("ControlsRegister — evidence", () => {
+  it("adds an Evidence column header after Owner", () => {
+    const html = renderToStaticMarkup(<ControlsRegister project={actionsProject()} method="max" onOpen={() => {}} />);
+    expect(html).toContain('<th scope="col">Owner</th><th scope="col">Evidence</th>');
+  });
+
+  it("shows a control's evidence count and latest outcome in a success-toned pill, and a dash without evidence", () => {
+    const p = withEvidence(actionsProject(), [evidenceRecord({ id: "e1", controlIds: ["a"], outcome: "passed" })]);
+    const html = renderToStaticMarkup(<ControlsRegister project={p} method="max" onOpen={() => {}} />);
+    expect(html).toContain('<td><span class="pill pill-success ">1 · Passed</span></td>');
+    expect(html).toContain('<td><span class="pill pill-default ">—</span></td>');
+  });
+
+  it("gives every row a Record evidence… button naming the control's own reference and title", () => {
+    const html = renderToStaticMarkup(<ControlsRegister project={actionsProject()} method="max" onOpen={() => {}} />);
+    expect(html).toContain('aria-label="Record evidence for MT-001 A"');
+    expect(html).toContain('aria-label="Record evidence for MT-002 B"');
+    expect(html).toContain(">Record evidence…</button>");
+  });
+
+  it("spans the empty-row message across all seven columns", () => {
+    const html = renderToStaticMarkup(<ControlsRegister project={withRecordRefs(makeProject())} method="max" onOpen={() => {}} />);
+    expect(html).toContain('<td colSpan="7">');
   });
 });
 

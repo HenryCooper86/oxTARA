@@ -253,6 +253,20 @@ describe("searchProject", () => {
       }],
     };
     expect(searchProject(unlinked, "").find((hit) => hit.kind === "testEvidence")?.context).toBe("Passed · pytest");
+
+    // An id with no registry entry (a control deleted after the evidence sealed it) is
+    // skipped rather than printed as a raw, meaningless id -- only the ids that still
+    // resolve to a reference show up in the context.
+    const ghostLinked = withRecordRefs(makeProject({ controls }));
+    ghostLinked.continuousAssurance = {
+      ...emptyContinuousAssurance,
+      testEvidence: [{
+        id: "evidence_1", title: "Pen test", type: "penetration", outcome: "passed", tool: "pytest",
+        executedAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner",
+        componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["ghost", "c2"], recordDigest: "digest",
+      }],
+    };
+    expect(searchProject(ghostLinked, "").find((hit) => hit.kind === "testEvidence")?.context).toBe("Passed · pytest · MT-002");
   });
 
   // What record-level selection-on-navigate is built on (shipped in Phase 4

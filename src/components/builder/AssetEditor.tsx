@@ -7,6 +7,7 @@ import {
   threatAsil, threatRisk, uid,
 } from "../../lib/engine";
 import { riskModelOf } from "../../lib/risk-model";
+import { controlEvidenceSummary, evidenceLabel, evidenceTone } from "../../lib/control-evidence";
 import type { Asset, Asil, AttackPath, Control, ControlStatus, DamageScenario, FeasibilityMetrics, HaraRating, ImpactRating, Project, RiskValue, SafetyGoal, SecProp, StrideCat, ThreatScenario, ThreatStatus } from "../../lib/types";
 import { Button, Card, Field, IconBtn, Modal, Pill, RecordRef, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
 import { IconChevronDown, IconChevronRight, IconEdit, IconPlus, IconTrash, IconWarning } from "../icons";
@@ -843,10 +844,12 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                 <ul className="mitigation-list">
                   {linkedControls.map(({ control, link }) => {
                     const shared = usage.get(control.id)?.threatIds.length ?? 1;
+                    const evidence = app.current ? controlEvidenceSummary(app.current, control.id) : { count: 0, passed: 0, failed: 0 };
                     return (
                       <li key={control.id} className="mitigation-item fs-sm">
                         <RecordRef value={refOf(control.id)} />
                         <span>{control.title}{shared > 1 && <small className="muted"> · shared · {shared} threats</small>}</span>
+                        {evidence.latest && <Pill className="control-evidence-pill" tone={evidenceTone(evidence.latest.outcome)}>{evidenceLabel(evidence)}</Pill>}
                         <Select
                           className="mitigation-status"
                           aria-label={`Status of ${control.title}`}
