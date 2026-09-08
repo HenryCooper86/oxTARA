@@ -32,6 +32,9 @@ knowledge base — so it works fully offline too.
 - **Project-wide risk register** — review attack paths across every asset in **Analysis → Risk register**.
   Combine search, initial-risk and review-state filters; keep incomplete assessments visible; open
   source records or treatment decisions directly; and export the visible rows with traceable IDs to CSV.
+  A **Controls** view lists every project-wide control once, with the threats it covers, inline
+  status and owner, merge and delete; controls are shared records that threats link to, so one
+  measure is tracked once and quoted once (`MT-004`).
 - **Daily change review** — compare assessment records with a sealed baseline, identify changed
   supporting evidence and potentially stale treatment decisions, inspect exact before/after values,
   and jump to the affected record.
