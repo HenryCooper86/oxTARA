@@ -516,9 +516,16 @@ export function commitContinuousAssuranceVia(
 ): void {
   const previous = ports.currentRef.current;
   if (!previous) return;
-  const next = fn(previous);
-  assertContinuousAssuranceTransition(previous, next);
-  if (previous.governance || next.governance) assertGovernanceTransition(previous, next);
+  const raw = fn(previous);
+  assertContinuousAssuranceTransition(previous, raw);
+  if (previous.governance || raw.governance) assertGovernanceTransition(previous, raw);
+  // A continuous-assurance edit can create a registry control too (attack-knowledge
+  // apply -> `linkControlsByTitle`), and this commit path bypasses `updateProject`'s own
+  // `withRecordRefs(resolvePendingControls(...))` entirely, so it must give that control
+  // a reference itself here or it stays unreferenced until the next analytical edit.
+  // Safe against the append-only assertions just above: both calls only ever touch
+  // `items`/`controls`/`recordRefs`, a sibling map, and never `continuousAssurance`.
+  const next = withRecordRefs(resolvePendingControls(raw));
   ports.applyCurrent(next);
   ports.scheduleSave(next);
 }

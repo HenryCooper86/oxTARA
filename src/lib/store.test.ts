@@ -32,9 +32,10 @@ import type { CanvasSavedView, Project } from "./types";
 import type { SearchHit } from "./search";
 import { addGovernanceMember, ensureProjectGovernance } from "./governance";
 import { addBomComponent, ensureProjectContinuousAssurance } from "./continuous-assurance";
+import { applyAttackKnowledge, publishAttackKnowledge } from "./continuous-operations";
 import { newProject, projectMeta } from "./engine";
 import { readCanvasWorkspace } from "./tara-canvas-workspace";
-import { withRecordRefs } from "./record-refs";
+import { recordRef, withRecordRefs } from "./record-refs";
 import { makeAsset, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 // The literal text of store.tsx, for the source-level applyCurrent guard
@@ -552,6 +553,37 @@ describe("createProjectMutators", () => {
     expect(h.currentRef.current?.continuousAssurance?.components).toHaveLength(1);
     expect(h.historyRef.current.size()).toBe(0);
     expect(h.scheduleSave).toHaveBeenCalledTimes(1);
+  });
+
+  // A control an ordinary analytical edit creates gets its reference through
+  // `updateProject`'s own `withRecordRefs(resolvePendingControls(...))` call.
+  // `commitContinuousAssuranceVia` is a separate commit path (attack-knowledge apply
+  // among others) that can create a registry control too (`applyAttackKnowledge` ->
+  // `updateThreatFromKnowledge` -> `linkControlsByTitle`) but bypasses `updateProject`
+  // entirely, so without its own call the new control would sit unreferenced until the
+  // next analytical edit happened to touch the project.
+  it("gives a control created via an attack-knowledge apply a reference immediately", () => {
+    const h = harness();
+    const threat = makeThreat({ id: "threat-1", title: "Spoof update server" });
+    let project = makeProject({ id: "project-1", items: [makeItem({ id: "item-1", assets: [makeAsset({ id: "asset-1", threatScenarios: [threat] })] })] });
+    project = ensureProjectGovernance(project, "2026-08-25T10:00:00.000Z", "gaudit-genesis");
+    project = addGovernanceMember(project, { name: "Ava Owner", role: "owner" }, undefined, "2026-08-25T10:00:00.000Z", "owner", "gaudit-owner");
+    project = ensureProjectContinuousAssurance(project, "2026-08-25T10:00:00.000Z", "caudit-genesis");
+    project = publishAttackKnowledge(project, {
+      kind: "control", status: "active", title: "Signed update enforcement",
+      description: "Reject unsigned firmware.", source: "capec", externalId: "CAPEC-184",
+      attackSteps: ["Deliver a forged firmware package"], mitigations: ["Verify update signatures"],
+      componentTypes: ["firmware"],
+    }, "owner", "2026-08-25T10:01:00.000Z", "knowledge-rev-1", "caudit-knowledge-1", "knowledge-1");
+    h.currentRef.current = project;
+
+    commitContinuousAssuranceVia(h, (current) =>
+      applyAttackKnowledge(current, "knowledge-rev-1", "threat-1", "owner", undefined, "2026-08-25T10:02:00.000Z", "application-1", "caudit-apply"));
+
+    const updated = h.currentRef.current!;
+    const newControl = updated.controls!.find((c) => c.title === "Verify update signatures");
+    expect(newControl).toBeDefined();
+    expect(recordRef(updated, newControl!.id)).toBeDefined();
   });
 
   it("undo restores the value from before the mutation", () => {

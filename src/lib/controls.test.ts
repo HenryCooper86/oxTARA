@@ -185,6 +185,33 @@ describe("ensureProjectControls", () => {
     ensureProjectControls(project);
     expect(JSON.stringify(project)).toBe(snapshot);
   });
+
+  // A bare string carries no id of its own, so it used to mint a fresh uid("ctl") on
+  // every migration -- fine for a single in-place migration, but it means migrating the
+  // SAME on-disk project twice (once to seal a baseline, once more for the live project
+  // that gets persisted) produces two different ids for what is obviously the same
+  // control, which reads as "control removed, control added" when nothing changed.
+  it("mints the same id for a bare-string legacy mitigation across independent migrations of the same project (deterministic per threat + title)", () => {
+    const threat = legacyThreat({ id: "t1" }, ["Signed updates"]);
+    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
+    delete (project as { controls?: unknown }).controls;
+    const first = ensureProjectControls(structuredClone(project)).controls![0].id;
+    const second = ensureProjectControls(structuredClone(project)).controls![0].id;
+    expect(first).toBe(second);
+    expect(first.startsWith("ctl_")).toBe(true);
+  });
+
+  it("mints different deterministic ids for the same title under different threats, and for different titles under the same threat", () => {
+    const threatA = legacyThreat({ id: "t-a" }, ["Signed updates"]);
+    const threatB = legacyThreat({ id: "t-b" }, ["Signed updates"]);
+    const projectA = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threatA] })] })] });
+    const projectB = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threatB] })] })] });
+    delete (projectA as { controls?: unknown }).controls;
+    delete (projectB as { controls?: unknown }).controls;
+    const idOnA = ensureProjectControls(projectA).controls![0].id;
+    const idOnB = ensureProjectControls(projectB).controls![0].id;
+    expect(idOnA).not.toBe(idOnB);
+  });
 });
 
 describe("resolver and producers", () => {

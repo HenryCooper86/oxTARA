@@ -174,6 +174,30 @@ describe("reportFingerprint", () => {
     expect(migrated.controls).toEqual([]);
     expect(reportFingerprint(migrated, "max")).toBe(before);
   });
+
+  // `newControl`/`newThreat` build their objects with explicit `description: undefined`,
+  // `owner: undefined`, `pendingControlTitles: undefined`, etc. -- keys a real save never
+  // has, because JSON.stringify drops them. `evidenceFingerprint`'s `canonicalJson` must
+  // treat an undefined-valued key exactly like an absent one (as governance.ts's own
+  // `canonicalValue` already does), or a report approved in the session that built or
+  // migrated a project reads as "analysis changed" the moment the app restarts and the
+  // same project comes back from disk with those keys gone.
+  it("is unaffected by a JSON round-trip for a migrated legacy (record-shaped) project", () => {
+    const legacyThreat = {
+      ...makeThreat({ id: "t1" }),
+      mitigations: [{ id: "mit-1", title: "Secure boot", status: "proposed" }],
+    } as unknown as ThreatScenario;
+    const legacy = makeProject({ id: "legacy-roundtrip", items: [makeItem({ assets: [makeAsset({ threatScenarios: [legacyThreat] })] })] });
+    const migrated = ensureProjectControls(structuredClone(legacy));
+    const roundTripped = JSON.parse(JSON.stringify(migrated)) as Project;
+    expect(reportFingerprint(migrated, "max")).toBe(reportFingerprint(roundTripped, "max"));
+  });
+
+  it("is unaffected by a JSON round-trip for a project built in memory with newThreat/newControl (undefined-valued keys present)", () => {
+    const project = completeProject();
+    const roundTripped = JSON.parse(JSON.stringify(project)) as Project;
+    expect(reportFingerprint(project, "max")).toBe(reportFingerprint(roundTripped, "max"));
+  });
 });
 
 describe("reportReadiness", () => {

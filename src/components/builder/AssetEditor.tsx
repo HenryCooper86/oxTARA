@@ -327,8 +327,12 @@ function ControlModal({ open, onClose, initial, attackPaths, refOf, onSave }: {
     onSave(control, ids);
     onClose();
   };
+  // This modal only ever opens from the pencil on an existing control link (see the one
+  // setOpen("control") call site below), so `initial` is always set here -- "Add control"
+  // creation instead goes through the inline title input and its "Existing controls"
+  // suggestion list, never this modal.
   return (
-    <Modal open={open} title={initial ? "Edit control" : "Add control"} onClose={onClose}
+    <Modal open={open} title="Edit control" onClose={onClose}
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!title.trim()}>Save</Button></>}>
       <Field label="Title"><TextInput autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Rotate session keys" /></Field>
       <Field label="Description"><TextArea value={description} onChange={(e) => setDescription(e.target.value)} /></Field>

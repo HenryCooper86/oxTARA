@@ -198,6 +198,30 @@ describe("field-level baseline evidence", () => {
     expect(compareAssessmentBaseline(migrated, baseline).changes).toEqual([]);
   });
 
+  // A bare-string legacy mitigation (the oldest storage shape -- no id on disk at all) is
+  // the harder case: `legacyRecord` must mint a DETERMINISTIC id for it (keyed off the
+  // threat id and normalised title), or the baseline's independent migration and the live
+  // project's independent migration mint two different fresh ids for the exact same
+  // control, and every threat that had a bare-string mitigation reads as "control removed,
+  // control added" on the very first comparison after the upgrade -- forever, since a
+  // baseline sealed before the registry existed can never be re-sealed.
+  it("reports no change comparing a string-legacy baseline against the migrated, JSON-round-tripped live project, twice in a row", () => {
+    const legacyThreatScenario = { ...makeThreat({ id: "t1" }), mitigations: ["Secure boot"] } as unknown as ThreatScenario;
+    const legacyAsset = makeAsset({ id: "a1", threatScenarios: [legacyThreatScenario] });
+    const legacyProject: Project = makeProject({ id: "legacy-string", items: [makeItem({ id: "i1", assets: [legacyAsset] })] });
+    const snapshot = structuredClone(legacyProject);
+    const baseline: ProjectBaseline = {
+      id: "baseline-legacy-string", name: "Legacy string baseline", createdBy: "owner", createdAt: "2026-09-01T00:00:00Z",
+      snapshot, digest: sha256(canonicalJson(snapshot)),
+    };
+    // The live project: migrated independently of the baseline, then round-tripped through
+    // JSON -- exactly what a project saved right after migration looks like once reloaded.
+    const migrated = JSON.parse(JSON.stringify(ensureProjectControls(structuredClone(legacyProject)))) as Project;
+    expect(compareAssessmentBaseline(migrated, baseline).changes).toEqual([]);
+    // A second comparison must not mint yet another id and disagree with the first.
+    expect(compareAssessmentBaseline(migrated, baseline).changes).toEqual([]);
+  });
+
   // The live project needs normalising too, not just the baseline. A threat imported (or
   // hand-restored) from a project that predates the `controlLinks` field entirely has no
   // key for it at all -- the store's per-edit choke point only resolves staged titles (a

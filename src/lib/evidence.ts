@@ -22,16 +22,23 @@ export const GEN_KIND_LABELS: Record<GenKind, string> = {
   draft: "Full asset draft",
 };
 
+// Mirrors governance.ts's `canonicalValue`: an undefined-valued object key is dropped
+// entirely (never rendered), exactly as JSON.stringify already drops it -- a control or
+// threat built in memory by `newControl`/`newThreat` carries explicit `description:
+// undefined` / `owner: undefined` / `pendingControlTitles: undefined` keys that a real
+// save never has, so without this the in-session fingerprint would disagree with the
+// fingerprint of the same project loaded back from disk. An array keeps its positions:
+// an undefined entry renders as "null", same as JSON.stringify does inside an array.
 function canonicalJson(value: unknown): string {
-  if (value === null) return "null";
-  if (value === undefined) return '"[undefined]"';
+  if (value === null || value === undefined) return "null";
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
     return JSON.stringify(value);
   }
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (Array.isArray(value)) return `[${value.map((entry) => canonicalJson(entry)).join(",")}]`;
   if (typeof value === "object") {
     const object = value as Record<string, unknown>;
-    return `{${Object.keys(object).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(object[key])}`).join(",")}}`;
+    const keys = Object.keys(object).filter((key) => object[key] !== undefined).sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(object[key])}`).join(",")}}`;
   }
   return JSON.stringify(String(value));
 }

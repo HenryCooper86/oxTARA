@@ -5,6 +5,7 @@
 // module owns the factory, the resolver every consumer reads through, the title-based
 // helper every producer writes through, and the storage-boundary migration that folds the
 // former per-threat mitigation records into the registry.
+import { sha256 } from "./governance";
 import { uid } from "./uid";
 import type { AiEvidenceRecord, Control, ControlLink, ControlStatus, Project, ThreatScenario } from "./types";
 
@@ -244,10 +245,26 @@ function optionalIdList(value: unknown): string[] | undefined {
 
 interface LegacyRecord { id: string; title: string; status: ControlStatus; owner?: string; description?: string; attackPathIds?: string[] }
 
+/** A bare string's id, deterministic in `threatId` and the title: two independent
+ *  migrations of the same on-disk project (one to seal a baseline, one for the live
+ *  project it is compared against) must mint the SAME id for the same string, or the
+ *  comparison reads as that control being removed on one side and added on the other
+ *  even though nothing was ever edited. `uid("ctl")` (random, per-call) cannot do that. */
+function legacyStringId(threatId: string, title: string): string {
+  return `ctl_${sha256(`${threatId}|${normalizeControlTitle(title)}`).slice(0, 16)}`;
+}
+
 /** Builds field by field — the input is stored JSON, never spread. Blank titles are dropped.
- *  A bare string (the pre-structured-mitigations shape) becomes a fresh proposed record. */
-function legacyRecord(entry: unknown): LegacyRecord | null {
-  if (typeof entry === "string") return entry.trim() ? { id: uid("ctl"), title: entry.trim(), status: "proposed" } : null;
+ *  A bare string (the pre-structured-mitigations shape) becomes a fresh proposed record,
+ *  with a deterministic id when `threatId` is known (every per-threat mitigation) and a
+ *  fresh random one otherwise (a bare string found directly in `project.controls`, which
+ *  has no threat to scope it to and is not a shape any producer writes). */
+function legacyRecord(entry: unknown, threatId?: string): LegacyRecord | null {
+  if (typeof entry === "string") {
+    const title = entry.trim();
+    if (!title) return null;
+    return { id: threatId !== undefined ? legacyStringId(threatId, title) : uid("ctl"), title, status: "proposed" };
+  }
   if (typeof entry !== "object" || entry === null) return null;
   const rec = entry as Record<string, unknown>;
   const title = typeof rec.title === "string" ? rec.title.trim() : "";
@@ -350,7 +367,7 @@ export function ensureProjectControls(project: Project): Project {
         const order: Control[] = [];
         const pathsByControlId = new Map<string, string[]>();
         for (const entry of legacy) {
-          const rec = legacyRecord(entry);
+          const rec = legacyRecord(entry, threat.id);
           if (!rec) {
             const id = rawLegacyId(entry);
             if (id) dropped.add(id);

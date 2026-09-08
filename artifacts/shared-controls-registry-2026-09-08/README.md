@@ -62,9 +62,12 @@ after one control search hit, closing and reopening the register through its tog
   `fp1-fd7da8324d478a4f` before this branch (see the configurable-risk-model evidence) and is
   `fp1-787273b03ef9a918` after migration and the walkthrough edits; the one-time move is pinned by
   a test, and a second pass leaves the value unchanged.
-- The first baseline comparison after the upgrade shows "Controls" changed on threats that had
-  mitigations. A baseline sealed while mitigations were strings mints different control ids on
-  each side of the first comparison; it happens once because the project is persisted right after
-  migrating.
+- A baseline sealed before the upgrade compares cleanly afterward, including one sealed while
+  mitigations were still bare strings: `compareAssessmentBaseline` normalises both sides through
+  the same migration before diffing, and a bare-string legacy mitigation now gets a deterministic
+  id (`ctl_` + a hash of the threat id and normalised title) instead of a fresh random one, so the
+  baseline and the migrated, persisted live project agree on control ids without ever having been
+  saved together. `src/lib/assessment-changes.test.ts` proves this for a string-legacy baseline
+  compared twice in a row: `[]` both times. The fingerprint move above is the only one-time effect.
 - Merged duplicates lose their MT numbers; the survivor keeps its number and its evidence links.
   Numbers are never reused.

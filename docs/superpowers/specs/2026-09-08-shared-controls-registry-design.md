@@ -123,7 +123,9 @@ covers.
 ## 4. Editor behaviour
 
 - Suggestion matching: case-insensitive substring on title or reference, at most 8 rows, ordered
-  by title; the "Create "<title>"" row appears when the trimmed text matches no title exactly.
+  by title, shown as an "Existing controls" pick list beside the title input; there is no separate
+  "Create" row -- pressing Enter or Add on the typed text creates a control (or reuses one with
+  the same normalised title, if the text matches one exactly) instead.
 - Status/owner edits from a threat row call `mutateProject` with labels "Update control status" /
   "Update control owner"; linking is "Link control", creating is "Add control", unlinking is
   "Unlink control".
