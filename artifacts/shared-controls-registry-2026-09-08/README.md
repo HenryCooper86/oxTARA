@@ -71,3 +71,6 @@ after one control search hit, closing and reopening the register through its tog
   compared twice in a row: `[]` both times. The fingerprint move above is the only one-time effect.
 - Merged duplicates lose their MT numbers; the survivor keeps its number and its evidence links.
   Numbers are never reused.
+- AI-evidence `snapshotFingerprint`s recorded before this change are still accepted: `evidenceReviewStatus`
+  matches a stored hash against either the current or the pre-change renderer, so an accepted record
+  does not spuriously flip to "edited" just because the fingerprint renderer changed underneath it.

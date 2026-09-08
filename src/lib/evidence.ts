@@ -43,9 +43,7 @@ function canonicalJson(value: unknown): string {
   return JSON.stringify(String(value));
 }
 
-/** Stable change fingerprint. It detects drift; it is not a cryptographic signature. */
-export function evidenceFingerprint(value: unknown): string {
-  const text = canonicalJson(value);
+function fingerprintOf(text: string): string {
   let first = 0x811c9dc5;
   let second = 0x9e3779b9;
   for (let index = 0; index < text.length; index++) {
@@ -56,6 +54,36 @@ export function evidenceFingerprint(value: unknown): string {
     second = Math.imul(second, 0x85ebca6b);
   }
   return `fp1-${(first >>> 0).toString(16).padStart(8, "0")}${(second >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+/** Stable change fingerprint. It detects drift; it is not a cryptographic signature. */
+export function evidenceFingerprint(value: unknown): string {
+  return fingerprintOf(canonicalJson(value));
+}
+
+// The exact pre-fingerprint-renderer-change rendering (before the fix that made
+// `canonicalJson` drop undefined-valued keys): an undefined value rendered as the
+// literal `"[undefined]"` rather than being dropped. Every `snapshotFingerprint`
+// stored on disk before that fix was computed this way. Kept only so a record already
+// on disk keeps reading as unchanged -- never used for a freshly written ref (see
+// `evidenceReviewStatus` below; `createEvidenceEntityRef` always uses the current
+// renderer). Do not "fix" this to match `canonicalJson` -- that would defeat its purpose.
+function legacyCanonicalJson(value: unknown): string {
+  if (value === null) return "null";
+  if (value === undefined) return '"[undefined]"';
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) return `[${value.map(legacyCanonicalJson).join(",")}]`;
+  if (typeof value === "object") {
+    const object = value as Record<string, unknown>;
+    return `{${Object.keys(object).sort().map((key) => `${JSON.stringify(key)}:${legacyCanonicalJson(object[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(String(value));
+}
+
+function legacyEvidenceFingerprint(value: unknown): string {
+  return fingerprintOf(legacyCanonicalJson(value));
 }
 
 function evidenceId(): string {
@@ -194,7 +222,12 @@ export function evidenceReviewStatus(project: Project, record: AiEvidenceRecord)
   if (record.decision.status !== "accepted") return record.decision.status;
   if (record.linkedEntities.some((ref) => {
     const current = linkedEntity(project, ref);
-    return current === undefined || evidenceFingerprint(current) !== ref.snapshotFingerprint;
+    if (current === undefined) return true;
+    // A stored snapshotFingerprint may have been computed by either renderer -- a ref
+    // written before the fingerprint fix used `legacyEvidenceFingerprint`, one written
+    // since uses `evidenceFingerprint`. Accept a match against either rather than
+    // rewriting stored records or guessing which renderer produced a given ref.
+    return evidenceFingerprint(current) !== ref.snapshotFingerprint && legacyEvidenceFingerprint(current) !== ref.snapshotFingerprint;
   })) return "edited";
   return "accepted";
 }

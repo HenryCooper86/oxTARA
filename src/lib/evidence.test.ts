@@ -154,3 +154,73 @@ describe("control evidence links", () => {
     expect(evidenceReviewStatus(project, record)).toBe("edited");
   });
 });
+
+/**
+ * Reimplements evidence.ts's pre-fingerprint-fix `canonicalJson` (an undefined-valued key
+ * rendered as the literal `"[undefined]"` instead of being dropped) plus the unchanged
+ * FNV-style hash loop, to build a `snapshotFingerprint` exactly as it would have been
+ * stored on disk before that fix -- `controlEvidenceEntity` on a description-less control
+ * is `{ title, description: undefined }`, the shape every AI-generated control without a
+ * description hits.
+ */
+function legacyFingerprintOf(value: unknown): string {
+  function legacyCanonicalJson(v: unknown): string {
+    if (v === null) return "null";
+    if (v === undefined) return '"[undefined]"';
+    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return JSON.stringify(v);
+    if (Array.isArray(v)) return `[${v.map(legacyCanonicalJson).join(",")}]`;
+    if (typeof v === "object") {
+      const object = v as Record<string, unknown>;
+      return `{${Object.keys(object).sort().map((key) => `${JSON.stringify(key)}:${legacyCanonicalJson(object[key])}`).join(",")}}`;
+    }
+    return JSON.stringify(String(v));
+  }
+  const text = legacyCanonicalJson(value);
+  let first = 0x811c9dc5;
+  let second = 0x9e3779b9;
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    first ^= code;
+    first = Math.imul(first, 0x01000193);
+    second ^= code + index;
+    second = Math.imul(second, 0x85ebca6b);
+  }
+  return `fp1-${(first >>> 0).toString(16).padStart(8, "0")}${(second >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+describe("AI-evidence hashes recorded before the fingerprint renderer change", () => {
+  function projectAndDescriptionlessControlRef() {
+    const control = makeControl({ id: "c1", title: "Secure boot" }); // description stays undefined
+    const threat = makeThreat({ id: "t1", controlLinks: [makeControlLink({ controlId: "c1" })] });
+    const project = makeProject({ controls: [control], items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
+    const legacyRef = {
+      kind: "mitigation" as const, id: control.id, parentId: threat.id, label: control.title,
+      snapshotFingerprint: legacyFingerprintOf(controlEvidenceEntity(control)),
+    };
+    return { control, threat, project, legacyRef };
+  }
+
+  it("accepts a stored snapshotFingerprint computed by the pre-change renderer, against an unchanged control", () => {
+    const { project, legacyRef } = projectAndDescriptionlessControlRef();
+    const record = { ...projectWithAcceptedEvidence().record, linkedEntities: [legacyRef] };
+    expect(evidenceReviewStatus(project, record)).toBe("accepted");
+  });
+
+  it("still reports edited for a legacy-hashed ref once the title actually changes", () => {
+    const { control, project, legacyRef } = projectAndDescriptionlessControlRef();
+    const record = { ...projectWithAcceptedEvidence().record, linkedEntities: [legacyRef] };
+    control.title = "Secure boot with measured boot";
+    expect(evidenceReviewStatus(project, record)).toBe("edited");
+  });
+
+  it("a ref produced by the current renderer behaves the same both ways", () => {
+    const control = makeControl({ id: "c1", title: "Secure boot" });
+    const threat = makeThreat({ id: "t1", controlLinks: [makeControlLink({ controlId: "c1" })] });
+    const project = makeProject({ controls: [control], items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
+    const ref = createEvidenceEntityRef("mitigation", controlEvidenceEntity(control), control.title, control.id, threat.id);
+    const record = { ...projectWithAcceptedEvidence().record, linkedEntities: [ref] };
+    expect(evidenceReviewStatus(project, record)).toBe("accepted");
+    control.title = "Secure boot with measured boot";
+    expect(evidenceReviewStatus(project, record)).toBe("edited");
+  });
+});
