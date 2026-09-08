@@ -93,6 +93,11 @@ describe("ensureProjectControls", () => {
     const bare = makeProject(); delete (bare as { controls?: unknown }).controls;
     expect(ensureProjectControls(bare).controls).toEqual([]);
   });
+  it("carries a control's mergedIds through the repair pass -- a merge survives a save/reload round trip", () => {
+    const project = makeProject({ controls: [makeControl({ id: "a", title: "A", mergedIds: ["b"] })], items: [] });
+    const migrated = ensureProjectControls(project);
+    expect(migrated.controls![0].mergedIds).toEqual(["b"]);
+  });
   it("does not mutate its input", () => {
     const input = twoThreatProject();
     const snapshot = JSON.stringify(input);
@@ -332,6 +337,20 @@ describe("registry actions", () => {
     expect(t2.controlLinks).toEqual([{ controlId: "a" }]);
     expect(mergeControls(project, "a", "a")).toBe(false);
     expect(mergeControls(project, "zz", "a")).toBe(false);
+  });
+
+  it("records the source (and its own mergedIds) on the target's mergedIds, deduped, never the target's own id", () => {
+    const project = makeProject({
+      controls: [
+        makeControl({ id: "a", title: "A", status: "implemented", mergedIds: ["z"] }),
+        makeControl({ id: "b", title: "B", status: "planned", mergedIds: ["x", "z"] }),
+      ],
+      items: [],
+    });
+    expect(mergeControls(project, "b", "a")).toBe(true);
+    // "z" (already on the target) is not duplicated; the survivor's own id ("a") never appears.
+    expect(project.controls![0].mergedIds).toEqual(["z", "b", "x"]);
+    expect(project.controls![0].mergedIds).not.toContain("a");
   });
 
   it("deletes a control and every link to it", () => {

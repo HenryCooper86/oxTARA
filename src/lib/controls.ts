@@ -218,6 +218,7 @@ export function mergeControls(project: Project, sourceId: string, targetId: stri
   target.status = mergedStatus([target.status, source.status]);
   if (!target.description?.trim()) target.description = source.description;
   if (!target.owner?.trim()) target.owner = source.owner;
+  target.mergedIds = [...new Set([...(target.mergedIds ?? []), sourceId, ...(source.mergedIds ?? [])])];
   project.controls = (project.controls ?? []).filter((control) => control.id !== sourceId);
   remapEvidence(project, sourceId, targetId);
   return true;
@@ -243,7 +244,7 @@ function optionalIdList(value: unknown): string[] | undefined {
   return ids.length ? ids : undefined;
 }
 
-interface LegacyRecord { id: string; title: string; status: ControlStatus; owner?: string; description?: string; attackPathIds?: string[] }
+interface LegacyRecord { id: string; title: string; status: ControlStatus; owner?: string; description?: string; attackPathIds?: string[]; mergedIds?: string[] }
 
 /** A bare string's id, deterministic in `threatId` and the title: two independent
  *  migrations of the same on-disk project (one to seal a baseline, one for the live
@@ -276,6 +277,7 @@ function legacyRecord(entry: unknown, threatId?: string): LegacyRecord | null {
     owner: optionalText(rec.owner),
     description: optionalText(rec.description),
     attackPathIds: optionalIdList(rec.attackPathIds),
+    mergedIds: optionalIdList(rec.mergedIds),
   };
 }
 
@@ -288,7 +290,7 @@ function rawLegacyId(entry: unknown): string | undefined {
 
 function repairControl(entry: unknown): Control | null {
   const rec = legacyRecord(entry);
-  return rec ? { id: rec.id, title: rec.title, description: rec.description, status: rec.status, owner: rec.owner } : null;
+  return rec ? { id: rec.id, title: rec.title, description: rec.description, status: rec.status, owner: rec.owner, mergedIds: rec.mergedIds } : null;
 }
 
 function legacyMitigations(threat: ThreatScenario): unknown[] {

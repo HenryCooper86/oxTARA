@@ -67,8 +67,9 @@ export function TestEvidenceForm({ project, initialControlIds = [], lockedContro
   /** Test/pre-fill seam: overrides fields of the initial draft (e.g. `title`/`executedAt`
    *  for a render that needs to pin the seal button's enabled state without going through
    *  user input, which `renderToStaticMarkup` cannot simulate). Not used by production
-   *  call sites today. */
-  initialDraft?: Partial<TestEvidenceDraft>;
+   *  call sites today. Excludes `controlIds` -- that seam would otherwise let a caller
+   *  un-check a control the modal locks via `lockedControlIds`. */
+  initialDraft?: Partial<Omit<TestEvidenceDraft, "controlIds">>;
   onSealed?: () => void;
 }) {
   const app = useApp();

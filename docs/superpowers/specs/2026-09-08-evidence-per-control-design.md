@@ -32,8 +32,12 @@ it; the readiness panel warns when a control marked implemented has never had a 
    governance acting member; without the `recordEvidence` permission the seal button is disabled
    and the hint reads as it does in Continuous Assurance today.
 3. **Derived module** `src/lib/control-evidence.ts` (pure; imports `./continuous-assurance`
-   (labels), `./record-refs` and `./types` only):
+   (labels), `./controls` (`findControl`, to resolve a merge's `mergedIds`), `./record-refs` and
+   `./types` only):
    - `evidenceForControl(project, controlId): TestEvidenceRecord[]` — newest `executedAt` first.
+     A record naming an id in the control's `mergedIds` (a control merged into it by
+     `mergeControls`) counts too, so evidence sealed against a since-retired id stays attributed
+     to the survivor; a `controlId` with no registry entry falls back to matching the plain id.
    - `controlEvidenceSummary(project, controlId): ControlEvidenceSummary` where
      `ControlEvidenceSummary = { count: number; passed: number; failed: number; latest?: { id;
      title; outcome; executedAt } }`.
@@ -82,6 +86,10 @@ it; the readiness panel warns when a control marked implemented has never had a 
 - `src/lib/continuous-assurance.ts` — `recordTestEvidence` input gains `controlIds`; validation
   via `projectControlIds(project)`; sealed as part of `unsigned`.
 - `src/lib/control-evidence.ts` (new) — as in §2.3.
+- `src/lib/types.ts` — `Control.mergedIds?: string[]`, the ids of controls merged into this one
+  (never the control's own id); `src/lib/controls.ts` — `mergeControls` appends the source id and
+  its own `mergedIds` onto the target's, deduplicated, before removing the source, so sealed
+  evidence naming a merged-away id still counts for the survivor.
 - `src/lib/controls-register.ts` — `evidence` on the row; CSV columns.
 - `src/lib/reporting.ts` — `control-evidence` readiness check; `src/lib/engine.ts` — Markdown line.
 - `src/lib/search.ts` — evidence hit context; `src/lib/tara-canvas-impact.ts` — control-linked
@@ -110,8 +118,9 @@ it; the readiness panel warns when a control marked implemented has never had a 
 
 - No migration, no fingerprint or baseline effect, no Rust change; export/import carry
   `continuousAssurance` as today. Old records keep verifying (no key added).
-- The readiness score can drop by one warning on projects where an implemented control has no
-  passing evidence; this is the intended new signal and is documented.
+- The readiness score gains one check for every project: a project with no advisories scores
+  slightly higher than before, one with an implemented control never tested slightly lower; the
+  check never blocks.
 
 ## 6. Testing
 

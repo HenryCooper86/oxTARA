@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../../lib/store";
 import { CONTROL_STATUSES, CONTROL_STATUS_LABELS, createControlByTitle, deleteControl, mergeControls } from "../../lib/controls";
-import { buildControlsRegister, controlsRegisterCsv, filterControlsRegister, threatJumpHit, type ControlsRow } from "../../lib/controls-register";
-import { evidenceLabel, evidenceTone } from "../../lib/control-evidence";
+import { buildControlsRegister, controlsRegisterCsv, deleteControlConfirmText, filterControlsRegister, threatJumpHit, type ControlsRow } from "../../lib/controls-register";
+import { evidenceForControl, evidenceLabel, evidenceTone } from "../../lib/control-evidence";
 import { slugify } from "../../lib/download";
 import { saveTextFile } from "../../lib/file-exchange";
 import type { SearchHit } from "../../lib/search";
@@ -60,7 +60,9 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
     if (merged) app.toast(`Merged ${row.ref || row.title} into ${rows.find((r) => r.id === targetId)?.ref ?? "the selected control"}`, "success");
   };
   const remove = (row: ControlsRow) => {
-    if (row.threats.length && !window.confirm(`Delete ${row.ref} ${row.title}? It will be unlinked from ${row.threats.length} threat scenario${row.threats.length === 1 ? "" : "s"}: ${row.threats.map((t) => t.ref || t.title).join(", ")}.`)) return;
+    const sealed = evidenceForControl(project, row.id).length;
+    const confirmText = deleteControlConfirmText(row, sealed);
+    if (confirmText && !window.confirm(confirmText)) return;
     app.mutateProject((p) => { deleteControl(p, row.id); }, "Delete control");
   };
 

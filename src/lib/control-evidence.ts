@@ -3,8 +3,11 @@
 // Evidence records are immutable and name the registry controls they verify (`controlIds`,
 // sealed into the digest). Nothing here writes; every surface that shows evidence on a
 // control (Controls view, threat card, report, readiness) reads through these functions so
-// the count, the latest outcome and the advisories cannot disagree.
+// the count, the latest outcome and the advisories cannot disagree. A merge (`mergeControls`,
+// `./controls`) never rewrites a sealed record's `controlIds`, so a record naming a
+// merged-away id is matched here via the survivor's `Control.mergedIds` instead.
 import { TEST_EVIDENCE_OUTCOME_LABELS } from "./continuous-assurance";
+import { findControl } from "./controls";
 import { recordRef } from "./record-refs";
 import type { Project, TestEvidenceOutcome, TestEvidenceRecord } from "./types";
 
@@ -23,14 +26,20 @@ export interface ControlEvidenceAdvisory {
   kind: "unverified" | "failing";
 }
 
-/** The control's evidence, newest `executedAt` first, then newest `recordedAt`. Records without `controlIds` never match. */
-export function evidenceForControl(project: Pick<Project, "continuousAssurance">, controlId: string): TestEvidenceRecord[] {
+/** The control's evidence, newest `executedAt` first, then newest `recordedAt`. Records without
+ *  `controlIds` never match. A record naming an id merged away into `controlId`
+ *  (`Control.mergedIds`) counts too -- merged evidence is sealed and never rewritten, so this
+ *  is the only place that reunites it with the survivor. A `controlId` with no registry entry
+ *  (e.g. a bare project in a test) falls back to matching the plain id. */
+export function evidenceForControl(project: Pick<Project, "continuousAssurance" | "controls">, controlId: string): TestEvidenceRecord[] {
+  const control = findControl(project, controlId);
+  const ids = new Set(control ? [control.id, ...(control.mergedIds ?? [])] : [controlId]);
   return (project.continuousAssurance?.testEvidence ?? [])
-    .filter((record) => (record.controlIds ?? []).includes(controlId))
+    .filter((record) => (record.controlIds ?? []).some((id) => ids.has(id)))
     .sort((a, b) => b.executedAt.localeCompare(a.executedAt) || b.recordedAt.localeCompare(a.recordedAt));
 }
 
-export function controlEvidenceSummary(project: Pick<Project, "continuousAssurance">, controlId: string): ControlEvidenceSummary {
+export function controlEvidenceSummary(project: Pick<Project, "continuousAssurance" | "controls">, controlId: string): ControlEvidenceSummary {
   const records = evidenceForControl(project, controlId);
   const latest = records[0];
   return {

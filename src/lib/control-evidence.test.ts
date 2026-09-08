@@ -31,6 +31,21 @@ describe("evidenceForControl", () => {
     expect(evidenceForControl(project, "c1").map((r) => r.id)).toEqual(["e3", "e2", "e1", "e0"]);
     expect(evidenceForControl(project, "c9")).toEqual([]);
   });
+
+  it("still counts a record naming a control merged away into the survivor", () => {
+    const survivor = makeControl({ id: "c1", title: "Signed firmware", status: "implemented", mergedIds: ["c0"] });
+    const project = projectWith([evidence({ id: "e1", executedAt: "2026-09-01T00:00:00.000Z", controlIds: ["c0"], outcome: "passed" })], [survivor]);
+    expect(evidenceForControl(project, "c1").map((r) => r.id)).toEqual(["e1"]);
+    const summary = controlEvidenceSummary(project, "c1");
+    expect(summary).toMatchObject({ count: 1, passed: 1 });
+    expect(evidenceLabel(summary)).toBe("1 · Passed");
+    expect(controlEvidenceAdvisories(project)).toEqual([]);
+  });
+
+  it("matches on the plain id when the project carries no registry entry for it", () => {
+    const project: Project = { ...makeProject({ controls: undefined }), continuousAssurance: { testEvidence: [evidence({ id: "e1", executedAt: "2026-09-01T00:00:00.000Z" })] } as never };
+    expect(evidenceForControl(project, "c1").map((r) => r.id)).toEqual(["e1"]);
+  });
 });
 
 describe("controlEvidenceSummary and evidenceLabel", () => {

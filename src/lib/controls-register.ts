@@ -92,6 +92,23 @@ export function threatJumpHit(threat: ControlsRowThreat): SearchHit {
   };
 }
 
+/** The `window.confirm` text for deleting a control, or `null` when nothing would be lost
+ *  (unlinked, no sealed evidence) -- deletion needs no confirmation then. `sealed` is the
+ *  caller's own `evidenceForControl(project, row.id).length` (this module doesn't read
+ *  evidence itself), so the two things a delete can orphan -- threat links and sealed
+ *  evidence attribution -- are named together when both are at stake, not silently
+ *  dropped because a threat-only confirm shipped first. */
+export function deleteControlConfirmText(row: ControlsRow, sealed: number): string | null {
+  if (!row.threats.length && !sealed) return null;
+  const threatsPart = row.threats.length
+    ? `It will be unlinked from ${row.threats.length} threat scenario${row.threats.length === 1 ? "" : "s"}: ${row.threats.map((t) => t.ref || t.title).join(", ")}`
+    : "";
+  const evidencePart = sealed ? `${sealed} sealed evidence record${sealed === 1 ? "" : "s"} will no longer be attributed to it.` : "";
+  if (threatsPart && evidencePart) return `Delete ${row.ref} ${row.title}? ${threatsPart} and ${evidencePart}`;
+  if (threatsPart) return `Delete ${row.ref} ${row.title}? ${threatsPart}.`;
+  return `Delete ${row.ref} ${row.title}? ${evidencePart}`;
+}
+
 /** Quote every field and neutralize spreadsheet formulas in user-authored text. */
 export function controlsRegisterCsv(rows: ControlsRow[]): string {
   const headers = ["Ref", "Control", "Status", "Owner", "Threats", "Highest threat risk", "Linked attack paths", "Evidence", "Evidence records", "Description", "Control ID"];

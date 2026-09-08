@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildControlsRegister, controlsRegisterCsv, filterControlsRegister } from "./controls-register";
+import { buildControlsRegister, controlsRegisterCsv, deleteControlConfirmText, filterControlsRegister, type ControlsRow } from "./controls-register";
 import { withRecordRefs } from "./record-refs";
 import { FEAS, IMPACT, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
 import type { Project, TestEvidenceRecord } from "./types";
@@ -117,5 +117,36 @@ describe("controls register — evidence", () => {
     const row = buildControlsRegister(project, "max").find((r) => r.id === "ctl-1")!;
     const [, first] = controlsRegisterCsv([row]).split("\r\n");
     expect(first).toContain('"2 · Passed","2"');
+  });
+});
+
+describe("deleteControlConfirmText", () => {
+  function row(over: Partial<ControlsRow> = {}): ControlsRow {
+    return {
+      id: "ctl-1", ref: "MT-001", title: "Firewall", status: "implemented", owner: "", description: "",
+      threats: [], maxRisk: null, linkedPaths: 0, evidence: { count: 0, passed: 0, failed: 0 },
+      target: { kind: "control", id: "ctl-1", label: "Firewall", context: "Unlinked", view: "tara", ref: "MT-001" },
+      ...over,
+    };
+  }
+  const threat = { id: "t1", ref: "TS-001", title: "Bypass", assetName: "Gateway", itemName: "Vehicle", itemId: "itm-1", assetId: "ast-1", risk: null };
+
+  it("returns null for an unlinked control with no sealed evidence -- nothing to confirm", () => {
+    expect(deleteControlConfirmText(row(), 0)).toBeNull();
+  });
+
+  it("names only the linked threats when there is no sealed evidence", () => {
+    expect(deleteControlConfirmText(row({ threats: [threat] }), 0))
+      .toBe("Delete MT-001 Firewall? It will be unlinked from 1 threat scenario: TS-001.");
+  });
+
+  it("names only the sealed evidence when the control is unlinked", () => {
+    expect(deleteControlConfirmText(row(), 3))
+      .toBe("Delete MT-001 Firewall? 3 sealed evidence records will no longer be attributed to it.");
+  });
+
+  it("names both the threats and the sealed evidence when a delete would orphan both", () => {
+    expect(deleteControlConfirmText(row({ threats: [threat] }), 1))
+      .toBe("Delete MT-001 Firewall? It will be unlinked from 1 threat scenario: TS-001 and 1 sealed evidence record will no longer be attributed to it.");
   });
 });

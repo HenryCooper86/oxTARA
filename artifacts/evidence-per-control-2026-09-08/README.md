@@ -56,3 +56,7 @@ after sealing a record with control links.
   slightly higher than before, one with an implemented control never tested slightly lower. The
   check is advisory and never blocks.
 - Evidence links cannot be edited after sealing; a correction is a new evidence record.
+- Merging a control keeps its sealed evidence attributed to the survivor (`Control.mergedIds`
+  tracks the merged-away id) instead of leaving it orphaned; deleting a control with sealed
+  evidence (linked or not) now asks for confirmation naming the record count, the same as
+  deleting one with linked threats.

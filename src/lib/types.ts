@@ -295,6 +295,9 @@ export interface Control {
   description?: string;
   status: ControlStatus;
   owner?: string;
+  /** Ids of controls merged into this one; sealed evidence naming them still counts for this
+   *  control. Never contains the control's own id. */
+  mergedIds?: string[];
 }
 /** A threat's use of a registry control. Empty/absent attackPathIds means "the whole threat". */
 export interface ControlLink {
