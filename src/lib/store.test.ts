@@ -1999,22 +1999,20 @@ describe("deriveProjectMetas", () => {
   // `pre-phase-3-project.json`, the same fixture record-refs.test.ts/controls.test.ts
   // use for exactly this shape) has not necessarily been opened (and therefore re-saved
   // through `ensureProtectedProjectState`) since the registry shipped. Every reader
-  // downstream of it (`activeControls`, `controlsOf`, ...) now reads `controlLinks`
-  // directly, with no `?? []` fallback -- feeding one raw metering data throws instead of
-  // silently under-counting, which is exactly why `deriveProjectMetas` must run every
-  // project through the same boundary first, not a reason it no longer has to.
+  // downstream of it (`activeControls`, `controlsOf`, ...) reads only the registry, so
+  // metering that raw blob straight through `projectMeta` sees zero controls on every
+  // threat and reports inflated treatment gaps and a depressed readiness score for a
+  // project that, once migrated, is actually (partly) treated -- the dashboard would show
+  // different numbers for the same project than opening it does. `deriveProjectMetas`
+  // must run every project through the same boundary first.
   it("derives the same openTreatmentCount and readinessScore for a raw pre-registry project as migrating it first would", () => {
     const raw = JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
     const expected = projectMeta(ensureProtectedProjectState(raw), "max");
     const [actual] = deriveProjectMetas([raw], "max");
     expect(actual.openTreatmentCount).toBe(expected.openTreatmentCount);
     expect(actual.readinessScore).toBe(expected.readinessScore);
-    // Not a vacuous equality (e.g. both trivially empty): migration surfaces the fixture's
-    // registry controls, which is exactly what closes its treatment gaps down to zero.
-    expect(expected.controlCount).toBeGreaterThan(0);
-    // Metering the raw blob directly (skipping the boundary `deriveProjectMetas` applies)
-    // now throws rather than silently reporting wrong numbers -- `controlsOf`/`activeControls`
-    // require `controlLinks` to already be an array, which only the migration guarantees.
-    expect(() => projectMeta(raw, "max")).toThrow();
+    // Not vacuously equal (e.g. both zero) -- the fixture's legacy mitigations only count
+    // once migrated, so treatment gaps that direct-metering sees actually close.
+    expect(projectMeta(raw, "max").openTreatmentCount).toBeGreaterThan(expected.openTreatmentCount ?? 0);
   });
 });

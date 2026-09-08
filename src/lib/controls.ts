@@ -55,7 +55,7 @@ export interface ResolvedControl { control: Control; link: ControlLink }
 /** A threat's controls in link order; a link whose control is gone is skipped, never thrown on. */
 export function controlsOf(project: Pick<Project, "controls">, threat: Pick<ThreatScenario, "controlLinks">): ResolvedControl[] {
   const out: ResolvedControl[] = [];
-  for (const link of threat.controlLinks) {
+  for (const link of threat.controlLinks ?? []) {
     const control = findControl(project, link.controlId);
     if (control) out.push({ control, link });
   }
@@ -78,9 +78,9 @@ export interface ControlUsage { threatIds: string[] }
 /** Which threats link each registry control, in document order; unlinked controls map to an empty list. */
 export function controlUsage(project: Project): Map<string, ControlUsage> {
   const usage = new Map<string, ControlUsage>();
-  for (const control of project.controls) usage.set(control.id, { threatIds: [] });
+  for (const control of project.controls ?? []) usage.set(control.id, { threatIds: [] });
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
-    for (const link of threat.controlLinks) usage.get(link.controlId)?.threatIds.push(threat.id);
+    for (const link of threat.controlLinks ?? []) usage.get(link.controlId)?.threatIds.push(threat.id);
   }
   return usage;
 }
@@ -113,6 +113,8 @@ export function mergedStatus(statuses: readonly ControlStatus[]): ControlStatus 
  * `mutateProject` or freshly built objects). Returns the controls newly linked to this threat.
  */
 export function linkControlsByTitle(project: Project, threat: ThreatScenario, titles: readonly string[]): Control[] {
+  project.controls ??= [];
+  threat.controlLinks ??= [];
   const linked = new Set(threat.controlLinks.map((link) => link.controlId));
   const added: Control[] = [];
   for (const raw of titles) {

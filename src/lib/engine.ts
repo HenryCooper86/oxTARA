@@ -261,10 +261,8 @@ export function summarizeProject(p: Project, method: FeasibilityMethod): Project
     }
   }
   worst.sort((a, b) => b.risk - a.risk);
-  // Not `p.controls` bare: `deriveProjectMetas` (store.tsx) deliberately calls this on raw,
-  // not-yet-migrated project data too (to compare against the migrated result), and a
-  // project saved before the registry existed has no `controls` field at all despite the
-  // type now requiring one.
+  // A required TypeScript field is not a runtime guarantee for JSON loaded from disk or an
+  // older in-memory object, so every registry read stays defensive with `?? []`.
   controlCount = (p.controls ?? []).length;
   implementedControlCount = (p.controls ?? []).filter(isImplemented).length;
   return {

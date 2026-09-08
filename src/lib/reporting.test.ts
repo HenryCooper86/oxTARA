@@ -9,7 +9,7 @@ import { CAL_TABLE, residualRisk } from "./treatment";
 import { FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import { ensureProjectControls } from "./controls";
-import type { Project } from "./types";
+import type { Project, ThreatScenario } from "./types";
 
 /** A project that should clear the basic publication gates. */
 function completeProject() {
@@ -144,6 +144,35 @@ describe("reportFingerprint", () => {
     delete (withoutControls as { controls?: unknown }).controls;
     const emptyControls: Project = { ...project, controls: [] };
     expect(reportFingerprint(emptyControls, "max")).toBe(reportFingerprint(withoutControls, "max"));
+  });
+
+  // spec §5: the registry migration rewrites every threat scenario, so a project's
+  // fingerprint moves exactly once when a legacy per-threat mitigation record is folded
+  // into the registry -- never again on a subsequent, already-clean migration.
+  it("moves the fingerprint exactly once when a legacy mitigation record is folded into the registry (spec §5)", () => {
+    // Record-shaped, with a stable id -- a bare string mints a fresh id on every migration,
+    // which would make this comparison non-reproducible across the two independent
+    // `ensureProjectControls` calls below (each would mint its own id for the same string).
+    const legacyThreat = {
+      ...makeThreat({ id: "t1" }),
+      mitigations: [{ id: "mit-1", title: "Secure boot", status: "proposed" }],
+    } as unknown as ThreatScenario;
+    const legacy = makeProject({ id: "legacy-fp", items: [makeItem({ assets: [makeAsset({ threatScenarios: [legacyThreat] })] })] });
+    const fpBefore = reportFingerprint(legacy, "max");
+    const migrated = ensureProjectControls(structuredClone(legacy));
+    const fpAfter = reportFingerprint(migrated, "max");
+    expect(fpAfter).not.toBe(fpBefore);
+    // Idempotent from here on: re-migrating an already-clean project must not move it again.
+    expect(reportFingerprint(ensureProjectControls(migrated), "max")).toBe(fpAfter);
+  });
+
+  it("keeps the fingerprint unchanged when migrating a project with no threat scenarios -- the migration only adds an empty controls array, which the fingerprint already omits", () => {
+    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [] })] })] });
+    delete (project as { controls?: unknown }).controls;
+    const before = reportFingerprint(project, "max");
+    const migrated = ensureProjectControls(project);
+    expect(migrated.controls).toEqual([]);
+    expect(reportFingerprint(migrated, "max")).toBe(before);
   });
 });
 

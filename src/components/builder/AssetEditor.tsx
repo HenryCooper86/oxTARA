@@ -480,6 +480,9 @@ export function reconcileRecordSelection(asset: Asset, selection: AssetRecordSel
   if (selection.kind === "attackPath") {
     return asset.threatScenarios.some((t) => t.attackPaths.some((p) => p.id === selection.id)) ? selection : null;
   }
+  // Unreachable with today's three-member `AssetRecordKind` (every member is handled above)
+  // -- kept because TS still requires an ending return here (it does not narrow an if-chain
+  // without an `else` to `never`), and it is the correct answer if a fourth kind is ever added.
   return null;
 }
 
