@@ -383,6 +383,13 @@ export interface RiskModel {
   acceptableMax: AcceptableRiskMax;
 }
 
+/** What makes a threat above the acceptable risk threshold count as treated. */
+export type TreatmentPolicy = "active" | "verified";
+export interface ReadinessPolicy {
+  /** `active` (default): any non-rejected linked control. `verified`: a verified control whose latest sealed evidence passed. */
+  treatment: TreatmentPolicy;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -399,6 +406,8 @@ export interface Project {
   recordRefs?: RecordRefState;
   /** Risk rating policy. Absent means the ISO/SAE 21434-style default in risk-model.ts. */
   riskModel?: RiskModel;
+  /** Readiness policy. Absent means the default (`treatment: "active"`); written only when stricter. */
+  readinessPolicy?: ReadinessPolicy;
   /** The controls registry. */
   controls: Control[];
   aiEvidence?: AiEvidenceRecord[];
