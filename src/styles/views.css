@@ -1319,19 +1319,35 @@
 /* The controls register adds a seventh (Evidence) column and an Actions column now
    carrying a select and TWO buttons (Record evidence…, Delete) -- the risk register's
    two-column percentage pins leave too little room for either, so this table gets its own
-   wider floor and lets every column size to its own content instead. Floor raised (was
-   980px, sized for a single-button Actions cell) once the Record evidence… button joined
-   Delete there: at 980px the Actions cell no longer had room for both without wrapping
-   (observed wrapping the buttons onto two lines at a ~1493px browser width, where the
-   table's available space was still short of the 980px floor once the surrounding chrome
-   is subtracted). */
-.controls-table { min-width: 1200px; }
+   floor and lets every column size to its own content instead. That floor went 980px
+   (single-button Actions cell) -> 1200px (once Record evidence… joined Delete and 980px let
+   the two buttons wrap onto two lines) -> back down to 980px here: measured directly (Chrome
+   devtools, both fixes below applied) that once the Evidence pill and the Actions buttons
+   are pinned `nowrap` and the Merge-into select is capped to a legible-but-compact width, the
+   row's own true minimum content width is ~968px -- 1200px was force-fitting a floor far
+   wider than the row actually needs, and was itself the reason the table started scrolling
+   horizontally at ordinary laptop widths (~1010px of register-wrap at a 1400px browser
+   window: 1200 > 1010, forcing `.register-table-wrap`'s `overflow-x: auto` to kick in even
+   though the row had room to fit). 980px keeps a ~12px margin over the measured 968px floor
+   while comfortably under that ~1010px wrap width. */
+.controls-table { min-width: 980px; }
 .controls-table td:first-child, .controls-table td:nth-child(2) { width: auto; }
-/* Belt-and-suspenders alongside the raised floor above: even if some future column change
-   narrows the Actions cell again, the buttons stay on one line and the table scrolls
-   horizontally (`.register-table-wrap` already sets `overflow-x: auto`) instead of
-   wrapping their text onto a second line. */
+/* Any pill inside this table stays on one line -- without it, a short label like the
+   Evidence column's "1 · Passed" still wraps at its own internal space/`·` even though its
+   cell has room, rendering a visibly double-height row (measured 48px vs. 27px single-line). */
+.controls-table .pill { white-space: nowrap; }
+/* Belt-and-suspenders alongside the floor above: even if some future column change narrows
+   the Actions cell again, the buttons stay on one line and the table scrolls horizontally
+   (`.register-table-wrap` already sets `overflow-x: auto`) instead of wrapping their text
+   onto a second line. */
 .controls-table td.row.gap-8 .btn { white-space: nowrap; }
+/* The Merge-into select's unconstrained natural width tracks its longest OPTION text (often
+   a long control title), not its short "Merge into…" display value -- left alone it measured
+   ~176px and was most of the gap between the 980px floor and the old 1200px one. Capped to a
+   compact-but-still-legible range instead: never so wide it reclaims that slack, never so
+   narrow ("Mer", measured at an unconstrained 46px once the two buttons take their share of a
+   tight row) that its own label stops being readable. */
+.controls-table td.row.gap-8 select { min-width: 100px; max-width: 150px; }
 .register-table small, .register-record span { display: block; color: var(--text-secondary); font-size: var(--text-2xs-size); line-height: 1.5; margin-top: 5px; }
 .register-record b { font-weight: 600; }
 .register-record:hover b { color: var(--accent-text); text-decoration: underline; }
