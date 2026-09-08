@@ -628,6 +628,31 @@ describe("control status semantics", () => {
     expect(md).toContain("- [MT-002] Audit logging — Proposed");
   });
 
+  it("appends an evidence summary to a control's Markdown line when it has a passing record, and omits it otherwise", () => {
+    const threat = makeThreat({ title: "Bypass", controlLinks: [makeControlLink({ controlId: "ctl-1" }), makeControlLink({ controlId: "ctl-2" })] });
+    const project = withRecordRefs(makeProject({
+      controls: [
+        makeControl({ id: "ctl-1", title: "Deny-by-default firewall", status: "implemented", owner: "Platform team" }),
+        makeControl({ id: "ctl-2", title: "Audit logging" }),
+      ],
+      items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })],
+    }));
+    project.continuousAssurance = {
+      schemaVersion: 2, components: [], vulnerabilities: [], vexStatements: [],
+      testEvidence: [{
+        id: "evidence_1", title: "Pen test", type: "penetration", outcome: "passed",
+        executedAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner",
+        componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["ctl-1"], recordDigest: "digest",
+      }],
+      changeImpacts: [], knowledgeRevisions: [], knowledgeApplications: [], importRecords: [],
+      monitors: [], monitorRuns: [], monitorFindings: [], integrations: [], integrationSyncs: [], auditLog: [],
+    };
+    const md = generateReport(project, "max");
+    expect(md).toContain("- [MT-001] Deny-by-default firewall — Implemented · Platform team · evidence: 1 · Passed");
+    expect(md).toContain("- [MT-002] Audit logging — Proposed");
+    expect(md).not.toContain("Audit logging — Proposed · evidence:");
+  });
+
   it("prints the treatment section's control count and implemented tally, or the no-controls warning", () => {
     const withControls = makeThreat({
       title: "Bypass A",

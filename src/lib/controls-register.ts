@@ -8,6 +8,7 @@
 // unassessed last), then title, so the controls that most need attention surface first.
 import { csvCell } from "./risk-register";
 import { CONTROL_STATUS_LABELS, linkedAttackPathIds } from "./controls";
+import { controlEvidenceSummary, evidenceLabel, type ControlEvidenceSummary } from "./control-evidence";
 import { threatRisk, RISK_NAMES } from "./engine";
 import { recordRef, parseRecordRefQuery, recordRefMatches } from "./record-refs";
 import { riskModelOf } from "./risk-model";
@@ -35,6 +36,7 @@ export interface ControlsRow {
   threats: ControlsRowThreat[];
   maxRisk: RiskValue | null;
   linkedPaths: number;
+  evidence: ControlEvidenceSummary;
   target: SearchHit;
 }
 
@@ -62,6 +64,7 @@ export function buildControlsRegister(project: Project, method: FeasibilityMetho
       owner: control.owner ?? "", description: control.description ?? "", threats,
       maxRisk: risks.length ? (Math.max(...risks) as RiskValue) : null,
       linkedPaths: linkedPaths.get(control.id) ?? 0,
+      evidence: controlEvidenceSummary(project, control.id),
       target: { kind: "control", id: control.id, label: control.title, context: threats.length ? threats.map((t) => t.ref).filter(Boolean).join(" · ") : "Unlinked", view: "tara", ref: recordRef(project, control.id) },
     };
   });
@@ -91,10 +94,10 @@ export function threatJumpHit(threat: ControlsRowThreat): SearchHit {
 
 /** Quote every field and neutralize spreadsheet formulas in user-authored text. */
 export function controlsRegisterCsv(rows: ControlsRow[]): string {
-  const headers = ["Ref", "Control", "Status", "Owner", "Threats", "Highest threat risk", "Linked attack paths", "Description", "Control ID"];
+  const headers = ["Ref", "Control", "Status", "Owner", "Threats", "Highest threat risk", "Linked attack paths", "Evidence", "Evidence records", "Description", "Control ID"];
   const values = rows.map((row) => [row.ref, row.title, CONTROL_STATUS_LABELS[row.status], row.owner,
     row.threats.map((t) => t.ref || t.title).join("; "),
     row.maxRisk === null ? "Unassessed" : `${row.maxRisk} — ${RISK_NAMES[row.maxRisk]}`,
-    row.linkedPaths, row.description, row.id]);
+    row.linkedPaths, evidenceLabel(row.evidence), row.evidence.count, row.description, row.id]);
   return [headers, ...values].map((row) => row.map(csvCell).join(",")).join("\r\n");
 }

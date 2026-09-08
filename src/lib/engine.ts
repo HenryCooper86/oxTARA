@@ -6,6 +6,7 @@ import type {
 } from "./types";
 import { evidenceReviewStatus, GEN_KIND_LABELS } from "./evidence";
 import { activeControls, controlsOf, CONTROL_STATUS_LABELS, isImplemented } from "./controls";
+import { controlEvidenceSummary, evidenceLabel } from "./control-evidence";
 import { recordRef } from "./record-refs";
 import { RISK_LABELS, RISK_NAMES, RISK_ORDER } from "./risk-labels";
 import { DEFAULT_RISK_MODEL, isDefaultRiskModel, riskModelOf } from "./risk-model";
@@ -614,7 +615,9 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
           push("_Controls:_");
           resolved.forEach(({ control }) => {
             const owner = control.owner?.trim() ? ` · ${esc(control.owner.trim())}` : "";
-            push(`- [${recordRef(p, control.id) ?? "—"}] ${esc(control.title)} — ${CONTROL_STATUS_LABELS[control.status]}${owner}`);
+            const summary = controlEvidenceSummary(p, control.id);
+            const evidence = summary.count ? ` · evidence: ${evidenceLabel(summary)}` : "";
+            push(`- [${recordRef(p, control.id) ?? "—"}] ${esc(control.title)} — ${CONTROL_STATUS_LABELS[control.status]}${owner}${evidence}`);
           });
         }
         push();

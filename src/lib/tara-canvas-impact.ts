@@ -1,4 +1,4 @@
-import type { AiEvidenceRecord, CanvasObjectRef, Project } from "./types";
+import type { AiEvidenceRecord, CanvasObjectRef, Project, TestEvidenceRecord } from "./types";
 import { pruneCanvasWorkspace, readCanvasWorkspace } from "./tara-canvas-workspace";
 
 export type CanvasImpactCategory =
@@ -251,8 +251,15 @@ export function removalImpact(project: Project, refs: CanvasObjectRef[]): Canvas
     });
   }
 
+  const controlIdsByThreat = new Map<string, Set<string>>();
+  for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
+    controlIdsByThreat.set(threat.id, new Set((threat.controlLinks ?? []).map((link) => link.controlId)));
+  }
+  const evidenceCovers = (record: TestEvidenceRecord, threatId: string): boolean =>
+    record.threatIds.includes(threatId) || (record.controlIds ?? []).some((id) => controlIdsByThreat.get(threatId)?.has(id));
+
   for (const record of project.continuousAssurance?.testEvidence ?? []) {
-    const linkedThreatRefs = affectedThreatRefs.filter((ref) => record.threatIds.includes(ref.id)).sort(refComparator);
+    const linkedThreatRefs = affectedThreatRefs.filter((ref) => evidenceCovers(record, ref.id)).sort(refComparator);
     if (linkedThreatRefs.length > 0) add({
       category: "evidence",
       ref: { kind: "testEvidence", id: record.id },
@@ -264,7 +271,7 @@ export function removalImpact(project: Project, refs: CanvasObjectRef[]): Canvas
 
   for (const threatRef of affectedThreatRefs.sort(refComparator)) {
     const protectedIds = [
-      ...(project.continuousAssurance?.testEvidence ?? []).filter((record) => record.threatIds.includes(threatRef.id)).map(({ id }) => `testEvidence:${id}`),
+      ...(project.continuousAssurance?.testEvidence ?? []).filter((record) => evidenceCovers(record, threatRef.id)).map(({ id }) => `testEvidence:${id}`),
       ...(project.continuousAssurance?.changeImpacts ?? []).filter((record) => record.threatIds.includes(threatRef.id)).map(({ id }) => `changeImpact:${id}`),
       ...(project.continuousAssurance?.knowledgeApplications ?? []).filter((record) => record.threatId === threatRef.id).map(({ id }) => `knowledgeApplication:${id}`),
     ].sort();

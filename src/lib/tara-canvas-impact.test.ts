@@ -237,6 +237,51 @@ describe("TARA Canvas removal impact", () => {
     ]));
   });
 
+  it("retains evidence linked to an affected threat only through a control, and drops evidence linked to an unused control", () => {
+    const project = projectWithArchitectureThreat();
+    project.items[0].assets[0].threatScenarios[0].controlLinks = [{ controlId: "c1" }];
+    project.continuousAssurance!.testEvidence.push(
+      {
+        id: "control-linked-evidence",
+        title: "Control-linked evidence",
+        type: "integration",
+        outcome: "passed",
+        executedAt: "2026-08-25T00:00:00.000Z",
+        recordedAt: "2026-08-26T00:00:00.000Z",
+        recordedBy: "owner",
+        componentIds: [],
+        vulnerabilityIds: [],
+        threatIds: [],
+        controlIds: ["c1"],
+        recordDigest: "sealed",
+      },
+      {
+        id: "unrelated-control-evidence",
+        title: "Unrelated control evidence",
+        type: "integration",
+        outcome: "passed",
+        executedAt: "2026-08-25T00:00:00.000Z",
+        recordedAt: "2026-08-26T00:00:00.000Z",
+        recordedBy: "owner",
+        componentIds: [],
+        vulnerabilityIds: [],
+        threatIds: [],
+        controlIds: ["c-unused"],
+        recordDigest: "sealed",
+      },
+    );
+
+    const impact = removalImpact(project, [{ kind: "architectureElement", id: "gateway" }]);
+
+    expect(impact.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ category: "evidence", ref: { kind: "testEvidence", id: "control-linked-evidence" }, consequence: "retain-protected" }),
+    ]));
+    expect(impact.items.some((item) => item.category === "evidence" && item.ref.kind === "testEvidence" && item.ref.id === "unrelated-control-evidence")).toBe(false);
+
+    const protectedHistoryEntry = impact.items.find((item) => item.category === "protectedHistory" && item.ref.kind === "threatScenario");
+    expect(protectedHistoryEntry?.detail).toContain("testEvidence:control-linked-evidence");
+  });
+
   it("reports boundary membership as unlinking without removing members", () => {
     const impact = removalImpact(projectWithArchitectureThreat(), [{ kind: "trustBoundary", id: "vehicle-boundary" }]);
 

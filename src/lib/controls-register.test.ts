@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildControlsRegister, controlsRegisterCsv, filterControlsRegister } from "./controls-register";
 import { withRecordRefs } from "./record-refs";
 import { FEAS, IMPACT, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
+import type { Project, TestEvidenceRecord } from "./types";
 
 /**
  * "Bypass" (thr-high, FEAS(5)) and "Leak" (thr-low, FEAS(1)) share one damage scenario
@@ -67,7 +68,7 @@ describe("controls register", () => {
     const shared = rows.find((r) => r.id === "ctl-shared")!;
     shared.owner = "=cmd()";
     const [header, first] = controlsRegisterCsv([shared]).split("\r\n");
-    expect(header).toBe('"Ref","Control","Status","Owner","Threats","Highest threat risk","Linked attack paths","Description","Control ID"');
+    expect(header).toBe('"Ref","Control","Status","Owner","Threats","Highest threat risk","Linked attack paths","Evidence","Evidence records","Description","Control ID"');
     expect(first).toContain(`"'=cmd()"`);
     expect(first).toContain('"TS-001; TS-002"');
   });
@@ -78,5 +79,43 @@ describe("controls register", () => {
     const proj = makeProject({ controls, items: [makeItem({ assets: [makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(4) })], threatScenarios: [threat] })] })] });
     expect(buildControlsRegister(proj, "max")[0].maxRisk).toBe(2);
     expect(buildControlsRegister({ ...proj, riskModel: STRICT_RISK_MODEL }, "max")[0].maxRisk).toBe(5);
+  });
+});
+
+describe("controls register — evidence", () => {
+  function evidence(over: Partial<TestEvidenceRecord> & Pick<TestEvidenceRecord, "id" | "executedAt">): TestEvidenceRecord {
+    return {
+      title: `Evidence ${over.id}`, type: "integration", outcome: "passed", recordedAt: over.executedAt, recordedBy: "owner",
+      componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["ctl-1"], recordDigest: "digest", ...over,
+    };
+  }
+
+  function projectWithEvidence(records: TestEvidenceRecord[]): Project {
+    const proj = makeProject({ controls: [makeControl({ id: "ctl-1", title: "Signed firmware" }), makeControl({ id: "ctl-2", title: "No evidence" })] });
+    proj.continuousAssurance = { ...(proj.continuousAssurance ?? ({} as never)), testEvidence: records } as Project["continuousAssurance"];
+    return proj;
+  }
+
+  it("carries each control's evidence summary, newest passing record first", () => {
+    const project = projectWithEvidence([
+      evidence({ id: "e1", executedAt: "2026-09-01T00:00:00.000Z", outcome: "failed" }),
+      evidence({ id: "e2", executedAt: "2026-09-02T00:00:00.000Z", outcome: "passed", title: "Pen test" }),
+    ]);
+    const rows = buildControlsRegister(project, "max");
+    expect(rows.find((r) => r.id === "ctl-1")?.evidence).toEqual({
+      count: 2, passed: 1, failed: 1,
+      latest: { id: "e2", title: "Pen test", outcome: "passed", executedAt: "2026-09-02T00:00:00.000Z" },
+    });
+    expect(rows.find((r) => r.id === "ctl-2")?.evidence).toEqual({ count: 0, passed: 0, failed: 0 });
+  });
+
+  it("shows the evidence label and record count in the CSV export", () => {
+    const project = projectWithEvidence([
+      evidence({ id: "e1", executedAt: "2026-09-01T00:00:00.000Z", outcome: "failed" }),
+      evidence({ id: "e2", executedAt: "2026-09-02T00:00:00.000Z", outcome: "passed", title: "Pen test" }),
+    ]);
+    const row = buildControlsRegister(project, "max").find((r) => r.id === "ctl-1")!;
+    const [, first] = controlsRegisterCsv([row]).split("\r\n");
+    expect(first).toContain('"2 · Passed","2"');
   });
 });

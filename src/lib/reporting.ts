@@ -10,6 +10,7 @@ import {
   uid,
 } from "./engine";
 import { activeControls, controlsOf, isImplemented } from "./controls";
+import { controlEvidenceAdvisories } from "./control-evidence";
 import { activeProvider, OFFLINE_PROVIDER, providerCandidates } from "./providers";
 import { riskModelOf } from "./risk-model";
 import {
@@ -384,6 +385,10 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
   const assuranceCaseChecks = assuranceGate.checks.filter((check) => check.id !== "treatment-decisions");
   const assuranceFailing = assuranceCaseChecks.filter((check) => check.state !== "passed");
   const assuranceBlockers = assuranceCaseChecks.filter((check) => check.state === "blocking").length;
+  const evidenceAdvisories = controlEvidenceAdvisories(project);
+  const unverifiedControls = evidenceAdvisories.filter((advisory) => advisory.kind === "unverified");
+  const failingControls = evidenceAdvisories.filter((advisory) => advisory.kind === "failing");
+  const anyControlEvidence = (project.continuousAssurance?.testEvidence ?? []).some((record) => (record.controlIds ?? []).length > 0);
 
   const checks: ReportReadinessCheck[] = [
     {
@@ -443,6 +448,17 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
         id: row.pathId,
         label: `${row.threatTitle} — ${row.pathTitle}`,
       })),
+    },
+    {
+      // Advisory by design (spec §2.2): status stays the engineer's decision; this check only
+      // says when an implemented control has never had a passing test, or its latest test failed.
+      id: "control-evidence",
+      label: "Control evidence",
+      detail: evidenceAdvisories.length
+        ? `${unverifiedControls.length} control${unverifiedControls.length === 1 ? "" : "s"} marked implemented or verified without passing evidence; ${failingControls.length} with failing latest evidence.`
+        : anyControlEvidence ? "Every implemented control has passing evidence." : "No controls carry evidence yet.",
+      state: evidenceAdvisories.length ? "warning" : "passed",
+      sourceRefs: evidenceAdvisories.map((advisory) => ({ kind: "control" as const, id: advisory.controlId, label: advisory.title })),
     },
     {
       id: "architecture",

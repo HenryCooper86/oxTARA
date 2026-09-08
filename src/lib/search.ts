@@ -261,9 +261,10 @@ export function collectSearchHits(project: Project): SearchHit[] {
     });
   }
   for (const evidence of continuous?.testEvidence ?? []) {
+    const controlRefs = (evidence.controlIds ?? []).map((id) => recordRef(project, id)).filter((ref): ref is string => !!ref);
     hits.push({
       kind: "testEvidence", id: evidence.id, label: evidence.title,
-      context: `${TEST_EVIDENCE_OUTCOME_LABELS[evidence.outcome]} · ${evidence.tool || "Tool not recorded"}`,
+      context: `${TEST_EVIDENCE_OUTCOME_LABELS[evidence.outcome]} · ${evidence.tool || "Tool not recorded"}${controlRefs.length ? ` · ${controlRefs.join(", ")}` : ""}`,
       view: "continuousAssurance",
     });
   }

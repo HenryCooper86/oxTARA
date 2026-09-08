@@ -220,6 +220,41 @@ describe("searchProject", () => {
     expect(byKind.get("integration")?.view).toBe("continuousAssurance");
   });
 
+  it("adds the linked controls' references to a test-evidence hit's context, and leaves it unchanged without links", () => {
+    const controls = [
+      makeControl({ id: "c1", title: "Control 1" }),
+      makeControl({ id: "c2", title: "Control 2" }),
+      makeControl({ id: "c3", title: "Control 3" }),
+      makeControl({ id: "c4", title: "Control 4" }),
+    ];
+    const emptyContinuousAssurance = {
+      schemaVersion: 2 as const, components: [], vulnerabilities: [], vexStatements: [],
+      changeImpacts: [], knowledgeRevisions: [], knowledgeApplications: [], importRecords: [],
+      monitors: [], monitorRuns: [], monitorFindings: [], integrations: [], integrationSyncs: [], auditLog: [],
+    };
+    const linked = withRecordRefs(makeProject({ controls }));
+    linked.continuousAssurance = {
+      ...emptyContinuousAssurance,
+      testEvidence: [{
+        id: "evidence_1", title: "Pen test", type: "penetration", outcome: "passed", tool: "pytest",
+        executedAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner",
+        componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["c1", "c4"], recordDigest: "digest",
+      }],
+    };
+    expect(searchProject(linked, "").find((hit) => hit.kind === "testEvidence")?.context).toBe("Passed · pytest · MT-001, MT-004");
+
+    const unlinked = withRecordRefs(makeProject({ controls }));
+    unlinked.continuousAssurance = {
+      ...emptyContinuousAssurance,
+      testEvidence: [{
+        id: "evidence_1", title: "Pen test", type: "penetration", outcome: "passed", tool: "pytest",
+        executedAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner",
+        componentIds: [], vulnerabilityIds: [], threatIds: [], recordDigest: "digest",
+      }],
+    };
+    expect(searchProject(unlinked, "").find((hit) => hit.kind === "testEvidence")?.context).toBe("Passed · pytest");
+  });
+
   // What record-level selection-on-navigate is built on (shipped in Phase 4
   // Task 12): collectSearchHits already has every ancestor id in scope at push
   // time, so it keeps them on the hit rather than discarding them down to just

@@ -9,7 +9,7 @@ import { CAL_TABLE, residualRisk } from "./treatment";
 import { FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import { ensureProjectControls } from "./controls";
-import type { Project, ThreatScenario } from "./types";
+import type { Project, TestEvidenceRecord, ThreatScenario } from "./types";
 
 /** A project that should clear the basic publication gates. */
 function completeProject() {
@@ -236,6 +236,57 @@ describe("reportReadiness", () => {
   });
 
   const check = (project: Project, id: string) => reportReadiness(project, "max").checks.find((c) => c.id === id)!;
+
+  describe("control evidence", () => {
+    function evidenceRecord(over: Partial<TestEvidenceRecord> & Pick<TestEvidenceRecord, "id" | "executedAt" | "controlIds">): TestEvidenceRecord {
+      return {
+        title: `Evidence ${over.id}`, type: "integration", outcome: "passed", recordedAt: over.executedAt, recordedBy: "owner",
+        componentIds: [], vulnerabilityIds: [], threatIds: [], recordDigest: "digest", ...over,
+      };
+    }
+
+    function withEvidence(project: Project, records: TestEvidenceRecord[]): Project {
+      project.continuousAssurance = { ...(project.continuousAssurance ?? ({} as never)), testEvidence: records } as Project["continuousAssurance"];
+      return project;
+    }
+
+    it("passes with 'no controls carry evidence yet' when nothing has been recorded", () => {
+      const c = check(makeProject(), "control-evidence");
+      expect(c.state).toBe("passed");
+      expect(c.detail).toBe("No controls carry evidence yet.");
+    });
+
+    it("warns when an implemented control has no passing evidence, citing the control", () => {
+      const project = completeProject();
+      project.controls[0].status = "implemented";
+      const c = check(project, "control-evidence");
+      expect(c.state).toBe("warning");
+      expect(c.detail).toBe("1 control marked implemented or verified without passing evidence; 0 with failing latest evidence.");
+      expect(c.sourceRefs).toEqual([{ kind: "control", id: "ctl-secure-boot", label: "Secure boot with rollback protection" }]);
+    });
+
+    it("passes once every implemented control has passing evidence", () => {
+      const project = completeProject();
+      project.controls[0].status = "implemented";
+      withEvidence(project, [evidenceRecord({ id: "e1", executedAt: "2026-01-01T00:00:00.000Z", controlIds: ["ctl-secure-boot"], outcome: "passed" })]);
+      const c = check(project, "control-evidence");
+      expect(c.state).toBe("passed");
+      expect(c.detail).toBe("Every implemented control has passing evidence.");
+    });
+
+    it("counts unverified and failing controls separately", () => {
+      const project = completeProject();
+      project.controls = [
+        makeControl({ id: "ctl-1", title: "Control 1", status: "implemented" }),
+        makeControl({ id: "ctl-2", title: "Control 2", status: "verified" }),
+        makeControl({ id: "ctl-3", title: "Control 3", status: "proposed" }),
+      ];
+      withEvidence(project, [evidenceRecord({ id: "e3", executedAt: "2026-01-01T00:00:00.000Z", controlIds: ["ctl-3"], outcome: "failed" })]);
+      const c = check(project, "control-evidence");
+      expect(c.state).toBe("warning");
+      expect(c.detail).toBe("2 controls marked implemented or verified without passing evidence; 1 with failing latest evidence.");
+    });
+  });
 
   /** completeProject() plus an assurance case that clears every clause 9.4–9.5 gate. */
   function assuredProject(): Project {
