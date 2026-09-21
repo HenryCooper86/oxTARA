@@ -322,3 +322,16 @@ Validation: 2,112 frontend tests (7 new); typecheck, style lint and build passed
 evidence under `artifacts/review-response-2026-09-21/`. Out of scope, deliberately: merging
 content edits (those keep the existing import-with-confirm replace), signatures/identity,
 and any server component.
+
+## Default risk model for new analyses delivered
+
+**Reports → Risk matrix → Default for new analyses** closes the twice-deferred gap. The
+default is captured from an analysis (never hand-built a second time): with a custom model
+in force, **Use this analysis's model** stores a deep copy on the device — mirrored on the
+Settings page with a Clear action — and every analysis created afterwards starts on it via
+the single `createProject` funnel. An absent default, or the ISO default itself, writes
+nothing, so untouched projects keep their exact fingerprints; clearing the default changes
+nothing retroactively; per-project edits after creation stay per-project.
+
+Validation: 2,114 frontend tests (2 new); typecheck, style lint and build passed. Browser
+evidence under `artifacts/default-risk-model-2026-09-22/`.
