@@ -2,6 +2,7 @@ import { attackPathRisk, isRiskAcceptable, RISK_NAMES, STRIDE_LABELS, assessment
 import { recordRef, parseRecordRefQuery, recordRefMatches } from "./record-refs";
 import { riskModelOf } from "./risk-model";
 import { recordedResidualRisk, treatmentComplete, TREATMENT_LABELS } from "./treatment";
+import { buildXlsx } from "./xlsx";
 import type { SearchHit } from "./search";
 import type { FeasibilityMethod, Project, RiskValue } from "./types";
 
@@ -106,3 +107,27 @@ export function riskRegisterCsv(rows: RiskRegisterRow[]): string {
     row.target.itemId ?? "", row.target.assetId ?? "", row.target.threatId ?? "", row.target.id]);
   return [headers, ...values].map((row) => row.map(csvCell).join(",")).join("\r\n");
 }
+
+/** The Excel edition of the register: the CSV's headers and filtered rows, with risk values
+ *  as sortable numbers instead of the `"4 — high"` composite and wrapped rationale columns.
+ *  Cell types are typed (never `=`-parsed), so no formula neutralization is needed here. */
+export function riskRegisterXlsx(rows: RiskRegisterRow[]): Uint8Array {
+  return buildXlsx([{
+    name: "Risk register",
+    columns: RISK_REGISTER_COLUMNS,
+    rows: rows.map((row) => [
+      row.item, row.asset, row.threat, row.path, row.ref, row.threatRef, row.stride,
+      row.risk ?? "Needs assessment", row.residual ?? row.residualNote,
+      REGISTER_STATUS_LABELS[row.status], row.decision, row.impactBasis, row.feasibilityRationale, row.impactRationale, row.method,
+      row.target.itemId ?? "", row.target.assetId ?? "", row.target.threatId ?? "", row.target.id,
+    ]),
+  }]);
+}
+
+const RISK_REGISTER_COLUMNS = [
+  { header: "Item" }, { header: "Asset" }, { header: "Threat" }, { header: "Attack path" },
+  { header: "Record ref" }, { header: "Threat ref" }, { header: "STRIDE" },
+  { header: "Initial risk" }, { header: "Residual risk" }, { header: "Review status" }, { header: "Treatment" },
+  { header: "Impact basis", wrap: true }, { header: "Feasibility rationale", wrap: true }, { header: "Impact rationale", wrap: true },
+  { header: "Feasibility method" }, { header: "Item ID" }, { header: "Asset ID" }, { header: "Threat ID" }, { header: "Record ID" },
+];

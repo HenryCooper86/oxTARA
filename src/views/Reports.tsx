@@ -36,7 +36,8 @@ import {
 import { useApp } from "../lib/store";
 import { PRINT_REPORT_EVENT } from "../lib/commands";
 import { slugify } from "../lib/download";
-import { saveTextFile } from "../lib/file-exchange";
+import { saveBinaryFile, saveTextFile } from "../lib/file-exchange";
+import { generateReportDocx } from "../lib/report-docx";
 import { projectPackage, projectPackageFilename } from "../lib/project-file";
 import type { ReportAudience, ReportStudioState, ReportWorkflowStatus } from "../lib/types";
 
@@ -147,6 +148,23 @@ export function Reports() {
     }
   };
 
+  // The same sections and numbers as the Markdown report, as a real Word document — the
+  // format assessment teams mark up in review. Bytes are snapshotted before the dialog opens.
+  const exportDocx = async () => {
+    if (exporting) return;
+    setExporting(true);
+    const filename = `${slugify(project.name)}-TARA-R${studio.revision}.docx`;
+    const bytes = generateReportDocx(project, app.feasibilityMethod);
+    try {
+      const written = await saveBinaryFile(filename, bytes, "docx", "Word document");
+      if (written) app.toast("Report exported", "success");
+    } catch (error) {
+      app.toast(`Export failed: ${String(error)}`, "error");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const draftNarrative = async () => {
     if (generatingNarrative) return;
     setGeneratingNarrative(true);
@@ -238,6 +256,7 @@ export function Reports() {
         <div className="report-studio-actions">
           <Button variant="ghost" icon={<IconDownload size={14} />} onClick={() => void exportText("json")} disabled={exporting}>JSON</Button>
           <Button variant="ghost" icon={<IconDownload size={14} />} onClick={() => void exportText("markdown")} disabled={exporting}>Markdown</Button>
+          <Button variant="subtle" icon={<IconDownload size={14} />} onClick={() => void exportDocx()} disabled={exporting}>Word (.docx)</Button>
           <Button variant="subtle" icon={<IconFile size={14} />} onClick={printReport}>Print / Save PDF</Button>
           <Button variant="primary" icon={<IconBrain size={14} />} onClick={() => void draftNarrative()} disabled={generatingNarrative || reportLocked}>
             {generatingNarrative ? "Drafting…" : "Draft narrative"}

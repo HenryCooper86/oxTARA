@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { attackPathRisk, newAsset, newAttackPath, newDamage, newItem, newProject, newThreat } from "./engine";
-import { buildRiskRegister, filterRiskRegister, riskRegisterCsv } from "./risk-register";
+import { buildRiskRegister, filterRiskRegister, REGISTER_STATUS_LABELS, riskRegisterCsv, riskRegisterXlsx } from "./risk-register";
 import { withRecordRefs } from "./record-refs";
 import { assuranceTabForPendingSelection } from "./store";
+import { readZipParts, sheetCell, sheetHeaders } from "./ooxml-test-utils";
 import { LENIENT_RISK_MODEL, STRICT_RISK_MODEL } from "./__fixtures__/project";
 import type { Asset } from "./types";
 
@@ -190,5 +191,39 @@ describe("references and rationale in the register", () => {
     expect(header).toContain('"Feasibility rationale","Impact rationale"');
     expect(first).toContain('"AP-001","TS-001"');
     expect(first).toContain(`"'=SUM(A1)"`);
+  });
+});
+
+describe("riskRegisterXlsx", () => {
+  const asset = assetOf();
+  const path = asset.threatScenarios[0].attackPaths[0];
+  path.feasibilityRationale = "Public tooling exists & is documented";
+  const unassessedAsset = newAsset({ name: "Bare", threatScenarios: [newThreat({ title: "No paths yet" })] });
+  const project = withRecordRefs(projectOf(asset));
+  project.items[0].assets.push(unassessedAsset);
+  const rows = buildRiskRegister(project, "max");
+  const sheet = readZipParts(riskRegisterXlsx(rows)).get("xl/worksheets/sheet1.xml")!;
+
+  it("keeps the CSV's headers and row count", () => {
+    const csvHeaders = riskRegisterCsv(rows).split("\r\n")[0].split(",").map((cell) => cell.replace(/^"|"$/g, ""));
+    expect(sheetHeaders(sheet)).toEqual(csvHeaders);
+    expect(sheet.match(/<row r="/g)?.length).toBe(rows.length + 1);
+  });
+
+  it("writes assessed risk as a sortable number and unassessed as text", () => {
+    // The register sorts assessment rows first, so look the rows up rather than assuming order.
+    const assessed = rows.findIndex((row) => row.risk !== null) + 2;
+    const unassessed = rows.findIndex((row) => row.risk === null) + 2;
+    expect(sheetCell(sheet, `H${assessed}`)).toMatchObject({ number: 5 });
+    expect(sheetCell(sheet, `I${assessed}`)).toMatchObject({ text: "Not rated" });
+    expect(sheetCell(sheet, `H${unassessed}`)).toMatchObject({ text: "Needs assessment" });
+    expect(sheetCell(sheet, `J${unassessed}`)).toMatchObject({ text: "Needs assessment" });
+  });
+
+  it("carries the same status, rationale and reference text as the CSV", () => {
+    const assessed = rows.findIndex((row) => row.risk !== null) + 2;
+    expect(sheetCell(sheet, `J${assessed}`).text).toBe(REGISTER_STATUS_LABELS[rows[rows.findIndex((row) => row.risk !== null)].status]);
+    expect(sheetCell(sheet, `M${assessed}`).text).toBe("Public tooling exists & is documented");
+    expect(sheetCell(sheet, `E${assessed}`).text).toBe("AP-001");
   });
 });

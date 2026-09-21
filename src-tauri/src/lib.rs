@@ -586,6 +586,14 @@ fn read_text_file(path: String) -> Result<String, String> {
     std::fs::read_to_string(&path).map_err(|e| format!("cannot read file: {e}"))
 }
 
+// The OOXML exports (report .docx, register .xlsx) arrive as byte arrays; the JSON IPC
+// serializes a JS number array into this Vec<u8>. Files are small (registers and reports
+// stay in the hundreds of KB), so no chunking is warranted.
+#[tauri::command]
+fn write_binary_file(path: String, data: Vec<u8>) -> Result<(), String> {
+    std::fs::write(&path, data).map_err(|e| format!("cannot write file: {e}"))
+}
+
 // ---------------- AI streaming ----------------
 
 fn openai_endpoint(base: &str) -> String {
@@ -1249,6 +1257,7 @@ pub fn run() {
             delete_project,
             write_text_file,
             read_text_file,
+            write_binary_file,
             ai_stream_chat,
             test_provider,
         ])
@@ -1462,5 +1471,15 @@ mod storage_tests {
 
         let paths = stored_project_paths(temp.path()).unwrap();
         assert_eq!(paths.into_iter().collect::<Vec<_>>(), vec![primary]);
+    }
+
+    #[test]
+    fn write_binary_file_round_trips_bytes() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("register.xlsx");
+        // Bytes that would be corrupted by any text-encoding round trip.
+        let data: Vec<u8> = vec![0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0xfe, 0x80, 0x7f, 0x00];
+        write_binary_file(path.to_str().unwrap().to_string(), data.clone()).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), data);
     }
 }

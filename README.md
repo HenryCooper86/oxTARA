@@ -31,8 +31,8 @@ knowledge base — so it works fully offline too.
   the Controls view.
 - **Project-wide risk register** — review attack paths across every asset in **Analysis → Risk register**.
   Combine search, initial-risk and review-state filters; keep incomplete assessments visible; open
-  source records or treatment decisions directly; and export the visible rows with traceable IDs to CSV.
-  A **Controls** view lists every project-wide control once, with the threats it covers, inline
+  source records or treatment decisions directly; and export the visible rows with traceable IDs to
+  **Excel (.xlsx)** or CSV. A **Controls** view lists every project-wide control once, with the threats it covers, inline
   status and owner, merge and delete; controls are shared records that threats link to, so one
   measure is tracked once and quoted once (`MT-004`).
   Each control shows its latest test-evidence outcome, and a row action seals new evidence
@@ -69,8 +69,10 @@ knowledge base — so it works fully offline too.
 - **Professional Report Studio** — four evidence-backed editions (executive, engineering,
   assurance and supplier) compiled from the live TARA model. It provides publication gates,
   claim-level source tracing, revision/baseline status, reviewer-gated approval and an AI-assisted
-  narrative that cannot enter the report until an engineer accepts it. Reports are print-ready for
-  **PDF** and remain exportable as **Markdown** and **JSON**.
+  narrative that cannot enter the report until an engineer accepts it. Reports export as a real
+  **Word document (.docx)** with styled headings and tables for review mark-up, are print-ready for
+  **PDF**, and remain exportable as **Markdown** and **JSON** — all through a zero-dependency OOXML
+  writer, so no new library enters the supply chain.
 - **Architecture & DFD workbench** — an interactive, Microsoft-TMT-inspired vehicle data-flow
   canvas with automotive stencils, draggable processes/data stores/external interactors, protocols,
   trust zones and explicit security-control properties. A versioned, deterministic automotive rule
@@ -159,6 +161,8 @@ src/
     generation.ts   structured-result insertion shared by the copilot and evidence ledger
     safety.ts       HARA/ASIL rules, migration, readiness and cross-domain traceability
     reporting.ts    report editions, completeness gates, claims, fingerprints + AI narrative drafting
+    report-docx.ts the Word (.docx) renderer of the report (same sections as the Markdown one)
+    zip.ts/xlsx.ts/docx.ts  zero-dependency OOXML writers (stored-ZIP container + XML parts)
     dfd.ts          versioned automotive threat-rule pack and model validation
     markdown.tsx    minimal markdown renderer
     store.tsx       app state (Tauri persistence + web fallback)

@@ -3,6 +3,7 @@ import { exportProjectByIdFlow, exportProjectFlow, importProjectFlow } from "./p
 import { projectMeta } from "./engine";
 import { makeProject } from "./__fixtures__/project";
 import type { AppContext } from "./commands";
+import type { DownloadKind } from "./download";
 import type { Project } from "./types";
 
 function fakeApp(over: Partial<AppContext> = {}) {
@@ -87,7 +88,7 @@ describe("export flows", () => {
     const project = makeProject({ id: "prj-1", name: "Gateway TARA" });
     const written: { filename: string; kind: string; filter: string; content: string }[] = [];
     const { app, toasts } = fakeApp();
-    const save = async (filename: string, content: string, kind: "markdown" | "json" | "csv", filter: string) => { written.push({ filename, content, kind, filter }); return true; };
+    const save = async (filename: string, content: string, kind: DownloadKind, filter: string) => { written.push({ filename, content, kind, filter }); return true; };
     await expect(exportProjectFlow(app, project, { save })).resolves.toBe(true);
     expect(written).toHaveLength(1);
     expect(written[0]).toMatchObject({ filename: expect.stringMatching(/^Gateway-TARA-TARA-R\d+\.json$/), kind: "json", filter: "JSON" });

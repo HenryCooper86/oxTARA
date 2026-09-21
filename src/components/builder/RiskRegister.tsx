@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../../lib/store";
-import { buildRiskRegister, filterRiskRegister, riskRegisterCsv, REGISTER_STATUS_LABELS, type RegisterFilter, type RegisterRiskFilter } from "../../lib/risk-register";
+import { buildRiskRegister, filterRiskRegister, riskRegisterCsv, riskRegisterXlsx, REGISTER_STATUS_LABELS, type RegisterFilter, type RegisterRiskFilter } from "../../lib/risk-register";
 import { RISK_NAMES } from "../../lib/engine";
 import { slugify } from "../../lib/download";
-import { saveTextFile } from "../../lib/file-exchange";
+import { saveBinaryFile, saveTextFile } from "../../lib/file-exchange";
 import type { SearchHit } from "../../lib/search";
 import type { FeasibilityMethod, Project } from "../../lib/types";
 import { Button, Pill, RecordRef, RiskPill, Select } from "../ui";
@@ -51,11 +51,35 @@ export function RiskRegister({ project, method, onOpen, focus }: {
     }
   };
 
+  // The Excel edition: same visible rows, numeric risk cells, frozen header and autofilter.
+  const exportXlsx = async () => {
+    if (exportInFlight.current) return;
+    exportInFlight.current = true;
+    setExporting(true);
+    const filename = `${slugify(project.name)}-risk-register.xlsx`;
+    // Snapshot exactly the displayed rows before opening the asynchronous native dialog.
+    const bytes = riskRegisterXlsx(visible);
+    try {
+      const written = await saveBinaryFile(filename, bytes, "xlsx", "Excel workbook");
+      if (written) app.toast("Risk register exported", "success");
+    } catch (error) {
+      app.toast(`Export failed: ${String(error)}`, "error");
+    } finally {
+      exportInFlight.current = false;
+      setExporting(false);
+    }
+  };
+
   return (
     <section className="risk-register" aria-labelledby="risk-register-heading">
       <header className="risk-register-heading">
         <div><span className="section-kicker">Across this analysis</span><h2 id="risk-register-heading">Risk register</h2><p>Review attack paths across every asset. Open a record to inspect its evidence.</p></div>
-        {mode === "register" && <Button variant="subtle" size="sm" icon={<IconDownload size={15} />} disabled={!visible.length || exporting} onClick={() => void exportCsv()}>{exporting ? "Exporting…" : "Export visible CSV"}</Button>}
+        {mode === "register" && (
+          <>
+            <Button variant="subtle" size="sm" icon={<IconDownload size={15} />} disabled={!visible.length || exporting} onClick={() => void exportXlsx()}>{exporting ? "Exporting…" : "Export visible Excel"}</Button>
+            <Button variant="ghost" size="sm" icon={<IconDownload size={15} />} disabled={!visible.length || exporting} onClick={() => void exportCsv()}>CSV</Button>
+          </>
+        )}
       </header>
       <div className="register-view-switch" role="group" aria-label="Risk register view">
         <button type="button" aria-pressed={mode === "register"} onClick={() => setMode("register")}>All assessments</button>

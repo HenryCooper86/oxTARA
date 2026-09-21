@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildControlsRegister, controlsRegisterCsv, deleteControlConfirmText, filterControlsRegister, type ControlsRow } from "./controls-register";
+import { buildControlsRegister, controlsRegisterCsv, controlsRegisterXlsx, deleteControlConfirmText, filterControlsRegister, type ControlsRow } from "./controls-register";
+import { readZipParts, sheetCell, sheetHeaders } from "./ooxml-test-utils";
 import { withRecordRefs } from "./record-refs";
 import { FEAS, IMPACT, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
 import type { Project, TestEvidenceRecord } from "./types";
@@ -148,5 +149,33 @@ describe("deleteControlConfirmText", () => {
   it("names both the threats and the sealed evidence when a delete would orphan both", () => {
     expect(deleteControlConfirmText(row({ threats: [threat] }), 1))
       .toBe("Delete MT-001 Firewall? It will be unlinked from 1 threat scenario: TS-001 and 1 sealed evidence record will no longer be attributed to it.");
+  });
+});
+
+describe("controlsRegisterXlsx", () => {
+  const rows = buildControlsRegister(project(), "max");
+  const sheet = readZipParts(controlsRegisterXlsx(rows)).get("xl/worksheets/sheet1.xml")!;
+
+  it("keeps the CSV's headers and row count", () => {
+    const csvHeaders = controlsRegisterCsv(rows).split("\r\n")[0].split(",").map((cell) => cell.replace(/^"|"$/g, ""));
+    expect(sheetHeaders(sheet)).toEqual(csvHeaders);
+    expect(sheet.match(/<row r="/g)?.length).toBe(rows.length + 1);
+  });
+
+  it("writes risk, linked-path and evidence-record counts as numbers", () => {
+    // Register order: ctl-b (proposed, risk 5), ctl-shared (implemented, risk 5), ctl-c (rejected, unassessed).
+    const shared = rows.findIndex((row) => row.id === "ctl-shared") + 2;
+    expect(sheetCell(sheet, `F${shared}`)).toMatchObject({ number: 5 });
+    expect(sheetCell(sheet, `G${shared}`)).toMatchObject({ number: 2 });
+    expect(sheetCell(sheet, `I${shared}`)).toMatchObject({ number: 0 });
+    const unlinked = rows.findIndex((row) => row.id === "ctl-c") + 2;
+    expect(sheetCell(sheet, `F${unlinked}`)).toMatchObject({ text: "Unassessed" });
+  });
+
+  it("carries the same status, owner and threats text as the CSV", () => {
+    const shared = rows.findIndex((row) => row.id === "ctl-shared") + 2;
+    expect(sheetCell(sheet, `C${shared}`).text).toBe("Implemented");
+    expect(sheetCell(sheet, `D${shared}`).text).toBe("Platform");
+    expect(sheetCell(sheet, `E${shared}`).text).toBe("TS-001; TS-002");
   });
 });

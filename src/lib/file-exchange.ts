@@ -1,7 +1,7 @@
 // oxTARA — file dialogs. The one module that knows whether a text file is written
 // through Tauri's native save dialog or a browser download, and read through the native
 // open dialog or a hidden <input type="file">. Everything else passes filename + content.
-import { downloadInBrowser, type DownloadKind } from "./download";
+import { downloadBytesInBrowser, downloadInBrowser, type DownloadKind } from "./download";
 import { isTauri } from "./store";
 
 /** Writes `content`; false only when the user cancelled the native dialog. */
@@ -15,6 +15,20 @@ export async function saveTextFile(filename: string, content: string, kind: Down
     return true;
   }
   downloadInBrowser(filename, content, kind);
+  return true;
+}
+
+/** The binary counterpart of `saveTextFile` for the OOXML exports (.docx, .xlsx). */
+export async function saveBinaryFile(filename: string, bytes: Uint8Array, kind: DownloadKind, filterName: string): Promise<boolean> {
+  if (isTauri()) {
+    const [{ save }, { invoke }] = await Promise.all([import("@tauri-apps/plugin-dialog"), import("@tauri-apps/api/core")]);
+    const extension = filename.split(".").pop() ?? kind;
+    const path = await save({ defaultPath: filename, filters: [{ name: filterName, extensions: [extension] }] });
+    if (!path) return false;
+    await invoke("write_binary_file", { path, data: Array.from(bytes) });
+    return true;
+  }
+  downloadBytesInBrowser(filename, bytes, kind);
   return true;
 }
 

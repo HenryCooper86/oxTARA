@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../../lib/store";
 import { CONTROL_STATUSES, CONTROL_STATUS_LABELS, createControlByTitle, deleteControl, mergeControls } from "../../lib/controls";
-import { buildControlsRegister, controlsRegisterCsv, deleteControlConfirmText, filterControlsRegister, threatJumpHit, type ControlsRow } from "../../lib/controls-register";
+import { buildControlsRegister, controlsRegisterCsv, controlsRegisterXlsx, deleteControlConfirmText, filterControlsRegister, threatJumpHit, type ControlsRow } from "../../lib/controls-register";
 import { evidenceForControl, evidenceLabel, evidenceTone } from "../../lib/control-evidence";
 import { slugify } from "../../lib/download";
-import { saveTextFile } from "../../lib/file-exchange";
+import { saveBinaryFile, saveTextFile } from "../../lib/file-exchange";
 import type { SearchHit } from "../../lib/search";
 import type { Control, ControlStatus, FeasibilityMethod, Project } from "../../lib/types";
 import { Button, Modal, Pill, RecordRef, RiskPill, Select, TextInput } from "../ui";
@@ -93,6 +93,25 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
     }
   };
 
+  // The Excel edition: same visible rows, numeric risk/count cells, frozen header and autofilter.
+  const exportXlsx = async () => {
+    if (exportInFlight.current) return;
+    exportInFlight.current = true;
+    setExporting(true);
+    const filename = `${slugify(project.name)}-controls-register.xlsx`;
+    // Snapshot exactly the displayed rows before opening the asynchronous native dialog.
+    const bytes = controlsRegisterXlsx(visible);
+    try {
+      const written = await saveBinaryFile(filename, bytes, "xlsx", "Excel workbook");
+      if (written) app.toast("Controls register exported", "success");
+    } catch (error) {
+      app.toast(`Export failed: ${String(error)}`, "error");
+    } finally {
+      exportInFlight.current = false;
+      setExporting(false);
+    }
+  };
+
   const evidenceModal = evidenceFor ? evidenceModalProps(evidenceFor) : null;
 
   return (
@@ -109,7 +128,8 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
             <Button size="sm" onClick={createControl}>Add</Button>
           </div>
         )}
-        <Button variant="subtle" size="sm" icon={<IconDownload size={15} />} disabled={!visible.length || exporting} onClick={() => void exportCsv()}>{exporting ? "Exporting…" : "Export visible CSV"}</Button>
+        <Button variant="subtle" size="sm" icon={<IconDownload size={15} />} disabled={!visible.length || exporting} onClick={() => void exportXlsx()}>{exporting ? "Exporting…" : "Export visible Excel"}</Button>
+        <Button variant="ghost" size="sm" icon={<IconDownload size={15} />} disabled={!visible.length || exporting} onClick={() => void exportCsv()}>CSV</Button>
       </div>
       <div className="register-summary" aria-label="Controls overview">
         {CONTROL_STATUSES.map((s) => <div key={s}><b>{counts[s]}</b><span>{CONTROL_STATUS_LABELS[s]}</span></div>)}

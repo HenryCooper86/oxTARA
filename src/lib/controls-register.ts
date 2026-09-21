@@ -12,6 +12,7 @@ import { controlEvidenceSummary, evidenceLabel, type ControlEvidenceSummary } fr
 import { threatRisk, RISK_NAMES } from "./engine";
 import { recordRef, parseRecordRefQuery, recordRefMatches } from "./record-refs";
 import { riskModelOf } from "./risk-model";
+import { buildXlsx } from "./xlsx";
 import type { SearchHit } from "./search";
 import type { ControlStatus, FeasibilityMethod, Project, RiskValue } from "./types";
 
@@ -117,4 +118,24 @@ export function controlsRegisterCsv(rows: ControlsRow[]): string {
     row.maxRisk === null ? "Unassessed" : `${row.maxRisk} — ${RISK_NAMES[row.maxRisk]}`,
     row.linkedPaths, evidenceLabel(row.evidence), row.evidence.count, row.description, row.id]);
   return [headers, ...values].map((row) => row.map(csvCell).join(",")).join("\r\n");
+}
+
+/** The Excel edition of the controls register: same headers and rows as the CSV, with
+ *  numeric cells numeric (highest risk, linked paths, evidence records) and wrapped
+ *  description/threats columns for review mark-up. */
+export function controlsRegisterXlsx(rows: ControlsRow[]): Uint8Array {
+  return buildXlsx([{
+    name: "Controls",
+    columns: [
+      { header: "Ref" }, { header: "Control" }, { header: "Status" }, { header: "Owner" },
+      { header: "Threats", wrap: true }, { header: "Highest threat risk" }, { header: "Linked attack paths" },
+      { header: "Evidence" }, { header: "Evidence records" }, { header: "Description", wrap: true }, { header: "Control ID" },
+    ],
+    rows: rows.map((row) => [
+      row.ref, row.title, CONTROL_STATUS_LABELS[row.status], row.owner,
+      row.threats.map((t) => t.ref || t.title).join("; "),
+      row.maxRisk ?? "Unassessed",
+      row.linkedPaths, evidenceLabel(row.evidence), row.evidence.count, row.description, row.id,
+    ]),
+  }]);
 }
