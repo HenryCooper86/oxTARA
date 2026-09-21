@@ -176,3 +176,33 @@ and evidence outcomes count, never what an engineer records.
 
 Validation: 2,001 frontend tests, typecheck, style lint and production build passed. Browser
 evidence is under `artifacts/verified-only-readiness-gate-2026-09-08/`.
+
+## Office export delivered
+
+The two deliverables engineers hand over daily — a Word report for the assessment team and an
+Excel register for review-board mark-up — are now first-class exports, produced by a
+**zero-dependency OOXML writer** (`src/lib/zip.ts` + `xlsx.ts` + `docx.ts`): no new npm or cargo
+package enters the supply chain, and output is deterministic for identical content.
+
+**Report Studio → Word (.docx)** renders the same eight sections, tables and numbers as the
+Markdown report (the fourth renderer of the analysis; every population still comes from the shared
+projections — `treatmentDecisionRows`, `priorityRisks`, `controlsOf`, `CAL_TABLE`), with styled
+headings Word's navigation pane understands, autofit tables with shaded repeating header rows, an
+A4 cover meta table, callouts and notes. **Analysis → Risk register / Controls → Export visible
+Excel** writes the filtered rows as before, with numeric, sortable risk cells instead of the CSV's
+`"4 — high"` composite, a frozen styled header row, an autofilter over the used range and wrapped
+rationale columns; CSV stays as a secondary action on both registers. Cell types are typed, not
+`=`-parsed, so the CSV's formula neutralization has no equivalent here.
+
+Both paths run through the same permission-free export surface as before: the native save dialog
+in the desktop shell (new Rust `write_binary_file` command) and a Blob download in the browser
+fallback. Nothing is written back: no stored project field, fingerprint, readiness calculation,
+gate or baseline changes, and exports stay pure projections.
+
+Validation: 2,046 frontend tests (45 new: CRC/ZIP round-trip, XLSX part shapes and cell typing,
+DOCX structure and escaping, register parity against the CSV builders on identical rows, report
+section/row parity against the shared computations) plus 14 Rust tests; typecheck, style lint,
+production build and cargo checks passed. Browser evidence — the three exported files, macOS Quick
+Look renderings of each, and UI captures — is under `artifacts/office-export-2026-09-21/`.
+Out of scope, deliberately: import of Office formats (the next interchange increment), PPTX,
+headers/footers/page-number fields, and multi-sheet workbooks.
