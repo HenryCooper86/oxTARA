@@ -335,3 +335,18 @@ nothing retroactively; per-project edits after creation stay per-project.
 
 Validation: 2,114 frontend tests (2 new); typecheck, style lint and build passed. Browser
 evidence under `artifacts/default-risk-model-2026-09-22/`.
+
+## Distribution: auto-updater and release pipeline delivered
+
+Settings gained **Software updates**: a manual check that downloads, verifies (against the
+build-embedded public key) and installs an update, then relaunches — no background polling,
+every failure a plain sentence (dev browser, no release yet, network error). The updater
+keypair was generated (public key in `tauri.conf.json`, private key git-ignored with rotation
+documented), `createUpdaterArtifacts` is on, and `release.yml` produces signed, notarized
+macOS + Windows installers and the `latest.json` manifest on `v*` tags, with the required
+secrets listed in `docs/release.md`. Until the first tagged release exists the updater
+truthfully reports no update — the credential setup (Apple Developer, optional Windows
+certificate) is the only remaining, user-owned step.
+
+Validation: 2,115 frontend tests (1 new); typecheck, style lint, build and cargo checks
+passed. Evidence under `artifacts/distribution-2026-09-22/`.
