@@ -259,3 +259,29 @@ evidence (the Coverage tab on the reference project, the Word report with sectio
 Quick Look rendering) is under `artifacts/standards-coverage-2026-09-21/`. Out of scope,
 deliberately: sub-clause mapping beyond the established citation, R155 Annex 5 process rows,
 ISO 24089, and any gating role for the matrix.
+
+## Live OSV advisories and automatic monitor runs delivered
+
+Continuous Operations now fetches and runs by itself where it used to wait for hand-fed
+files. **Fetch advisories from OSV** (Operations → Imports) queries `api.osv.dev` for every
+BOM component that carries a package URL — deduplicated, capped at 100 per fetch, one
+sequential request each through the Rust backend (no CSP change; the webview never touches
+the network) — and merges the responses into a single OSV document that imports through the
+**existing** `importAdvisoryDocument`: one sealed receipt named "OSV.dev (live)", correlation
+to components by purl, permission-gated, hash-chained. Failures are per-purl and named; the
+dev browser degrades with a plain sentence instead of a silent failure.
+
+Active daily/weekly monitors whose cadence has elapsed — including any that have never run —
+now execute automatically while oxTARA is open (a check ~5 s after a project opens and every
+15 minutes), through the same permission-gated, sealed `runAssuranceMonitor` path as the
+manual button, each with a toast; an engineer without monitoring permission is skipped
+silently, and a Settings toggle (default on) turns the behaviour off. A semantic decided in
+QA and pinned by test: a never-run monitor is due immediately, not one full cadence after
+creation.
+
+Validation: 2,098 frontend tests (6 new) and 16 Rust tests; typecheck, style lint, build and
+cargo checks passed. Browser evidence — the live OSV API contract response, the fetch row's
+empty and enabled states, the honest browser degradation, and the automatic run's toast plus
+sealed receipt — is under `artifacts/live-osv-2026-09-21/`. Out of scope, deliberately: NVD
+(needs a key), OSV pagination beyond the first page per purl, background execution while the
+app is closed, and any unsealed write.

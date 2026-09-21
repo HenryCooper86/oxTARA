@@ -43,6 +43,10 @@ knowledge base — so it works fully offline too.
 - **Daily change review** — compare assessment records with a sealed baseline, identify changed
   supporting evidence and potentially stale treatment decisions, inspect exact before/after values,
   and jump to the affected record.
+- **Live operations** — fetch the day's advisories from **OSV.dev** for every BOM component
+  with a package URL (no API key; sealed through the same immutable import path as a file),
+  and active daily/weekly monitors run automatically once their cadence elapses while oxTARA
+  is open — each run a sealed receipt with a toast, nothing invisible.
 - **ISO/SAE 21434 risk engine**
   - Impact rated per damage scenario across **Safety / Financial / Operational / Privacy** (0–4).
   - Attack feasibility from the five standard metrics: **elapsed time, specialist expertise,
@@ -172,6 +176,8 @@ src/
     inflate.ts/zip-reader.ts/xlsx-reader.ts/csv.ts  zero-dependency readers for register import
     register-import.ts      register-import semantics: header mapping, preview/plan, apply
     standards-coverage.ts  derived work-product coverage matrix (advisory, all report formats)
+    osv-fetch.ts           live OSV.dev advisory fetch + merge into the sealed import path
+    monitor-scheduler.ts   which cadence monitors are due (pure)
     dfd.ts          versioned automotive threat-rule pack and model validation
     markdown.tsx    minimal markdown renderer
     store.tsx       app state (Tauri persistence + web fallback)
