@@ -32,6 +32,29 @@ export async function saveBinaryFile(filename: string, bytes: Uint8Array, kind: 
   return true;
 }
 
+/** Lets the user pick one binary file (.xlsx imports); null when cancelled. */
+export async function pickBinaryFile(filterName: string, extensions: string[]): Promise<{ name: string; bytes: Uint8Array } | null> {
+  if (isTauri()) {
+    const [{ open }, { invoke }] = await Promise.all([import("@tauri-apps/plugin-dialog"), import("@tauri-apps/api/core")]);
+    const selected = await open({ multiple: false, directory: false, filters: [{ name: filterName, extensions }] });
+    const path = Array.isArray(selected) ? selected[0] : selected;
+    if (!path) return null;
+    const data = await invoke<number[]>("read_binary_file", { path });
+    return { name: path.split(/[\\/]/).pop() ?? path, bytes: Uint8Array.from(data) };
+  }
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = extensions.map((extension) => `.${extension}`).join(",");
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      resolve(file ? { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) } : null);
+    };
+    input.oncancel = () => resolve(null);
+    input.click();
+  });
+}
+
 /** Lets the user pick one text file; null when cancelled. */
 export async function pickTextFile(filterName: string, extensions: string[]): Promise<{ name: string; text: string } | null> {
   if (isTauri()) {

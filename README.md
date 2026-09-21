@@ -32,7 +32,10 @@ knowledge base — so it works fully offline too.
 - **Project-wide risk register** — review attack paths across every asset in **Analysis → Risk register**.
   Combine search, initial-risk and review-state filters; keep incomplete assessments visible; open
   source records or treatment decisions directly; and export the visible rows with traceable IDs to
-  **Excel (.xlsx)** or CSV. A **Controls** view lists every project-wide control once, with the threats it covers, inline
+  **Excel (.xlsx)** or CSV. **Import rows…** bootstraps an analysis from an existing Excel/CSV
+  register (yours, another tool's, or oxTARA's own export round-tripped): every row is previewed
+  before anything changes, records match by reference or name, and imported records start
+  unassessed — risk values and treatment decisions are never taken from a flat file. A **Controls** view lists every project-wide control once, with the threats it covers, inline
   status and owner, merge and delete; controls are shared records that threats link to, so one
   measure is tracked once and quoted once (`MT-004`).
   Each control shows its latest test-evidence outcome, and a row action seals new evidence
@@ -163,6 +166,8 @@ src/
     reporting.ts    report editions, completeness gates, claims, fingerprints + AI narrative drafting
     report-docx.ts the Word (.docx) renderer of the report (same sections as the Markdown one)
     zip.ts/xlsx.ts/docx.ts  zero-dependency OOXML writers (stored-ZIP container + XML parts)
+    inflate.ts/zip-reader.ts/xlsx-reader.ts/csv.ts  zero-dependency readers for register import
+    register-import.ts      register-import semantics: header mapping, preview/plan, apply
     dfd.ts          versioned automotive threat-rule pack and model validation
     markdown.tsx    minimal markdown renderer
     store.tsx       app state (Tauri persistence + web fallback)

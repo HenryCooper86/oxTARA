@@ -1396,3 +1396,12 @@
 .assessment-change-diff tbody th > small { display: block; color: var(--text-tertiary); font-size: var(--text-2xs-size); margin-bottom: 6px; }
 .assessment-change-diff tbody th > span { font-size: var(--text-xs-size); }
 .assessment-change-value { white-space: pre-wrap; font-size: var(--text-xs-size); line-height: 1.6; }
+
+/* ---------- Register import dialog ---------- */
+
+.register-import-summary { color: var(--text-secondary); margin-bottom: 10px; }
+.register-import-warnings { list-style: none; display: grid; gap: 6px; margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--status-warning-border, var(--border-default)); border-radius: var(--radius-md, var(--radius-lg)); }
+.register-import-warnings li { display: flex; align-items: flex-start; gap: 8px; color: var(--text-secondary); font-size: var(--text-xs-size); }
+.register-import-note { color: var(--text-tertiary); font-size: var(--text-xs-size); margin-bottom: 10px; }
+.register-import-error { display: flex; align-items: center; gap: 8px; color: var(--status-danger-fg); }
+.register-import-table { max-height: 320px; overflow: auto; }

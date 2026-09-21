@@ -3,7 +3,11 @@ import { useApp } from "../../lib/store";
 import { buildRiskRegister, filterRiskRegister, riskRegisterCsv, riskRegisterXlsx, REGISTER_STATUS_LABELS, type RegisterFilter, type RegisterRiskFilter } from "../../lib/risk-register";
 import { RISK_NAMES } from "../../lib/engine";
 import { slugify } from "../../lib/download";
-import { saveBinaryFile, saveTextFile } from "../../lib/file-exchange";
+import { pickBinaryFile, saveBinaryFile, saveTextFile } from "../../lib/file-exchange";
+import { parseCsv } from "../../lib/csv";
+import { readWorkbook, type SheetGrid } from "../../lib/xlsx-reader";
+import { RegisterImportDialog } from "./RegisterImportDialog";
+import { IconUpload } from "../icons";
 import type { SearchHit } from "../../lib/search";
 import type { FeasibilityMethod, Project } from "../../lib/types";
 import { Button, Pill, RecordRef, RiskPill, Select } from "../ui";
@@ -32,6 +36,24 @@ export function RiskRegister({ project, method, onOpen, focus }: {
   const rows = useMemo(() => buildRiskRegister(project, method), [project, method]);
   const visible = useMemo(() => filterRiskRegister(rows, query, filter, riskFilter, needsRationale), [rows, query, filter, riskFilter, needsRationale]);
   const counts = rows.reduce((result, row) => { result[row.status]++; return result; }, { assessment: 0, treatment: 0, recorded: 0, acceptable: 0 });
+
+  const [importFile, setImportFile] = useState<{ name: string; grid: SheetGrid } | null>(null);
+  const pickImport = async () => {
+    try {
+      const picked = await pickBinaryFile("Risk register (CSV or Excel)", ["csv", "xlsx"]);
+      if (!picked) return;
+      if (picked.name.toLowerCase().endsWith(".csv")) {
+        setImportFile({ name: picked.name, grid: parseCsv(new TextDecoder().decode(picked.bytes)) });
+      } else {
+        const sheets = readWorkbook(picked.bytes);
+        const first = Object.values(sheets)[0];
+        setImportFile({ name: picked.name, grid: first ?? null });
+        if (!first) app.toast("The workbook has no readable worksheet", "error");
+      }
+    } catch (error) {
+      app.toast(`Could not read the file: ${error instanceof Error ? error.message : String(error)}`, "error");
+    }
+  };
 
   const exportCsv = async () => {
     if (exportInFlight.current) return;
@@ -76,6 +98,7 @@ export function RiskRegister({ project, method, onOpen, focus }: {
         <div><span className="section-kicker">Across this analysis</span><h2 id="risk-register-heading">Risk register</h2><p>Review attack paths across every asset. Open a record to inspect its evidence.</p></div>
         {mode === "register" && (
           <>
+            <Button variant="ghost" size="sm" icon={<IconUpload size={15} />} onClick={() => void pickImport()}>Import rows…</Button>
             <Button variant="subtle" size="sm" icon={<IconDownload size={15} />} disabled={!visible.length || exporting} onClick={() => void exportXlsx()}>{exporting ? "Exporting…" : "Export visible Excel"}</Button>
             <Button variant="ghost" size="sm" icon={<IconDownload size={15} />} disabled={!visible.length || exporting} onClick={() => void exportCsv()}>CSV</Button>
           </>
@@ -126,6 +149,8 @@ export function RiskRegister({ project, method, onOpen, focus }: {
       </div>
       <p className="register-footnote">One row per attack path; threats without paths remain visible. “Decision recorded” means an option and rationale exist, not that the residual risk is accepted. Residual risk appears only when explicit ratings are recorded.</p>
       </>}
+      <RegisterImportDialog open={!!importFile} fileName={importFile?.name ?? ""} grid={importFile?.grid ?? null} project={project}
+        onClose={() => setImportFile(null)} />
     </section>
   );
 }

@@ -594,6 +594,11 @@ fn write_binary_file(path: String, data: Vec<u8>) -> Result<(), String> {
     std::fs::write(&path, data).map_err(|e| format!("cannot write file: {e}"))
 }
 
+#[tauri::command]
+fn read_binary_file(path: String) -> Result<Vec<u8>, String> {
+    std::fs::read(&path).map_err(|e| format!("cannot read file: {e}"))
+}
+
 // ---------------- AI streaming ----------------
 
 fn openai_endpoint(base: &str) -> String {
@@ -1258,6 +1263,7 @@ pub fn run() {
             write_text_file,
             read_text_file,
             write_binary_file,
+            read_binary_file,
             ai_stream_chat,
             test_provider,
         ])
@@ -1481,5 +1487,17 @@ mod storage_tests {
         let data: Vec<u8> = vec![0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0xfe, 0x80, 0x7f, 0x00];
         write_binary_file(path.to_str().unwrap().to_string(), data.clone()).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), data);
+    }
+
+    #[test]
+    fn read_binary_file_returns_the_written_bytes() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("import.xlsx");
+        let data: Vec<u8> = vec![0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0x10];
+        std::fs::write(&path, &data).unwrap();
+        assert_eq!(
+            read_binary_file(path.to_str().unwrap().to_string()).unwrap(),
+            data
+        );
     }
 }

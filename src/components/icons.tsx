@@ -66,6 +66,7 @@ import {
   SunIcon,
   TreeIcon,
   TrashIcon,
+  UploadSimpleIcon,
   UserIcon,
   UsersIcon,
   WarningIcon,
@@ -90,6 +91,7 @@ export const IconX = XIcon;
 export const IconCheck = CheckIcon;
 export const IconSend = PaperPlaneTiltIcon;
 export const IconDownload = DownloadSimpleIcon;
+export const IconUpload = UploadSimpleIcon;
 export const IconArrowLeft = ArrowLeftIcon;
 export const IconWarning = WarningIcon;
 export const IconCopy = CopyIcon;
