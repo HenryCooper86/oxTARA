@@ -7,7 +7,10 @@ import { createHistory, type History } from "./history";
 import { DEFAULT_AI_SETTINGS, normalizeAiSettings, settingsWithoutPersistedSecrets } from "./providers";
 import { applyAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference, type ThemePreference } from "./theme";
 import { assertGovernanceTransition, ensureProjectGovernance } from "./governance";
-import { assertContinuousAssuranceTransition, ensureProjectContinuousAssurance } from "./continuous-assurance";
+import { assertContinuousAssuranceTransition, continuousAssuranceStateOf, ensureProjectContinuousAssurance } from "./continuous-assurance";
+import { runAssuranceMonitor } from "./continuous-operations";
+import { governanceMemberCan } from "./governance";
+import { dueAssuranceMonitors } from "./monitor-scheduler";
 import { RECORD_REF_PREFIXES, withRecordRefs } from "./record-refs";
 import { ensureProjectControls, resolvePendingControls } from "./controls";
 import {
@@ -1465,6 +1468,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (fn: (project: Project) => Project) => commitContinuousAssuranceVia({ currentRef, applyCurrent, scheduleSave }, fn),
     [applyCurrent, scheduleSave],
   );
+
+  // Automatic monitor runs: while oxTARA is open, active daily/weekly monitors whose cadence
+  // has elapsed run on their own through the same sealed, permission-gated path as the manual
+  // "Run now" button, each with a toast so nothing happens invisibly. Keys on `current?.id`
+  // only — a run rewrites `current`, which must not retrigger this effect — and every read
+  // goes through refs, so the interval and the delayed on-open check stay the only triggers.
+  // Inert in the node test run (renderToStaticMarkup never runs effects) by construction.
+  const runDueMonitorsRef = useRef<() => void>(() => {});
+  runDueMonitorsRef.current = () => {
+    const project = currentRef.current;
+    if (!project?.continuousAssurance || !project.governance) return;
+    if (settingsRef.current.monitorScheduling === false) return;
+    const governance = project.governance;
+    if (!governanceMemberCan(governance, governance.activeMemberId, "runMonitoring")) return;
+    const due = dueAssuranceMonitors(continuousAssuranceStateOf(project), new Date().toISOString());
+    for (const monitor of due) {
+      try {
+        commitContinuousAssurance((latest) => runAssuranceMonitor(latest, monitor.id, governance.activeMemberId));
+        toast(`"${monitor.name}" monitor ran — check Continuous Operations`, "info");
+      } catch {
+        // A raced pause/delete between the due check and the run is not an error worth a toast.
+      }
+    }
+  };
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const kick = setTimeout(() => runDueMonitorsRef.current(), 5_000);
+    const interval = setInterval(() => runDueMonitorsRef.current(), 15 * 60 * 1000);
+    return () => { clearTimeout(kick); clearInterval(interval); };
+    // Re-arm only when the open project changes; runs themselves must not retrigger it.
+  }, [current?.id]);
 
   const loadProject = useCallback(async (id: string): Promise<Project | null> => {
     if (isTauri()) {

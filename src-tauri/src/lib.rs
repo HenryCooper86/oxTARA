@@ -1246,6 +1246,75 @@ fn truncate(s: &str, max: usize) -> String {
     }
 }
 
+// ---------------- Live OSV advisory fetch ----------------
+
+// Sequential, capped purl list for a daily advisory fetch: one request per component, 15 s
+// timeout each, transport only (raw JSON bodies back; every interpretation happens in TS).
+const OSV_QUERY_URL: &str = "https://api.osv.dev/v1/query";
+const OSV_MAX_PURLS: usize = 100;
+
+#[derive(serde::Serialize)]
+struct OsvFetchResult {
+    purl: String,
+    ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    body: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+/// Deduplicates and shape-checks purls, refusing a batch above the cap with a plain sentence
+/// naming the count — a huge SBOM is a batching problem, not a browser-side daily fetch.
+fn sanitize_purls(purls: Vec<String>) -> Result<Vec<String>, String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<String> = Vec::new();
+    for purl in purls.into_iter().map(|p| p.trim().to_string()) {
+        if purl.is_empty() || !seen.insert(purl.clone()) {
+            continue;
+        }
+        if !purl.starts_with("pkg:") {
+            return Err(format!("not a package url: {purl}"));
+        }
+        out.push(purl);
+    }
+    if out.len() > OSV_MAX_PURLS {
+        return Err(format!(
+            "{} components exceed the {}-component live-fetch limit; import an OSV export instead",
+            out.len(),
+            OSV_MAX_PURLS
+        ));
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+async fn fetch_osv_advisories(purls: Vec<String>) -> Result<Vec<OsvFetchResult>, String> {
+    let purls = sanitize_purls(purls)?;
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut results = Vec::with_capacity(purls.len());
+    for purl in purls {
+        let response = client
+            .post(OSV_QUERY_URL)
+            .json(&serde_json::json!({ "package": { "purl": purl } }))
+            .send()
+            .await;
+        let result = match response {
+            Ok(resp) if resp.status().is_success() => match resp.text().await {
+                Ok(body) => OsvFetchResult { purl, ok: true, body: Some(body), error: None },
+                Err(e) => OsvFetchResult { purl, ok: false, body: None, error: Some(format!("cannot read body: {e}")) },
+            },
+            Ok(resp) => OsvFetchResult { purl, ok: false, body: None, error: Some(format!("OSV returned {}", resp.status())) },
+            Err(e) => OsvFetchResult { purl, ok: false, body: None, error: Some(format!("cannot reach OSV: {e}")) },
+        };
+        results.push(result);
+    }
+    Ok(results)
+}
+
 // ---------------- App entry ----------------
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1264,6 +1333,7 @@ pub fn run() {
             read_text_file,
             write_binary_file,
             read_binary_file,
+            fetch_osv_advisories,
             ai_stream_chat,
             test_provider,
         ])
@@ -1487,6 +1557,18 @@ mod storage_tests {
         let data: Vec<u8> = vec![0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0xfe, 0x80, 0x7f, 0x00];
         write_binary_file(path.to_str().unwrap().to_string(), data.clone()).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), data);
+    }
+
+    #[test]
+    fn sanitize_purls_dedupes_and_rejects_oversized_batches() {
+        assert_eq!(
+            sanitize_purls(vec![" pkg:a/b@1 ".into(), "pkg:a/b@1".into(), "pkg:c/d@2".into()]).unwrap(),
+            vec!["pkg:a/b@1".to_string(), "pkg:c/d@2".to_string()]
+        );
+        assert!(sanitize_purls(vec!["https://example.com".into()]).is_err());
+        let oversized: Vec<String> = (0..101).map(|i| format!("pkg:a/b@{i}")).collect();
+        let message = sanitize_purls(oversized).unwrap_err();
+        assert!(message.contains("exceed the 100-component"));
     }
 
     #[test]

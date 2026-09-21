@@ -39,6 +39,7 @@ import {
   setEcosystemIntegrationStatus,
 } from "../lib/continuous-operations";
 import { BOM_COMPONENT_TYPE_LABELS } from "../lib/continuous-assurance";
+import { fetchOsvAdvisories, osvEligibleComponents } from "../lib/osv-fetch";
 import { governanceMemberCan } from "../lib/governance";
 import { Button, Field, Pill, Select, Tabs, TextArea, TextInput } from "../components/ui";
 import { IconBadgeCheck, IconBrain, IconDownload, IconFlow, IconPlus, IconRefresh, IconWarning } from "../components/icons";
@@ -215,6 +216,32 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
     if (committed) setApplicationDraft({ revisionId: "", threatId: "", note: "" });
   }
 
+  const [osvFetching, setOsvFetching] = useState(false);
+  const [osvFailed, setOsvFailed] = useState(false);
+  const osvComponents = useMemo(() => osvEligibleComponents(state), [state]);
+
+  async function fetchOsv() {
+    if (osvFetching) return;
+    setOsvFetching(true);
+    try {
+      const merged = await fetchOsvAdvisories(osvComponents);
+      const committed = commit((current) => importAdvisoryDocument(current, {
+        format: "osv",
+        sourceName: "OSV.dev (live)",
+        document: merged.document,
+      }, activeId), "OSV advisories fetched and sealed");
+      setOsvFailed(!committed);
+      if (committed) {
+        app.toast(`OSV fetch sealed — ${merged.advisories} advisories across ${merged.fetchedPurls} component${merged.fetchedPurls === 1 ? "" : "s"}${merged.failedPurls.length ? `, ${merged.failedPurls.length} purl${merged.failedPurls.length === 1 ? "" : "s"} failed` : ""}`, "success");
+      }
+    } catch (error) {
+      setOsvFailed(true);
+      app.toast(`OSV fetch failed: ${error instanceof Error ? error.message : String(error)}`, "error");
+    } finally {
+      setOsvFetching(false);
+    }
+  }
+
   function previewImport() {
     try {
       const preview = previewAssuranceImport(importDraft.document, importDraft.format);
@@ -349,6 +376,17 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
           </section>
           <aside className="continuous-panel continuous-side-panel">
             <div className="continuous-panel-head"><div><span>Validated intake</span><b>Import assurance JSON</b></div><IconDownload size={18} /></div>
+            <div className="continuous-osv-fetch">
+              <div>
+                <b>Live fetch — OSV.dev</b>
+                <p>{osvComponents.length
+                  ? `${osvComponents.length} BOM component${osvComponents.length === 1 ? "" : "s"} with a package URL${osvFailed ? " · last fetch failed" : ""}`
+                  : "No BOM component carries a package URL yet — import a CycloneDX/SPDX BOM first."}</p>
+              </div>
+              <Button size="sm" variant="subtle" disabled={!canImport || !osvComponents.length || osvFetching} onClick={() => void fetchOsv()}>
+                {osvFetching ? "Fetching…" : "Fetch advisories from OSV"}
+              </Button>
+            </div>
             <div className="continuous-form">
               <Field label="Format"><Select value={importDraft.format} onChange={(event) => { setImportDraft((draft) => ({ ...draft, format: event.target.value as AssuranceImportFormat })); setImportPreview(""); }} options={IMPORT_FORMAT_OPTIONS} /></Field>
               <Field label="Source name"><TextInput value={importDraft.sourceName} onChange={(event) => setImportDraft((draft) => ({ ...draft, sourceName: event.target.value }))} placeholder="Supplier release R12" /></Field>

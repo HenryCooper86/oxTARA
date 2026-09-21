@@ -113,6 +113,23 @@ export function Settings() {
         <AppearanceControls />
       </Card>
 
+      <Card title="Continuous operations" subtitle="Behaviour while oxTARA is open — saved immediately.">
+        <div className="settings-toggle-row">
+          <div>
+            <b>Run due assurance monitors automatically</b>
+            <p>Active daily/weekly monitors run through the same sealed path as “Run now” once their cadence elapses; each run toasts.</p>
+          </div>
+          <Toggle
+            checked={app.settings.monitorScheduling !== false}
+            onChange={(enabled) => {
+              app.updateSettings({ monitorScheduling: enabled ? undefined : false });
+              void app.saveSettingsNow();
+            }}
+            ariaLabel="Run due assurance monitors automatically"
+          />
+        </div>
+      </Card>
+
       <Card
         title="Keyboard shortcuts"
         subtitle="Every binding in oxTARA, grouped by what it does — also reachable any time by pressing ? or from the command palette."

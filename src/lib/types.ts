@@ -1017,6 +1017,8 @@ export interface AiSettings {
   systemPrompt: string;
   theme?: "dark" | "light" | "system";
   density?: "comfortable" | "compact";
+  /** Absent = on: run due assurance monitors automatically while oxTARA is open. */
+  monitorScheduling?: boolean;
 }
 
 export interface ChatMsg {

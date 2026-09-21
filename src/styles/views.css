@@ -1405,3 +1405,13 @@
 .register-import-note { color: var(--text-tertiary); font-size: var(--text-xs-size); margin-bottom: 10px; }
 .register-import-error { display: flex; align-items: center; gap: 8px; color: var(--status-danger-fg); }
 .register-import-table { max-height: 320px; overflow: auto; }
+
+/* ---------- Settings: continuous operations row ---------- */
+
+.settings-toggle-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
+.settings-toggle-row p { margin: 4px 0 0; color: var(--text-secondary); font-size: var(--text-xs-size); max-width: 560px; }
+
+/* ---------- Continuous operations: live OSV fetch row ---------- */
+
+.continuous-osv-fetch { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0 12px; border-bottom: 1px solid var(--border-subtle); margin-bottom: 12px; }
+.continuous-osv-fetch p { margin: 3px 0 0; color: var(--text-secondary); font-size: var(--text-xs-size); }
