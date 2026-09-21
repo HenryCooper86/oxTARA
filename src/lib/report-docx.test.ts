@@ -110,3 +110,13 @@ describe("generateReportDocx", () => {
     expect(document).toContain(`<w:t xml:space="preserve">${pathRisk}</w:t>`);
   });
 });
+
+describe("generateReportDocx standards coverage", () => {
+  it("renders section 9 with the qualifier and every matrix row", () => {
+    const document = documentOf(richProject());
+    expect(document).toContain("9. Standards coverage");
+    expect(document).toContain("not a compliance determination");
+    expect(document).toContain("Item definition and project scope");
+    expect(document).toContain("Out of scope");
+  });
+});

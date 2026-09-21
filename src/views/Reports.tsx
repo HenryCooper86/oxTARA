@@ -38,6 +38,7 @@ import { PRINT_REPORT_EVENT } from "../lib/commands";
 import { slugify } from "../lib/download";
 import { saveBinaryFile, saveTextFile } from "../lib/file-exchange";
 import { generateReportDocx } from "../lib/report-docx";
+import { COVERAGE_QUALIFIER, COVERAGE_STATE_LABELS, standardsCoverage } from "../lib/standards-coverage";
 import { projectPackage, projectPackageFilename } from "../lib/project-file";
 import type { ReportAudience, ReportStudioState, ReportWorkflowStatus } from "../lib/types";
 
@@ -48,7 +49,7 @@ function statusLabel(status: ReportWorkflowStatus): string {
 export function Reports() {
   const app = useApp();
   const project = app.current;
-  const [mode, setMode] = useState<"studio" | "matrix" | "evidence">("studio");
+  const [mode, setMode] = useState<"studio" | "matrix" | "evidence" | "coverage">("studio");
   const [selectedClaimId, setSelectedClaimId] = useState("C-002");
   const [exporting, setExporting] = useState(false);
   const [generatingNarrative, setGeneratingNarrative] = useState(false);
@@ -65,6 +66,10 @@ export function Reports() {
   );
   const report = useMemo(
     () => project ? generateReport(project, app.feasibilityMethod) : "",
+    [project, app.feasibilityMethod],
+  );
+  const coverageRows = useMemo(
+    () => project ? standardsCoverage(project, app.feasibilityMethod) : [],
     [project, app.feasibilityMethod],
   );
   const selectedClaim = claims.find((claim) => claim.id === selectedClaimId) ?? claims[0];
@@ -251,6 +256,7 @@ export function Reports() {
             { id: "studio", label: "Report Studio" },
             { id: "matrix", label: "Risk matrix" },
             { id: "evidence", label: <>AI evidence <span className="tab-count">{project.aiEvidence?.length ?? 0}</span></> },
+            { id: "coverage", label: "Coverage" },
           ]}
         />
         <div className="report-studio-actions">
@@ -382,6 +388,28 @@ export function Reports() {
       )}
 
       {mode === "evidence" && <div className="report-secondary-view"><EvidenceLedger project={project} /></div>}
+
+      {mode === "coverage" && (
+        <div className="report-secondary-view">
+          <div className="report-secondary-heading"><div><span>Standards coverage</span><h2>Work-product coverage matrix</h2></div><p>Where each engineering activity's evidence lives, and its current completeness. {COVERAGE_QUALIFIER}</p></div>
+          <div className="table-wrap register-table-wrap" tabIndex={0} role="region" aria-label="Standards coverage matrix">
+            <table className="table register-table">
+              <thead><tr><th>Activity</th><th>Standards</th><th>Workspace</th><th>State</th><th>Detail</th></tr></thead>
+              <tbody>
+                {coverageRows.map((row) => (
+                  <tr key={row.id}>
+                    <td>{row.activity}</td>
+                    <td>{row.standards.join(", ")}</td>
+                    <td>{row.workspace}</td>
+                    <td><Pill tone={row.state === "present" ? "success" : row.state === "attention" ? "warn" : row.state === "missing" ? "danger" : "default"}>{COVERAGE_STATE_LABELS[row.state]}</Pill></td>
+                    <td>{row.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

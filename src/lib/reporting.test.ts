@@ -1370,3 +1370,14 @@ describe("treatment state with control status", () => {
     expect(priorityRisks(project, "max")[0]).toMatchObject({ treatmentState: "covered", implementedControlCount: 1 });
   });
 });
+
+
+describe("reportExport coverage", () => {
+  it("carries the derived coverage matrix with the out-of-scope UN R155 row", () => {
+    const project = makeProject();
+    const exported = reportExport(project, "max");
+    expect(exported.coverage.length).toBeGreaterThan(10);
+    const r155 = exported.coverage.find((row) => row.id === "un-r155");
+    expect(r155?.state).toBe("out-of-scope");
+  });
+});

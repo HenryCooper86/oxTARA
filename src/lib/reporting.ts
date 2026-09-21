@@ -14,6 +14,7 @@ import { controlEvidenceAdvisories } from "./control-evidence";
 import { activeProvider, OFFLINE_PROVIDER, providerCandidates } from "./providers";
 import { riskModelOf } from "./risk-model";
 import { isDefaultReadinessPolicy, isTreated, readinessPolicyOf } from "./readiness-policy";
+import { standardsCoverage, type CoverageRow } from "./standards-coverage";
 import {
   effectiveAsil,
   functionalSafetyState,
@@ -855,10 +856,13 @@ export interface ReportExport {
   calTable: {
     /** Rendered from the single exported `CAL_TABLE` constant (treatment.ts) — never a
      * hand-copied duplicate. See `CAL_QUALIFIER`: the ISO/SAE 21434:2021 Annex E (informative)
-     * Table E.1 example, verified against the standard text on 2026-09-08. */
+     * Table E.1 example CAL determination, verified against the standard text on 2026-09-08. */
     table: Record<string, Record<string, Cal>>;
     qualifier: string;
   };
+  /** The derived standards coverage matrix (`standards-coverage.ts`): work product →
+   *  workspace → state, advisory only. */
+  coverage: CoverageRow[];
 }
 
 /**
@@ -896,5 +900,6 @@ export function reportExport(project: Project, method: FeasibilityMethod): Repor
       table: CAL_TABLE,
       qualifier: CAL_QUALIFIER,
     },
+    coverage: standardsCoverage(project, method),
   };
 }

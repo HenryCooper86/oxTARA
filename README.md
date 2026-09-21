@@ -75,7 +75,10 @@ knowledge base — so it works fully offline too.
   narrative that cannot enter the report until an engineer accepts it. Reports export as a real
   **Word document (.docx)** with styled headings and tables for review mark-up, are print-ready for
   **PDF**, and remain exportable as **Markdown** and **JSON** — all through a zero-dependency OOXML
-  writer, so no new library enters the supply chain.
+  writer, so no new library enters the supply chain. A **Coverage** tab (and a report section in
+  every format) shows the derived standards-coverage matrix: where each ISO/SAE 21434 /
+  ISO 26262 work product's evidence lives and its current state — honestly advisory, with UN R155
+  explicitly out of scope rather than overclaimed.
 - **Architecture & DFD workbench** — an interactive, Microsoft-TMT-inspired vehicle data-flow
   canvas with automotive stencils, draggable processes/data stores/external interactors, protocols,
   trust zones and explicit security-control properties. A versioned, deterministic automotive rule
@@ -168,6 +171,7 @@ src/
     zip.ts/xlsx.ts/docx.ts  zero-dependency OOXML writers (stored-ZIP container + XML parts)
     inflate.ts/zip-reader.ts/xlsx-reader.ts/csv.ts  zero-dependency readers for register import
     register-import.ts      register-import semantics: header mapping, preview/plan, apply
+    standards-coverage.ts  derived work-product coverage matrix (advisory, all report formats)
     dfd.ts          versioned automotive threat-rule pack and model validation
     markdown.tsx    minimal markdown renderer
     store.tsx       app state (Tauri persistence + web fallback)
