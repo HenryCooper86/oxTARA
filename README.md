@@ -43,6 +43,11 @@ knowledge base — so it works fully offline too.
 - **Daily change review** — compare assessment records with a sealed baseline, identify changed
   supporting evidence and potentially stale treatment decisions, inspect exact before/after values,
   and jump to the affected record.
+- **Whole-project review draft** — a fourth register tab collects the day's judgement items
+  (undecided treatments, potentially stale decisions since the last baseline, unassessed
+  threats, control-evidence advisories, missing rationales) into one ordered, navigable list,
+  with an optional AI summary paragraph (built-in deterministic fallback, provenance always
+  shown, advisory only).
 - **Live operations** — fetch the day's advisories from **OSV.dev** for every BOM component
   with a package URL (no API key; sealed through the same immutable import path as a file),
   and active daily/weekly monitors run automatically once their cadence elapses while oxTARA
@@ -178,6 +183,7 @@ src/
     standards-coverage.ts  derived work-product coverage matrix (advisory, all report formats)
     osv-fetch.ts           live OSV.dev advisory fetch + merge into the sealed import path
     monitor-scheduler.ts   which cadence monitors are due (pure)
+    project-review.ts      whole-project review draft: findings + AI/built-in summary
     dfd.ts          versioned automotive threat-rule pack and model validation
     markdown.tsx    minimal markdown renderer
     store.tsx       app state (Tauri persistence + web fallback)

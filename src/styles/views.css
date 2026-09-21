@@ -1415,3 +1415,18 @@
 
 .continuous-osv-fetch { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0 12px; border-bottom: 1px solid var(--border-subtle); margin-bottom: 12px; }
 .continuous-osv-fetch p { margin: 3px 0 0; color: var(--text-secondary); font-size: var(--text-xs-size); }
+
+/* ---------- Review draft panel ---------- */
+
+.review-draft { display: grid; gap: 14px; }
+.review-draft-narrative { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--border-default); border-radius: var(--radius-lg); }
+.review-draft-narrative p { margin: 0; max-width: 720px; }
+.review-draft-narrative small { display: block; margin-top: 6px; color: var(--text-tertiary); font-size: var(--text-2xs-size); }
+.review-draft-hint { color: var(--text-secondary); font-size: var(--text-xs-size); }
+.review-draft-list { display: grid; gap: 8px; }
+.review-draft-row { display: flex; align-items: flex-start; gap: 12px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); }
+.review-draft-row > div { flex: 1; }
+.review-draft-row b { display: block; font-size: var(--text-xs-size); }
+.review-draft-row small { display: block; color: var(--text-tertiary); font-size: var(--text-2xs-size); margin: 2px 0 4px; }
+.review-draft-row p { margin: 0; color: var(--text-secondary); font-size: var(--text-xs-size); }
+.review-draft-empty { padding: 24px; text-align: center; border: 1px dashed var(--border-default); border-radius: var(--radius-lg); color: var(--text-secondary); }

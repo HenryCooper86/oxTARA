@@ -13,16 +13,17 @@ import type { FeasibilityMethod, Project } from "../../lib/types";
 import { Button, Pill, RecordRef, RiskPill, Select } from "../ui";
 import { AssessmentChanges } from "./AssessmentChanges";
 import { ControlsRegister } from "./ControlsRegister";
-import { IconDownload, IconSearch } from "../icons";
+import { IconBrain, IconDownload, IconSearch } from "../icons";
+import { buildProjectReview, draftProjectReviewNarrative, REVIEW_KIND_LABELS, type ReviewNarrativeDraft } from "../../lib/project-review";
 
 export function RiskRegister({ project, method, onOpen, focus }: {
   project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit) => void;
   /** Set by TARAView.tsx when a control search hit opens the register directly on the
    *  Controls tab, naming the row to highlight there. */
-  focus?: { mode: "register" | "changes" | "controls"; id?: string };
+  focus?: { mode: "register" | "changes" | "controls" | "review"; id?: string };
 }) {
   const app = useApp();
-  const [mode, setMode] = useState<"register" | "changes" | "controls">(focus?.mode ?? "register");
+  const [mode, setMode] = useState<"register" | "changes" | "controls" | "review">(focus?.mode ?? "register");
   // `focus` only changes reference when TARAView.tsx applies a fresh selection (never on
   // its own pendingSelection-clearing echo), so this needs no echo guard of its own -- same
   // reasoning as every other Tier-1 consuming effect in this codebase.
@@ -108,9 +109,11 @@ export function RiskRegister({ project, method, onOpen, focus }: {
         <button type="button" aria-pressed={mode === "register"} onClick={() => setMode("register")}>All assessments</button>
         <button type="button" aria-pressed={mode === "changes"} onClick={() => setMode("changes")}>Changes since baseline</button>
         <button type="button" aria-pressed={mode === "controls"} onClick={() => setMode("controls")}>Controls</button>
+        <button type="button" aria-pressed={mode === "review"} onClick={() => setMode("review")}>Review draft</button>
       </div>
       {mode === "changes" ? <AssessmentChanges project={project} method={method} onOpen={onOpen} />
-        : mode === "controls" ? <ControlsRegister project={project} method={method} onOpen={onOpen} highlightId={focus?.mode === "controls" ? focus.id : undefined} /> : <>
+        : mode === "controls" ? <ControlsRegister project={project} method={method} onOpen={onOpen} highlightId={focus?.mode === "controls" ? focus.id : undefined} />
+        : mode === "review" ? <ReviewDraftPanel project={project} method={method} onOpen={onOpen} /> : <>
       <div className="register-summary" aria-label="Register overview">
         <div><b>{rows.length}</b><span>Assessment rows</span></div>
         <div><b>{counts.assessment}</b><span>Need assessment</span></div>
@@ -151,6 +154,70 @@ export function RiskRegister({ project, method, onOpen, focus }: {
       </>}
       <RegisterImportDialog open={!!importFile} fileName={importFile?.name ?? ""} grid={importFile?.grid ?? null} project={project}
         onClose={() => setImportFile(null)} />
+    </section>
+  );
+}
+
+
+/** The whole-project review agenda: deterministic findings + an optional AI summary. */
+function ReviewDraftPanel({ project, method, onOpen }: {
+  project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit) => void;
+}) {
+  const app = useApp();
+  const review = useMemo(() => buildProjectReview(project, method), [project, method]);
+  const [narrative, setNarrative] = useState<ReviewNarrativeDraft | null>(null);
+  const [drafting, setDrafting] = useState(false);
+
+  const draft = async () => {
+    if (drafting) return;
+    setDrafting(true);
+    try {
+      setNarrative(await draftProjectReviewNarrative(app.settings, project, method, `review-${project.id}-${review.findings.length}`));
+    } catch (error) {
+      app.toast(`Review draft failed: ${error instanceof Error ? error.message : String(error)}`, "error");
+    } finally {
+      setDrafting(false);
+    }
+  };
+
+  return (
+    <section className="review-draft" aria-label="Review draft">
+      <div className="register-summary" aria-label="Review overview">
+        <div><b>{review.counts.high}</b><span>High — judgement needed</span></div>
+        <div><b>{review.counts.medium}</b><span>Advisories</span></div>
+        <div><b>{review.counts.low}</b><span>Missing rationale</span></div>
+        {review.staleBaselineName && <div><b>{review.findings.filter((finding) => finding.kind === "staleDecision").length}</b><span>Since “{review.staleBaselineName}”</span></div>}
+      </div>
+      <div className="review-draft-narrative">
+        {narrative ? (
+          <div>
+            <p>{narrative.content}</p>
+            <small>{narrative.source === "model" ? `Summary drafted by ${narrative.provider.providerName} · ${narrative.provider.model}` : "Deterministic built-in summary — no model configured"} · advisory only, inserts nothing</small>
+          </div>
+        ) : (
+          <p className="review-draft-hint">Draft a prioritized summary paragraph from these findings — built-in intelligence works offline; a configured model writes the prose.</p>
+        )}
+        <Button variant="subtle" size="sm" icon={<IconBrain size={15} />} disabled={drafting || !review.findings.length} onClick={() => void draft()}>
+          {drafting ? "Drafting…" : "Draft review summary"}
+        </Button>
+      </div>
+      {review.findings.length ? (
+        <div className="review-draft-list">
+          {review.findings.map((finding) => (
+            <article className="review-draft-row" key={`${finding.kind}-${finding.target.id}-${finding.title}`}>
+              <Pill tone={finding.severity === "high" ? "danger" : finding.severity === "medium" ? "warn" : "default"}>{finding.severity === "high" ? "High" : finding.severity === "medium" ? "Advisory" : "Rationale"}</Pill>
+              <div>
+                <b><RecordRef value={finding.target.ref} /> {finding.title}</b>
+                <small>{REVIEW_KIND_LABELS[finding.kind]}{finding.risk !== null ? ` · initial risk ${finding.risk}` : ""}</small>
+                <p>{finding.detail}</p>
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => onOpen(finding.target)}>Open</Button>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <div className="review-draft-empty"><b>No judgement items open</b><p>Every assessed path above the threshold has a decision, every rating carries a rationale, and no control advisory is open. The review draft asserts nothing about approval — record judgements in the register.</p></div>
+      )}
     </section>
   );
 }

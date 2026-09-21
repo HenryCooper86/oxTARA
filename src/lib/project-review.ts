@@ -1,0 +1,222 @@
+// oxTARA — the whole-project review draft: one ordered list of everything that needs an
+// engineer's judgement today, plus an optional AI summary paragraph. Every finding comes
+// from a population the app already computes once (treatmentDecisionRows, the register's
+// unassessed/rationale rules, controlEvidenceAdvisories, compareAssessmentBaseline), so this
+// module never invents a second definition of a gap — it collects and orders them.
+//
+// The AI summary is advisory like the assistant chat: it inserts nothing, seals nothing, and
+// always shows its provenance (model, or built-in deterministic). The findings list is the
+// substantive content and is recomputed on every render of the panel, so it cannot go stale.
+import { streamChat, type StreamHandlers } from "./ai";
+import { attackPathRisk, hasRationale, isRiskAcceptable, threatRisk } from "./engine";
+import { controlEvidenceAdvisories } from "./control-evidence";
+import { OFFLINE_PROVIDER, providerCandidates } from "./providers";
+import { riskModelOf } from "./risk-model";
+import { compareAssessmentBaseline } from "./assessment-changes";
+import { recordRef } from "./record-refs";
+import { treatmentComplete } from "./treatment";
+import type { AiEvidenceProviderTrace, AiSettings, FeasibilityMethod, Project, RiskValue } from "./types";
+import type { SearchHit as RegisterSearchHit } from "./search";
+
+
+export type ReviewSeverity = "high" | "medium" | "low";
+
+export const REVIEW_KIND_LABELS = {
+  undecidedTreatment: "Undecided treatment",
+  staleDecision: "Potentially stale decision",
+  unassessedThreat: "Needs assessment",
+  controlEvidence: "Control evidence advisory",
+  missingRationale: "Missing rating rationale",
+} as const;
+
+export interface ReviewFinding {
+  kind: keyof typeof REVIEW_KIND_LABELS;
+  severity: ReviewSeverity;
+  title: string;
+  detail: string;
+  risk: RiskValue | null;
+  target: RegisterSearchHit;
+}
+
+export interface ProjectReview {
+  findings: ReviewFinding[];
+  counts: Record<ReviewSeverity, number>;
+  staleBaselineName: string | null;
+}
+
+/** Collects and orders the review agenda. Deterministic; recomputed on every call. */
+export function buildProjectReview(project: Project, method: FeasibilityMethod): ProjectReview {
+  const model = riskModelOf(project);
+  const findings: ReviewFinding[] = [];
+
+  for (const item of project.items) {
+    for (const asset of item.assets) {
+      for (const threat of asset.threatScenarios) {
+        const threatRiskValue = threatRisk(asset, threat, method, model);
+        const target = (pathId?: string): RegisterSearchHit => ({
+          kind: pathId ? "attackPath" : "threat",
+          id: pathId ?? threat.id,
+          label: threat.title,
+          context: `${item.name} › ${asset.name}`,
+          view: "tara",
+          itemId: item.id,
+          assetId: asset.id,
+          threatId: threat.id,
+          ref: recordRef(project, threat.id),
+        });
+        if (threatRiskValue === null) {
+          findings.push({
+            kind: "unassessedThreat",
+            severity: "high",
+            title: `${recordRef(project, threat.id) ?? "Threat"} ${threat.title}`,
+            detail: "Missing paths, missing damage evidence, a broken damage link or invalid ratings leave this scenario unassessed.",
+            risk: null,
+            target: target(),
+          });
+        }
+        for (const path of threat.attackPaths) {
+          const initial = attackPathRisk(asset, path, method, model);
+          if (initial !== null && !isRiskAcceptable(initial, model) && !treatmentComplete(path)) {
+            findings.push({
+              kind: "undecidedTreatment",
+              severity: "high",
+              title: `${recordRef(project, path.id) ?? "Attack path"} ${path.title}`,
+              detail: `Initial risk ${initial} is above the acceptable threshold (risk value > ${model.acceptableMax}) with no recorded avoid / reduce / share / retain decision and rationale.`,
+              risk: initial,
+              target: target(path.id),
+            });
+          }
+          if (!hasRationale(path.feasibilityRationale)) {
+            const linked = path.damageScenarioId ? asset.damageScenarios.find((damage) => damage.id === path.damageScenarioId) : undefined;
+            findings.push({
+              kind: "missingRationale",
+              severity: "low",
+              title: `${recordRef(project, path.id) ?? "Attack path"} ${path.title}`,
+              detail: `No feasibility rationale recorded${linked && !hasRationale(linked.impactRationale) ? "; the linked damage scenario's impact rationale is also missing" : ""}.`,
+              risk: initial,
+              target: target(path.id),
+            });
+          }
+        }
+      }
+    }
+  }
+
+  for (const advisory of controlEvidenceAdvisories(project)) {
+    findings.push({
+      kind: "controlEvidence",
+      severity: "medium",
+      title: `${recordRef(project, advisory.controlId) ?? "Control"} ${advisory.title}`,
+      detail: advisory.kind === "unverified"
+        ? "Marked implemented or verified without a passing evidence record."
+        : "The latest sealed evidence record for this control failed.",
+      risk: null,
+      target: { kind: "control", id: advisory.controlId, label: advisory.title, context: "Controls registry", view: "tara", ref: recordRef(project, advisory.controlId) },
+    });
+  }
+
+  let staleBaselineName: string | null = null;
+  const baselines = project.governance?.baselines ?? [];
+  if (baselines.length) {
+    const baseline = baselines[baselines.length - 1];
+    staleBaselineName = baseline.name;
+    const comparison = compareAssessmentBaseline(project, baseline);
+    if (comparison.valid) {
+      for (const change of comparison.changes) {
+        if (!change.decisionNeedsReview || !change.target) continue;
+        findings.push({
+          kind: "staleDecision",
+          severity: "high",
+          title: `${change.ref ? `${change.ref} ` : ""}${change.label}`,
+          detail: `The recorded decision is unchanged while its supporting assessment changed since baseline “${baseline.name}”.`,
+          risk: null,
+          target: change.target,
+        });
+      }
+    }
+  }
+
+  const severityOrder: Record<ReviewSeverity, number> = { high: 0, medium: 1, low: 2 };
+  findings.sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity] || (b.risk ?? 0) - (a.risk ?? 0) || a.title.localeCompare(b.title));
+  const counts: Record<ReviewSeverity, number> = { high: 0, medium: 0, low: 0 };
+  for (const finding of findings) counts[finding.severity]++;
+  return { findings, counts, staleBaselineName };
+}
+
+/** The no-provider summary: deterministic, same shape as the model draft it substitutes for. */
+export function deterministicReviewNarrative(review: ProjectReview, projectName: string): string {
+  const high = review.findings.filter((finding) => finding.severity === "high");
+  const undecided = high.filter((finding) => finding.kind === "undecidedTreatment").length;
+  const stale = high.filter((finding) => finding.kind === "staleDecision").length;
+  const unassessed = high.filter((finding) => finding.kind === "unassessedThreat").length;
+  const priorities = high.slice(0, 3).map((finding) => finding.title);
+  const agenda = priorities.length
+    ? ` Start with ${priorities.join("; ")}.`
+    : " No high-priority judgement items are open.";
+  return `The ${projectName} review draft lists ${review.findings.length} item${review.findings.length === 1 ? "" : "s"}: ${undecided} undecided treatment${undecided === 1 ? "" : "s"}, ${stale} potentially stale decision${stale === 1 ? "" : "s"}${review.staleBaselineName ? ` (since baseline “${review.staleBaselineName}”)` : ""}, ${unassessed} unassessed threat${unassessed === 1 ? "" : "s"}, ${review.counts.medium} advisorie${review.counts.medium === 1 ? "" : "s"} and ${review.counts.low} missing rationale${review.counts.low === 1 ? "" : "s"}.${agenda} Deterministic findings — open each record to record the engineering judgement.`;
+}
+
+export interface ReviewNarrativeDraft {
+  content: string;
+  source: "model" | "built-in";
+  provider: AiEvidenceProviderTrace;
+}
+
+/** Drafts the prioritized summary paragraph; built-in deterministic when no provider answers. */
+export async function draftProjectReviewNarrative(
+  settings: AiSettings,
+  project: Project,
+  method: FeasibilityMethod,
+  signalId: string,
+  handlers: StreamHandlers = {},
+): Promise<ReviewNarrativeDraft> {
+  const review = buildProjectReview(project, method);
+  const fallback: ReviewNarrativeDraft = {
+    content: deterministicReviewNarrative(review, project.name),
+    source: "built-in",
+    provider: {
+      providerId: OFFLINE_PROVIDER.id,
+      providerName: OFFLINE_PROVIDER.name,
+      model: OFFLINE_PROVIDER.model,
+      protocol: OFFLINE_PROVIDER.protocol,
+      routingMode: settings.routingMode,
+      attemptedProviders: [OFFLINE_PROVIDER.name],
+      fallbackUsed: false,
+    },
+  };
+  if (providerCandidates(settings).length === 0) {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return fallback;
+  }
+  const evidencePack = {
+    project: { name: project.name },
+    counts: review.counts,
+    staleBaseline: review.staleBaselineName,
+    findings: review.findings.slice(0, 12).map((finding) => ({ kind: REVIEW_KIND_LABELS[finding.kind], severity: finding.severity, title: finding.title, detail: finding.detail })),
+  };
+  const result = await streamChat(settings, [
+    {
+      role: "system",
+      content: "You are the review assistant inside an automotive cybersecurity engineering tool. Write concise, neutral, audit-safe prose. Use only the supplied findings. Never claim compliance, certification, testing or implementation. Do not invent numbers, record identifiers or evidence.",
+    },
+    {
+      role: "user",
+      content: `Draft a 120-180 word prioritized review agenda for the engineer's morning. Name what to fix first and why, grouped by severity; end with one concrete next action. No headings, no markdown lists.\n\nFindings pack:\n${JSON.stringify(evidencePack, null, 2)}`,
+    },
+  ], signalId, handlers);
+  if (!result.ok || !result.text.trim()) return { ...fallback, provider: { ...fallback.provider, fallbackUsed: true, attemptedProviders: result.attemptedProviders ?? [OFFLINE_PROVIDER.name] } };
+  const provider = settings.providers.find((entry) => entry.id === result.providerId) ?? settings.providers[0];
+  return {
+    content: result.text.trim().slice(0, 2_000),
+    source: "model",
+    provider: {
+      providerId: provider.id,
+      providerName: result.providerName ?? provider.name,
+      model: provider.model,
+      protocol: provider.protocol,
+      routingMode: settings.routingMode,
+      attemptedProviders: result.attemptedProviders ?? [provider.name],
+      fallbackUsed: (result.attemptedProviders?.length ?? 1) > 1,
+    },
+  };
+}
