@@ -38,9 +38,10 @@ import { PRINT_REPORT_EVENT } from "../lib/commands";
 import { slugify } from "../lib/download";
 import { saveBinaryFile, saveTextFile } from "../lib/file-exchange";
 import { generateReportDocx } from "../lib/report-docx";
+import { riskModelSummary } from "../lib/risk-model";
 import { COVERAGE_QUALIFIER, COVERAGE_STATE_LABELS, standardsCoverage } from "../lib/standards-coverage";
 import { projectPackage, projectPackageFilename } from "../lib/project-file";
-import type { ReportAudience, ReportStudioState, ReportWorkflowStatus } from "../lib/types";
+import type { ReportAudience, ReportStudioState, ReportWorkflowStatus, RiskModel } from "../lib/types";
 
 function statusLabel(status: ReportWorkflowStatus): string {
   return status === "inReview" ? "In review" : status[0].toUpperCase() + status.slice(1);
@@ -384,6 +385,23 @@ export function Reports() {
           <div className="report-secondary-heading"><div><span>Risk distribution</span><h2>Risk matrix heatmap</h2></div><p>Cell count shows assessed attack paths at each feasibility and impact combination. {summary?.unassessedThreatCount ? `${summary.unassessedThreatCount} threat scenario(s) still need assessment; paths without valid ratings are excluded.` : ""}</p></div>
           <RiskModelEditor project={project} heat={heat} />
           <ReadinessPolicyEditor project={project} />
+          <div className="report-default-model card-like">
+            <div>
+              <b>Default for new analyses</b>
+              <p>{app.defaultRiskModel
+                ? `New analyses start with this analysis-captured model — ${riskModelSummary(app.defaultRiskModel)}.`
+                : "New analyses start on the ISO/SAE 21434 default matrix. Capture this analysis's model to make it the default on this device."}</p>
+            </div>
+            <div className="report-default-model-actions">
+              {project.riskModel
+                ? <Button variant="subtle" size="sm" disabled={!!app.defaultRiskModel && app.defaultRiskModel.acceptableMax === project.riskModel.acceptableMax && JSON.stringify(app.defaultRiskModel.matrix) === JSON.stringify(project.riskModel.matrix)}
+                    onClick={() => { app.setDefaultRiskModel({ matrix: project.riskModel!.matrix.map((row) => [...row]) as RiskModel["matrix"], acceptableMax: project.riskModel!.acceptableMax }); app.toast("Default risk model set — new analyses will carry this model", "success"); }}>
+                    Use this analysis's model
+                  </Button>
+                : <small>Set a custom model on this analysis first (Edit risk model above).</small>}
+              {app.defaultRiskModel && <Button variant="ghost" size="sm" onClick={() => { app.setDefaultRiskModel(null); app.toast("Default risk model cleared — new analyses use the ISO/SAE 21434 default", "success"); }}>Clear default</Button>}
+            </div>
+          </div>
         </div>
       )}
 

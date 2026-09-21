@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_RISK_MODEL, isDefaultRiskModel, riskModelOf, riskModelSummary, validateRiskModel } from "./risk-model";
+import { applyDefaultRiskModel, DEFAULT_RISK_MATRIX, DEFAULT_RISK_MODEL, isDefaultRiskModel, riskModelOf, riskModelSummary, validateRiskModel } from "./risk-model";
 import { makeProject, STRICT_RISK_MODEL } from "./__fixtures__/project";
 import type { RiskModel } from "./types";
 
@@ -68,5 +68,21 @@ describe("summary and equality", () => {
     expect(isDefaultRiskModel(custom())).toBe(false);
     expect(riskModelSummary(DEFAULT_RISK_MODEL)).toBe("ISO/SAE 21434 default · acceptable up to low (2)");
     expect(riskModelSummary(custom())).toBe("Custom matrix · acceptable up to medium (3)");
+  });
+});
+
+describe("applyDefaultRiskModel", () => {
+  it("deep-copies a captured custom model onto a fresh project", () => {
+    const model: RiskModel = { matrix: DEFAULT_RISK_MATRIX.map((row) => [...row]) as RiskModel["matrix"], acceptableMax: 1 };
+    const project = applyDefaultRiskModel(makeProject(), model);
+    expect(project.riskModel).toEqual(model);
+    expect(project.riskModel).not.toBe(model);
+    expect(project.riskModel!.matrix[0]).not.toBe(model.matrix[0]);
+  });
+
+  it("writes nothing when the default is absent or the ISO default", () => {
+    const untouched = makeProject();
+    expect(applyDefaultRiskModel(untouched, null).riskModel).toBeUndefined();
+    expect(applyDefaultRiskModel(untouched, DEFAULT_RISK_MODEL).riskModel).toBeUndefined();
   });
 });

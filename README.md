@@ -228,7 +228,8 @@ Risk value is computed as `f(impact value, attack feasibility value)` using a 5�
 21434 style). Attack feasibility defaults to the **maximum** of the five metrics and can be switched
 to their **average** in Settings. By default risk values ≤ 2 are treated as acceptable and higher
 values require an explicit treatment decision; each project can carry its own matrix and acceptance
-threshold (Reports → Risk matrix → Edit risk model), which travels with the exported file and is
+threshold (Reports → Risk matrix → Edit risk model
+A captured model can also be set as the **default for new analyses** on the device (Reports → Risk matrix → Default for new analyses) — new analyses then start on it, existing projects untouched.), which travels with the exported file and is
 printed in the report. A project can also require a verified control with passing evidence before
 a risk counts as treated (Reports → Risk matrix, "Treatment counts as done when"), and that choice
 likewise travels with the exported file and is part of the report fingerprint. The report

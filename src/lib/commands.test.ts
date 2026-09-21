@@ -43,6 +43,8 @@ function stubApp(overrides: Partial<AppContext> = {}): AppContext {
     projects: [],
     refreshProjects: async () => {},
     current: null,
+    defaultRiskModel: null,
+    setDefaultRiskModel: () => {},
     openProject: async () => {},
     closeProject: () => { app.current = null; },
     createProject: async () => makeProject(),

@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import { isTauri, useApp } from "../lib/store";
 import { testProvider } from "../lib/ai";
 import { AppearanceControls } from "../components/AppearanceControls";
+import { riskModelSummary } from "../lib/risk-model";
 import {
   OFFLINE_PROVIDER_ID,
   PROVIDER_PRESETS,
@@ -111,6 +112,16 @@ export function Settings() {
     <div className="settings-card col">
       <Card title="Appearance" subtitle="Theme and density are per-device preferences — they save immediately, with no separate Save step.">
         <AppearanceControls />
+      </Card>
+
+      <Card title="Analysis defaults" subtitle="Captured on this device — Reports → Risk matrix → Default for new analyses.">
+        <div className="settings-toggle-row">
+          <div>
+            <b>Default risk model for new analyses</b>
+            <p>{app.defaultRiskModel ? riskModelSummary(app.defaultRiskModel) : "None — new analyses use the ISO/SAE 21434 default matrix."}</p>
+          </div>
+          {app.defaultRiskModel && <Button variant="ghost" size="sm" onClick={() => { app.setDefaultRiskModel(null); app.toast("Default risk model cleared", "success"); }}>Clear</Button>}
+        </div>
       </Card>
 
       <Card title="Continuous operations" subtitle="Behaviour while oxTARA is open — saved immediately.">

@@ -1,12 +1,13 @@
 // oxTARA — app state store with Tauri persistence (web fallback for plain vite dev)
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { AiSettings, CanvasSavedView, FeasibilityMethod, Project, ProjectMeta } from "./types";
+import type { AiSettings, CanvasSavedView, FeasibilityMethod, Project, RiskModel, ProjectMeta } from "./types";
 import { newProject, projectMeta } from "./engine";
 import { createHistory, type History } from "./history";
 import { DEFAULT_AI_SETTINGS, normalizeAiSettings, settingsWithoutPersistedSecrets } from "./providers";
 import { applyAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference, type ThemePreference } from "./theme";
 import { assertGovernanceTransition, ensureProjectGovernance } from "./governance";
+import { applyDefaultRiskModel, validateRiskModel } from "./risk-model";
 import { assertContinuousAssuranceTransition, continuousAssuranceStateOf, ensureProjectContinuousAssurance } from "./continuous-assurance";
 import { runAssuranceMonitor } from "./continuous-operations";
 import { governanceMemberCan } from "./governance";
@@ -92,6 +93,7 @@ export function ensureProtectedProjectState(project: Project): Project {
 const LS_PROJECTS = "tara-agent.projects.v1";
 const LS_SETTINGS = "tara-agent.settings.v1";
 const LS_METHOD = "tara-agent.method.v1";
+const LS_DEFAULT_RISK_MODEL = "tara-agent.default-risk-model.v1";
 
 function lsLoad<T>(key: string, fallback: T): T {
   try {
@@ -124,6 +126,9 @@ interface AppCtx {
   openProject: (id: string) => Promise<void>;
   closeProject: () => void;
   createProject: (data: { name: string; vehicleType: string; description: string }) => Promise<Project | null>;
+  /** Organisation default applied to newly created analyses; null = ISO default. */
+  defaultRiskModel: RiskModel | null;
+  setDefaultRiskModel: (model: RiskModel | null) => void;
   deleteProject: (id: string) => Promise<boolean>;
   /** Reads a stored project without opening it (dashboard export, import conflict checks). */
   loadProject: (id: string) => Promise<Project | null>;
@@ -1382,6 +1387,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     lsSave(LS_METHOD, m);
   }, []);
 
+  // Organisation default risk model for NEW analyses, captured from an existing analysis
+  // (Reports -> Risk matrix). Device-local like the feasibility method: a creation
+  // convenience, not shared state; clearing it never rewrites existing projects.
+  const [defaultRiskModel, setDefaultRiskModelState] = useState<RiskModel | null>(() => {
+    const stored = lsLoad<unknown>(LS_DEFAULT_RISK_MODEL, null);
+    return stored !== null && validateRiskModel(stored) === null ? (stored as RiskModel) : null;
+  });
+  const defaultRiskModelRef = useRef<RiskModel | null>(defaultRiskModel);
+  defaultRiskModelRef.current = defaultRiskModel;
+  const setDefaultRiskModel = useCallback((model: RiskModel | null) => {
+    defaultRiskModelRef.current = model;
+    setDefaultRiskModelState(model);
+    lsSave(LS_DEFAULT_RISK_MODEL, model);
+  }, []);
+
   const lastProjectSaveError = useRef<string | null>(null);
   const persistProject = useCallback(async (p: Project) => {
     if (isTauri()) {
@@ -1550,7 +1570,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const createProject = useCallback(
     async (data: { name: string; vehicleType: string; description: string }) => {
-      const p = ensureProtectedProjectState(newProject({ name: data.name, vehicleType: data.vehicleType, description: data.description }));
+      const p = applyDefaultRiskModel(ensureProtectedProjectState(newProject({ name: data.name, vehicleType: data.vehicleType, description: data.description })), defaultRiskModelRef.current);
       if (!await persistProject(p)) return null;
       await refreshProjects();
       clearHistory();
@@ -1632,7 +1652,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const ctx: AppCtx = {
     view, setView,
     projects, refreshProjects,
-    current, openProject, closeProject, createProject, deleteProject, loadProject, importProject,
+    current, openProject, closeProject, createProject, defaultRiskModel, setDefaultRiskModel, deleteProject, loadProject, importProject,
     updateProject, updateCanvasSavedViews, previewCanvasCommand, executeCanvasCommand, mutateProject, commitGovernance, commitContinuousAssurance, undo, redo, canUndo, canRedo, saveNow, saveState,
     settings, updateSettings, saveSettingsNow,
     feasibilityMethod, setFeasibilityMethod,

@@ -65,3 +65,17 @@ export function riskModelSummary(model: RiskModel): string {
   const threshold = `acceptable up to ${RISK_NAMES[model.acceptableMax].toLowerCase()} (${model.acceptableMax})`;
   return `${isDefaultRiskModel(model) ? "ISO/SAE 21434 default" : "Custom matrix"} · ${threshold}`;
 }
+
+
+/** Applies an organisation default to a freshly created project. The default is captured
+ *  from an existing analysis, so this is a deep copy of an already-validated model — never
+ *  a second construction site. An absent default, or the ISO default itself, leaves the
+ *  field unwritten so untouched projects keep their pre-feature fingerprints. */
+export function applyDefaultRiskModel<P extends Project>(project: P, defaultModel: RiskModel | null | undefined): P {
+  if (!defaultModel || isDefaultRiskModel(defaultModel)) return project;
+  const riskModel: RiskModel = {
+    matrix: defaultModel.matrix.map((row) => [...row]) as RiskModel["matrix"],
+    acceptableMax: defaultModel.acceptableMax,
+  };
+  return { ...project, riskModel };
+}
