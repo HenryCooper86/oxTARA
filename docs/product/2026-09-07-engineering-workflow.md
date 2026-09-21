@@ -235,3 +235,27 @@ and cargo checks passed. Browser evidence — the same-project round-trip (3 row
 "Needs assessment" with stable refs) and a two-row CSV import — is under
 `artifacts/register-import-2026-09-21/`. Out of scope, deliberately: XLSX/DOCX import beyond
 the register shape, damage-scenario or control import, and any risk-value or decision import.
+
+## Standards coverage matrix delivered
+
+**Reports → Coverage** (and section 9 of the Markdown report, the same section of the Word
+export, and a new `coverage` field in the JSON package) shows a thirteen-row matrix: one row
+per engineering work product — item definition, assets, damage scenarios, threat scenarios,
+attack paths, risk values, treatment decisions, cybersecurity goals and claims (the app's
+established clauses 9.4–9.5 citation), the HARA interface, architecture basis, vulnerability
+and BOM monitoring, and evidence governance — each naming the workspace where the evidence
+lives, its state and a detail sentence.
+
+Every state (`present`, `attention`, `missing`, `out-of-scope`) is derived from the same
+primitives the readiness panels use, so the matrix cannot disagree with the gates beside it,
+and it gates nothing itself: no score, publication gate or fingerprint changes. Two honesty
+rules are pinned by tests: standard references stay at document level except the established
+clauses 9.4–9.5 mapping, and UN R155 is listed as an explicit out-of-scope row — a CSMS is an
+organizational assessment, not a workbench artefact — under a qualifier that says the matrix
+is an informative mapping, not a compliance determination.
+
+Validation: 2,092 frontend tests (9 new); typecheck, style lint and build passed. Browser
+evidence (the Coverage tab on the reference project, the Word report with section 9 and its
+Quick Look rendering) is under `artifacts/standards-coverage-2026-09-21/`. Out of scope,
+deliberately: sub-clause mapping beyond the established citation, R155 Annex 5 process rows,
+ISO 24089, and any gating role for the matrix.
