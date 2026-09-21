@@ -206,3 +206,32 @@ production build and cargo checks passed. Browser evidence — the three exporte
 Look renderings of each, and UI captures — is under `artifacts/office-export-2026-09-21/`.
 Out of scope, deliberately: import of Office formats (the next interchange increment), PPTX,
 headers/footers/page-number fields, and multi-sheet workbooks.
+
+## Register import delivered
+
+**Analysis → Risk register → Import rows…** reads a `.csv` or `.xlsx` risk register and
+bootstraps the analysis from it — the switching path from an OEM template, another tool's
+export, or oxTARA's own `.xlsx` round-tripped back in. Reading is dependency-free, mirroring
+the export writer: a pure-TypeScript DEFLATE decompressor (`inflate.ts`, the "puff"
+algorithm) feeds a central-directory ZIP reader (`zip-reader.ts`, stored and deflated
+entries, data descriptors, CRC-verified) and an XLSX reader over shared strings, inline
+strings, formula-result strings, booleans and numbers (`xlsx-reader.ts`); CSV follows
+RFC 4180 incl. the BOM oxTARA's own export writes (`csv.ts`).
+
+The semantic layer (`register-import.ts`) owns every judgement. Columns are located by name
+(oxTARA's headers plus common synonyms); rows hang on their threat, matched first by record
+reference (`TS-002`/`AP-003`) then by the exact item/asset/threat/path name chain; the dialog
+previews every row's outcome before anything changes, and applying is one undo-able edit
+(`Import register rows`). Two refusals are deliberate and stated in the preview: **risk
+values, ratings and treatment decisions are never imported** — oxTARA computes risk from
+recorded evidence, and a number without evidence would launder someone else's rating into
+the risk claims. Imported records therefore start unassessed, carrying only structure
+(items, assets, threats with their STRIDE, attack paths with any feasibility rationale),
+plus new attack paths on matched threats. Values from the file never edit an existing record.
+
+Validation: 2,083 frontend tests (37 new) and 15 Rust tests; typecheck, style lint, build
+and cargo checks passed. Browser evidence — the same-project round-trip (3 rows · 3 matched ·
+0 created), a fresh-project import (3 rows → 1 item, 1 asset, 2 threats, 3 paths, all
+"Needs assessment" with stable refs) and a two-row CSV import — is under
+`artifacts/register-import-2026-09-21/`. Out of scope, deliberately: XLSX/DOCX import beyond
+the register shape, damage-scenario or control import, and any risk-value or decision import.
