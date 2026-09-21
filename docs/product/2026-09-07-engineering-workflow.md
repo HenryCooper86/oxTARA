@@ -285,3 +285,24 @@ empty and enabled states, the honest browser degradation, and the automatic run'
 sealed receipt — is under `artifacts/live-osv-2026-09-21/`. Out of scope, deliberately: NVD
 (needs a key), OSV pagination beyond the first page per purl, background execution while the
 app is closed, and any unsealed write.
+
+## Whole-project review draft delivered
+
+**Analysis → Risk register → Review draft** answers the morning question — "what needs my
+judgement today?" — in one place. The findings are deterministic and collected from the
+populations the app already computes (never a second definition): undecided treatments above
+the threshold (the `treatmentDecisionRows` rule), potentially stale decisions
+(`compareAssessmentBaseline`'s `decisionNeedsReview` against the latest sealed baseline),
+unassessed threats, control-evidence advisories, and missing rating rationales — ordered by
+severity then initial risk, each with a jump straight to its record. **Draft review summary**
+adds a 120–180 word prioritized paragraph from the configured model (the app's standing
+guardrails: only supplied findings, no invented numbers or claims), or a deterministic
+built-in summary offline; provenance is always shown and the narrative is advisory like the
+assistant chat — it inserts, seals and gates nothing. No stored fields, fingerprint or
+readiness changes.
+
+Validation: 2,105 frontend tests (7 new); typecheck, style lint and build passed. Browser
+evidence — the findings list and summary tiles on the reference TARA, the built-in narrative
+with its provenance line, and a finding's jump landing on the exact record — is under
+`artifacts/review-draft-2026-09-21/`. Out of scope, deliberately: persistence of drafts,
+accept/reject ceremony, and any gating role.
