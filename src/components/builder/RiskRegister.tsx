@@ -7,6 +7,7 @@ import { pickBinaryFile, saveBinaryFile, saveTextFile } from "../../lib/file-exc
 import { parseCsv } from "../../lib/csv";
 import { readWorkbook, type SheetGrid } from "../../lib/xlsx-reader";
 import { RegisterImportDialog } from "./RegisterImportDialog";
+import { ReviewResponsePanel } from "./ReviewResponsePanel";
 import { IconUpload } from "../icons";
 import type { SearchHit } from "../../lib/search";
 import type { FeasibilityMethod, Project } from "../../lib/types";
@@ -111,7 +112,7 @@ export function RiskRegister({ project, method, onOpen, focus }: {
         <button type="button" aria-pressed={mode === "controls"} onClick={() => setMode("controls")}>Controls</button>
         <button type="button" aria-pressed={mode === "review"} onClick={() => setMode("review")}>Review draft</button>
       </div>
-      {mode === "changes" ? <AssessmentChanges project={project} method={method} onOpen={onOpen} />
+      {mode === "changes" ? <><ReviewResponsePanel project={project} method={method} onOpen={onOpen} /><AssessmentChanges project={project} method={method} onOpen={onOpen} /></>
         : mode === "controls" ? <ControlsRegister project={project} method={method} onOpen={onOpen} highlightId={focus?.mode === "controls" ? focus.id : undefined} />
         : mode === "review" ? <ReviewDraftPanel project={project} method={method} onOpen={onOpen} /> : <>
       <div className="register-summary" aria-label="Register overview">

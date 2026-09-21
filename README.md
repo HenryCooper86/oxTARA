@@ -48,6 +48,10 @@ knowledge base — so it works fully offline too.
   threats, control-evidence advisories, missing rationales) into one ordered, navigable list,
   with an optional AI summary paragraph (built-in deterministic fallback, provenance always
   shown, advisory only).
+- **Review by file** — export a project package to a colleague; when they return it,
+  **Changes since baseline → Load review response…** verifies the same analysis, digests the
+  snapshot, lists every treatment decision they added or changed (before/after), and adopts
+  the ones you accept in one undo-able edit — decisions only, never ratings or scope.
 - **Live operations** — fetch the day's advisories from **OSV.dev** for every BOM component
   with a package URL (no API key; sealed through the same immutable import path as a file),
   and active daily/weekly monitors run automatically once their cadence elapses while oxTARA
