@@ -148,6 +148,13 @@ npm run lint:styles
 The app is also viewable in a plain browser during development (`npm run dev`), where persistence
 falls back to `localStorage`.
 
+## Updating and releasing
+
+The app checks for updates **manually** (Settings → Software updates); packages are verified
+against the public key embedded at build time. Releases are cut by pushing a `v*` tag — see
+[docs/release.md](docs/release.md) for the one-time secrets (updater key, Apple signing and
+notarization, optional Windows certificate).
+
 ## Configuring model providers
 
 Open **Settings → Model providers**. oxTARA starts with its built-in intelligence selected, so no API

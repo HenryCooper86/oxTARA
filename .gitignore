@@ -27,3 +27,4 @@ coverage
 # Agent workspaces (git-ignored scratch)
 .claude/worktrees/
 .superpowers/
+secrets/

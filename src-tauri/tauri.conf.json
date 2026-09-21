@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "oxTARA — AI Cybersecurity TARA for Automotive",
+        "title": "oxTARA \u2014 AI Cybersecurity TARA for Automotive",
         "width": 1440,
         "height": 900,
         "minWidth": 1080,
@@ -61,6 +61,15 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/HenryCooper86/oxTARA/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENFQzBFOUE5NjM2NjQ2OQpSV1JwWkRhV21nN3NERlErK2ZLTit2N21JcXppLzM1eUQ1d1M2eWNJM2NtYVp0MGF0R0V3OUY0bgo="
+    }
   }
 }

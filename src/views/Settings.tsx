@@ -4,6 +4,7 @@ import { isTauri, useApp } from "../lib/store";
 import { testProvider } from "../lib/ai";
 import { AppearanceControls } from "../components/AppearanceControls";
 import { riskModelSummary } from "../lib/risk-model";
+import { checkForUpdates } from "../lib/updater";
 import {
   OFFLINE_PROVIDER_ID,
   PROVIDER_PRESETS,
@@ -37,6 +38,37 @@ const PROTOCOL_OPTIONS = [
 
 function isKeyOptional(provider: AiProviderConfig) {
   return provider.protocol === "ollama" || /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(provider.baseUrl);
+}
+
+function SoftwareUpdatesCard() {
+  const app = useApp();
+  const [state, setState] = useState<{ busy: boolean; message: string }>({ busy: false, message: "" });
+  const check = async () => {
+    if (state.busy) return;
+    setState({ busy: true, message: "Checking…" });
+    const result = await checkForUpdates();
+    if (!result.ok) {
+      setState({ busy: false, message: result.reason });
+      return;
+    }
+    setState({ busy: true, message: `Update ${result.version} found — downloading and installing…` });
+    try {
+      await result.install();
+    } catch (error) {
+      const reason = `Install failed: ${error instanceof Error ? error.message : String(error)}`;
+      setState({ busy: false, message: reason });
+      app.toast(reason, "error");
+    }
+  };
+  return (
+    <div className="settings-toggle-row">
+      <div>
+        <b>Check for updates</b>
+        <p>{state.message || "On demand, from the project's GitHub releases. No release published yet reads as “no update available”."}</p>
+      </div>
+      <Button variant="subtle" size="sm" disabled={state.busy} onClick={() => void check()}>{state.busy ? "Checking…" : "Check for updates"}</Button>
+    </div>
+  );
 }
 
 export function Settings() {
@@ -112,6 +144,10 @@ export function Settings() {
     <div className="settings-card col">
       <Card title="Appearance" subtitle="Theme and density are per-device preferences — they save immediately, with no separate Save step.">
         <AppearanceControls />
+      </Card>
+
+      <Card title="Software updates" subtitle="Checks are manual — oxTARA never phones home on its own. Update packages are verified against the key embedded in the app.">
+        <SoftwareUpdatesCard />
       </Card>
 
       <Card title="Analysis defaults" subtitle="Captured on this device — Reports → Risk matrix → Default for new analyses.">
