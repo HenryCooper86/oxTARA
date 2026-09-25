@@ -450,3 +450,18 @@ per-project, evidence-backed state — and adding from it always creates a *prop
 
 Validation: 2,151 frontend tests (6 new); typecheck, style lint, build and cargo checks
 passed. Browser evidence under `artifacts/control-library-2026-09-25/`.
+
+## GSN assurance case delivered
+
+Phase 7, closing the deferred assurance-case item: Reports gained an **Assurance case**
+view deriving a goal-structure argument from records the analysis already holds — the root
+goal decomposes through the threats above the project's threshold (decision contexts;
+reduce decisions into control goals supported by sealed-evidence solution nodes via the
+existing evidence resolver) and through the recorded cybersecurity goals and claims
+(accepted claims supported, drafts undeveloped). Every node is derived, undeveloped nodes
+are shown, retained risks argue as explicit decisions, and sealed outcomes travel unedited.
+The view offers stats pills and **Export Markdown**; no diagram renderer (zero-dependency
+posture) and no stored state — the Assurance workbench remains the authoring surface.
+
+Validation: 2,157 frontend tests (6 new); typecheck, style lint, build and cargo checks
+passed. Browser evidence under `artifacts/gsn-assurance-case-2026-09-25/`.
