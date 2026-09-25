@@ -478,3 +478,16 @@ inserted without the explicit confirmation.
 
 Validation: 2,160 frontend tests (3 new); typecheck, style lint, build and cargo checks
 passed. Browser evidence under `artifacts/diagram-drafts-2026-09-25/`.
+
+## Advisory breadth delivered
+
+Phase 9, closing the last deferred monitoring gaps. Operations → Imports gained a
+**Live fetch — NVD** card: BOM components carrying a CPE are queried sequentially against
+the NVD CVE feed (first 50 records each; no API key — rate-limit refusals surface as honest
+per-CPE errors), mapped into the generic advisory shape and sealed through the existing
+import path, with a new CPE correlation arm in the advisory matcher (`BomComponent.cpe`).
+The OSV transport now follows `page_token` (up to three pages per purl) and merges the pages
+server-side, so long package histories are no longer silently truncated at the first page.
+
+Validation: 2,164 frontend tests (4 new) and 19 Rust tests (3 new); typecheck, style lint,
+build and cargo checks passed. Browser evidence under `artifacts/advisory-breadth-2026-09-25/`.
