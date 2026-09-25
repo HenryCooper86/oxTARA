@@ -437,3 +437,16 @@ nothing anywhere claims compliance.
 
 Validation: 2,145 frontend tests (6 new); typecheck, style lint, build and cargo checks
 passed. Browser evidence under `artifacts/homologation-pack-2026-09-25/`.
+
+## Device-local control library delivered
+
+Phase 6, closing the thrice-deferred gap: recurring controls are now reusable across
+analyses. The controls register gained **Save to library** per control; the Threat library
+gained a **Control library** tab with **Add to analysis** (create-or-reuse on the registry's
+normalized title) and per-entry removal; Settings mirrors the count with Clear. Honesty by
+design: the library is device-local (localStorage, like the feasibility method and default
+risk model), carries title and description only — a control's status and owner are
+per-project, evidence-backed state — and adding from it always creates a *proposed* control.
+
+Validation: 2,151 frontend tests (6 new); typecheck, style lint, build and cargo checks
+passed. Browser evidence under `artifacts/control-library-2026-09-25/`.
