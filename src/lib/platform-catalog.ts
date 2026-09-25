@@ -16,6 +16,8 @@
 // platform-catalog.test.ts fingerprints every number in this file; changing one is a deliberate
 // act that re-pins the test.
 import type { AssetTemplate } from "./catalog";
+import { uid } from "./engine";
+import type { Architecture, ElementKind } from "./types";
 import type { FeasibilityMetrics } from "./types";
 
 export interface PlatformPack {
@@ -23,6 +25,136 @@ export interface PlatformPack {
   vendor: string;
   blurb: string;
   templates: AssetTemplate[];
+  architectures: ArchitectureTemplate[];
+}
+
+// ------------------------------------------------------------------ architecture starters
+
+/**
+ * A DFD starting point, pure data: elements carry boundary NAME tags (geometry synthesizes
+ * from them via resolveRegions, exactly as pre-geometry projects behave) and flows reference
+ * elements by name — ids are minted fresh by applyArchitectureTemplate on every apply.
+ *
+ * HONESTY RULE — no element ships a pre-set security profile: modeled controls are the
+ * analyst's claims about a real product, so a starter leaves them unset. A flow is marked
+ * authenticated only where the named protocol authenticates by construction (mTLS/HTTPS,
+ * WebRTC sessions); everything else stays unauthenticated and surfaces the rule pack's
+ * warnings as honest starting gaps. platform-catalog.test.ts pins both rules.
+ */
+export interface ArchitectureTemplateElement {
+  name: string;
+  kind: ElementKind;
+  description: string;
+  boundaries: string[];
+}
+
+export interface ArchitectureTemplateFlow {
+  name: string;
+  source: string; // element name within this template
+  target: string;
+  protocol: string;
+  crossesBoundary: boolean;
+  authenticated: boolean;
+  description: string;
+}
+
+export interface ArchitectureTemplate {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  elements: ArchitectureTemplateElement[];
+  flows: ArchitectureTemplateFlow[];
+}
+
+const JOURNEY_ADAS_ARCHITECTURE: ArchitectureTemplate = {
+  id: "arch-journey-adas-domain-controller",
+  name: "Journey-class ADAS domain controller",
+  version: "1.0.0",
+  description: "Perception compute on a Journey-class platform: sensor input, model deployment through the update path, in-domain actuation and diagnostics.",
+  elements: [
+    { name: "ADAS sensor suite (camera / radar / LiDAR)", kind: "process", description: "Environment sensing feeding the perception platform.", boundaries: ["Vehicle perimeter"] },
+    { name: "ADAS compute platform (Journey-class)", kind: "process", description: "Perception and planning on the vendor's automotive-grade compute; neural workloads on the BPU.", boundaries: ["Vehicle perimeter", "Safety domain"] },
+    { name: "Perception model & calibration store", kind: "dataStore", description: "Deployed neural models, weights and calibration data.", boundaries: ["Safety domain"] },
+    { name: "Telematics control unit", kind: "process", description: "Cellular vehicle edge for cloud connectivity.", boundaries: ["Vehicle perimeter"] },
+    { name: "Central gateway / zonal controller", kind: "process", description: "Cross-domain routing and policy enforcement.", boundaries: ["Vehicle perimeter", "Safety domain"] },
+    { name: "Chassis control (braking / steering)", kind: "process", description: "Safety-relevant motion controllers receiving ADAS requests.", boundaries: ["Safety domain"] },
+    { name: "Driver HMI / cluster", kind: "process", description: "Driver warnings, takeover requests and ADAS status display.", boundaries: ["Vehicle perimeter"] },
+    { name: "Diagnostic interface (OBD-II / DoIP)", kind: "process", description: "Physical and remote diagnostic access path.", boundaries: ["Vehicle perimeter"] },
+    { name: "OTA & model update backend", kind: "externalInteractor", description: "Vendor/OEM backend distributing firmware and perception models.", boundaries: [] },
+    { name: "Fleet / connected services cloud", kind: "externalInteractor", description: "Telemetry, fleet operations and monitoring.", boundaries: [] },
+  ],
+  flows: [
+    { name: "Firmware & model updates", source: "OTA & model update backend", target: "Telematics control unit", protocol: "mTLS / HTTPS", crossesBoundary: true, authenticated: true, description: "Signed firmware and perception-model packages." },
+    { name: "Update forwarding", source: "Telematics control unit", target: "Central gateway / zonal controller", protocol: "Automotive Ethernet", crossesBoundary: false, authenticated: false, description: "Update payloads routed on towards the domains." },
+    { name: "Vehicle state & diagnostics", source: "Central gateway / zonal controller", target: "ADAS compute platform (Journey-class)", protocol: "CAN FD", crossesBoundary: false, authenticated: false, description: "Vehicle state consumed by planning." },
+    { name: "Raw sensor streams", source: "ADAS sensor suite (camera / radar / LiDAR)", target: "ADAS compute platform (Journey-class)", protocol: "Sensor data", crossesBoundary: true, authenticated: false, description: "Unauthenticated sensor links into the perception platform." },
+    { name: "Model loading", source: "Perception model & calibration store", target: "ADAS compute platform (Journey-class)", protocol: "Local I/O", crossesBoundary: false, authenticated: false, description: "Models loaded into the perception runtime." },
+    { name: "ADAS actuation requests", source: "ADAS compute platform (Journey-class)", target: "Chassis control (braking / steering)", protocol: "CAN FD", crossesBoundary: false, authenticated: false, description: "In-domain motion requests to the chassis controllers." },
+    { name: "Warnings & takeover requests", source: "ADAS compute platform (Journey-class)", target: "Driver HMI / cluster", protocol: "Automotive Ethernet", crossesBoundary: true, authenticated: false, description: "Safety-relevant outputs leaving the ADAS domain." },
+    { name: "UDS diagnostic sessions", source: "Diagnostic interface (OBD-II / DoIP)", target: "Central gateway / zonal controller", protocol: "UDS", crossesBoundary: false, authenticated: false, description: "Diagnostic access into the gateway." },
+    { name: "Telemetry & events", source: "Telematics control unit", target: "Fleet / connected services cloud", protocol: "mTLS / HTTPS", crossesBoundary: true, authenticated: true, description: "Vehicle telemetry uplink." },
+  ],
+};
+
+const RDK_ROBOT_ARCHITECTURE: ArchitectureTemplate = {
+  id: "arch-rdk-robot-platform",
+  name: "RDK robot reference platform",
+  version: "1.0.0",
+  description: "A robot on an RDK compute board: sensors and ROS 2 navigation, teleoperation and fleet links, exposed development interfaces, independent safety stop.",
+  elements: [
+    { name: "Robot sensor suite (camera / LiDAR)", kind: "process", description: "Environment sensing for navigation.", boundaries: ["Robot perimeter"] },
+    { name: "RDK compute board", kind: "process", description: "Perception and navigation on the BPU; ROS 2 robot software.", boundaries: ["Robot perimeter", "Motion domain"] },
+    { name: "Model & map store", kind: "dataStore", description: "Navigation models, maps and captured data.", boundaries: ["Robot perimeter"] },
+    { name: "Drive & actuator controller", kind: "process", description: "Motor controllers executing motion commands.", boundaries: ["Motion domain"] },
+    { name: "Operator console (teleoperation)", kind: "externalInteractor", description: "Remote operator monitoring and driving the robot.", boundaries: [] },
+    { name: "Fleet / cloud services", kind: "externalInteractor", description: "Fleet management, map updates and monitoring.", boundaries: [] },
+    { name: "Development interface (SSH / serial)", kind: "process", description: "Board engineering interfaces as commonly exposed in the field.", boundaries: ["Robot perimeter"] },
+    { name: "Safety stop controller", kind: "process", description: "Independent emergency-stop path.", boundaries: ["Motion domain"] },
+  ],
+  flows: [
+    { name: "Teleoperation commands", source: "Operator console (teleoperation)", target: "RDK compute board", protocol: "HTTPS / WebRTC", crossesBoundary: true, authenticated: true, description: "Authenticated operator command channel." },
+    { name: "Camera & telemetry streams", source: "RDK compute board", target: "Operator console (teleoperation)", protocol: "HTTPS / WebRTC", crossesBoundary: true, authenticated: true, description: "Live streams to the operator." },
+    { name: "Software & model updates", source: "Fleet / cloud services", target: "RDK compute board", protocol: "mTLS / HTTPS", crossesBoundary: true, authenticated: true, description: "Signed robot software and model updates." },
+    { name: "Fleet telemetry", source: "RDK compute board", target: "Fleet / cloud services", protocol: "mTLS / HTTPS", crossesBoundary: true, authenticated: true, description: "Robot state and location reporting." },
+    { name: "Sensor streams", source: "Robot sensor suite (camera / LiDAR)", target: "RDK compute board", protocol: "Sensor data", crossesBoundary: false, authenticated: false, description: "Unauthenticated sensor links into navigation." },
+    { name: "Model & map access", source: "Model & map store", target: "RDK compute board", protocol: "Local I/O", crossesBoundary: false, authenticated: false, description: "Models and maps loaded by the navigation stack." },
+    { name: "Motion commands", source: "RDK compute board", target: "Drive & actuator controller", protocol: "CAN", crossesBoundary: true, authenticated: false, description: "Unauthenticated motion requests into the motion domain." },
+    { name: "Engineering access", source: "Development interface (SSH / serial)", target: "RDK compute board", protocol: "SSH", crossesBoundary: false, authenticated: false, description: "Developer access as commonly left exposed." },
+    { name: "Emergency stop", source: "Safety stop controller", target: "Drive & actuator controller", protocol: "Hardwired I/O", crossesBoundary: false, authenticated: false, description: "Independent hardware stop path to the drive controllers." },
+  ],
+};
+
+/** Mint a fresh Architecture from a template: new ids on every apply, name references
+ *  resolved, provenance stamped into the previously-unused `Architecture.template` field. */
+export function applyArchitectureTemplate(t: ArchitectureTemplate): Architecture {
+  const idByName = new Map(t.elements.map((element) => [element.name, uid("elm")]));
+  const endpointId = (flow: ArchitectureTemplateFlow, name: string): string => {
+    const id = idByName.get(name);
+    if (!id) throw new Error(`architecture template "${t.id}" flow "${flow.name}" references unknown element "${name}"`);
+    return id;
+  };
+  return {
+    elements: t.elements.map((element) => ({
+      id: idByName.get(element.name)!,
+      name: element.name,
+      kind: element.kind,
+      description: element.description,
+      boundaries: [...element.boundaries],
+    })),
+    flows: t.flows.map((flow) => ({
+      id: uid("flw"),
+      name: flow.name,
+      sourceId: endpointId(flow, flow.source),
+      targetId: endpointId(flow, flow.target),
+      protocol: flow.protocol,
+      crossesBoundary: flow.crossesBoundary,
+      authenticated: flow.authenticated,
+      description: flow.description,
+    })),
+    diagramName: t.name,
+    template: { id: t.id, name: t.name, version: t.version },
+  };
 }
 
 const F = (elapsedTime: number, specialistExpertise: number, knowledge: number, windowOfOpportunity: number, equipment: number): FeasibilityMetrics =>
@@ -34,6 +166,7 @@ export const PLATFORM_PACKS: PlatformPack[] = [
     id: "horizon-robotics",
     vendor: "Horizon Robotics",
     blurb: "Journey-series automotive ADAS compute platforms and the model toolchain that ships perception to them.",
+    architectures: [JOURNEY_ADAS_ARCHITECTURE],
     templates: [
 
       {
@@ -129,6 +262,7 @@ export const PLATFORM_PACKS: PlatformPack[] = [
     id: "d-robotics",
     vendor: "D-Robotics",
     blurb: "RDK developer kits (X3 / X5 / S100 on Sunrise BPU silicon) and the robots built on them.",
+    architectures: [RDK_ROBOT_ARCHITECTURE],
     templates: [
 
       {

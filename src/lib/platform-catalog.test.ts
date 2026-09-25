@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { PLATFORM_PACKS } from "./platform-catalog";
+import { PLATFORM_PACKS, applyArchitectureTemplate } from "./platform-catalog";
 import { ASSET_TEMPLATES, draftAssetFromTemplate, templateFor } from "./catalog";
+import { validateArchitecture } from "./dfd";
 import { evidenceFingerprint } from "./evidence";
 import type { AttackPathTemplate } from "./catalog";
 import type { FeasibilityMetrics } from "./types";
@@ -151,6 +152,74 @@ describe("platform template instantiation", () => {
           expect(threat.pendingControlTitles).toEqual(t.threats[i].mitigations);
           expect(threat.controlLinks).toEqual([]);
         });
+      }
+    }
+  });
+});
+
+describe("the platform architecture starters", () => {
+  const starters = () => PLATFORM_PACKS.flatMap((pack) => pack.architectures);
+
+  it("ships one starter per vendor with a pinned shape", () => {
+    expect(PLATFORM_PACKS.map((pack) => pack.architectures.length)).toEqual([1, 1]);
+    const [j6, rdk] = starters();
+    expect(j6.id).toBe("arch-journey-adas-domain-controller");
+    expect(j6.elements).toHaveLength(10);
+    expect(j6.flows).toHaveLength(9);
+    expect(rdk.id).toBe("arch-rdk-robot-platform");
+    expect(rdk.elements).toHaveLength(8);
+    expect(rdk.flows).toHaveLength(9);
+  });
+
+  it("applies to an Architecture with resolvable endpoints and no validation errors", () => {
+    for (const starter of starters()) {
+      const architecture = applyArchitectureTemplate(starter);
+      const ids = new Set(architecture.elements.map((element) => element.id));
+      for (const flow of architecture.flows) {
+        expect(ids.has(flow.sourceId), `${starter.id} / ${flow.name} source`).toBe(true);
+        expect(ids.has(flow.targetId), `${starter.id} / ${flow.name} target`).toBe(true);
+      }
+      expect(architecture.diagramName).toBe(starter.name);
+      expect(architecture.template).toEqual({ id: starter.id, name: starter.name, version: starter.version });
+      // The starters must open clean in the canvas: warnings for unauthenticated boundary
+      // crossings are the honest point of the exercise, structural errors are not.
+      const errors = validateArchitecture(architecture).filter((message) => message.severity === "error");
+      expect(errors, starter.id).toEqual([]);
+    }
+  });
+
+  it("mints fresh ids on every apply", () => {
+    for (const starter of starters()) {
+      const a = applyArchitectureTemplate(starter);
+      const b = applyArchitectureTemplate(starter);
+      const bIds = new Set([...b.elements.map((element) => element.id), ...b.flows.map((flow) => flow.id)]);
+      const shared = [...a.elements, ...a.flows].map(({ id }) => id).filter((id) => bIds.has(id));
+      expect(shared, starter.id).toEqual([]);
+    }
+  });
+
+  it("ships no pre-asserted element controls, and authenticates only authenticating protocols", () => {
+    // Modeled controls are the analyst's claims about a real product: a starter leaves them
+    // unset. Authentication is only marked where the protocol authenticates by construction.
+    for (const starter of starters()) {
+      const architecture = applyArchitectureTemplate(starter);
+      for (const element of architecture.elements) {
+        expect(element.security, `${starter.id} / ${element.name}`).toBeUndefined();
+      }
+      for (const flow of starter.flows) {
+        if (!flow.authenticated) continue;
+        const authenticating = ["mTLS", "HTTPS", "WebRTC"].some((token) => flow.protocol.includes(token));
+        expect(authenticating, `${starter.id} / ${flow.name} (${flow.protocol})`).toBe(true);
+      }
+    }
+  });
+
+  it("leaves boundary geometry and element positions to canvas synthesis", () => {
+    for (const starter of starters()) {
+      const architecture = applyArchitectureTemplate(starter);
+      expect(architecture.boundaries, starter.id).toBeUndefined();
+      for (const element of architecture.elements) {
+        expect(element.position, `${starter.id} / ${element.name}`).toBeUndefined();
       }
     }
   });

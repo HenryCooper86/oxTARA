@@ -3,7 +3,8 @@ import React, { useState } from "react";
 import { ASSET_TEMPLATES, STRIDE_MITIGATIONS, GENERIC_MITIGATIONS } from "../lib/catalog";
 import { draftAsset, draftAssetFromTemplate } from "../lib/catalog";
 import type { AssetTemplate } from "../lib/catalog";
-import { PLATFORM_PACKS } from "../lib/platform-catalog";
+import { PLATFORM_PACKS, applyArchitectureTemplate } from "../lib/platform-catalog";
+import type { ArchitectureTemplate } from "../lib/platform-catalog";
 import { useApp } from "../lib/store";
 import { Button, Card, Pill, Select, StridePill, Tabs } from "../components/ui";
 import { IconChevronDown, IconChevronRight, IconPlus, IconSearch, IconShield } from "../components/icons";
@@ -91,13 +92,15 @@ export function Library() {
     !query.trim() || (t.name + " " + t.description).toLowerCase().includes(query.trim().toLowerCase()),
   );
 
+  const matchesQuery = (text: string) =>
+    !query.trim() || text.toLowerCase().includes(query.trim().toLowerCase());
   const filteredPacks = PLATFORM_PACKS
     .map((pack) => ({
       ...pack,
-      templates: pack.templates.filter((t) =>
-        !query.trim() || (t.name + " " + t.description).toLowerCase().includes(query.trim().toLowerCase())),
+      templates: pack.templates.filter((t) => matchesQuery(t.name + " " + t.description)),
+      architectures: pack.architectures.filter((t) => matchesQuery(t.name + " " + t.description)),
     }))
-    .filter((pack) => pack.templates.length > 0);
+    .filter((pack) => pack.templates.length > 0 || pack.architectures.length > 0);
   const filteredPackCount = filteredPacks.reduce((sum, pack) => sum + pack.templates.length, 0);
 
   const addToProject = (tpl: (typeof ASSET_TEMPLATES)[number]) => {
@@ -124,6 +127,21 @@ export function Library() {
 
   const addDisabled = !project || !effectiveTarget;
   const addDisabledTitle = !project ? "Open an analysis first" : !effectiveTarget ? "Define a system boundary first" : undefined;
+
+  const applyStarter = (starter: ArchitectureTemplate) => {
+    if (!project) { app.toast("Open a project first", "error"); return; }
+    const existing = project.architecture ?? { elements: [], flows: [] };
+    if (existing.elements.length > 0) {
+      const confirmed = window.confirm(
+        `Replace this analysis's diagram (${existing.elements.length} elements · ${existing.flows.length} flows) with the "${starter.name}" starter? Elements and flows are replaced; your TARA records are untouched.`);
+      if (!confirmed) return;
+    }
+    const architecture = applyArchitectureTemplate(starter);
+    app.mutateProject((p) => {
+      p.architecture = architecture;
+    }, `Apply ${starter.name} starter`);
+    app.toast(`"${starter.name}" applied as the analysis diagram`, "success");
+  };
 
   return (
     <div className="library-page">
@@ -221,6 +239,43 @@ export function Library() {
                 <span className="muted small">{pack.blurb}</span>
               </div>
               <TemplateGrid templates={pack.templates} idPrefix="platform-template" expanded={expanded} toggle={toggle} onAdd={addPlatformToProject} disabled={addDisabled} disabledTitle={addDisabledTitle} />
+              {pack.architectures.length > 0 && (
+                <>
+                  <div className="row row-wrap gap-7 mt-10 mb-6">
+                    <b className="fs-xs">Architecture starters</b>
+                    <span className="muted small">Complete diagrams to start from — boundary crossings are left honestly unauthenticated where the protocol is.</span>
+                  </div>
+                  <div className="lib-grid">
+                    {pack.architectures.map((starter) => {
+                      const isCurrentSource = project?.architecture?.template?.id === starter.id;
+                      return (
+                        <Card key={starter.id} className="lib-card">
+                          <div className="card-head">
+                            <span>
+                              <span className="card-title">{starter.name}</span>
+                              <span className="card-subtitle">{starter.description}</span>
+                            </span>
+                          </div>
+                          <div className="row row-wrap gap-7">
+                            <Pill>{starter.elements.length} elements</Pill>
+                            <Pill>{starter.flows.length} flows</Pill>
+                            {isCurrentSource && <Pill tone="accent">Current diagram source</Pill>}
+                          </div>
+                          <Button
+                            size="sm" variant="accent"
+                            className="mt-10"
+                            disabled={!project}
+                            title={!project ? "Open an analysis first" : undefined}
+                            onClick={() => applyStarter(starter)}
+                          >
+                            Apply to analysis
+                          </Button>
+                        </Card>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </div>
           ))}
         </>
