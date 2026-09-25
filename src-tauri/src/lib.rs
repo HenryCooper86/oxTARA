@@ -1252,6 +1252,7 @@ fn truncate(s: &str, max: usize) -> String {
 // timeout each, transport only (raw JSON bodies back; every interpretation happens in TS).
 const OSV_QUERY_URL: &str = "https://api.osv.dev/v1/query";
 const OSV_MAX_PURLS: usize = 100;
+const OSV_MAX_PAGES: usize = 3;
 
 #[derive(serde::Serialize)]
 struct OsvFetchResult {
@@ -1297,22 +1298,153 @@ async fn fetch_osv_advisories(purls: Vec<String>) -> Result<Vec<OsvFetchResult>,
         .map_err(|e| e.to_string())?;
     let mut results = Vec::with_capacity(purls.len());
     for purl in purls {
-        let response = client
-            .post(OSV_QUERY_URL)
-            .json(&serde_json::json!({ "package": { "purl": purl } }))
-            .send()
-            .await;
-        let result = match response {
-            Ok(resp) if resp.status().is_success() => match resp.text().await {
-                Ok(body) => OsvFetchResult { purl, ok: true, body: Some(body), error: None },
-                Err(e) => OsvFetchResult { purl, ok: false, body: None, error: Some(format!("cannot read body: {e}")) },
+        // Follow `page_token` (OSV paginates long package histories) up to three pages,
+        // merging every page's vulns into one body so the TS contract stays one-result-per-purl.
+        let mut vulns: Vec<serde_json::Value> = Vec::new();
+        let mut page_token: Option<String> = None;
+        let mut error: Option<String> = None;
+        for _page in 0..OSV_MAX_PAGES {
+            let mut payload = serde_json::json!({ "package": { "purl": &purl } });
+            if let Some(token) = &page_token {
+                payload["page_token"] = serde_json::json!(token);
+            }
+            let response = client.post(OSV_QUERY_URL).json(&payload).send().await;
+            match response {
+                Ok(resp) if resp.status().is_success() => match resp.text().await {
+                    Ok(body) => match serde_json::from_str::<serde_json::Value>(&body) {
+                        Ok(value) => {
+                            if let Some(page_vulns) = value.get("vulns").and_then(|v| v.as_array()) {
+                                vulns.extend(page_vulns.iter().cloned());
+                            }
+                            page_token = value
+                                .get("next_page_token")
+                                .and_then(|v| v.as_str())
+                                .map(|s| s.to_string());
+                            if page_token.is_none() {
+                                break;
+                            }
+                        }
+                        Err(e) => {
+                            error = Some(format!("cannot parse OSV response: {e}"));
+                            break;
+                        }
+                    },
+                    Err(e) => {
+                        error = Some(format!("cannot read body: {e}"));
+                        break;
+                    }
+                },
+                Ok(resp) => {
+                    error = Some(format!("OSV returned {}", resp.status()));
+                    break;
+                }
+                Err(e) => {
+                    error = Some(format!("cannot reach OSV: {e}"));
+                    break;
+                }
+            }
+        }
+        let result = match error {
+            Some(error) => OsvFetchResult { purl, ok: false, body: None, error: Some(error) },
+            None => OsvFetchResult {
+                purl,
+                ok: true,
+                body: Some(osv_pages_to_document(&vulns)),
+                error: None,
             },
-            Ok(resp) => OsvFetchResult { purl, ok: false, body: None, error: Some(format!("OSV returned {}", resp.status())) },
-            Err(e) => OsvFetchResult { purl, ok: false, body: None, error: Some(format!("cannot reach OSV: {e}")) },
         };
         results.push(result);
     }
     Ok(results)
+}
+
+/// One OSV query-response document per purl: `{"vulns":[…]}` — the shape the TS merge expects.
+fn osv_pages_to_document(vulns: &[serde_json::Value]) -> String {
+    serde_json::json!({ "vulns": vulns }).to_string()
+}
+
+// NVD CVE feed, same transport-only posture: sequential, one results page per CPE (we ask
+// for 50 records and say so in the UI), 1 s spacing to respect the no-key rate limit, plain
+// per-CPE error sentences back.
+const NVD_CVES_URL: &str = "https://services.nvd.nist.gov/rest/json/cves/2.0";
+const NVD_MAX_CPES: usize = 50;
+
+#[derive(serde::Serialize)]
+struct NvdFetchResult {
+    cpe: String,
+    ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    body: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+/// Deduplicates and shape-checks CPEs (2.3 or 2.2 prefixed), refusing a batch above the cap.
+fn sanitize_cpes(cpes: Vec<String>) -> Result<Vec<String>, String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<String> = Vec::new();
+    for cpe in cpes.into_iter().map(|c| c.trim().to_string()) {
+        if cpe.is_empty() || !seen.insert(cpe.clone()) {
+            continue;
+        }
+        if !(cpe.starts_with("cpe:2.") || cpe.starts_with("cpe:/")) {
+            return Err(format!("not a CPE: {cpe}"));
+        }
+        out.push(cpe);
+    }
+    if out.len() > NVD_MAX_CPES {
+        return Err(format!(
+            "{} components exceed the {}-component live-fetch limit; import an NVD export instead",
+            out.len(),
+            NVD_MAX_CPES
+        ));
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+async fn fetch_nvd_advisories(cpes: Vec<String>) -> Result<Vec<NvdFetchResult>, String> {
+    let cpes = sanitize_cpes(cpes)?;
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut results = Vec::with_capacity(cpes.len());
+    for (index, cpe) in cpes.into_iter().enumerate() {
+        if index > 0 {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+        let url = format!("{NVD_CVES_URL}?cpeName={}&resultsPerPage=50", urlencode(&cpe));
+        let response = client.get(&url).send().await;
+        let result = match response {
+            Ok(resp) if resp.status().is_success() => match resp.text().await {
+                Ok(body) => NvdFetchResult { cpe, ok: true, body: Some(body), error: None },
+                Err(e) => NvdFetchResult { cpe, ok: false, body: None, error: Some(format!("cannot read body: {e}")) },
+            },
+            Ok(resp) => NvdFetchResult {
+                cpe,
+                ok: false,
+                body: None,
+                error: Some(format!("NVD returned {} (rate limits apply without an API key)", resp.status())),
+            },
+            Err(e) => NvdFetchResult { cpe, ok: false, body: None, error: Some(format!("cannot reach NVD: {e}")) },
+        };
+        results.push(result);
+    }
+    Ok(results)
+}
+
+/// Percent-encoding for the query string (CPEs contain `:` and `*`).
+fn urlencode(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(byte as char),
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
 }
 
 // ---------------- App entry ----------------
@@ -1336,6 +1468,7 @@ pub fn run() {
             write_binary_file,
             read_binary_file,
             fetch_osv_advisories,
+            fetch_nvd_advisories,
             ai_stream_chat,
             test_provider,
         ])
@@ -1582,6 +1715,39 @@ mod storage_tests {
         assert_eq!(
             read_binary_file(path.to_str().unwrap().to_string()).unwrap(),
             data
+        );
+    }
+}
+#[cfg(test)]
+mod advisory_transport_tests {
+    use super::*;
+
+    #[test]
+    fn osv_pages_merge_into_one_document_per_purl() {
+        let vulns = vec![serde_json::json!({"id": "GHSA-1"}), serde_json::json!({"id": "GHSA-2"})];
+        let document = osv_pages_to_document(&vulns);
+        let parsed: serde_json::Value = serde_json::from_str(&document).unwrap();
+        assert_eq!(parsed["vulns"].as_array().unwrap().len(), 2);
+        assert!(osv_pages_to_document(&[]).contains("\"vulns\":[]"));
+    }
+
+    #[test]
+    fn sanitize_cpes_dedupes_and_rejects_non_cpes() {
+        let cleaned = sanitize_cpes(vec![
+            "cpe:2.3:a:mbedtls:mbedtls:3.2.1:*:*:*:*:*:*:*".into(),
+            " cpe:2.3:a:mbedtls:mbedtls:3.2.1:*:*:*:*:*:*:* ".into(),
+            "cpe:/a:mbedtls:mbedtls:3.2.1".into(),
+        ])
+        .unwrap();
+        assert_eq!(cleaned.len(), 2);
+        assert!(sanitize_cpes(vec!["pkg:golang/golang.org/x/crypto".into()]).is_err());
+    }
+
+    #[test]
+    fn urlencode_encodes_reserved_characters() {
+        assert_eq!(
+            urlencode("cpe:2.3:a:*:mbedtls:3.2.1"),
+            "cpe%3A2.3%3Aa%3A%2A%3Ambedtls%3A3.2.1"
         );
     }
 }

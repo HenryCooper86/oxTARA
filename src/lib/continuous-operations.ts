@@ -374,6 +374,8 @@ interface ParsedAdvisory {
   cvssScore?: number;
   purls: string[];
   packageNames: string[];
+  /** CPE names an advisory keys on (NVD-style feeds) — correlated against `BomComponent.cpe`. */
+  cpes: string[];
   references: string[];
   publishedAt?: string;
   modifiedAt?: string;
@@ -416,6 +418,7 @@ function parseOsvEntry(entry: JsonObject): ParsedAdvisory | undefined {
     cvssScore,
     purls: uniqueAssuranceValues(purls),
     packageNames: uniqueAssuranceValues(packageNames),
+    cpes: [],
     references: uniqueAssuranceValues(references),
     publishedAt: asString(entry.published),
     modifiedAt: asString(entry.modified),
@@ -434,6 +437,7 @@ function parseGenericAdvisory(entry: JsonObject): ParsedAdvisory | undefined {
     cvssScore,
     purls: uniqueAssuranceValues(asArray(entry.purls).map(asString).filter((value): value is string => !!value)),
     packageNames: uniqueAssuranceValues(asArray(entry.packageNames ?? entry.components).map(asString).filter((value): value is string => !!value)),
+    cpes: uniqueAssuranceValues(asArray(entry.cpes).map(asString).filter((value): value is string => !!value)),
     references: uniqueAssuranceValues(asArray(entry.references ?? entry.referenceUrls).map((value) => isObject(value) ? asString(value.url) : asString(value)).filter((value): value is string => !!value)),
     publishedAt: asString(entry.publishedAt),
     modifiedAt: asString(entry.modifiedAt),
@@ -478,6 +482,7 @@ export function importAdvisoryDocument(
   for (const advisory of feed.advisories) {
     const componentIds = state.components.filter((component) =>
       (!!component.purl && advisory.purls.includes(component.purl))
+      || (!!component.cpe && advisory.cpes.includes(component.cpe))
       || advisory.packageNames.some((name) => name.toLowerCase() === component.name.toLowerCase()),
     ).map((component) => component.id);
     if (componentIds.length === 0) {

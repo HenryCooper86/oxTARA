@@ -40,6 +40,7 @@ import {
 } from "../lib/continuous-operations";
 import { BOM_COMPONENT_TYPE_LABELS } from "../lib/continuous-assurance";
 import { fetchOsvAdvisories, osvEligibleComponents } from "../lib/osv-fetch";
+import { fetchNvdAdvisories, nvdEligibleComponents } from "../lib/nvd-fetch";
 import { governanceMemberCan } from "../lib/governance";
 import { Button, Field, Pill, Select, Tabs, TextArea, TextInput } from "../components/ui";
 import { IconBadgeCheck, IconBrain, IconDownload, IconFlow, IconPlus, IconRefresh, IconWarning } from "../components/icons";
@@ -220,6 +221,32 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
   const [osvFailed, setOsvFailed] = useState(false);
   const osvComponents = useMemo(() => osvEligibleComponents(state), [state]);
 
+  const [nvdFetching, setNvdFetching] = useState(false);
+  const [nvdFailed, setNvdFailed] = useState(false);
+  const nvdComponents = useMemo(() => nvdEligibleComponents(state), [state]);
+
+  async function fetchNvd() {
+    if (nvdFetching) return;
+    setNvdFetching(true);
+    try {
+      const merged = await fetchNvdAdvisories(nvdComponents);
+      const committed = commit((current) => importAdvisoryDocument(current, {
+        format: "genericAdvisory",
+        sourceName: "NVD (live)",
+        document: merged.document,
+      }, activeId), "NVD advisories fetched and sealed");
+      setNvdFailed(!committed);
+      if (committed) {
+        app.toast(`NVD fetch sealed — ${merged.advisories} advisories across ${merged.fetchedCpes} component${merged.fetchedCpes === 1 ? "" : "s"}${merged.failedCpes.length ? `, ${merged.failedCpes.length} CPE${merged.failedCpes.length === 1 ? "" : "s"} failed (rate limits apply without an API key)` : ""}`, "success");
+      }
+    } catch (error) {
+      setNvdFailed(true);
+      app.toast(`NVD fetch failed: ${error instanceof Error ? error.message : String(error)}`, "error");
+    } finally {
+      setNvdFetching(false);
+    }
+  }
+
   async function fetchOsv() {
     if (osvFetching) return;
     setOsvFetching(true);
@@ -385,6 +412,17 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
               </div>
               <Button size="sm" variant="subtle" disabled={!canImport || !osvComponents.length || osvFetching} onClick={() => void fetchOsv()}>
                 {osvFetching ? "Fetching…" : "Fetch advisories from OSV"}
+              </Button>
+            </div>
+            <div className="continuous-osv-fetch">
+              <div>
+                <b>Live fetch — NVD</b>
+                <p>{nvdComponents.length
+                  ? `${nvdComponents.length} BOM component${nvdComponents.length === 1 ? "" : "s"} with a CPE · first 50 records each · no API key, rate limits apply${nvdFailed ? " · last fetch failed" : ""}`
+                  : "No BOM component carries a CPE yet — pin a CPE on a component in Product assurance to query the NVD CVE feed."}</p>
+              </div>
+              <Button size="sm" variant="subtle" disabled={!canImport || !nvdComponents.length || nvdFetching} onClick={() => void fetchNvd()}>
+                {nvdFetching ? "Fetching…" : "Fetch advisories from NVD"}
               </Button>
             </div>
             <div className="continuous-form">
