@@ -402,3 +402,22 @@ counts only purl-carrying components, verified in the browser).
 
 Validation: 2,135 frontend tests (4 new); typecheck, style lint, build and cargo checks
 passed. Browser evidence under `artifacts/platform-bom-presets-2026-09-25/`.
+
+## Starter ↔ asset linking delivered
+
+Phase 4 of the vendor integration: platform starter elements now connect to pack assets in
+the analysis through the existing `element.assetId` link — the one the element editor's
+picker writes, canvas search indexes and deletion impact assessment consumes. Both orders
+work: applying a starter links its mapped elements to same-named assets already in the
+analysis (exact template names only, reported in the toast), and adding a platform asset
+links any matching unlinked elements of the current diagram (scoped to that diagram's own
+starter via its provenance). Linking never creates or mutates assets, and a guard test fails
+the suite if a template stops naming a real pack asset.
+
+With this, the four planned integration phases are complete: platform packs (asset/threat
+templates), architecture starters (with provenance), BOM presets (supplier-attributed
+inventory feeding advisory monitoring once package URLs are pinned), and starter ↔ asset
+linking.
+
+Validation: 2,139 frontend tests (4 new); typecheck, style lint, build and cargo checks
+passed. Browser evidence under `artifacts/starter-asset-linking-2026-09-25/`.
