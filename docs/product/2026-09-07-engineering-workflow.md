@@ -387,3 +387,18 @@ surface as the honest starting gaps.
 Validation: 2,131 frontend tests (5 new); typecheck, style lint, build and cargo checks
 passed. Browser evidence under `artifacts/platform-architectures-2026-09-25/`. Next in this
 direction: BOM presets seeding supplier/purl-ready components for advisory monitoring.
+
+## Platform BOM presets delivered
+
+Phase 3 of the vendor integration: each platform pack carries a **Bill of materials** preset
+in the Threat library — supplier-attributed inventory entries for the platform stack (Journey
+compute, firmware and toolchain; RDK board, firmware, Ubuntu-based system image and ROS 2
+stack). **Seed N components** runs through the existing permission-gated, audited inventory
+path (`addBomComponent`: `manageInventory`, audit `component.added`, source `platformPack`)
+and is idempotent via stable refs. Honesty is structural: preset entries carry identity only
+— every seeded version is the literal `unpinned` and no purl/cpe ships, so the OSV advisory
+monitor engages exactly when an analyst pins real package coordinates (the Operations card
+counts only purl-carrying components, verified in the browser).
+
+Validation: 2,135 frontend tests (4 new); typecheck, style lint, build and cargo checks
+passed. Browser evidence under `artifacts/platform-bom-presets-2026-09-25/`.
