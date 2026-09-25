@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { ASSET_TEMPLATES, STRIDE_MITIGATIONS, GENERIC_MITIGATIONS } from "../lib/catalog";
 import { draftAsset, draftAssetFromTemplate } from "../lib/catalog";
 import type { AssetTemplate } from "../lib/catalog";
-import { PLATFORM_PACKS, applyArchitectureTemplate, platformBomRef, seedPlatformBom } from "../lib/platform-catalog";
+import { PLATFORM_PACKS, applyArchitectureTemplate, linkAssetIntoArchitecture, platformBomRef, seedPlatformBom } from "../lib/platform-catalog";
 import type { ArchitectureTemplate, PlatformPack } from "../lib/platform-catalog";
 import { governanceMemberCan } from "../lib/governance";
 import { useApp } from "../lib/store";
@@ -119,11 +119,16 @@ export function Library() {
     if (!project) { app.toast("Open a project first", "error"); return; }
     if (!effectiveTarget) { app.toast("Add an item to the project first", "error"); return; }
     const a = draftAssetFromTemplate(tpl);
+    let linkedElements = 0;
     app.mutateProject((p) => {
       const it = p.items.find((i) => i.id === effectiveTarget);
       if (it) it.assets.push(a);
+      if (p.architecture && p.architecture.elements.length > 0) {
+        const { architecture, linked } = linkAssetIntoArchitecture(p.architecture, tpl.name, a.id);
+        if (linked > 0) { p.architecture = architecture; linkedElements = linked; }
+      }
     }, "Add asset from platform pack");
-    app.toast(`"${tpl.name}" added as an asset`, "success");
+    app.toast(`"${tpl.name}" added as an asset${linkedElements ? ` · ${linkedElements} diagram element${linkedElements === 1 ? "" : "s"} linked` : ""}`, "success");
   };
 
   const addDisabled = !project || !effectiveTarget;
@@ -137,11 +142,14 @@ export function Library() {
         `Replace this analysis's diagram (${existing.elements.length} elements · ${existing.flows.length} flows) with the "${starter.name}" starter? Elements and flows are replaced; your TARA records are untouched.`);
       if (!confirmed) return;
     }
-    const architecture = applyArchitectureTemplate(starter);
+    const resolveAssetId = (assetTemplateName: string) =>
+      project.items.flatMap((item) => item.assets).find((asset) => asset.name === assetTemplateName)?.id;
+    const architecture = applyArchitectureTemplate(starter, resolveAssetId);
+    const linked = architecture.elements.filter((element) => element.assetId).length;
     app.mutateProject((p) => {
       p.architecture = architecture;
     }, `Apply ${starter.name} starter`);
-    app.toast(`"${starter.name}" applied as the analysis diagram`, "success");
+    app.toast(`"${starter.name}" applied as the analysis diagram${linked ? ` · ${linked} element${linked === 1 ? "" : "s"} linked to existing assets` : ""}`, "success");
   };
 
   const canManageBom = !!project?.governance

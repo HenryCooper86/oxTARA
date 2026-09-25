@@ -49,6 +49,9 @@ export interface ArchitectureTemplateElement {
   kind: ElementKind;
   description: string;
   boundaries: string[];
+  /** Exact name of a pack asset template this element represents; linked on apply when the
+   *  analysis already contains an asset by that name (exact matches only — never fuzzy). */
+  assetTemplate?: string;
 }
 
 export interface ArchitectureTemplateFlow {
@@ -77,7 +80,7 @@ const JOURNEY_ADAS_ARCHITECTURE: ArchitectureTemplate = {
   description: "Perception compute on a Journey-class platform: sensor input, model deployment through the update path, in-domain actuation and diagnostics.",
   elements: [
     { name: "ADAS sensor suite (camera / radar / LiDAR)", kind: "process", description: "Environment sensing feeding the perception platform.", boundaries: ["Vehicle perimeter"] },
-    { name: "ADAS compute platform (Journey-class)", kind: "process", description: "Perception and planning on the vendor's automotive-grade compute; neural workloads on the BPU.", boundaries: ["Vehicle perimeter", "Safety domain"] },
+    { name: "ADAS compute platform (Journey-class)", kind: "process", description: "Perception and planning on the vendor's automotive-grade compute; neural workloads on the BPU.", boundaries: ["Vehicle perimeter", "Safety domain"], assetTemplate: "Horizon Journey ADAS platform" },
     { name: "Perception model & calibration store", kind: "dataStore", description: "Deployed neural models, weights and calibration data.", boundaries: ["Safety domain"] },
     { name: "Telematics control unit", kind: "process", description: "Cellular vehicle edge for cloud connectivity.", boundaries: ["Vehicle perimeter"] },
     { name: "Central gateway / zonal controller", kind: "process", description: "Cross-domain routing and policy enforcement.", boundaries: ["Vehicle perimeter", "Safety domain"] },
@@ -107,7 +110,7 @@ const RDK_ROBOT_ARCHITECTURE: ArchitectureTemplate = {
   description: "A robot on an RDK compute board: sensors and ROS 2 navigation, teleoperation and fleet links, exposed development interfaces, independent safety stop.",
   elements: [
     { name: "Robot sensor suite (camera / LiDAR)", kind: "process", description: "Environment sensing for navigation.", boundaries: ["Robot perimeter"] },
-    { name: "RDK compute board", kind: "process", description: "Perception and navigation on the BPU; ROS 2 robot software.", boundaries: ["Robot perimeter", "Motion domain"] },
+    { name: "RDK compute board", kind: "process", description: "Perception and navigation on the BPU; ROS 2 robot software.", boundaries: ["Robot perimeter", "Motion domain"], assetTemplate: "D-Robotics RDK developer kit" },
     { name: "Model & map store", kind: "dataStore", description: "Navigation models, maps and captured data.", boundaries: ["Robot perimeter"] },
     { name: "Drive & actuator controller", kind: "process", description: "Motor controllers executing motion commands.", boundaries: ["Motion domain"] },
     { name: "Operator console (teleoperation)", kind: "externalInteractor", description: "Remote operator monitoring and driving the robot.", boundaries: [] },
@@ -129,22 +132,36 @@ const RDK_ROBOT_ARCHITECTURE: ArchitectureTemplate = {
 };
 
 /** Mint a fresh Architecture from a template: new ids on every apply, name references
- *  resolved, provenance stamped into the previously-unused `Architecture.template` field. */
-export function applyArchitectureTemplate(t: ArchitectureTemplate): Architecture {
+ *  resolved, provenance stamped into the previously-unused `Architecture.template` field.
+ *  `resolveAssetId` optionally maps an element's `assetTemplate` to an existing asset id —
+ *  the same link the element editor's picker writes; assets are never created or mutated. */
+export function applyArchitectureTemplate(
+  t: ArchitectureTemplate,
+  resolveAssetId?: (assetTemplateName: string) => string | undefined,
+): Architecture {
   const idByName = new Map(t.elements.map((element) => [element.name, uid("elm")]));
   const endpointId = (flow: ArchitectureTemplateFlow, name: string): string => {
     const id = idByName.get(name);
     if (!id) throw new Error(`architecture template "${t.id}" flow "${flow.name}" references unknown element "${name}"`);
     return id;
   };
+  const assetIdFor = (element: ArchitectureTemplateElement): string | undefined => {
+    if (!element.assetTemplate || !resolveAssetId) return undefined;
+    const id = resolveAssetId(element.assetTemplate);
+    return id?.trim() ? id : undefined;
+  };
   return {
-    elements: t.elements.map((element) => ({
-      id: idByName.get(element.name)!,
-      name: element.name,
-      kind: element.kind,
-      description: element.description,
-      boundaries: [...element.boundaries],
-    })),
+    elements: t.elements.map((element) => {
+      const assetId = assetIdFor(element);
+      return {
+        id: idByName.get(element.name)!,
+        name: element.name,
+        kind: element.kind,
+        description: element.description,
+        boundaries: [...element.boundaries],
+        ...(assetId ? { assetId } : {}),
+      };
+    }),
     flows: t.flows.map((flow) => ({
       id: uid("flw"),
       name: flow.name,
@@ -158,6 +175,33 @@ export function applyArchitectureTemplate(t: ArchitectureTemplate): Architecture
     diagramName: t.name,
     template: { id: t.id, name: t.name, version: t.version },
   };
+}
+
+/** The reverse of apply-time linking: an asset added later connects to matching unlinked
+ *  elements of the current diagram. Matches by exact element name against template elements
+ *  whose `assetTemplate` equals the asset name (scoped to the diagram's own starter when
+ *  provenance is present); an element keeps any existing link. Never creates or mutates
+ *  assets — it only writes `element.assetId`, as the manual picker does. */
+export function linkAssetIntoArchitecture(
+  architecture: Architecture,
+  assetName: string,
+  assetId: string,
+  packs: PlatformPack[] = PLATFORM_PACKS,
+): { architecture: Architecture; linked: number } {
+  const starters = architecture.template
+    ? packs.flatMap((pack) => pack.architectures).filter((starter) => starter.id === architecture.template?.id)
+    : packs.flatMap((pack) => pack.architectures);
+  const linkableNames = new Set(starters
+    .flatMap((starter) => starter.elements)
+    .filter((element) => element.assetTemplate === assetName)
+    .map((element) => element.name));
+  let linked = 0;
+  const elements = architecture.elements.map((element) => {
+    if (element.assetId || !linkableNames.has(element.name)) return element;
+    linked += 1;
+    return { ...element, assetId };
+  });
+  return { architecture: { ...architecture, elements }, linked };
 }
 
 // ------------------------------------------------------------------ BOM presets

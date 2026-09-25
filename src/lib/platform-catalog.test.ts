@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOM_PRESET_UNPINNED_VERSION, PLATFORM_PACKS, applyArchitectureTemplate, platformBomRef, seedPlatformBom } from "./platform-catalog";
+import { BOM_PRESET_UNPINNED_VERSION, PLATFORM_PACKS, applyArchitectureTemplate, linkAssetIntoArchitecture, platformBomRef, seedPlatformBom } from "./platform-catalog";
 import { ASSET_TEMPLATES, draftAssetFromTemplate, templateFor } from "./catalog";
 import { ensureProjectContinuousAssurance } from "./continuous-assurance";
 import { validateArchitecture } from "./dfd";
@@ -281,5 +281,50 @@ describe("the platform BOM presets", () => {
     const project = governedProject();
     expect(() => seedPlatformBom(project, horizon, "observer", T0)).toThrow(GovernanceAuthorizationError);
     expect(project.continuousAssurance!.components).toHaveLength(0);
+  });
+});
+
+describe("starter ↔ asset linking", () => {
+  const j6 = PLATFORM_PACKS[0].architectures[0];
+  const rdk = PLATFORM_PACKS[1].architectures[0];
+
+  it("names only real pack asset templates", () => {
+    // A rename on either side must fail here, not silently unlink in a user's analysis.
+    for (const pack of PLATFORM_PACKS) {
+      const names = pack.templates.map((template) => template.name);
+      for (const starter of pack.architectures) {
+        for (const element of starter.elements) {
+          if (!element.assetTemplate) continue;
+          expect(names, `${starter.id} / ${element.name}`).toContain(element.assetTemplate);
+        }
+      }
+    }
+  });
+
+  it("links on apply only through the resolver, and only mapped elements", () => {
+    const withResolver = applyArchitectureTemplate(j6, (name) =>
+      name === "Horizon Journey ADAS platform" ? "ast-j6" : undefined);
+    const compute = withResolver.elements.find((element) => element.name === "ADAS compute platform (Journey-class)")!;
+    expect(compute.assetId).toBe("ast-j6");
+    expect(withResolver.elements.filter((element) => element.assetId)).toHaveLength(1);
+    const withoutResolver = applyArchitectureTemplate(j6);
+    expect(withoutResolver.elements.every((element) => element.assetId === undefined)).toBe(true);
+  });
+
+  it("links assets added after the starter, at most once per element", () => {
+    const architecture = applyArchitectureTemplate(rdk);
+    const first = linkAssetIntoArchitecture(architecture, "D-Robotics RDK developer kit", "ast-rdk");
+    expect(first.linked).toBe(1);
+    expect(first.architecture.elements.find((element) => element.name === "RDK compute board")!.assetId).toBe("ast-rdk");
+    const second = linkAssetIntoArchitecture(first.architecture, "D-Robotics RDK developer kit", "ast-rdk-2");
+    expect(second.linked).toBe(0); // an element keeps its existing link
+    const other = linkAssetIntoArchitecture(architecture, "RDK-based mobile robot", "ast-robot");
+    expect(other.linked).toBe(0); // no element of this starter maps that asset
+  });
+
+  it("scopes reverse linking to the diagram's own starter when provenance is present", () => {
+    const j6Architecture = applyArchitectureTemplate(j6);
+    expect(linkAssetIntoArchitecture(j6Architecture, "D-Robotics RDK developer kit", "ast-rdk").linked).toBe(0);
+    expect(linkAssetIntoArchitecture(j6Architecture, "Horizon Journey ADAS platform", "ast-j6").linked).toBe(1);
   });
 });
