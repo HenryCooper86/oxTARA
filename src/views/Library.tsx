@@ -1,12 +1,76 @@
-// Threat library: built-in automotive asset templates + mitigation catalog
+// Threat library: built-in automotive asset templates + vendor platform packs + mitigation catalog
 import React, { useState } from "react";
 import { ASSET_TEMPLATES, STRIDE_MITIGATIONS, GENERIC_MITIGATIONS } from "../lib/catalog";
-import { draftAsset } from "../lib/catalog";
+import { draftAsset, draftAssetFromTemplate } from "../lib/catalog";
+import type { AssetTemplate } from "../lib/catalog";
+import { PLATFORM_PACKS } from "../lib/platform-catalog";
 import { useApp } from "../lib/store";
 import { Button, Card, Pill, Select, StridePill, Tabs } from "../components/ui";
 import { IconChevronDown, IconChevronRight, IconPlus, IconSearch, IconShield } from "../components/icons";
 import { SEC_PROP_LABELS, STRIDE_LABELS } from "../lib/engine";
 import type { StrideCat } from "../lib/types";
+
+function TemplateGrid({ templates, idPrefix, expanded, toggle, onAdd, disabled, disabledTitle }: {
+  templates: AssetTemplate[];
+  idPrefix: string;
+  expanded: Set<string>;
+  toggle: (name: string) => void;
+  onAdd: (tpl: AssetTemplate) => void;
+  disabled: boolean;
+  disabledTitle?: string;
+}) {
+  return (
+    <div className="lib-grid">
+      {templates.map((t, i) => {
+        const open = expanded.has(t.name);
+        return (
+          <Card key={t.name} className="lib-card">
+            <button type="button" className="card-head library-card-toggle" aria-expanded={open} aria-controls={`${idPrefix}-${i}`} onClick={() => toggle(t.name)}>
+              <span>
+                <span className="card-title">{t.name}</span>
+                <span className="card-subtitle">{t.description}</span>
+              </span>
+              {open ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
+            </button>
+            <div className={`row row-wrap ${open ? "mb-10" : ""}`}>
+              {t.securityProperties.map((sp) => <Pill key={sp}>{SEC_PROP_LABELS[sp]}</Pill>)}
+            </div>
+            <div id={`${idPrefix}-${i}`} hidden={!open}>
+              {open && (
+                <>
+                  <div className="small muted mb-6">{t.damage.length} damage scenario(s) · {t.threats.length} threat scenario(s)</div>
+                  <div className="threat-list">
+                    {t.threats.map((th) => (
+                      <div key={th.title} className="lib-threat">
+                        <div className="row row-wrap gap-7">
+                          <b className="fs-xs">{th.title}</b>
+                          <StridePill stride={th.stride} />
+                        </div>
+                        <div className="muted small mt-4">{th.description}</div>
+                        <div className="muted-2 small mt-4">
+                          {th.attackPaths.length} attack path{th.attackPaths.length === 1 ? "" : "s"} · {th.mitigations.length} mitigation{th.mitigations.length === 1 ? "" : "s"}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <Button
+                    size="sm" variant="accent" icon={<IconPlus size={14} />}
+                    className="mt-10"
+                    disabled={disabled}
+                    title={disabledTitle}
+                    onClick={() => onAdd(t)}
+                  >
+                    Add to project
+                  </Button>
+                </>
+              )}
+            </div>
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
 
 export function Library() {
   const app = useApp();
@@ -27,6 +91,15 @@ export function Library() {
     !query.trim() || (t.name + " " + t.description).toLowerCase().includes(query.trim().toLowerCase()),
   );
 
+  const filteredPacks = PLATFORM_PACKS
+    .map((pack) => ({
+      ...pack,
+      templates: pack.templates.filter((t) =>
+        !query.trim() || (t.name + " " + t.description).toLowerCase().includes(query.trim().toLowerCase())),
+    }))
+    .filter((pack) => pack.templates.length > 0);
+  const filteredPackCount = filteredPacks.reduce((sum, pack) => sum + pack.templates.length, 0);
+
   const addToProject = (tpl: (typeof ASSET_TEMPLATES)[number]) => {
     if (!project) { app.toast("Open a project first", "error"); return; }
     if (!effectiveTarget) { app.toast("Add an item to the project first", "error"); return; }
@@ -37,6 +110,20 @@ export function Library() {
     }, "Add asset from library");
     app.toast(`"${tpl.name}" added as an asset`, "success");
   };
+
+  const addPlatformToProject = (tpl: AssetTemplate) => {
+    if (!project) { app.toast("Open a project first", "error"); return; }
+    if (!effectiveTarget) { app.toast("Add an item to the project first", "error"); return; }
+    const a = draftAssetFromTemplate(tpl);
+    app.mutateProject((p) => {
+      const it = p.items.find((i) => i.id === effectiveTarget);
+      if (it) it.assets.push(a);
+    }, "Add asset from platform pack");
+    app.toast(`"${tpl.name}" added as an asset`, "success");
+  };
+
+  const addDisabled = !project || !effectiveTarget;
+  const addDisabledTitle = !project ? "Open an analysis first" : !effectiveTarget ? "Define a system boundary first" : undefined;
 
   return (
     <div className="library-page">
@@ -58,6 +145,7 @@ export function Library() {
       <Tabs
         tabs={[
           { id: "assets", label: "Asset templates" },
+          { id: "platforms", label: "Platform packs" },
           { id: "mitigations", label: "Mitigation catalog" },
         ]}
         active={tab}
@@ -91,55 +179,50 @@ export function Library() {
               <Button variant="subtle" onClick={() => setQuery("")}>Clear search</Button>
             </div>
           )}
-          <div className="lib-grid">
-            {filtered.map((t) => {
-              const open = expanded.has(t.name);
-              return (
-                <Card key={t.name} className="lib-card">
-                  <button type="button" className="card-head library-card-toggle" aria-expanded={open} aria-controls={`template-${ASSET_TEMPLATES.indexOf(t)}`} onClick={() => toggle(t.name)}>
-                    <span>
-                      <span className="card-title">{t.name}</span>
-                      <span className="card-subtitle">{t.description}</span>
-                    </span>
-                    {open ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
-                  </button>
-                  <div className={`row row-wrap ${open ? "mb-10" : ""}`}>
-                    {t.securityProperties.map((sp) => <Pill key={sp}>{SEC_PROP_LABELS[sp]}</Pill>)}
-                  </div>
-                  <div id={`template-${ASSET_TEMPLATES.indexOf(t)}`} hidden={!open}>
-                    {open && (
-                      <>
-                        <div className="small muted mb-6">{t.damage.length} damage scenario(s) · {t.threats.length} threat scenario(s)</div>
-                        <div className="threat-list">
-                          {t.threats.map((th) => (
-                            <div key={th.title} className="lib-threat">
-                              <div className="row row-wrap gap-7">
-                                <b className="fs-xs">{th.title}</b>
-                                <StridePill stride={th.stride} />
-                              </div>
-                              <div className="muted small mt-4">{th.description}</div>
-                              <div className="muted-2 small mt-4">
-                                {th.attackPaths.length} attack path{th.attackPaths.length === 1 ? "" : "s"} · {th.mitigations.length} mitigation{th.mitigations.length === 1 ? "" : "s"}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                        <Button
-                          size="sm" variant="accent" icon={<IconPlus size={14} />}
-                          className="mt-10"
-                          disabled={!project || !effectiveTarget}
-                          title={!project ? "Open an analysis first" : !effectiveTarget ? "Define a system boundary first" : undefined}
-                          onClick={() => addToProject(t)}
-                        >
-                          Add to project
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                </Card>
-              );
-            })}
+          <TemplateGrid templates={filtered} idPrefix="template" expanded={expanded} toggle={toggle} onAdd={addToProject} disabled={addDisabled} disabledTitle={addDisabledTitle} />
+        </>
+      )}
+
+      {tab === "platforms" && (
+        <>
+          <div className="library-context-note">
+            <IconShield size={17} />
+            <span>Vendor platform packs are added explicitly — they never feed automatic suggestions. Facts follow public vendor material; ratings are analyst-adjustable defaults.</span>
           </div>
+          {(!project || !effectiveTarget) && (
+            <div className="library-context-note">
+              <IconShield size={17} />
+              <span>{!project ? "Browse freely. Open an analysis to add templates to your assessment." : "Define a system boundary before adding asset templates."}</span>
+              <Button variant="ghost" size="sm" onClick={() => app.setView(project ? "tara" : "dashboard")}>
+                {project ? "Define system boundary" : "Go to analyses"}
+              </Button>
+            </div>
+          )}
+          <div className="row mb">
+            <div className="row library-search-row">
+              <IconSearch size={16} className="library-search-icon" />
+              <input className="input library-search-input" aria-label="Search platform packs" type="search" placeholder="Search platforms (e.g. journey, RDK, toolchain, teleoperation…)" value={query} onChange={(e) => setQuery(e.target.value)} />
+            </div>
+            <Pill tone="accent">{filteredPackCount} template{filteredPackCount === 1 ? "" : "s"}</Pill>
+          </div>
+
+          {filteredPackCount === 0 && (
+            <div className="library-empty" role="status">
+              <IconSearch size={28} />
+              <h2>No matching platform templates</h2>
+              <p>Try a platform keyword such as journey, RDK, toolchain, or teleoperation.</p>
+              <Button variant="subtle" onClick={() => setQuery("")}>Clear search</Button>
+            </div>
+          )}
+          {filteredPacks.map((pack) => (
+            <div key={pack.id} className="mb-10">
+              <div className="row row-wrap gap-7 mb-6">
+                <b className="fs-xs">{pack.vendor}</b>
+                <span className="muted small">{pack.blurb}</span>
+              </div>
+              <TemplateGrid templates={pack.templates} idPrefix="platform-template" expanded={expanded} toggle={toggle} onAdd={addPlatformToProject} disabled={addDisabled} disabledTitle={addDisabledTitle} />
+            </div>
+          ))}
         </>
       )}
 

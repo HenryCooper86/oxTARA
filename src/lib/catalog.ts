@@ -764,8 +764,9 @@ export function suggestMitigations(stride: StrideCat): string[] {
   return STRIDE_MITIGATIONS[stride].slice(0, 4);
 }
 
-export function draftAsset(name: string, description: string): Asset {
-  const t = templateFor(name, description);
+/** Instantiate an asset directly from a given template. The single instantiation path shared
+ *  by the built-in catalog (`draftAsset`) and the explicit platform packs in platform-catalog.ts. */
+export function draftAssetFromTemplate(t: AssetTemplate, name = t.name, description = ""): Asset {
   const asset: Asset = {
     id: uid("ast"),
     name,
@@ -790,6 +791,10 @@ export function draftAsset(name: string, description: string): Asset {
     })),
   };
   return asset;
+}
+
+export function draftAsset(name: string, description: string): Asset {
+  return draftAssetFromTemplate(templateFor(name, description), name, description);
 }
 
 export function draftDamage(name: string, description: string): DamageScenario[] {

@@ -1,0 +1,157 @@
+import { describe, expect, it } from "vitest";
+import { PLATFORM_PACKS } from "./platform-catalog";
+import { ASSET_TEMPLATES, draftAssetFromTemplate, templateFor } from "./catalog";
+import { evidenceFingerprint } from "./evidence";
+import type { AttackPathTemplate } from "./catalog";
+import type { FeasibilityMetrics } from "./types";
+
+/**
+ * platform-catalog.ts ships vendor content (Horizon Robotics, D-Robotics) that reaches signed-off
+ * ratings through `draftAssetFromTemplate`, so its feasibility numbers get the same pinning and
+ * shape invariants as the built-in catalog (catalog.test.ts) — plus the placement guard that keeps
+ * vendor templates out of the automatic matcher.
+ */
+
+interface RatedPath extends AttackPathTemplate {
+  asset: string;
+  vendor: string;
+}
+
+const pathsOf = (packs: typeof PLATFORM_PACKS): RatedPath[] =>
+  packs.flatMap((pack) =>
+    pack.templates.flatMap((asset) =>
+      asset.threats.flatMap((threat) =>
+        threat.attackPaths.map((path) => ({ ...path, asset: asset.name, vendor: pack.vendor })))));
+
+const allPaths = () => pathsOf(PLATFORM_PACKS);
+
+/** Exactly the data the pin is about: which attack, over which vector, at which five numbers. */
+const ratings = (paths: RatedPath[]) =>
+  paths.map((path) => ({
+    asset: path.asset,
+    title: path.title,
+    vector: path.vector,
+    feasibility: path.feasibility,
+  }));
+
+const METRICS: (keyof FeasibilityMetrics)[] = [
+  "elapsedTime", "specialistExpertise", "knowledge", "windowOfOpportunity", "equipment",
+];
+
+function ratingFor(title: string): FeasibilityMetrics {
+  const hit = allPaths().find((path) => path.title === title);
+  if (!hit) throw new Error(`no attack path titled "${title}" -- the pin below has to be re-aimed`);
+  return hit.feasibility;
+}
+
+const meanOf = (vector: string, metric: keyof FeasibilityMetrics) => {
+  const paths = allPaths().filter((path) => path.vector === vector);
+  expect(paths.length).toBeGreaterThan(0);
+  return paths.reduce((sum, path) => sum + path.feasibility[metric], 0) / paths.length;
+};
+
+const platformNames = () => PLATFORM_PACKS.flatMap((pack) => pack.templates.map((t) => t.name));
+
+describe("the platform packs", () => {
+  it("covers two vendors and four templates with rated paths", () => {
+    expect(PLATFORM_PACKS.map((pack) => pack.vendor)).toEqual(["Horizon Robotics", "D-Robotics"]);
+    expect(platformNames()).toHaveLength(4);
+    // 23 paths x 5 metrics = the 115 numbers the fingerprint below covers.
+    expect(allPaths()).toHaveLength(23);
+  });
+
+  it("keeps platform names out of the built-in catalog", () => {
+    const builtIn = ASSET_TEMPLATES.map((t) => t.name);
+    for (const name of platformNames()) {
+      expect(builtIn, name).not.toContain(name);
+    }
+  });
+
+  it("never resolves a platform template through templateFor", () => {
+    // The placement rule: vendor content enters an analysis only through an explicit Library
+    // action. templateFor is the automatic path (suggestions, offline fallback), so no platform
+    // name+description may resolve to a platform template there.
+    const names = platformNames();
+    for (const pack of PLATFORM_PACKS) {
+      for (const t of pack.templates) {
+        const resolved = templateFor(t.name, t.description);
+        expect(names, t.name).not.toContain(resolved.name);
+      }
+    }
+  });
+
+  it("rates every metric of every path in range", () => {
+    for (const path of allPaths()) {
+      for (const metric of METRICS) {
+        expect(path.feasibility[metric], `${path.title} / ${metric}`).toBeGreaterThanOrEqual(1);
+        expect(path.feasibility[metric], `${path.title} / ${metric}`).toBeLessThanOrEqual(5);
+      }
+    }
+  });
+
+  it("gives every path at least two distinct metric values", () => {
+    expect(allPaths()).toHaveLength(23);
+    const flat = allPaths()
+      .filter((path) => new Set(METRICS.map((metric) => path.feasibility[metric])).size === 1)
+      .map((path) => `${path.asset} / ${path.title}`);
+    expect(flat).toEqual([]);
+  });
+
+  it("never rates a physical attack as needing no equipment at all", () => {
+    expect(allPaths()).toHaveLength(23);
+    const offenders = allPaths()
+      .filter((path) => path.vector === "physical" && path.feasibility.equipment === 5)
+      .map((path) => path.title);
+    expect(offenders).toEqual([]);
+  });
+
+  it("needs less equipment to attack over the internet than in person", () => {
+    const remote = meanOf("remote", "equipment");
+    const physical = meanOf("physical", "equipment");
+    expect(remote - physical).toBeGreaterThan(0.5);
+  });
+});
+
+describe("the platform rating numbers are pinned", () => {
+  // Same deliberate-act semantics as catalog.test.ts: a red result here means vendor data that
+  // feeds signed-off risk ratings changed -- re-derive from the anchor table in catalog.ts's
+  // header comment, record the reasoning, then re-pin.
+  it("fingerprints every rated platform path", () => {
+    expect(evidenceFingerprint(ratings(allPaths()))).toBe("fp1-96c7ed1836ebd52b");
+  });
+
+  it("pins the most feasible path in the pack", () => {
+    // Default developer credentials on the lab network: minutes, documented in public vendor
+    // material, always reachable, nothing to buy. Equipment 5 is available here because the
+    // vector is the network, not a hand on the board.
+    expect(ratingFor("SSH login with default or weak credentials")).toEqual({
+      elapsedTime: 5, specialistExpertise: 4, knowledge: 5, windowOfOpportunity: 4, equipment: 5,
+    });
+  });
+
+  it("pins the least feasible path in the pack", () => {
+    // Taking the signing service's private material out of a vendor-side pipeline: months,
+    // a hard target, proprietary pipeline internals -- but the kit is a laptop and standard
+    // tooling, which is what the anchor says equipment 5 means. Mirrors the built-in catalog's
+    // CI/CD signing-key entry.
+    expect(ratingFor("Exfiltrated key from the signing service")).toEqual({
+      elapsedTime: 1, specialistExpertise: 2, knowledge: 2, windowOfOpportunity: 2, equipment: 5,
+    });
+  });
+});
+
+describe("platform template instantiation", () => {
+  it("stages draftAssetFromTemplate output as pendingControlTitles, with no links yet", () => {
+    for (const pack of PLATFORM_PACKS) {
+      for (const t of pack.templates) {
+        const asset = draftAssetFromTemplate(t);
+        expect(asset.name).toBe(t.name);
+        expect(asset.threatScenarios.length).toBe(t.threats.length);
+        asset.threatScenarios.forEach((threat, i) => {
+          expect(threat.pendingControlTitles).toEqual(t.threats[i].mitigations);
+          expect(threat.controlLinks).toEqual([]);
+        });
+      }
+    }
+  });
+});
