@@ -421,3 +421,19 @@ linking.
 
 Validation: 2,139 frontend tests (4 new); typecheck, style lint, build and cargo checks
 passed. Browser evidence under `artifacts/starter-asset-linking-2026-09-25/`.
+
+## Homologation pack delivered
+
+Phase 5 of the improvement plan. The coverage matrix gained two document-level rows for
+China's mandatory standards — **GB 44495-2024** (vehicle cybersecurity technical
+requirements, in force for new type approvals since 2026-01-01; state derived from the
+TARA's own completeness) and **GB 44496-2024** (software update, honestly out of scope with
+its SUMS boundary named) — and Reports → Coverage plus section 9 of the Markdown, DOCX and
+JSON reports gained a **UN R155 Annex 5 mapping**: the annex's seven areas in both parts,
+matched keyword-wise against recorded threat scenarios (Part A) and registered controls
+(Part B), advisory only. Citations stay at annex-part and area level, no annex category text
+is reproduced, the GB row says clause-level mapping requires the licensed standard text, and
+nothing anywhere claims compliance.
+
+Validation: 2,145 frontend tests (6 new); typecheck, style lint, build and cargo checks
+passed. Browser evidence under `artifacts/homologation-pack-2026-09-25/`.
