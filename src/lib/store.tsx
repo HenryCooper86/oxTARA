@@ -2,6 +2,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { AiSettings, CanvasSavedView, FeasibilityMethod, Project, RiskModel, ProjectMeta } from "./types";
+import type { Control } from "./types";
+import { LS_CONTROL_LIBRARY, dedupeLibraryControls, libraryControlFromControl, removeLibraryControl, sanitizeLibraryControl, upsertLibraryControl, type LibraryControl } from "./control-library";
 import { newProject, projectMeta } from "./engine";
 import { createHistory, type History } from "./history";
 import { DEFAULT_AI_SETTINGS, normalizeAiSettings, settingsWithoutPersistedSecrets } from "./providers";
@@ -129,6 +131,11 @@ interface AppCtx {
   /** Organisation default applied to newly created analyses; null = ISO default. */
   defaultRiskModel: RiskModel | null;
   setDefaultRiskModel: (model: RiskModel | null) => void;
+  /** Device-local reusable controls (title/description only). Creation convenience, not shared governance. */
+  controlLibrary: LibraryControl[];
+  saveControlToLibrary: (control: Pick<Control, "title" | "description">, from: string) => boolean;
+  removeControlFromLibrary: (title: string) => void;
+  clearControlLibrary: () => void;
   deleteProject: (id: string) => Promise<boolean>;
   /** Reads a stored project without opening it (dashboard export, import conflict checks). */
   loadProject: (id: string) => Promise<Project | null>;
@@ -1402,6 +1409,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     lsSave(LS_DEFAULT_RISK_MODEL, model);
   }, []);
 
+  // Device-local control library, same posture as the default risk model: a creation
+  // convenience carried in localStorage, never shared governance state.
+  const [controlLibrary, setControlLibraryState] = useState<LibraryControl[]>(() => {
+    const stored = lsLoad<unknown>(LS_CONTROL_LIBRARY, []);
+    if (!Array.isArray(stored)) return [];
+    return dedupeLibraryControls(stored.map(sanitizeLibraryControl).filter((entry): entry is LibraryControl => entry !== null));
+  });
+  const controlLibraryRef = useRef<LibraryControl[]>(controlLibrary);
+  controlLibraryRef.current = controlLibrary;
+  const persistControlLibrary = useCallback((list: LibraryControl[]) => {
+    controlLibraryRef.current = list;
+    setControlLibraryState(list);
+    lsSave(LS_CONTROL_LIBRARY, list);
+  }, []);
+  const saveControlToLibrary = useCallback((control: Pick<Control, "title" | "description">, from: string) => {
+    const { list, updated } = upsertLibraryControl(controlLibraryRef.current, libraryControlFromControl(control, from));
+    persistControlLibrary(list);
+    return updated;
+  }, [persistControlLibrary]);
+  const removeControlFromLibrary = useCallback((title: string) => {
+    persistControlLibrary(removeLibraryControl(controlLibraryRef.current, title));
+  }, [persistControlLibrary]);
+  const clearControlLibrary = useCallback(() => {
+    persistControlLibrary([]);
+  }, [persistControlLibrary]);
+
   const lastProjectSaveError = useRef<string | null>(null);
   const persistProject = useCallback(async (p: Project) => {
     if (isTauri()) {
@@ -1652,7 +1685,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const ctx: AppCtx = {
     view, setView,
     projects, refreshProjects,
-    current, openProject, closeProject, createProject, defaultRiskModel, setDefaultRiskModel, deleteProject, loadProject, importProject,
+    current, openProject, closeProject, createProject, defaultRiskModel, setDefaultRiskModel, controlLibrary, saveControlToLibrary, removeControlFromLibrary, clearControlLibrary, deleteProject, loadProject, importProject,
     updateProject, updateCanvasSavedViews, previewCanvasCommand, executeCanvasCommand, mutateProject, commitGovernance, commitContinuousAssurance, undo, redo, canUndo, canRedo, saveNow, saveState,
     settings, updateSettings, saveSettingsNow,
     feasibilityMethod, setFeasibilityMethod,

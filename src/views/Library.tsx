@@ -6,6 +6,8 @@ import type { AssetTemplate } from "../lib/catalog";
 import { PLATFORM_PACKS, applyArchitectureTemplate, linkAssetIntoArchitecture, platformBomRef, seedPlatformBom } from "../lib/platform-catalog";
 import type { ArchitectureTemplate, PlatformPack } from "../lib/platform-catalog";
 import { governanceMemberCan } from "../lib/governance";
+import { createControlByTitle } from "../lib/controls";
+import type { LibraryControl } from "../lib/control-library";
 import { useApp } from "../lib/store";
 import { Button, Card, Pill, Select, StridePill, Tabs } from "../components/ui";
 import { IconChevronDown, IconChevronRight, IconPlus, IconSearch, IconShield } from "../components/icons";
@@ -131,6 +133,22 @@ export function Library() {
     app.toast(`"${tpl.name}" added as an asset${linkedElements ? ` · ${linkedElements} diagram element${linkedElements === 1 ? "" : "s"} linked` : ""}`, "success");
   };
 
+  const addLibraryControl = (entry: LibraryControl) => {
+    if (!project) { app.toast("Open a project first", "error"); return; }
+    // createControlByTitle reuses a registry control with the same normalized title; the
+    // box pattern carries its result out of the synchronous mutator (see ControlsRegister).
+    const box: { value: { title: string } | null } = { value: null };
+    app.mutateProject((p) => {
+      const created = createControlByTitle(p, entry.title);
+      if (created && entry.description) created.description = entry.description;
+      box.value = created ? { title: created.title } : null;
+    }, "Add control from library");
+    app.toast(
+      box.value ? `"${entry.title}" added as a proposed control` : `"${entry.title}" is already in this analysis`,
+      box.value ? "success" : "info",
+    );
+  };
+
   const addDisabled = !project || !effectiveTarget;
   const addDisabledTitle = !project ? "Open an analysis first" : !effectiveTarget ? "Define a system boundary first" : undefined;
 
@@ -196,6 +214,7 @@ export function Library() {
         tabs={[
           { id: "assets", label: "Asset templates" },
           { id: "platforms", label: "Platform packs" },
+          { id: "controls", label: "Control library" },
           { id: "mitigations", label: "Mitigation catalog" },
         ]}
         active={tab}
@@ -335,6 +354,57 @@ export function Library() {
               )}
             </div>
           ))}
+        </>
+      )}
+
+      {tab === "controls" && (
+        <>
+          <div className="library-context-note">
+            <IconShield size={17} />
+            <span>Controls you saved from any analysis on this device. Adding always creates a proposed control — status and owner are per-project evidence the analysis earns itself.</span>
+          </div>
+          <div className="row mb">
+            <div className="row library-search-row">
+              <IconSearch size={16} className="library-search-icon" />
+              <input className="input library-search-input" aria-label="Search control library" type="search" placeholder="Search saved controls…" value={query} onChange={(e) => setQuery(e.target.value)} />
+            </div>
+            <Pill tone="accent">{app.controlLibrary.length} saved</Pill>
+          </div>
+          {app.controlLibrary.length === 0 && (
+            <div className="library-empty" role="status">
+              <IconShield size={28} />
+              <h2>No saved controls yet</h2>
+              <p>Open any analysis's controls register and use "Save to library" on a control worth reusing.</p>
+            </div>
+          )}
+          <div className="lib-grid">
+            {app.controlLibrary
+              .filter((entry) => !query.trim() || (entry.title + " " + (entry.description ?? "")).toLowerCase().includes(query.trim().toLowerCase()))
+              .map((entry) => (
+                <Card key={entry.title} className="lib-card">
+                  <div className="card-head">
+                    <span>
+                      <span className="card-title">{entry.title}</span>
+                      <span className="card-subtitle">{entry.description ?? "No description recorded."}</span>
+                    </span>
+                  </div>
+                  <div className="row row-wrap gap-7">
+                    {entry.savedFrom && <Pill>from {entry.savedFrom}</Pill>}
+                  </div>
+                  <div className="row gap-8 mt-10">
+                    <Button
+                      size="sm" variant="accent"
+                      disabled={!project}
+                      title={!project ? "Open an analysis first" : undefined}
+                      onClick={() => addLibraryControl(entry)}
+                    >
+                      Add to analysis
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => app.removeControlFromLibrary(entry.title)}>Remove</Button>
+                  </div>
+                </Card>
+              ))}
+          </div>
         </>
       )}
 

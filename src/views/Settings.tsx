@@ -158,6 +158,13 @@ export function Settings() {
           </div>
           {app.defaultRiskModel && <Button variant="ghost" size="sm" onClick={() => { app.setDefaultRiskModel(null); app.toast("Default risk model cleared", "success"); }}>Clear</Button>}
         </div>
+        <div className="settings-toggle-row">
+          <div>
+            <b>Device control library</b>
+            <p>{app.controlLibrary.length ? `${app.controlLibrary.length} reusable control${app.controlLibrary.length === 1 ? "" : "s"} saved from your analyses — Threat library → Control library.` : "Empty — save a control worth reusing from any analysis's controls register."}</p>
+          </div>
+          {app.controlLibrary.length > 0 && <Button variant="ghost" size="sm" onClick={() => { app.clearControlLibrary(); app.toast("Control library cleared", "success"); }}>Clear</Button>}
+        </div>
       </Card>
 
       <Card title="Continuous operations" subtitle="Behaviour while oxTARA is open — saved immediately.">

@@ -169,6 +169,10 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
                   <Select aria-label={`Merge ${row.ref} ${row.title} into`} value="" onChange={(e) => mergeInto(row, e.target.value)}
                     options={[{ value: "", label: "Merge into…" }, ...rows.filter((r) => r.id !== row.id).map((r) => ({ value: r.id, label: `${r.ref} ${r.title}` }))]} />
                   <Button variant="ghost" size="sm" ariaLabel={`Record evidence for ${row.ref} ${row.title}`} onClick={() => setEvidenceFor(row)}>Record evidence…</Button>
+                  <Button variant="ghost" size="sm" ariaLabel={`Save control ${row.ref} ${row.title} to the device control library`} onClick={() => {
+                    const updated = app.saveControlToLibrary({ title: row.title, description: row.description }, project.name);
+                    app.toast(updated ? `"${row.title}" updated in the control library` : `"${row.title}" saved to the control library`, "success");
+                  }}>Save to library</Button>
                   <Button variant="ghost" size="sm" ariaLabel={`Delete control ${row.ref} ${row.title}`} onClick={() => remove(row)}>Delete</Button>
                 </td>
               </tr>
