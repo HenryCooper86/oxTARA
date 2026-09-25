@@ -13,14 +13,29 @@ function richProject(): Project {
 }
 
 describe("standardsCoverage", () => {
-  it("marks an empty project missing everywhere except the honest out-of-scope row", () => {
+  it("marks an empty project missing everywhere except the honest out-of-scope rows", () => {
     const rows = standardsCoverage(makeProject({ description: "", items: [] }), "max");
-    expect(rows.filter((row) => row.state === "missing")).toHaveLength(11);
+    // The 21434/26262 work-product rows plus GB 44495 (a TARA evidence row) are missing;
+    // UN R155 and GB 44496 are honestly out of scope (organizational CSMS / SUMS).
+    expect(rows.filter((row) => row.state === "missing")).toHaveLength(12);
     const r155 = rows.find((row) => row.id === "un-r155")!;
     expect(r155.state).toBe("out-of-scope");
     expect(r155.standards).toEqual(["UN R155"]);
     expect(r155.detail).toContain("organizational");
-    expect(coverageSummary(rows)["out-of-scope"]).toBe(1);
+    expect(coverageSummary(rows)["out-of-scope"]).toBe(2);
+  });
+
+  it("carries the Chinese GB standards at document level, with the unverified-text honesty note", () => {
+    const rows = standardsCoverage(richProject(), "max");
+    const gb495 = rows.find((row) => row.id === "gb-44495")!;
+    expect(gb495.standards).toEqual(["GB 44495-2024"]);
+    expect(gb495.state).toBe("present"); // assets + threats + damage all recorded on this fixture
+    expect(gb495.detail).toContain("clause-level mapping requires the licensed standard text");
+    expect(gb495.detail).toContain("2026-01-01");
+    const gb496 = rows.find((row) => row.id === "gb-44496")!;
+    expect(gb496.standards).toEqual(["GB 44496-2024"]);
+    expect(gb496.state).toBe("out-of-scope");
+    expect(gb496.detail).toContain("outside oxTARA");
   });
 
   it("derives present states from the same primitives as the readiness panels", () => {

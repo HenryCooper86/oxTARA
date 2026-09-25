@@ -14,6 +14,7 @@ import { controlEvidenceAdvisories } from "./control-evidence";
 import { activeProvider, OFFLINE_PROVIDER, providerCandidates } from "./providers";
 import { riskModelOf } from "./risk-model";
 import { isDefaultReadinessPolicy, isTreated, readinessPolicyOf } from "./readiness-policy";
+import { annexMapping, type AnnexMappingResult } from "./annex-mapping";
 import { standardsCoverage, type CoverageRow } from "./standards-coverage";
 import {
   effectiveAsil,
@@ -863,6 +864,9 @@ export interface ReportExport {
   /** The derived standards coverage matrix (`standards-coverage.ts`): work product →
    *  workspace → state, advisory only. */
   coverage: CoverageRow[];
+  /** The derived UN R155 Annex 5 mapping (`annex-mapping.ts`): threats/controls matched to
+   *  the annex's areas, advisory only, keyword-derived. */
+  annexMapping: AnnexMappingResult;
 }
 
 /**
@@ -901,5 +905,6 @@ export function reportExport(project: Project, method: FeasibilityMethod): Repor
       qualifier: CAL_QUALIFIER,
     },
     coverage: standardsCoverage(project, method),
+    annexMapping: annexMapping(project),
   };
 }

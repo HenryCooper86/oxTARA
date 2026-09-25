@@ -1381,3 +1381,13 @@ describe("reportExport coverage", () => {
     expect(r155?.state).toBe("out-of-scope");
   });
 });
+
+describe("generateReport — UN R155 Annex 5 mapping subsection", () => {
+  it("renders the mapping under section 9 beside the coverage table", () => {
+    const md = generateReport(completeProject(), "max");
+    expect(md).toContain("### UN R155 Annex 5 mapping");
+    expect(md).toContain("Backend servers for remote services");
+    expect(md).toContain("**Addressed**");
+    expect(md).toContain("not a compliance determination");
+  });
+});

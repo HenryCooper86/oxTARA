@@ -24,9 +24,10 @@ outside oxTARA). The UN R155 row stays out-of-scope with its CSMS sentence uncha
 new mapping is engineering evidence *for* the CSMS, not an assessment of it.
 
 **Honesty constraints.** Citations stay at annex-part and area level; no Annex 5 bullet text
-is reproduced and no clause numbers of GB 44495/44496 are invented — both GB rows say the
-clause-level mapping is not verified against the standard text, mirroring the outstanding
-CAL verification note. Matching is keyword-derived and says so ("oxTARA's own informative
+is reproduced and no clause numbers of GB 44495/44496 are invented — the GB 44495 row says
+clause-level mapping requires the licensed standard text (report text never carries
+"not verified" wording; the outstanding-verification note lives in the product doc,
+mirroring CAL). Matching is keyword-derived and says so ("oxTARA's own informative
 mapping … not a compliance determination"). A mapping row never claims more than "N of your
 recorded threat scenarios match this area".
 

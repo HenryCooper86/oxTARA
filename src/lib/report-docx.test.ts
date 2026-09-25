@@ -119,4 +119,12 @@ describe("generateReportDocx standards coverage", () => {
     expect(document).toContain("Item definition and project scope");
     expect(document).toContain("Out of scope");
   });
+
+  it("renders the Annex 5 mapping subsection and the GB rows", () => {
+    const document = documentOf(richProject());
+    expect(document).toContain("UN R155 Annex 5 mapping");
+    expect(document).toContain("Backend servers for remote services");
+    expect(document).toContain("GB 44495-2024");
+    expect(document).toContain("GB 44496-2024");
+  });
 });

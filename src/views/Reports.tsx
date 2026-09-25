@@ -39,6 +39,7 @@ import { slugify } from "../lib/download";
 import { saveBinaryFile, saveTextFile } from "../lib/file-exchange";
 import { generateReportDocx } from "../lib/report-docx";
 import { riskModelSummary } from "../lib/risk-model";
+import { ANNEX_MAPPING_QUALIFIER, ANNEX_MAPPING_STATE_LABELS, annexMapping } from "../lib/annex-mapping";
 import { COVERAGE_QUALIFIER, COVERAGE_STATE_LABELS, standardsCoverage } from "../lib/standards-coverage";
 import { projectPackage, projectPackageFilename } from "../lib/project-file";
 import type { ReportAudience, ReportStudioState, ReportWorkflowStatus, RiskModel } from "../lib/types";
@@ -72,6 +73,10 @@ export function Reports() {
   const coverageRows = useMemo(
     () => project ? standardsCoverage(project, app.feasibilityMethod) : [],
     [project, app.feasibilityMethod],
+  );
+  const annexRows = useMemo(
+    () => project ? annexMapping(project).rows : [],
+    [project],
   );
   const selectedClaim = claims.find((claim) => claim.id === selectedClaimId) ?? claims[0];
 
@@ -420,6 +425,22 @@ export function Reports() {
                     <td>{row.standards.join(", ")}</td>
                     <td>{row.workspace}</td>
                     <td><Pill tone={row.state === "present" ? "success" : row.state === "attention" ? "warn" : row.state === "missing" ? "danger" : "default"}>{COVERAGE_STATE_LABELS[row.state]}</Pill></td>
+                    <td>{row.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="report-secondary-heading"><div><span>Homologation</span><h2>UN R155 Annex 5 mapping</h2></div><p>{ANNEX_MAPPING_QUALIFIER}</p></div>
+          <div className="table-wrap register-table-wrap" tabIndex={0} role="region" aria-label="UN R155 Annex 5 mapping">
+            <table className="table register-table">
+              <thead><tr><th>Annex 5 area</th><th>Part</th><th>State</th><th>Detail</th></tr></thead>
+              <tbody>
+                {annexRows.map((row) => (
+                  <tr key={row.id}>
+                    <td>{row.area}</td>
+                    <td>{row.part === "A" ? "A — threats" : "B — mitigations"}</td>
+                    <td><Pill tone={row.state === "present" ? "success" : row.state === "attention" ? "warn" : "danger"}>{ANNEX_MAPPING_STATE_LABELS[row.state]}</Pill></td>
                     <td>{row.detail}</td>
                   </tr>
                 ))}

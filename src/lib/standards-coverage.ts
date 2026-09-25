@@ -186,6 +186,22 @@ export function standardsCoverage(project: Project, method: FeasibilityMethod): 
         : "No governance baseline sealed for this project.",
     },
     {
+      id: "gb-44495",
+      activity: "GB 44495-2024 vehicle cybersecurity technical requirements (China)",
+      standards: ["GB 44495-2024"],
+      workspace: "TARA Builder / Reports",
+      state: state(assets.length > 0 && threats.length > 0 && damageScenarios.length > 0, threats.length > 0),
+      detail: `Mandatory for new type approvals in China since 2026-01-01; its risk-assessment approach aligns with ISO/SAE 21434. ${assets.length} asset${assets.length === 1 ? "" : "s"} and ${threats.length} threat scenario${threats.length === 1 ? "" : "s"} recorded. Informative document-level mapping; clause-level mapping requires the licensed standard text.`,
+    },
+    {
+      id: "gb-44496",
+      activity: "GB 44496-2024 vehicle software update requirements (China)",
+      standards: ["GB 44496-2024"],
+      workspace: "—",
+      state: "out-of-scope",
+      detail: "Software-update management (SUMS) artefacts live outside oxTARA; the TARA's update-procedure threat coverage (see the Annex 5 mapping) feeds that system. Informative note, not an assessment.",
+    },
+    {
       id: "un-r155",
       activity: "UN R155 cybersecurity management system (CSMS)",
       standards: ["UN R155"],
