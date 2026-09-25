@@ -368,3 +368,22 @@ Validation: 2,126 frontend tests (11 new); typecheck, style lint, build and carg
 passed. Browser evidence under `artifacts/platform-packs-2026-09-25/`. Next in this
 direction: architecture (DFD) starter templates writing the still-unused
 `Architecture.template` provenance field, and BOM presets feeding advisory monitoring.
+
+## Platform architecture starters delivered
+
+The Platform packs tab gained **Architecture starters**: complete DFD starting points — a
+Journey-class ADAS domain controller (sensor suite, perception compute and model store, TCU,
+gateway, chassis control, HMI, diagnostics, update and fleet backends) and an RDK robot
+reference platform (sensors, RDK compute with model/map store, drive controllers, teleoperation
+and fleet links, development interface, independent safety stop). Applying mints a fresh
+diagram with provenance stamped into the previously-unused `Architecture.template` field (the
+card shows **Current diagram source** when it matches); a non-empty diagram asks for
+confirmation naming what is replaced, and TARA records are never touched. Honesty is pinned by
+tests: starters ship no element security profiles (modeled controls are the analyst's claims),
+and flows are marked authenticated only where the protocol authenticates by construction —
+raw sensor links, in-domain CAN and SSH stay unauthenticated so the rule pack's warnings
+surface as the honest starting gaps.
+
+Validation: 2,131 frontend tests (5 new); typecheck, style lint, build and cargo checks
+passed. Browser evidence under `artifacts/platform-architectures-2026-09-25/`. Next in this
+direction: BOM presets seeding supplier/purl-ready components for advisory monitoring.
