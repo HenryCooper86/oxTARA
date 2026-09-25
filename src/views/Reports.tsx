@@ -40,6 +40,8 @@ import { saveBinaryFile, saveTextFile } from "../lib/file-exchange";
 import { generateReportDocx } from "../lib/report-docx";
 import { riskModelSummary } from "../lib/risk-model";
 import { ANNEX_MAPPING_QUALIFIER, ANNEX_MAPPING_STATE_LABELS, annexMapping } from "../lib/annex-mapping";
+import { GSN_QUALIFIER, buildAssuranceArgument, gsnMarkdown } from "../lib/gsn";
+import type { GsnNode } from "../lib/gsn";
 import { COVERAGE_QUALIFIER, COVERAGE_STATE_LABELS, standardsCoverage } from "../lib/standards-coverage";
 import { projectPackage, projectPackageFilename } from "../lib/project-file";
 import type { ReportAudience, ReportStudioState, ReportWorkflowStatus, RiskModel } from "../lib/types";
@@ -48,10 +50,25 @@ function statusLabel(status: ReportWorkflowStatus): string {
   return status === "inReview" ? "In review" : status[0].toUpperCase() + status.slice(1);
 }
 
+function GsnTreeView({ node, depth }: { node: GsnNode; depth: number }) {
+  return (
+    <div className="col" style={{ marginLeft: depth ? 18 : 0, marginTop: depth ? 4 : 8 }}>
+      <div className="row row-wrap gap-7">
+        <code>{node.id}</code>
+        <span className={node.kind === "goal" ? "" : node.kind === "undeveloped" ? "" : "muted"}
+          style={node.kind === "undeveloped" ? { fontStyle: "italic" } : undefined}>
+          {node.kind === "undeveloped" ? `⟂ ${node.text}` : node.text}
+        </span>
+      </div>
+      {node.children.map((child) => <GsnTreeView key={child.id} node={child} depth={depth + 1} />)}
+    </div>
+  );
+}
+
 export function Reports() {
   const app = useApp();
   const project = app.current;
-  const [mode, setMode] = useState<"studio" | "matrix" | "evidence" | "coverage">("studio");
+  const [mode, setMode] = useState<"studio" | "matrix" | "evidence" | "coverage" | "case">("studio");
   const [selectedClaimId, setSelectedClaimId] = useState("C-002");
   const [exporting, setExporting] = useState(false);
   const [generatingNarrative, setGeneratingNarrative] = useState(false);
@@ -78,6 +95,23 @@ export function Reports() {
     () => project ? annexMapping(project).rows : [],
     [project],
   );
+  const gsn = useMemo(
+    () => project ? buildAssuranceArgument(project, app.feasibilityMethod) : null,
+    [project, app.feasibilityMethod],
+  );
+  const exportGsn = async () => {
+    if (!project || !gsn || !studio) return;
+    setExporting(true);
+    const filename = `${slugify(project.name)}-assurance-case-R${studio.revision}.md`;
+    try {
+      const written = await saveTextFile(filename, gsnMarkdown(gsn), "markdown", "Markdown");
+      if (written) app.toast("Assurance case exported", "success");
+    } catch (error) {
+      app.toast(`Export failed: ${String(error)}`, "error");
+    } finally {
+      setExporting(false);
+    }
+  };
   const selectedClaim = claims.find((claim) => claim.id === selectedClaimId) ?? claims[0];
 
   const heat = useMemo(() => {
@@ -263,6 +297,7 @@ export function Reports() {
             { id: "matrix", label: "Risk matrix" },
             { id: "evidence", label: <>AI evidence <span className="tab-count">{project.aiEvidence?.length ?? 0}</span></> },
             { id: "coverage", label: "Coverage" },
+            { id: "case", label: "Assurance case" },
           ]}
         />
         <div className="report-studio-actions">
@@ -446,6 +481,24 @@ export function Reports() {
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {mode === "case" && gsn && (
+        <div className="report-secondary-view">
+          <div className="report-secondary-heading">
+            <div><span>Derived argument</span><h2>GSN assurance case</h2></div>
+            <p>{GSN_QUALIFIER}</p>
+            <div className="row gap-8 mt-10">
+              <Pill>{gsn.stats.goals} goals</Pill>
+              <Pill tone={gsn.stats.solutions ? "success" : "default"}>{gsn.stats.solutions} evidence solutions</Pill>
+              <Pill tone={gsn.stats.undeveloped ? "warn" : "success"}>{gsn.stats.undeveloped} undeveloped</Pill>
+              <Button variant="subtle" size="sm" icon={<IconDownload size={14} />} disabled={exporting} onClick={() => void exportGsn()}>Export Markdown</Button>
+            </div>
+          </div>
+          <div className="report-secondary-view gsn-tree">
+            <GsnTreeView node={gsn.root} depth={0} />
           </div>
         </div>
       )}
