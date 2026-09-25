@@ -16,8 +16,10 @@
 // platform-catalog.test.ts fingerprints every number in this file; changing one is a deliberate
 // act that re-pins the test.
 import type { AssetTemplate } from "./catalog";
+import { addBomComponent } from "./continuous-assurance";
 import { uid } from "./engine";
-import type { Architecture, ElementKind } from "./types";
+import type { Architecture, BomComponentScope, BomComponentType, Project } from "./types";
+import type { ElementKind } from "./types";
 import type { FeasibilityMetrics } from "./types";
 
 export interface PlatformPack {
@@ -26,6 +28,7 @@ export interface PlatformPack {
   blurb: string;
   templates: AssetTemplate[];
   architectures: ArchitectureTemplate[];
+  bomPreset: BomPresetComponent[];
 }
 
 // ------------------------------------------------------------------ architecture starters
@@ -157,6 +160,72 @@ export function applyArchitectureTemplate(t: ArchitectureTemplate): Architecture
   };
 }
 
+// ------------------------------------------------------------------ BOM presets
+
+/** Literal version every seeded entry carries until the analyst pins the deployed release. */
+export const BOM_PRESET_UNPINNED_VERSION = "unpinned";
+
+/**
+ * Identity-only BOM seed: names state public product facts, supplier is the pack vendor.
+ * Deliberately no version, purl or cpe — part numbers and package coordinates the vendor
+ * does not publish would be invented data, and the OSV monitor must only ever query
+ * coordinates an analyst has confirmed. platform-catalog.test.ts pins this.
+ */
+export interface BomPresetComponent {
+  name: string;
+  type: BomComponentType;
+  scope?: BomComponentScope;
+}
+
+const HORIZON_BOM_PRESET: BomPresetComponent[] = [
+  { name: "Journey-series ADAS compute platform", type: "device" },
+  { name: "ADAS platform firmware", type: "firmware" },
+  { name: "Perception model toolchain (OpenExplorer-class)", type: "application" },
+];
+
+const RDK_BOM_PRESET: BomPresetComponent[] = [
+  { name: "RDK compute board", type: "device" },
+  { name: "RDK board firmware / bootloader", type: "firmware" },
+  { name: "RDK OS system image (Ubuntu-based)", type: "operatingSystem" },
+  { name: "ROS 2 robot software stack", type: "framework" },
+];
+
+/** Stable bomRef for a preset entry, so re-seeding is a skip rather than a duplicate. */
+export function platformBomRef(packId: string, name: string): string {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return `platform:${packId}:${slug}`;
+}
+
+/** Seed a pack's BOM preset through the permission-gated, audited inventory path
+ *  (`addBomComponent`: permission `manageInventory`, audit action `component.added`).
+ *  Idempotent — entries whose stable bomRef already exists are skipped and reported. */
+export function seedPlatformBom(
+  project: Project,
+  pack: PlatformPack,
+  actorId?: string,
+  occurredAt = new Date().toISOString(),
+): { project: Project; added: number; skipped: number } {
+  const present = new Set((project.continuousAssurance?.components ?? []).map((component) => component.bomRef));
+  let next = project;
+  let added = 0;
+  let skipped = 0;
+  for (const entry of pack.bomPreset) {
+    const bomRef = platformBomRef(pack.id, entry.name);
+    if (present.has(bomRef)) { skipped += 1; continue; }
+    next = addBomComponent(next, {
+      name: entry.name,
+      version: BOM_PRESET_UNPINNED_VERSION,
+      type: entry.type,
+      scope: entry.scope,
+      supplier: pack.vendor,
+      bomRef,
+      source: "platformPack",
+    }, actorId, occurredAt);
+    added += 1;
+  }
+  return { project: next, added, skipped };
+}
+
 const F = (elapsedTime: number, specialistExpertise: number, knowledge: number, windowOfOpportunity: number, equipment: number): FeasibilityMetrics =>
   ({ elapsedTime, specialistExpertise, knowledge, windowOfOpportunity, equipment });
 
@@ -167,6 +236,7 @@ export const PLATFORM_PACKS: PlatformPack[] = [
     vendor: "Horizon Robotics",
     blurb: "Journey-series automotive ADAS compute platforms and the model toolchain that ships perception to them.",
     architectures: [JOURNEY_ADAS_ARCHITECTURE],
+    bomPreset: HORIZON_BOM_PRESET,
     templates: [
 
       {
@@ -263,6 +333,7 @@ export const PLATFORM_PACKS: PlatformPack[] = [
     vendor: "D-Robotics",
     blurb: "RDK developer kits (X3 / X5 / S100 on Sunrise BPU silicon) and the robots built on them.",
     architectures: [RDK_ROBOT_ARCHITECTURE],
+    bomPreset: RDK_BOM_PRESET,
     templates: [
 
       {

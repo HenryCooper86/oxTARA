@@ -381,7 +381,7 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
                 <b>Live fetch — OSV.dev</b>
                 <p>{osvComponents.length
                   ? `${osvComponents.length} BOM component${osvComponents.length === 1 ? "" : "s"} with a package URL${osvFailed ? " · last fetch failed" : ""}`
-                  : "No BOM component carries a package URL yet — import a CycloneDX/SPDX BOM first."}</p>
+                  : "No BOM component carries a package URL yet — import a CycloneDX/SPDX BOM, seed a platform pack in the Threat library, or add components in Product assurance first."}</p>
               </div>
               <Button size="sm" variant="subtle" disabled={!canImport || !osvComponents.length || osvFetching} onClick={() => void fetchOsv()}>
                 {osvFetching ? "Fetching…" : "Fetch advisories from OSV"}

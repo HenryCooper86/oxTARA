@@ -3,8 +3,9 @@ import React, { useState } from "react";
 import { ASSET_TEMPLATES, STRIDE_MITIGATIONS, GENERIC_MITIGATIONS } from "../lib/catalog";
 import { draftAsset, draftAssetFromTemplate } from "../lib/catalog";
 import type { AssetTemplate } from "../lib/catalog";
-import { PLATFORM_PACKS, applyArchitectureTemplate } from "../lib/platform-catalog";
-import type { ArchitectureTemplate } from "../lib/platform-catalog";
+import { PLATFORM_PACKS, applyArchitectureTemplate, platformBomRef, seedPlatformBom } from "../lib/platform-catalog";
+import type { ArchitectureTemplate, PlatformPack } from "../lib/platform-catalog";
+import { governanceMemberCan } from "../lib/governance";
 import { useApp } from "../lib/store";
 import { Button, Card, Pill, Select, StridePill, Tabs } from "../components/ui";
 import { IconChevronDown, IconChevronRight, IconPlus, IconSearch, IconShield } from "../components/icons";
@@ -143,6 +144,29 @@ export function Library() {
     app.toast(`"${starter.name}" applied as the analysis diagram`, "success");
   };
 
+  const canManageBom = !!project?.governance
+    && governanceMemberCan(project.governance, project.governance.activeMemberId, "manageInventory");
+  const bomDisabled = !project || !canManageBom;
+  const bomDisabledTitle = !project
+    ? "Open an analysis first"
+    : !canManageBom ? "The active governance role cannot manage the product inventory" : undefined;
+
+  const seedPackBom = (pack: PlatformPack) => {
+    if (!project) { app.toast("Open a project first", "error"); return; }
+    const present = new Set((project.continuousAssurance?.components ?? []).map((component) => component.bomRef));
+    const skipped = pack.bomPreset.filter((entry) => present.has(platformBomRef(pack.id, entry.name))).length;
+    const added = pack.bomPreset.length - skipped;
+    try {
+      app.commitContinuousAssurance((current) =>
+        seedPlatformBom(current, pack, current.governance?.activeMemberId).project);
+      app.toast(added === 0
+        ? `${pack.vendor} BOM entries are already in this analysis`
+        : `${added} ${pack.vendor} component${added === 1 ? "" : "s"} added to the product BOM${skipped ? ` · ${skipped} already present` : ""}`, "success");
+    } catch (error) {
+      app.toast(error instanceof Error ? error.message : String(error), "error");
+    }
+  };
+
   return (
     <div className="library-page">
       <div className="library-titlebar">
@@ -274,6 +298,31 @@ export function Library() {
                       );
                     })}
                   </div>
+                </>
+              )}
+              {pack.bomPreset.length > 0 && (
+                <>
+                  <div className="row row-wrap gap-7 mt-10 mb-6">
+                    <b className="fs-xs">Bill of materials</b>
+                    <span className="muted small">Supplier-attributed inventory entries. Versions ship unpinned — pin the deployed release and package URL per entry; advisory monitors query components once a package URL is set.</span>
+                  </div>
+                  <Card className="lib-card">
+                    <div className="card-head">
+                      <span>
+                        <span className="card-title">{pack.vendor} platform stack</span>
+                        <span className="card-subtitle">{pack.bomPreset.map((entry) => entry.name).join(" · ")}</span>
+                      </span>
+                    </div>
+                    <Button
+                      size="sm" variant="accent"
+                      className="mt-10"
+                      disabled={bomDisabled}
+                      title={bomDisabledTitle}
+                      onClick={() => seedPackBom(pack)}
+                    >
+                      Seed {pack.bomPreset.length} components
+                    </Button>
+                  </Card>
                 </>
               )}
             </div>

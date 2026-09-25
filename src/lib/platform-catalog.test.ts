@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { PLATFORM_PACKS, applyArchitectureTemplate } from "./platform-catalog";
+import { BOM_PRESET_UNPINNED_VERSION, PLATFORM_PACKS, applyArchitectureTemplate, platformBomRef, seedPlatformBom } from "./platform-catalog";
 import { ASSET_TEMPLATES, draftAssetFromTemplate, templateFor } from "./catalog";
+import { ensureProjectContinuousAssurance } from "./continuous-assurance";
 import { validateArchitecture } from "./dfd";
 import { evidenceFingerprint } from "./evidence";
+import { newProject } from "./engine";
+import { GovernanceAuthorizationError, addGovernanceMember, ensureProjectGovernance } from "./governance";
 import type { AttackPathTemplate } from "./catalog";
+import type { Project } from "./types";
 import type { FeasibilityMetrics } from "./types";
 
 /**
@@ -222,5 +226,60 @@ describe("the platform architecture starters", () => {
         expect(element.position, `${starter.id} / ${element.name}`).toBeUndefined();
       }
     }
+  });
+});
+
+describe("the platform BOM presets", () => {
+  const T0 = "2026-09-25T10:00:00.000Z";
+
+  function governedProject(): Project {
+    let project = ensureProjectGovernance(newProject({ id: "project-1", name: "Platform analysis" }), T0, "gaudit-genesis");
+    project = addGovernanceMember(project, { name: "Ava Owner", role: "owner" }, undefined, T0, "owner", "gaudit-owner");
+    project = addGovernanceMember(project, { name: "Olivia Observer", role: "observer" }, "owner", T0, "observer", "gaudit-observer");
+    return ensureProjectContinuousAssurance(project, T0, "caudit-genesis");
+  }
+
+  const horizon = PLATFORM_PACKS.find((pack) => pack.id === "horizon-robotics")!;
+
+  it("ships identity only: both packs carry presets, no entry implies a version or coordinates", () => {
+    for (const pack of PLATFORM_PACKS) {
+      expect(pack.bomPreset.length, pack.id).toBeGreaterThan(0);
+      for (const entry of pack.bomPreset) {
+        expect(Object.keys(entry).sort(), `${pack.id} / ${entry.name}`).toEqual(["name", "type"]);
+      }
+    }
+  });
+
+  it("seeds through the audited inventory path with unpinned versions and the vendor as supplier", () => {
+    const project = governedProject();
+    const { project: seeded, added, skipped } = seedPlatformBom(project, horizon, "owner", T0);
+    expect(added).toBe(horizon.bomPreset.length);
+    expect(skipped).toBe(0);
+    const seededComponents = seeded.continuousAssurance!.components;
+    expect(seededComponents.map((component) => component.bomRef).sort())
+      .toEqual(horizon.bomPreset.map((entry) => platformBomRef(horizon.id, entry.name)).sort());
+    for (const component of seededComponents) {
+      expect(component.version, component.name).toBe(BOM_PRESET_UNPINNED_VERSION);
+      expect(component.supplier, component.name).toBe("Horizon Robotics");
+      expect(component.source, component.name).toBe("platformPack");
+      expect(component.purl, component.name).toBeUndefined();
+      expect(component.cpe, component.name).toBeUndefined();
+    }
+    const audit = seeded.continuousAssurance!.auditLog;
+    expect(audit.filter((entry) => entry.action === "component.added")).toHaveLength(horizon.bomPreset.length);
+  });
+
+  it("is idempotent: re-seeding skips every entry and adds nothing", () => {
+    const once = seedPlatformBom(governedProject(), horizon, "owner", T0).project;
+    const twice = seedPlatformBom(once, horizon, "owner", T0);
+    expect(twice.added).toBe(0);
+    expect(twice.skipped).toBe(horizon.bomPreset.length);
+    expect(twice.project.continuousAssurance!.components).toHaveLength(horizon.bomPreset.length);
+  });
+
+  it("refuses to seed without the inventory permission", () => {
+    const project = governedProject();
+    expect(() => seedPlatformBom(project, horizon, "observer", T0)).toThrow(GovernanceAuthorizationError);
+    expect(project.continuousAssurance!.components).toHaveLength(0);
   });
 });

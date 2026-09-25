@@ -534,7 +534,7 @@ export type BomComponentType =
   | "file"
   | "container";
 export type BomComponentScope = "required" | "optional" | "excluded";
-export type BomSource = "manual" | "cycloneDx" | "spdx";
+export type BomSource = "manual" | "cycloneDx" | "spdx" | "platformPack";
 
 /** CycloneDX/SPDX-ready component identity used by the local BOM foundation. */
 export interface BomComponent {
