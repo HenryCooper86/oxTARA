@@ -350,3 +350,21 @@ certificate) is the only remaining, user-owned step.
 
 Validation: 2,115 frontend tests (1 new); typecheck, style lint, build and cargo checks
 passed. Evidence under `artifacts/distribution-2026-09-22/`.
+
+## Vendor platform packs delivered
+
+The Threat library gained a **Platform packs** tab: curated Horizon Robotics (Journey-series
+ADAS compute platform, model toolchain & signing pipeline) and D-Robotics (RDK developer
+kits, RDK-based mobile robot) asset/threat templates, grouped per vendor behind an honesty
+note. Placement is deliberate: platform templates live outside the automatic matcher, so
+vendor content enters an analysis only through an explicit add — a guard test pins that
+`templateFor` never resolves a platform template. Vendor facts stay at the level of public
+product material; no security feature of the platforms is asserted, and mitigations read as
+recommended controls. The 23 rated platform attack paths carry the same fingerprint pinning
+and shape invariants as the built-in catalog (23 paths × 5 metrics, one anchor per pack), and
+`draftAssetFromTemplate` is now the single instantiation path shared by both sources.
+
+Validation: 2,126 frontend tests (11 new); typecheck, style lint, build and cargo checks
+passed. Browser evidence under `artifacts/platform-packs-2026-09-25/`. Next in this
+direction: architecture (DFD) starter templates writing the still-unused
+`Architecture.template` provenance field, and BOM presets feeding advisory monitoring.
