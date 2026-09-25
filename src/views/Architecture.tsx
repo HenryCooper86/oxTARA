@@ -117,6 +117,9 @@ import {
   type ResolvedCanvasGroups,
 } from "../lib/tara-canvas-groups";
 import { readCanvasWorkspace, systemCanvasArchitecture } from "../lib/tara-canvas-workspace";
+import { draftAssetsFromArchitecture } from "../lib/architecture-drafts";
+import type { DiagramDraft } from "../lib/architecture-drafts";
+import { linkAssetIntoArchitecture } from "../lib/platform-catalog";
 import { sanitizeCanvasSavedViews } from "../lib/tara-canvas-workspace";
 import type { CanvasCommandExecution, CanvasCommandPlan, CanvasCommandSelection, SystemCanvasCommand } from "../lib/tara-canvas-commands";
 import { encodeSystemCanvasStencil, SYSTEM_CANVAS_STENCIL_MIME, type SystemCanvasStencil } from "../lib/tara-canvas-stencil";
@@ -1041,6 +1044,64 @@ function ModelMessages({ messages, onSelect }: { messages: ModelMessage[]; onSel
   );
 }
 
+/** The "Draft assets…" checklist: one row per unlinked element, its draft source named
+ *  honestly (platform pack via the starter's own mapping, built-in catalog, or generic);
+ *  nothing is inserted until the analyst confirms the selection. */
+function DiagramDraftModal({ open, architecture, items, targetItemId, onTargetItem, selected, onSelected, onClose, onApply }: {
+  open: boolean;
+  architecture: ArchitectureModel;
+  items: Array<{ id: string; name: string }>;
+  targetItemId: string;
+  onTargetItem: (id: string) => void;
+  selected: ReadonlySet<string>;
+  onSelected: (ids: Set<string>) => void;
+  onClose: () => void;
+  onApply: (drafts: DiagramDraft[], targetItemId: string) => void;
+}) {
+  const drafts = useMemo(() => (open ? draftAssetsFromArchitecture(architecture) : []), [open, architecture]);
+  const effectiveTarget = items.find((item) => item.id === targetItemId)?.id || items[0]?.id || "";
+  useEffect(() => {
+    if (open) onSelected(new Set(drafts.map((draft) => draft.elementId)));
+  }, [open, drafts, onSelected]);
+  const toggle = (elementId: string) => {
+    const next = new Set(selected);
+    if (next.has(elementId)) next.delete(elementId);
+    else next.add(elementId);
+    onSelected(next);
+  };
+  return (
+    <Modal open={open} title="Draft assets from this diagram" onClose={onClose}>
+      <p className="muted small mb-6">One draft per unlinked element, its source named per row — platform pack templates appear only where this diagram's starter maps them. Drafts carry the same staged damage and threat content as the Threat library; ratings stay yours to assess.</p>
+      {items.length === 0 ? (
+        <p className="muted">Define a system boundary in the analysis first — drafts need an item to land in.</p>
+      ) : (
+        <>
+          <Field label="Target item">
+            <Select aria-label="Target item for diagram drafts" value={effectiveTarget} onChange={(event) => onTargetItem(event.target.value)}
+              options={items.map((item) => ({ value: item.id, label: item.name }))} />
+          </Field>
+          <div className="col gap-7 mt-10 mb-10" role="group" aria-label="Element drafts">
+            {drafts.map((draft) => (
+              <label key={draft.elementId} className="row row-wrap gap-8">
+                <input type="checkbox" checked={selected.has(draft.elementId)} onChange={() => toggle(draft.elementId)} />
+                <span><b className="fs-xs">{draft.elementName}</b> <span className="muted small">— {draft.sourceLabel}</span></span>
+              </label>
+            ))}
+            {!drafts.length && <p className="muted small">Every element already links to an asset — nothing to draft.</p>}
+          </div>
+          <Button
+            variant="accent" icon={<IconPlus size={14} />}
+            disabled={!drafts.length || selected.size === 0}
+            onClick={() => onApply(drafts.filter((draft) => selected.has(draft.elementId)), effectiveTarget)}
+          >
+            Add {selected.size || ""} draft{selected.size === 1 ? "" : "s"}
+          </Button>
+        </>
+      )}
+    </Modal>
+  );
+}
+
 type ThreatImportState =
   | { kind: "candidate"; count: 0; versions: string[] }
   | { kind: "current" | "stale" | "duplicate"; count: number; versions: string[] };
@@ -1384,6 +1445,9 @@ export function ArchitectureRoute({ app, composition }: {
   const [selectedThreatId, setSelectedThreatId] = useState<string | null>(null);
   const [targetItemId, setTargetItemId] = useState("");
   const [targetAssetId, setTargetAssetId] = useState("");
+  const [draftDialogOpen, setDraftDialogOpen] = useState(false);
+  const [draftSelection, setDraftSelection] = useState<Set<string>>(new Set());
+  const [draftTargetItem, setDraftTargetItem] = useState("");
   const [threatSearch, setThreatSearch] = useState("");
   const [strideFilter, setStrideFilter] = useState<"all" | StrideCat>("all");
   const [focusMode, setFocusMode] = useState(false);
@@ -2485,10 +2549,15 @@ export function ArchitectureRoute({ app, composition }: {
             onToggleInspector={toggleCanvasInspector}
             onApplySavedView={applySavedView}
             actions={(
-              <div className="tara-canvas-mode-tabs" role="tablist" aria-label="System lens mode">
-                <button type="button" role="tab" aria-selected={mode === "design"} className={mode === "design" ? "active" : ""} onClick={() => { cancelDeferredCanvasFrameNavigation(); setMode("design"); }}><IconFlow size={14} /> Design <span>{architecture.elements.length}</span></button>
-                <button type="button" role="tab" aria-selected={mode === "analyze"} className={mode === "analyze" ? "active" : ""} onClick={() => { cancelDeferredCanvasFrameNavigation(); setMode("analyze"); }}><IconSearch size={14} /> Analyze <span>{generated.length}</span></button>
-                {mode === "analyze" ? <button type="button" onClick={() => setSelectedThreatId(null)} title="Reset threat focus"><IconRefresh size={14} /></button> : null}
+              <div className="row gap-8">
+                <div className="tara-canvas-mode-tabs" role="tablist" aria-label="System lens mode">
+                  <button type="button" role="tab" aria-selected={mode === "design"} className={mode === "design" ? "active" : ""} onClick={() => { cancelDeferredCanvasFrameNavigation(); setMode("design"); }}><IconFlow size={14} /> Design <span>{architecture.elements.length}</span></button>
+                  <button type="button" role="tab" aria-selected={mode === "analyze"} className={mode === "analyze" ? "active" : ""} onClick={() => { cancelDeferredCanvasFrameNavigation(); setMode("analyze"); }}><IconSearch size={14} /> Analyze <span>{generated.length}</span></button>
+                  {mode === "analyze" ? <button type="button" onClick={() => setSelectedThreatId(null)} title="Reset threat focus"><IconRefresh size={14} /></button> : null}
+                </div>
+                {mode === "design" && architecture.elements.length > 0 ? (
+                  <Button size="sm" variant="subtle" icon={<IconPlus size={14} />} onClick={() => setDraftDialogOpen(true)}>Draft assets…</Button>
+                ) : null}
               </div>
             )}
           />
@@ -2518,6 +2587,39 @@ export function ArchitectureRoute({ app, composition }: {
         hits={canvasSearchHits}
         onSelect={selectCanvasSearchHit}
         onClose={() => setCanvasSearchOpen(false)}
+      />
+
+      <DiagramDraftModal
+        open={draftDialogOpen}
+        architecture={architecture}
+        items={project.items}
+        targetItemId={draftTargetItem}
+        onTargetItem={setDraftTargetItem}
+        selected={draftSelection}
+        onSelected={setDraftSelection}
+        onClose={() => setDraftDialogOpen(false)}
+        onApply={(drafts, targetItemId) => {
+          setDraftDialogOpen(false);
+          let staged = 0;
+          let linked = 0;
+          app.mutateProject((p) => {
+            const item = p.items.find((candidate) => candidate.id === targetItemId);
+            if (!item) return;
+            for (const draft of drafts) {
+              const existing = item.assets.find((asset) => asset.name === draft.asset.name);
+              const assetId = existing ? existing.id : draft.asset.id;
+              if (!existing) { item.assets.push(draft.asset); staged += 1; }
+              if (p.architecture) {
+                const result = linkAssetIntoArchitecture(p.architecture, draft.asset.name, assetId);
+                if (result.linked > 0) { p.architecture = result.architecture; linked += result.linked; }
+              }
+            }
+          }, "Draft assets from diagram");
+          app.toast(staged === 0 && linked === 0
+            ? "Those drafts are already in this analysis"
+            : `${staged} asset draft${staged === 1 ? "" : "s"} staged${linked ? ` · ${linked} diagram element${linked === 1 ? "" : "s"} linked` : ""}`,
+            staged > 0 ? "success" : "info");
+        }}
       />
 
       <ElementModal open={editing?.mode === "element"} initial={editing?.mode === "element" ? editing.initial as ArchElement | undefined : undefined} onClose={() => setEditing(null)} onSave={saveElement} allAssets={project.items.flatMap((item) => item.assets.map((asset) => ({ itemName: item.name, assetId: asset.id, assetName: asset.name })))} position={editing?.position ?? initialPosition(architecture.elements.length)} />
