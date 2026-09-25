@@ -465,3 +465,16 @@ posture) and no stored state — the Assurance workbench remains the authoring s
 
 Validation: 2,157 frontend tests (6 new); typecheck, style lint, build and cargo checks
 passed. Browser evidence under `artifacts/gsn-assurance-case-2026-09-25/`.
+
+## Diagram drafts delivered
+
+Phase 8: the Architecture view's design mode gained **Draft assets…** — a checklist modal
+proposing one asset draft per unlinked element, each row naming its source honestly (a
+platform pack template where the diagram's starter maps one, the built-in catalog via the
+keyword matcher, or "Generic ECU draft" when nothing matches). Confirming stages the
+selection as real assets in the chosen item and links mapped elements, in one undo-able
+edit; drafts carry the Threat library's staged damage/threat semantics, and nothing is
+inserted without the explicit confirmation.
+
+Validation: 2,160 frontend tests (3 new); typecheck, style lint, build and cargo checks
+passed. Browser evidence under `artifacts/diagram-drafts-2026-09-25/`.
