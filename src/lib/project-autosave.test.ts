@@ -244,8 +244,12 @@ describe("project save lifecycle", () => {
       target, flush: async () => false, flushSync: () => false, onError: () => {},
     });
     const event = new Event("beforeunload", { cancelable: true });
+    // Node 20's generic Event has a read-only returnValue. Model the writable
+    // string property supplied by the browser's actual BeforeUnloadEvent.
+    Object.defineProperty(event, "returnValue", { value: "unset", writable: true });
     target.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
+    expect((event as BeforeUnloadEvent).returnValue).toBe("");
     dispose();
   });
 

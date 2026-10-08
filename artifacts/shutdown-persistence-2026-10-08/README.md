@@ -27,6 +27,9 @@ the new name.
 
 - `npm run test:run`: **122 files / 2,180 tests passed**, including 16 shutdown,
   write-ordering, import-race and failure-state regressions.
+  The same suite also passed under **Node 20.20.2**, matching CI, after correcting
+  the unload-failure fixture to model `BeforeUnloadEvent`'s writable `returnValue`
+  rather than Node 20's generic read-only event property.
 - `npm run test:saved-views-dom`: passed, including a mounted StrictMode state
   provider saving pending edits on both browser lifecycle events.
 - `npx tsc --noEmit`, `npm run lint:styles`, `npm run build`: passed. The build
