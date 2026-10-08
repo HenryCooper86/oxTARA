@@ -2649,6 +2649,8 @@ into the wrong commit. Strictly disjoint, no amend, add by name.
 DEFERRED, NOT FIXED — recorded so they are not silently lost:
   - beforeunload/pagehide/onCloseRequested flush: up to 700ms of work lost on quit. Pre-existing,
     architectural, wants its own design pass (Tauri close-request + web unload are different APIs).
+    Resolved 2026-10-08: dirty revisions now flush on native close/Command-Q and browser unload;
+    [verification evidence](../../../artifacts/shutdown-persistence-2026-10-08/README.md).
   - Render-phase ref writes in modal.tsx:118-124 and store.tsx:666: correct today under StrictMode
     and discrete events; only a future startTransition would break them, and nothing in src/ uses
     startTransition/useDeferredValue/Suspense. Documented in place.
