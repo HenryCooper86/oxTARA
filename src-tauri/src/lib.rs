@@ -1451,7 +1451,34 @@ fn urlencode(value: &str) -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(|app| {
+            let menu = tauri::menu::Menu::default(app)?;
+            // Cocoa's predefined Quit terminates without a window-close event. Keep
+            // the native menu, but route Cmd-Q through the frontend save handler.
+            if let Some(tauri::menu::MenuItemKind::Submenu(application)) = menu.items()?.first() {
+                if let Some(tauri::menu::MenuItemKind::Predefined(quit)) = application.items()?.last() {
+                    let title = quit.text()?;
+                    application.remove(quit)?;
+                    application.append(&tauri::menu::MenuItem::with_id(
+                        app, "quit-after-saving", title, true, Some("CmdOrCtrl+Q"),
+                    )?)?;
+                }
+            }
+            Ok(menu)
+        })
+        .on_menu_event(|app, event| {
+            if event.id().as_ref() == "quit-after-saving" {
+                if let Some(window) = app.get_webview_window("main") {
+                    if let Err(error) = window.close() {
+                        eprintln!("cannot request window close: {error}");
+                    }
+                }
+            }
+        });
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -1721,6 +1748,30 @@ mod storage_tests {
 #[cfg(test)]
 mod advisory_transport_tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "requires the live OSV service; run explicitly for transport verification"]
+    async fn live_osv_transport_returns_advisories() {
+        let results = fetch_osv_advisories(vec!["pkg:npm/lodash@4.17.20".into()]).await.unwrap();
+        assert_eq!(results.len(), 1);
+        assert!(results[0].ok, "{:?}", results[0].error);
+        let body: serde_json::Value = serde_json::from_str(results[0].body.as_ref().unwrap()).unwrap();
+        assert!(!body["vulns"].as_array().unwrap().is_empty());
+        println!("OSV live transport: {} advisories", body["vulns"].as_array().unwrap().len());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires the live NVD service; run explicitly for transport verification"]
+    async fn live_nvd_transport_returns_advisories() {
+        let results = fetch_nvd_advisories(vec![
+            "cpe:2.3:a:apache:log4j:2.14.1:*:*:*:*:*:*:*".into(),
+        ]).await.unwrap();
+        assert_eq!(results.len(), 1);
+        assert!(results[0].ok, "{:?}", results[0].error);
+        let body: serde_json::Value = serde_json::from_str(results[0].body.as_ref().unwrap()).unwrap();
+        assert!(!body["vulnerabilities"].as_array().unwrap().is_empty());
+        println!("NVD live transport: {} advisories", body["vulnerabilities"].as_array().unwrap().len());
+    }
 
     #[test]
     fn osv_pages_merge_into_one_document_per_purl() {

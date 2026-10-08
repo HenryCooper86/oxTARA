@@ -91,6 +91,7 @@ try {
     import { ArchitectureRoute } from ${JSON.stringify(path.join(repoRoot, "src/views/Architecture.tsx"))};
     import { dispatchShellShortcut } from ${JSON.stringify(path.join(repoRoot, "src/components/Shell.tsx"))};
     import { newProject } from ${JSON.stringify(path.join(repoRoot, "src/lib/engine.ts"))};
+    import { AppProvider, useApp } from ${JSON.stringify(path.join(repoRoot, "src/lib/store.tsx"))};
     import { DEFAULT_CANVAS_PREFERENCES } from ${JSON.stringify(path.join(repoRoot, "src/lib/tara-canvas.ts"))};
     import { createCanvasNavigationHistory } from ${JSON.stringify(path.join(repoRoot, "src/lib/tara-canvas-navigation.ts"))};
 
@@ -756,7 +757,31 @@ try {
     flushSync(() => pointerRoot.unmount());
     HTMLElement.prototype.setPointerCapture = originalSetPointerCapture;
 
+    // Exercise the real provider: either lifecycle wiring or dirty-revision tracking
+    // missing would lose these edits before the 700 ms autosave debounce fires.
+    const projectHost = document.createElement("div");
+    document.body.append(projectHost);
+    let liveApp;
+    function ProjectSaveProbe() {
+      liveApp = useApp();
+      return <span>{liveApp.current?.name ?? "No analysis"}</span>;
+    }
+    const projectRoot = createRoot(projectHost);
+    flushSync(() => projectRoot.render(<StrictMode><AppProvider><ProjectSaveProbe /></AppProvider></StrictMode>));
+    const created = await liveApp.createProject({ name: "Shutdown test", vehicleType: "passenger", description: "" });
+    const storedName = () => JSON.parse(localStorage.getItem("tara-agent.projects.v1") ?? "[]")
+      .find((project) => project.id === created.id)?.name;
+    flushSync(() => liveApp.mutateProject((project) => { project.name = "Before unload"; }));
+    const beforeUnloadWasPending = storedName() === "Shutdown test";
+    window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    const beforeUnloadSaved = storedName() === "Before unload";
+    flushSync(() => liveApp.mutateProject((project) => { project.name = "Before pagehide"; }));
+    window.dispatchEvent(new Event("pagehide"));
+    const pagehideSaved = storedName() === "Before pagehide";
+    flushSync(() => projectRoot.unmount());
+
     document.getElementById("result").textContent = JSON.stringify({
+      projectShutdown: { beforeUnloadWasPending, beforeUnloadSaved, pagehideSaved },
       removeCalls,
       focusAfterCancel,
       focusAfterRemove,
@@ -863,6 +888,10 @@ try {
   }
   const result = JSON.parse(serialized.replaceAll("&quot;", '"').replaceAll("&amp;", "&"));
 
+  if (JSON.stringify(result.projectShutdown) !== JSON.stringify({
+    beforeUnloadWasPending: true, beforeUnloadSaved: true, pagehideSaved: true,
+  })) throw new Error(`Project shutdown persistence mismatch: ${JSON.stringify(result.projectShutdown)}`);
+
   const expectedLabels = [
     "Apply saved view Alpha", "Update saved view Alpha", "Rename saved view Alpha", "Duplicate saved view Alpha", "Remove saved view Alpha",
     "Apply saved view Gamma", "Update saved view Gamma", "Rename saved view Gamma", "Duplicate saved view Gamma", "Remove saved view Gamma",
@@ -943,7 +972,7 @@ try {
   if (JSON.stringify(result.routeLifecycle) !== JSON.stringify(expectedRouteLifecycle)) {
     throw new Error(`Architecture route lifecycle mismatch: ${JSON.stringify(result)}`);
   }
-  console.log("Saved-view and Architecture route browser DOM interactions passed.");
+  console.log("Saved-view, Architecture route and project shutdown browser DOM interactions passed.");
 } finally {
   await rm(testDir, { recursive: true, force: true });
 }

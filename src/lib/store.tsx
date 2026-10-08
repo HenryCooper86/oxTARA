@@ -1,6 +1,8 @@
 // oxTARA — app state store with Tauri persistence (web fallback for plain vite dev)
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { createProjectSaveCoordinator, installProjectSaveLifecycle } from "./project-autosave";
 import type { AiSettings, CanvasSavedView, FeasibilityMethod, Project, RiskModel, ProjectMeta } from "./types";
 import type { Control } from "./types";
 import { LS_CONTROL_LIBRARY, dedupeLibraryControls, libraryControlFromControl, removeLibraryControl, sanitizeLibraryControl, upsertLibraryControl, type LibraryControl } from "./control-library";
@@ -656,6 +658,7 @@ export interface ImportProjectPorts {
   deletedIds: { current: Set<string> };
   clearTimer: (id: number) => void;            // window.clearTimeout in the provider
   persistProject: (p: Project) => Promise<boolean>;
+  finishReplacement: (p: Project) => void;
   refreshProjects: () => Promise<void>;
   clearHistory: () => void;
   applyCurrent: (p: Project) => void;
@@ -678,6 +681,9 @@ export async function importProjectVia(ports: ImportProjectPorts, incoming: Proj
     ports.clearTimer(ports.saveTimer.current);
     ports.saveTimer.current = null;
   }
+  // Accept the imported snapshot after both awaits, superseding edits to the old
+  // same-ID analysis that were retained or queued while import was in progress.
+  ports.finishReplacement(p);
   ports.applyCurrent(p);
   ports.setView("tara");
   return p;
@@ -1032,7 +1038,8 @@ function webStore() {
       const idx = all.findIndex((x) => x.id === p.id);
       if (idx >= 0) all[idx] = p;
       else all.push(p);
-      lsSave(LS_PROJECTS, all);
+      // Project writes must report storage failure, including during browser unload.
+      localStorage.setItem(LS_PROJECTS, JSON.stringify(all));
     },
     remove: (id: string) => {
       lsSave(LS_PROJECTS, lsLoad<Project[]>(LS_PROJECTS, []).filter((x) => x.id !== id));
@@ -1436,48 +1443,79 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [persistControlLibrary]);
 
   const lastProjectSaveError = useRef<string | null>(null);
-  const persistProject = useCallback(async (p: Project) => {
+  const reportProjectSaveFailure = useCallback((error: unknown) => {
+    setSaveState("error");
+    console.error("save failed", error);
+    const message = persistenceErrorMessage("Project could not be saved", error);
+    if (lastProjectSaveError.current !== message) {
+      lastProjectSaveError.current = message;
+      toast(message, "error");
+    }
+    return false;
+  }, [toast]);
+  const writeBrowserProject = useCallback((p: Project): boolean => {
+    try {
+      webStore().save(p);
+      lastProjectSaveError.current = null;
+      return true;
+    } catch (error) {
+      return reportProjectSaveFailure(error);
+    }
+  }, [reportProjectSaveFailure]);
+  const writeProject = useCallback(async (p: Project) => {
     if (isTauri()) {
       try {
         await invoke("save_project", { id: p.id, meta: projectMeta(p, feasibilityMethodRef.current), data: p });
         lastProjectSaveError.current = null;
-        setSaveState("saved");
         return true;
       } catch (e) {
-        setSaveState("error");
-        console.error("save failed", e);
-        const message = persistenceErrorMessage("Project could not be saved", e);
-        if (lastProjectSaveError.current !== message) {
-          lastProjectSaveError.current = message;
-          toast(message, "error");
-        }
-        return false;
+        return reportProjectSaveFailure(e);
       }
     }
-    webStore().save(p);
-    lastProjectSaveError.current = null;
-    setSaveState("saved");
-    return true;
-  }, [toast]);
+    return writeBrowserProject(p);
+  }, [reportProjectSaveFailure, writeBrowserProject]);
+  const projectSaves = useMemo(() => createProjectSaveCoordinator({
+    write: writeProject,
+    isDeleted: (id) => deletedIds.current.has(id),
+    serialize: isTauri(),
+    onSaveState: setSaveState,
+  }), [writeProject]);
+  const persistProject = projectSaves.save;
+
+  useEffect(() => installProjectSaveLifecycle({
+    target: window,
+    nativeWindow: isTauri() ? getCurrentWindow() : undefined,
+    flush: async () => {
+      if (saveTimer.current) { window.clearTimeout(saveTimer.current); saveTimer.current = null; }
+      return projectSaves.flush();
+    },
+    flushSync: () => {
+      if (saveTimer.current) { window.clearTimeout(saveTimer.current); saveTimer.current = null; }
+      return projectSaves.flushSync(writeBrowserProject);
+    },
+    onError: (error) => { reportProjectSaveFailure(error); },
+  }), [projectSaves, writeBrowserProject, reportProjectSaveFailure]);
 
   const saveNow = useCallback(async () => {
     if (saveTimer.current) { window.clearTimeout(saveTimer.current); saveTimer.current = null; }
     const p = currentRef.current;
     if (!p) return;
     setSaveState("saving");
-    await persistProject(p);
+    projectSaves.markDirty(p);
+    await projectSaves.flush();
     await refreshProjects();
-  }, [persistProject, refreshProjects]);
+  }, [projectSaves, refreshProjects]);
 
   const scheduleSave = useCallback(
     (next: Project) => {
+      projectSaves.markDirty(next);
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
       saveTimer.current = window.setTimeout(() => {
         saveTimer.current = null;
         void runScheduledSave(persistProject, setSaveState, next, (id) => deletedIds.current.has(id));
       }, 700);
     },
-    [persistProject],
+    [persistProject, projectSaves],
   );
 
   const { updateProject, undo, redo, clearHistory } = useMemo(
@@ -1586,6 +1624,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           saveTimer, currentRef, deletedIds,
           clearTimer: (id) => window.clearTimeout(id),
           persistProject, refreshProjects, clearHistory, applyCurrent, setView,
+          finishReplacement: (project) => { void persistProject(project); },
         },
         incoming,
       ),
@@ -1595,11 +1634,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const closeProject = useCallback(() => {
     if (saveTimer.current) { window.clearTimeout(saveTimer.current); saveTimer.current = null; }
     const p = currentRef.current;
-    if (p) void persistProject(p).then(refreshProjects);
+    if (p) projectSaves.markDirty(p);
+    void projectSaves.flush().then(refreshProjects);
     clearHistory();
     applyCurrent(null);
     setView("dashboard");
-  }, [persistProject, refreshProjects, clearHistory, applyCurrent]);
+  }, [projectSaves, refreshProjects, clearHistory, applyCurrent]);
 
   const createProject = useCallback(
     async (data: { name: string; vehicleType: string; description: string }) => {

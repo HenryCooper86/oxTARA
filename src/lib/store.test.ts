@@ -1099,6 +1099,7 @@ function importProjectHarness(overrides: Partial<ImportProjectPorts> = {}) {
     deletedIds,
     clearTimer: (id) => { clearedTimers.push(id); },
     persistProject: async (_p) => { calls.push("persistProject"); return true; },
+    finishReplacement: () => {},
     refreshProjects: async () => { calls.push("refreshProjects"); },
     clearHistory: () => { calls.push("clearHistory"); },
     applyCurrent: (p) => { calls.push("applyCurrent"); applied.push(p); },
