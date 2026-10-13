@@ -30,6 +30,7 @@ import {
   REPORT_TEMPLATE,
   reportClaims,
   reportFingerprint,
+  reportPublicationState,
   reportReadiness,
   reportStudioState,
 } from "../lib/reporting";
@@ -173,10 +174,9 @@ export function Reports() {
   const acceptedNarrative = narrativeMatchesEdition && studio.narrative?.decision.status === "accepted"
     ? studio.narrative.content
     : deterministicNarrative(project, studio.audience, app.feasibilityMethod);
-  const baselineCurrent = !!studio.baselineFingerprint && studio.baselineFingerprint === fingerprint;
-  const reportDisplayStudio: ReportStudioState = studio.status === "approved" && !baselineCurrent
-    ? { ...studio, status: "draft" }
-    : studio;
+  const publication = reportPublicationState(project, app.feasibilityMethod);
+  const baselineCurrent = publication.baselineCurrent;
+  const reportDisplayStudio: ReportStudioState = { ...studio, status: publication.status };
   const reportLocked = studio.status === "approved";
 
   const exportText = async (kind: "markdown" | "json") => {
@@ -349,7 +349,7 @@ export function Reports() {
           <main className="report-studio-canvas">
             <div className="report-canvas-statusbar">
               <div>
-                <span>R{studio.revision} · {statusLabel(studio.status)}</span>
+                <span>R{studio.revision} · {statusLabel(publication.status)}</span>
                 {studio.baselineFingerprint && <b className={baselineCurrent ? "is-current" : "is-changed"}>{baselineCurrent ? "Baseline matches analysis" : "Analysis changed since baseline"}</b>}
               </div>
               <span>{REPORT_EDITIONS[studio.audience].label} · print-ready preview</span>

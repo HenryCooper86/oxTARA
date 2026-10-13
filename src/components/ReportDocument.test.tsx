@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ReportDocument } from "./ReportDocument";
 import { priorityRisks, reportClaims, reportReadiness, reportStudioState } from "../lib/reporting";
 import { newClaim, newGoal } from "../lib/assurance";
-import { FEAS, IMPACT, LENIENT_RISK_MODEL, STRICT_RISK_MODEL, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat } from "../lib/__fixtures__/project";
+import { FEAS, IMPACT, LENIENT_RISK_MODEL, STRICT_RISK_MODEL, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, sealTestEvidence } from "../lib/__fixtures__/project";
 import { withRecordRefs } from "../lib/record-refs";
 import type { Control, Project } from "../lib/types";
 
@@ -454,11 +454,11 @@ describe("controls appendix", () => {
     // (`testEvidence`) is filled in, same seam `reporting.test.ts`'s evidence fixtures use.
     project.continuousAssurance = {
       ...(project.continuousAssurance ?? ({} as never)),
-      testEvidence: [{
+      testEvidence: [sealTestEvidence({
         id: "e1", title: "Boot test", type: "integration", outcome: "passed", executedAt: "2026-01-01T00:00:00.000Z",
         recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner", componentIds: [], vulnerabilityIds: [], threatIds: [],
-        controlIds: ["evidenced"], recordDigest: "digest",
-      }],
+        controlIds: ["evidenced"],
+      })],
     } as Project["continuousAssurance"];
     const html = renderEngineering(project);
     expect(html).toContain("report-controls-table");

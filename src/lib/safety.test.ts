@@ -95,6 +95,41 @@ describe("safetySummary", () => {
 });
 
 describe("safetyFingerprint", () => {
+  it.each(["name", "description", "components"] as const)("invalidates a safety baseline when item %s changes", (field) => {
+    const project = makeProject();
+    const before = safetyFingerprint(project);
+    if (field === "components") project.items[0].components = ["New braking controller"];
+    else project.items[0][field] = "Changed operating context";
+    expect(safetyFingerprint(project)).not.toBe(before);
+  });
+
+  it.each(["description", "vehicleType"] as const)("invalidates a safety baseline when project %s changes", (field) => {
+    const project = makeProject();
+    const before = safetyFingerprint(project);
+    project[field] = "Changed vehicle operating context";
+    expect(safetyFingerprint(project)).not.toBe(before);
+  });
+
+  it("tracks the linked asset and damage evidence while ignoring unrelated cyber ratings", () => {
+    const linked = makeDamage({ id: "linked-damage", title: "Loss of braking" });
+    const unrelated = makeDamage({ id: "unrelated-damage" });
+    const asset = makeAsset({ damageScenarios: [linked, unrelated] });
+    const item = makeItem({ assets: [asset] });
+    const project = makeProject({ items: [item] });
+    project.functionalSafety = {
+      ...functionalSafetyState(project),
+      hazardousEvents: [newHazardousEvent({ itemId: item.id, assetId: asset.id, linkedDamageScenarioIds: [linked.id] })],
+    };
+    const before = safetyFingerprint(project);
+    unrelated.impact.safety = 4;
+    expect(safetyFingerprint(project)).toBe(before);
+    linked.title = "Unintended braking at motorway speed";
+    const afterDamage = safetyFingerprint(project);
+    expect(afterDamage).not.toBe(before);
+    asset.description = "New actuator boundary";
+    expect(safetyFingerprint(project)).not.toBe(afterDamage);
+  });
+
   it("is stable across repeated calls on the same project", () => {
     const project = makeProject();
     expect(safetyFingerprint(project)).toBe(safetyFingerprint(project));

@@ -90,8 +90,8 @@ knowledge base — so it works fully offline too.
   **PDF**, and remain exportable as **Markdown** and **JSON** — all through a zero-dependency OOXML
   writer, so no new library enters the supply chain. A **Coverage** tab (and a report section in
   every format) shows the derived standards-coverage matrix: where each ISO/SAE 21434 /
-  ISO 26262 work product's evidence lives and its current state — honestly advisory, with UN R155
-  explicitly out of scope rather than overclaimed.
+  ISO 26262 work product's evidence lives and its current state. An advisory UN R155 Annex 5
+  mapping also groups threats and controls; organisation-wide compliance remains outside the workbench.
 - **Architecture & DFD workbench** — an interactive, Microsoft-TMT-inspired vehicle data-flow
   canvas with automotive stencils, draggable processes/data stores/external interactors, protocols,
   trust zones and explicit security-control properties. A versioned, deterministic automotive rule
@@ -117,7 +117,7 @@ knowledge base — so it works fully offline too.
 
 ## Prerequisites
 
-- [Node.js](https://nodejs.org) ≥ 18 and npm
+- [Node.js](https://nodejs.org) 20.x (20.19+) or ≥ 22.12 and npm (required by Vite 7)
 - [Rust](https://rustup.rs) (stable) with `cargo`
 - Platform build tools: Xcode Command Line Tools (macOS), MSVC Build Tools + WebView2 (Windows),
   WebKitGTK + build essentials (Linux) — see the
@@ -140,6 +140,9 @@ npm run test:run
 
 # unit tests with coverage
 npm run test:coverage
+
+# backend storage, credential and advisory regression tests
+cargo test --manifest-path src-tauri/Cargo.toml
 
 # lint design-token discipline (untokenized color/font-size/radius literals)
 npm run lint:styles
@@ -217,7 +220,7 @@ src/
 src-tauri/src/lib.rs   Rust backend (storage, settings, AI streaming, provider test)
 brand/                 mark, lockups and app-icon source; regeneration instructions
 scripts/                lint-styles.mjs — design-token discipline gate, run via npm run lint:styles
-.github/workflows/      CI: typecheck, lint styles, test, build (frontend) + cargo check (rust)
+.github/workflows/      CI: typecheck, lint styles, test, build (frontend) + cargo check/test (rust)
 ```
 
 ## Methodology notes
@@ -235,12 +238,15 @@ Risk value is computed as `f(impact value, attack feasibility value)` using a 5�
 21434 style). Attack feasibility defaults to the **maximum** of the five metrics and can be switched
 to their **average** in Settings. By default risk values ≤ 2 are treated as acceptable and higher
 values require an explicit treatment decision; each project can carry its own matrix and acceptance
-threshold (Reports → Risk matrix → Edit risk model
-A captured model can also be set as the **default for new analyses** on the device (Reports → Risk matrix → Default for new analyses) — new analyses then start on it, existing projects untouched.), which travels with the exported file and is
-printed in the report. A project can also require a verified control with passing evidence before
+threshold (Reports → Risk matrix → Edit risk model), which travels with the exported file and is
+printed in the report. A captured model can also be set as the **default for new analyses** on the
+device (Reports → Risk matrix → Default for new analyses). A project can also require a verified control with passing evidence before
 a risk counts as treated (Reports → Risk matrix, "Treatment counts as done when"), and that choice
 likewise travels with the exported file and is part of the report fingerprint. The report
 documents the matrix and rating scales in full.
+
+See the [engineering reliability review](docs/product/2026-10-13-engineering-reliability.md)
+for the latest verified fixes, approval-baseline changes, and remaining priorities.
 
 > **Disclaimer** — this tool supports cybersecurity and functional-safety engineering work products.
 > It does not provide certification and does not replace responsible ISO 26262 or ISO/SAE 21434

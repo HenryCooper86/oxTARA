@@ -6,7 +6,7 @@ import {
 } from "./engine";
 import { withRecordRefs } from "./record-refs";
 import {
-  FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat,
+  FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, sealTestEvidence,
 } from "./__fixtures__/project";
 import type { FeasibilityMetrics, RiskModel } from "./types";
 
@@ -512,11 +512,11 @@ describe("projectReadiness — readiness policy", () => {
     project.controls![0].status = "verified";
     project.continuousAssurance = {
       schemaVersion: 2, components: [], vulnerabilities: [], vexStatements: [],
-      testEvidence: [{
+      testEvidence: [sealTestEvidence({
         id: "evidence_1", title: "Bench test", type: "integration", outcome: "passed",
         executedAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner",
-        componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["c1"], recordDigest: "digest",
-      }],
+        componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["c1"],
+      })],
       changeImpacts: [], knowledgeRevisions: [], knowledgeApplications: [], importRecords: [],
       monitors: [], monitorRuns: [], monitorFindings: [], integrations: [], integrationSyncs: [], auditLog: [],
     };
@@ -715,11 +715,11 @@ describe("control status semantics", () => {
     }));
     project.continuousAssurance = {
       schemaVersion: 2, components: [], vulnerabilities: [], vexStatements: [],
-      testEvidence: [{
+      testEvidence: [sealTestEvidence({
         id: "evidence_1", title: "Pen test", type: "penetration", outcome: "passed",
         executedAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner",
-        componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["ctl-1"], recordDigest: "digest",
-      }],
+        componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["ctl-1"],
+      })],
       changeImpacts: [], knowledgeRevisions: [], knowledgeApplications: [], importRecords: [],
       monitors: [], monitorRuns: [], monitorFindings: [], integrations: [], integrationSyncs: [], auditLog: [],
     };

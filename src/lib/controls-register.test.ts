@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildControlsRegister, controlsRegisterCsv, controlsRegisterXlsx, deleteControlConfirmText, filterControlsRegister, type ControlsRow } from "./controls-register";
 import { readZipParts, sheetCell, sheetHeaders } from "./ooxml-test-utils";
 import { withRecordRefs } from "./record-refs";
-import { FEAS, IMPACT, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
+import { FEAS, IMPACT, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, sealTestEvidence, STRICT_RISK_MODEL } from "./__fixtures__/project";
 import type { Project, TestEvidenceRecord } from "./types";
 
 /**
@@ -85,10 +85,10 @@ describe("controls register", () => {
 
 describe("controls register — evidence", () => {
   function evidence(over: Partial<TestEvidenceRecord> & Pick<TestEvidenceRecord, "id" | "executedAt">): TestEvidenceRecord {
-    return {
+    return sealTestEvidence({
       title: `Evidence ${over.id}`, type: "integration", outcome: "passed", recordedAt: over.executedAt, recordedBy: "owner",
-      componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["ctl-1"], recordDigest: "digest", ...over,
-    };
+      componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["ctl-1"], ...over,
+    });
   }
 
   function projectWithEvidence(records: TestEvidenceRecord[]): Project {

@@ -27,6 +27,7 @@
 // to act on. That was verified visually instead (see task-12-report.md).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { sealTestEvidence } from "../../lib/__fixtures__/project";
 import {
   AssetEditor,
   buildControlDraft,
@@ -519,11 +520,11 @@ describe("control rows", () => {
       // Cast: only the field `controlEvidenceSummary` reads (`testEvidence`) is filled in,
       // same seam `reporting.test.ts`'s own evidence fixtures use.
       continuousAssurance: {
-        testEvidence: [{
+        testEvidence: [sealTestEvidence({
           id: "e1", title: "Boot test", type: "integration", outcome: "passed", executedAt: "2026-01-01T00:00:00.000Z",
           recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner", componentIds: [], vulnerabilityIds: [], threatIds: [],
-          controlIds: ["ctl-ref"], recordDigest: "digest",
-        }],
+          controlIds: ["ctl-ref"],
+        })],
       } as unknown,
     });
     const asset: Asset = { id: "ast-ref", name: "Gateway", description: "", securityProperties: [], damageScenarios: [],

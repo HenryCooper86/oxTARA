@@ -164,7 +164,7 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
                   options={CONTROL_STATUSES.map((s) => ({ value: s, label: CONTROL_STATUS_LABELS[s] }))} /></td>
                 <td><TextInput className="mitigation-owner" aria-label={`Owner of ${row.title}`} placeholder="Owner" value={row.owner}
                   onChange={(event) => editControl(row.id, (c) => { c.owner = event.target.value; }, "Update control owner")} /></td>
-                <td><Pill tone={row.evidence.latest ? evidenceTone(row.evidence.latest.outcome) : "default"}>{evidenceLabel(row.evidence)}</Pill></td>
+                <td><Pill tone={row.evidence.latest ? evidenceTone(row.evidence.latest.outcome, row.evidence) : "default"}>{evidenceLabel(row.evidence)}</Pill></td>
                 <td className="row gap-8">
                   <Select aria-label={`Merge ${row.ref} ${row.title} into`} value="" onChange={(e) => mergeInto(row, e.target.value)}
                     options={[{ value: "", label: "Merge into…" }, ...rows.filter((r) => r.id !== row.id).map((r) => ({ value: r.id, label: `${r.ref} ${r.title}` }))]} />

@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ControlsRegister, evidenceModalProps } from "./ControlsRegister";
 import { buildControlsRegister, threatJumpHit, type ControlsRowThreat } from "../../lib/controls-register";
 import { withRecordRefs } from "../../lib/record-refs";
-import { makeAsset, makeControl, makeControlLink, makeItem, makeProject, makeThreat } from "../../lib/__fixtures__/project";
+import { makeAsset, makeControl, makeControlLink, makeItem, makeProject, makeThreat, sealTestEvidence } from "../../lib/__fixtures__/project";
 import type { Project, TestEvidenceRecord } from "../../lib/types";
 
 vi.mock("../../lib/store", () => ({
@@ -23,11 +23,11 @@ function withEvidence(project: Project, records: TestEvidenceRecord[]): Project 
 }
 
 function evidenceRecord(over: Partial<TestEvidenceRecord> & Pick<TestEvidenceRecord, "id" | "controlIds">): TestEvidenceRecord {
-  return {
+  return sealTestEvidence({
     title: `Evidence ${over.id}`, type: "integration", outcome: "passed", executedAt: "2026-01-01T00:00:00.000Z",
     recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner", componentIds: [], vulnerabilityIds: [], threatIds: [],
-    recordDigest: "digest", ...over,
-  };
+    ...over,
+  });
 }
 
 function project() {
@@ -130,6 +130,15 @@ describe("ControlsRegister — registry actions", () => {
 });
 
 describe("ControlsRegister — evidence", () => {
+  it("shows changed evidence as needing review with a danger tone", () => {
+    const record = evidenceRecord({ id: "e1", controlIds: ["a"], outcome: "failed" });
+    record.outcome = "passed";
+    const p = withEvidence(actionsProject(), [record]);
+    const html = renderToStaticMarkup(<ControlsRegister project={p} method="max" onOpen={() => {}} />);
+    expect(html).toContain('<td><span class="pill pill-danger ">1 · Evidence needs review</span></td>');
+    expect(html).not.toContain("1 · Passed");
+  });
+
   it("adds an Evidence column header after Owner", () => {
     const html = renderToStaticMarkup(<ControlsRegister project={actionsProject()} method="max" onOpen={() => {}} />);
     expect(html).toContain('<th scope="col">Owner</th><th scope="col">Evidence</th>');

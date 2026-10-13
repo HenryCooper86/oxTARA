@@ -36,7 +36,7 @@ jobs:
         run: npm run build
 
   rust:
-    name: Cargo check
+    name: Cargo check and test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -55,3 +55,6 @@ jobs:
 
       - name: Cargo check
         run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets
+
+      - name: Rust regression tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml

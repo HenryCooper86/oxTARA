@@ -15,6 +15,7 @@ import { CAL_TABLE, TREATMENT_LABELS, recordedResidualRisk, treatmentComplete, t
 import { isTreated, readinessPolicyOf, readinessPolicySummary, treatingControls, treatmentPolicyHint } from "./readiness-policy";
 import { ANNEX_MAPPING_QUALIFIER, annexMapping, annexMappingMarkdown } from "./annex-mapping";
 import { COVERAGE_QUALIFIER, coverageMarkdown, standardsCoverage } from "./standards-coverage";
+import { reportPublicationState } from "./reporting";
 
 // ---------- labels ----------
 export const SEC_PROP_LABELS: Record<SecProp, string> = {
@@ -497,7 +498,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   push();
   push(`**Standard:** ${p.standard}  |  **Version:** ${p.version}  |  **Vehicle type:** ${p.vehicleType || "n/a"}`);
   if (reportStudio) {
-    push(`**Report edition:** ${audienceLabels[reportStudio.audience]}  |  **Revision:** ${reportStudio.revision}  |  **Status:** ${reportStudio.status}`);
+    push(`**Report edition:** ${audienceLabels[reportStudio.audience]}  |  **Revision:** ${reportStudio.revision}  |  **Status:** ${reportPublicationState(p, method).status}`);
     push(`**Template:** ${reportStudio.templateId} v${reportStudio.templateVersion}${reportStudio.baselineFingerprint ? `  |  **Baseline:** ${reportStudio.baselineFingerprint}` : ""}`);
   }
   push(`**Generated:** ${new Date().toISOString()}  |  **Attack feasibility method:** ${method === "max" ? "max of the five metrics" : "average of the five metrics"}`);

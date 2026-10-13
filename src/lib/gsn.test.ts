@@ -4,6 +4,7 @@ import {
   FEAS, IMPACT, makeAttackPath, makeAsset, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat,
 } from "./__fixtures__/project";
 import { canonicalJson, sha256 } from "./governance";
+import { ensureProjectContinuousAssurance } from "./continuous-assurance";
 import type { GsnNode } from "./gsn";
 import type { Project, TestEvidenceRecord } from "./types";
 
@@ -45,7 +46,7 @@ describe("buildAssuranceArgument", () => {
     expect(hasText(root, "goal", "Control “Signed update verification” is implemented and effective")).toBe(true);
     expect(hasText(root, "undeveloped", "No sealed evidence recorded for this control yet")).toBe(true);
 
-    // The same control with a sealed record becomes a solution node — outcome reported as sealed.
+    // A failed sealed record remains visible, but cannot support control effectiveness.
     const unsigned = {
       id: "ev-1", title: "Signature bypass test", type: "penetration" as const, outcome: "failed" as const,
       executedAt: "2026-09-25T10:00:00.000Z", recordedAt: "2026-09-25T10:05:00.000Z", recordedBy: "Ava",
@@ -60,10 +61,10 @@ describe("buildAssuranceArgument", () => {
     };
     root = buildAssuranceArgument(project, "max").root;
     const solutions = textsOf(root, "solution");
-    expect(solutions).toHaveLength(1);
-    expect(solutions[0]).toContain("Signature bypass test");
-    expect(solutions[0]).toContain("failed"); // honest: the sealed outcome travels unedited
-    expect(solutions[0]).toContain("recorded by Ava");
+    expect(solutions).toHaveLength(0);
+    expect(hasText(root, "context", "Signature bypass test")).toBe(true);
+    expect(hasText(root, "context", "failed, recorded by Ava")).toBe(true);
+    expect(hasText(root, "undeveloped", "Latest evidence")).toBe(true);
   });
 
   it("argues retained risks as explicit decisions, never as mitigations", () => {
@@ -90,9 +91,97 @@ describe("buildAssuranceArgument", () => {
     expect(hasText(root, "undeveloped", "Draft claim not yet accepted")).toBe(true);
   });
 
-  it("states plainly when nothing exceeds the threshold", () => {
-    const { root } = buildAssuranceArgument(makeProject({ description: "", items: [] }), "max");
+  it("states plainly when all recorded threats are assessed within the threshold", () => {
+    const { project, threat } = priorityProject();
+    threat.attackPaths[0].feasibility = FEAS(1);
+    const { root } = buildAssuranceArgument(project, "max");
     expect(hasText(root, "context", "No threat scenario exceeds the project's acceptable risk threshold")).toBe(true);
+  });
+
+  it.each([
+    makeProject({ items: [] }),
+    makeProject({ items: [makeItem({ assets: [] })] }),
+    makeProject(),
+  ])("keeps an unstarted assessment undeveloped", (project) => {
+    const { root, stats } = buildAssuranceArgument(project, "max");
+    expect(stats.undeveloped).toBeGreaterThan(0);
+    expect(hasText(root, "context", "no risk-treatment argument is required")).toBe(false);
+  });
+
+  it("keeps a threat with no paths visible as unassessed", () => {
+    const { project, threat } = priorityProject();
+    threat.attackPaths = [];
+    const { root } = buildAssuranceArgument(project, "max");
+    expect(hasText(root, "undeveloped", threat.title)).toBe(true);
+    expect(hasText(root, "context", "no risk-treatment argument is required")).toBe(false);
+  });
+
+  it("keeps both a broken damage link and the valid priority path actionable", () => {
+    const { project, threat } = priorityProject();
+    threat.attackPaths[0].title = "Known high risk";
+    threat.attackPaths.push(makeAttackPath({ title: "Broken link", damageScenarioId: "deleted" }));
+    const { root } = buildAssuranceArgument(project, "max");
+    expect(hasText(root, "undeveloped", "Broken link")).toBe(true);
+    expect(hasText(root, "undeveloped", "Known high risk")).toBe(true);
+    expect(hasText(root, "context", "no risk-treatment argument is required")).toBe(false);
+  });
+
+  it("does not let one recorded decision hide another undecided priority path", () => {
+    const { project, threat } = priorityProject({ option: "retain", rationale: "Fleet restriction." });
+    threat.attackPaths.push(makeAttackPath({ title: "Unreviewed diagnostic route", feasibility: FEAS(5) }));
+    const { root } = buildAssuranceArgument(project, "max");
+    expect(hasText(root, "undeveloped", "Unreviewed diagnostic route")).toBe(true);
+  });
+
+  it("keeps a decision without a rationale undeveloped", () => {
+    const { project, threat } = priorityProject({ option: "retain", rationale: "   " });
+    const { root, stats } = buildAssuranceArgument(project, "max");
+    expect(stats.undeveloped).toBeGreaterThan(0);
+    expect(hasText(root, "undeveloped", threat.attackPaths[0].title)).toBe(true);
+  });
+
+  it.each([undefined, FEAS(5)])("requires recorded acceptable residual risk for a reduce argument", (residualFeasibility) => {
+    const { project, threat } = priorityProject({ option: "reduce", rationale: "Signed images." });
+    threat.attackPaths[0].treatment!.residualFeasibility = residualFeasibility;
+    const { root } = buildAssuranceArgument(project, "max");
+    expect(textsOf(root, "undeveloped").some((text) => /residual risk/i.test(text))).toBe(true);
+  });
+
+  it("does not use a control limited to a different path as support", () => {
+    const { project, threat } = priorityProject({ option: "reduce", rationale: "Signed images." });
+    const otherPath = makeAttackPath({ title: "Other path", feasibility: FEAS(1) });
+    threat.attackPaths.push(otherPath);
+    const control = makeControl({ title: "Other path's control", status: "verified" });
+    project.controls = [control];
+    threat.controlLinks = [makeControlLink({ controlId: control.id, attackPathIds: [otherPath.id] })];
+    const { root } = buildAssuranceArgument(project, "max");
+    expect(hasText(root, "goal", control.title)).toBe(false);
+    expect(hasText(root, "undeveloped", "no control")).toBe(true);
+  });
+
+  it.each(["proposed", "implemented", "verified"] as const)("checks evidence and implementation for a %s control", (status) => {
+    const { project, threat } = priorityProject({ option: "reduce", rationale: "Signed images." });
+    threat.attackPaths[0].treatment!.residualFeasibility = FEAS(1);
+    const control = makeControl({ status });
+    project.controls = [control];
+    threat.controlLinks = [makeControlLink({ controlId: control.id })];
+    const unsigned = {
+      id: "passing-evidence", title: "Signature check", type: "integration" as const, outcome: "passed" as const,
+      executedAt: "2026-10-13T00:00:00.000Z", recordedAt: "2026-10-13T01:00:00.000Z", recordedBy: "Ava",
+      componentIds: [], vulnerabilityIds: [], threatIds: [threat.id], controlIds: [control.id],
+    };
+    project.continuousAssurance = {
+      ...ensureProjectContinuousAssurance(project).continuousAssurance!,
+      testEvidence: [{ ...unsigned, recordDigest: sha256(canonicalJson(unsigned)) }],
+    };
+    const argument = buildAssuranceArgument(project, "max");
+    expect(argument.stats.solutions).toBe(1);
+    expect(argument.stats.undeveloped).toBe(status === "proposed" ? 1 : 0);
+
+    project.continuousAssurance!.testEvidence[0].title = "Edited after sealing";
+    const changed = buildAssuranceArgument(project, "max");
+    expect(changed.stats.solutions).toBe(0);
+    expect(hasText(changed.root, "undeveloped", "integrity")).toBe(true);
   });
 });
 

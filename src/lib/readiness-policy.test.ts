@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_READINESS_POLICY, isDefaultReadinessPolicy, isTreated, readinessPolicyOf, readinessPolicySummary, treatingControls, treatmentPolicyHint,
 } from "./readiness-policy";
-import { makeControl, makeControlLink, makeProject, makeThreat } from "./__fixtures__/project";
+import { makeControl, makeControlLink, makeProject, makeThreat, sealTestEvidence } from "./__fixtures__/project";
 import type { Project, TestEvidenceRecord } from "./types";
 
 function evidence(controlId: string, outcome: TestEvidenceRecord["outcome"], executedAt: string): TestEvidenceRecord {
-  return {
+  return sealTestEvidence({
     id: `${controlId}-${executedAt}`, title: "Test", type: "integration", outcome, executedAt, recordedAt: executedAt, recordedBy: "owner",
     componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: [controlId], recordDigest: "digest",
-  };
+  });
 }
 
 function projectWith(records: TestEvidenceRecord[], controls: Project["controls"]): Project {
@@ -36,6 +36,27 @@ describe("readinessPolicyOf", () => {
 
 describe("treatingControls / isTreated", () => {
   const link = (id: string) => makeControlLink({ controlId: id });
+  it("does not clear verified treatment with evidence modified after sealing", () => {
+    const record = evidence("v", "failed", "2026-10-13T03:00:00Z");
+    record.outcome = "passed";
+    const project = projectWith([record], [makeControl({ id: "v", status: "verified" })]);
+    expect(isTreated(project, makeThreat({ controlLinks: [link("v")] }), VERIFIED)).toBe(false);
+  });
+
+  it("does not clear verified treatment when evidence chronology is unknown", () => {
+    const project = projectWith([
+      evidence("v", "passed", "2026-10-13T03:00:00Z"),
+      evidence("v", "failed", "invalid-time"),
+    ], [makeControl({ id: "v", status: "verified" })]);
+    expect(isTreated(project, makeThreat({ controlLinks: [link("v")] }), VERIFIED)).toBe(false);
+  });
+  it("keeps treatment unresolved when the most recent test failed across timezone offsets", () => {
+    const project = projectWith([
+      evidence("v", "passed", "2026-10-13T10:00:00+08:00"),
+      evidence("v", "failed", "2026-10-13T03:00:00Z"),
+    ], [makeControl({ id: "v", status: "verified" })]);
+    expect(isTreated(project, makeThreat({ controlLinks: [link("v")] }), VERIFIED)).toBe(false);
+  });
   it("under the default policy any non-rejected control treats", () => {
     const project = projectWith([], [makeControl({ id: "p", status: "proposed" }), makeControl({ id: "r", status: "rejected" })]);
     expect(treatingControls(project, makeThreat({ controlLinks: [link("p"), link("r")] })).map((r) => r.control.id)).toEqual(["p"]);

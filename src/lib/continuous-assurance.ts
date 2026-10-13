@@ -556,6 +556,7 @@ export function recordTestEvidence(
   const title = input.title.trim();
   if (!title) throw new Error("Evidence title is required.");
   if (!input.executedAt) throw new Error("Evidence execution time is required.");
+  if (!Number.isFinite(Date.parse(input.executedAt))) throw new Error("Evidence execution time must be a valid date and time.");
   const componentIds = uniqueTrimmed(input.componentIds);
   const vulnerabilityIds = uniqueTrimmed(input.vulnerabilityIds);
   const threatIds = uniqueTrimmed(input.threatIds);

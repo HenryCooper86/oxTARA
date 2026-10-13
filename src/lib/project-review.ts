@@ -107,9 +107,11 @@ export function buildProjectReview(project: Project, method: FeasibilityMethod):
       kind: "controlEvidence",
       severity: "medium",
       title: `${recordRef(project, advisory.controlId) ?? "Control"} ${advisory.title}`,
-      detail: advisory.kind === "unverified"
-        ? "Marked implemented or verified without a passing evidence record."
-        : "The latest sealed evidence record for this control failed.",
+      detail: advisory.kind === "invalid"
+        ? "Evidence integrity or timestamp validation failed; review the sealed records before relying on this control."
+        : advisory.kind === "unverified"
+          ? "Marked implemented or verified without a passing evidence record for its latest test."
+          : "The latest sealed evidence record for this control failed.",
       risk: null,
       target: { kind: "control", id: advisory.controlId, label: advisory.title, context: "Controls registry", view: "tara", ref: recordRef(project, advisory.controlId) },
     });

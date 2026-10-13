@@ -6,9 +6,10 @@ import {
 import { attackPathRisk, generateReport } from "./engine";
 import { assuranceState, newClaim, newGoal } from "./assurance";
 import { CAL_TABLE, residualRisk } from "./treatment";
-import { FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL } from "./__fixtures__/project";
+import { FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, sealTestEvidence, STRICT_RISK_MODEL } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import { ensureProjectControls } from "./controls";
+import { ensureProjectContinuousAssurance } from "./continuous-assurance";
 import type { Project, TestEvidenceRecord, ThreatScenario } from "./types";
 
 /** A project that should clear the basic publication gates. */
@@ -46,6 +47,26 @@ function loadPrePhase3Fixture(): Project {
 }
 
 describe("reportStudioState", () => {
+  it("exports a stale approval as draft while retaining the original project decision", () => {
+    const project = completeProject();
+    project.reportStudio = { ...reportStudioState(project), status: "approved", baselineFingerprint: reportFingerprint(project, "max") };
+    expect(generateReport(project, "max")).toContain("Status:** approved");
+    expect(reportExport(project, "max").meta).toMatchObject({ publication: { status: "approved", baselineCurrent: true } });
+    project.items[0].description = "Scope changed after approval";
+    expect(generateReport(project, "max")).toContain("Status:** draft");
+    expect(generateReport(project, "max")).not.toContain("Status:** approved");
+    const exported = reportExport(project, "max");
+    expect(exported.meta).toMatchObject({ publication: { status: "draft", baselineCurrent: false } });
+    expect(exported.project.reportStudio?.status).toBe("approved");
+    expect(project.reportStudio.status).toBe("approved");
+  });
+
+  it("does not publish an approval with a missing baseline", () => {
+    const project = completeProject();
+    project.reportStudio = { ...reportStudioState(project), status: "approved" };
+    expect(generateReport(project, "max")).toContain("Status:** draft");
+  });
+
   it("initializes lazily and starts in draft", () => {
     expect(reportStudioState(makeProject()).status).toBe("draft");
   });
@@ -58,6 +79,26 @@ describe("reportStudioState", () => {
 });
 
 describe("reportFingerprint", () => {
+  it("invalidates report approval when supporting evidence is added or changed", () => {
+    const project = ensureProjectContinuousAssurance(completeProject());
+    const before = reportFingerprint(project, "max");
+    project.continuousAssurance!.testEvidence.push(sealTestEvidence({
+      id: "ev-1", title: "Firmware verification", type: "integration", outcome: "passed",
+      executedAt: "2026-10-13T00:00:00Z", recordedAt: "2026-10-13T00:00:00Z", recordedBy: "Ava",
+      componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["ctl-secure-boot"],
+    }));
+    const withEvidence = reportFingerprint(project, "max");
+    expect(withEvidence).not.toBe(before);
+    // Also detect altered record contents when the digest was not updated.
+    project.continuousAssurance!.testEvidence[0].outcome = "failed";
+    expect(reportFingerprint(project, "max")).not.toBe(withEvidence);
+  });
+
+  it("keeps the report fingerprint stable when an empty assurance subsystem is initialized", () => {
+    const project = completeProject();
+    expect(reportFingerprint(ensureProjectContinuousAssurance(project), "max")).toBe(reportFingerprint(project, "max"));
+  });
+
   it("is stable across repeated calls", () => {
     const project = completeProject();
     expect(reportFingerprint(project, "max")).toBe(reportFingerprint(project, "max"));
@@ -270,10 +311,10 @@ describe("reportReadiness", () => {
 
   describe("control evidence", () => {
     function evidenceRecord(over: Partial<TestEvidenceRecord> & Pick<TestEvidenceRecord, "id" | "executedAt" | "controlIds">): TestEvidenceRecord {
-      return {
+      return sealTestEvidence({
         title: `Evidence ${over.id}`, type: "integration", outcome: "passed", recordedAt: over.executedAt, recordedBy: "owner",
-        componentIds: [], vulnerabilityIds: [], threatIds: [], recordDigest: "digest", ...over,
-      };
+        componentIds: [], vulnerabilityIds: [], threatIds: [], ...over,
+      });
     }
 
     function withEvidence(project: Project, records: TestEvidenceRecord[]): Project {
@@ -443,11 +484,11 @@ describe("reportReadiness", () => {
     function withVerifiedEvidence(project: Project, controlId: string): Project {
       project.continuousAssurance = {
         ...(project.continuousAssurance ?? ({} as never)),
-        testEvidence: [{
+        testEvidence: [sealTestEvidence({
           id: "evidence_1", title: "Bench test", type: "integration", outcome: "passed",
           executedAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner",
-          componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: [controlId], recordDigest: "digest",
-        }],
+          componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: [controlId],
+        })],
       } as Project["continuousAssurance"];
       return project;
     }
@@ -675,11 +716,11 @@ describe("priorityRisks — readiness policy", () => {
     project.controls![0].status = "verified";
     project.continuousAssurance = {
       ...(project.continuousAssurance ?? ({} as never)),
-      testEvidence: [{
+      testEvidence: [sealTestEvidence({
         id: "evidence_1", title: "Bench test", type: "integration", outcome: "passed",
         executedAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner",
-        componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["ctl-secure-boot"], recordDigest: "digest",
-      }],
+        componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["ctl-secure-boot"],
+      })],
     } as Project["continuousAssurance"];
     const coveredRow = priorityRisks(project, "max").find((row) => row.threatId === threatId);
     expect(coveredRow?.treatmentState).toBe("covered");
@@ -1247,11 +1288,11 @@ describe("deterministicNarrative — readiness policy", () => {
     project.controls![0].status = "verified";
     project.continuousAssurance = {
       ...(project.continuousAssurance ?? ({} as never)),
-      testEvidence: [{
+      testEvidence: [sealTestEvidence({
         id: "evidence_1", title: "Bench test", type: "integration", outcome: "passed",
         executedAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner",
-        componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["ctl-secure-boot"], recordDigest: "digest",
-      }],
+        componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["ctl-secure-boot"],
+      })],
     } as Project["continuousAssurance"];
     const coveredNarrative = deterministicNarrative(project, "engineering", "max");
     expect(coveredNarrative).toContain(

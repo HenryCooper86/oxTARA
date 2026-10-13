@@ -2,8 +2,9 @@
 import { newControl } from "../controls";
 import { newAsset, newAttackPath, newDamage, newItem, newProject, newThreat } from "../engine";
 import { DEFAULT_RISK_MATRIX } from "../risk-model";
+import { canonicalJson, sha256 } from "../governance";
 import type {
-  Asset, AttackPath, Control, ControlLink, DamageScenario, FeasibilityMetrics, ImpactRating, Item, Project, RiskModel, ThreatScenario,
+  Asset, AttackPath, Control, ControlLink, DamageScenario, FeasibilityMetrics, ImpactRating, Item, Project, RiskModel, TestEvidenceRecord, ThreatScenario,
 } from "../types";
 
 /** Feasibility where every metric is the same value — makes `max` and `average` agree. */
@@ -15,6 +16,12 @@ export const FEAS = (n: number): FeasibilityMetrics => ({
 export const IMPACT = (safety: number): ImpactRating => ({
   safety, financial: 0, operational: 0, privacy: 0,
 });
+
+/** Intact evidence for projection tests; mutate after sealing to test integrity failures. */
+export function sealTestEvidence(record: Omit<TestEvidenceRecord, "recordDigest"> & { recordDigest?: string }): TestEvidenceRecord {
+  const { recordDigest: _digest, ...unsigned } = record;
+  return { ...unsigned, recordDigest: sha256(canonicalJson(unsigned)) };
+}
 
 /**
  * FEAS(1)+IMPACT(4) is risk 2 (acceptable) by default and risk 5 under this model.

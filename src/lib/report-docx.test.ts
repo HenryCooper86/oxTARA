@@ -4,7 +4,7 @@ import { generateReportDocx } from "./report-docx";
 import { readZipParts } from "./ooxml-test-utils";
 import { attackPathRisk, summarizeProject, threatRisk } from "./engine";
 import { riskModelOf } from "./risk-model";
-import { treatmentDecisionRows } from "./reporting";
+import { reportFingerprint, reportStudioState, treatmentDecisionRows } from "./reporting";
 import type { Project } from "./types";
 
 function documentOf(project: Project): string {
@@ -40,6 +40,17 @@ function richProject(): Project {
 }
 
 describe("generateReportDocx", () => {
+  it("prints draft instead of an old approval when the report baseline changes", () => {
+    const project = richProject();
+    project.reportStudio = { ...reportStudioState(project), status: "approved", baselineFingerprint: reportFingerprint(project, "max") };
+    expect(documentOf(project)).toContain('<w:t xml:space="preserve">approved</w:t>');
+    project.items[0].description = "Changed after approval";
+    const document = documentOf(project);
+    expect(document).toContain('<w:t xml:space="preserve">draft</w:t>');
+    expect(document).not.toContain('<w:t xml:space="preserve">approved</w:t>');
+    expect(project.reportStudio.status).toBe("approved");
+  });
+
   const project = richProject();
   const document = documentOf(project);
 

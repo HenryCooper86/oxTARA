@@ -300,8 +300,23 @@ export function safetyReadiness(project: Project): SafetyReadiness {
 
 export function safetyFingerprint(project: Project): string {
   const state = functionalSafetyState(project);
+  const assetIds = new Set(state.hazardousEvents.map((event) => event.assetId));
+  const damageIds = new Set(state.hazardousEvents.flatMap((event) => event.linkedDamageScenarioIds));
   return evidenceFingerprint({
+    // Version 2 includes the operating context and live evidence the HARA depends on.
+    // Old approvals deliberately require review against this broader baseline.
+    fingerprintVersion: 2,
     standardVersion: state.standardVersion,
+    scope: { description: project.description, vehicleType: project.vehicleType },
+    items: project.items.map((item) => ({
+      id: item.id, name: item.name, description: item.description, components: item.components,
+      assets: item.assets
+        .filter((asset) => assetIds.has(asset.id) || asset.damageScenarios.some((damage) => damageIds.has(damage.id)))
+        .map((asset) => ({
+          id: asset.id, name: asset.name, description: asset.description,
+          damageScenarios: asset.damageScenarios.filter((damage) => damageIds.has(damage.id)),
+        })),
+    })),
     hazardousEvents: state.hazardousEvents,
     safetyGoals: project.items.map((item) => ({ itemId: item.id, goals: item.safetyGoals ?? [] })),
   });

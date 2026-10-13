@@ -35,7 +35,7 @@ import {
 import { recordRef } from "./record-refs";
 import { ANNEX_MAPPING_QUALIFIER, ANNEX_MAPPING_STATE_LABELS, annexMapping } from "./annex-mapping";
 import { COVERAGE_QUALIFIER, COVERAGE_STATE_LABELS, standardsCoverage } from "./standards-coverage";
-import { REPORT_EDITIONS } from "./reporting";
+import { REPORT_EDITIONS, reportPublicationState } from "./reporting";
 import { isDefaultRiskModel, riskModelOf } from "./risk-model";
 import { readinessPolicyOf, readinessPolicySummary, treatingControls } from "./readiness-policy";
 import { CAL_QUALIFIER, CAL_TABLE, recordedResidualRisk, TREATMENT_LABELS, treatmentComplete } from "./treatment";
@@ -77,7 +77,7 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
     coverMeta.splice(3, 0,
       ["Report edition", REPORT_EDITIONS[reportStudio.audience].label],
       ["Revision", `R${reportStudio.revision}`],
-      ["Status", reportStudio.status],
+      ["Status", reportPublicationState(project, method).status],
       ["Template", `${reportStudio.templateId} v${reportStudio.templateVersion}`],
       ...(reportStudio.baselineFingerprint ? [["Baseline", reportStudio.baselineFingerprint] as (string | number | null)[]] : []),
     );

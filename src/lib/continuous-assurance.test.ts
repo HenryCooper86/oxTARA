@@ -200,6 +200,12 @@ describe("BOM, CVE, and VEX lifecycle", () => {
 });
 
 describe("test evidence and change impact", () => {
+  it.each(["invalid-time", " "])("rejects an invalid evidence execution time: %j", (executedAt) => {
+    expect(() => recordTestEvidence(governedWithControl(), {
+      title: "Firmware signature check", type: "penetration", outcome: "passed", executedAt,
+    }, "owner", T3)).toThrow(/execution time/i);
+  });
+
   it("seals evidence metadata and includes the assurance chain in project baselines", () => {
     let project = withVulnerability();
     project = recordTestEvidence(project, {

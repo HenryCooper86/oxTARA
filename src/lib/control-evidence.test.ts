@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { controlEvidenceAdvisories, controlEvidenceSummary, evidenceForControl, evidenceLabel, evidenceTone } from "./control-evidence";
-import { makeControl, makeProject } from "./__fixtures__/project";
+import { makeControl, makeProject, sealTestEvidence } from "./__fixtures__/project";
 import type { Project, TestEvidenceRecord } from "./types";
+import { reportReadiness } from "./reporting";
+import { buildProjectReview } from "./project-review";
 
 function evidence(over: Partial<TestEvidenceRecord> & Pick<TestEvidenceRecord, "id" | "executedAt">): TestEvidenceRecord {
-  return {
+  return sealTestEvidence({
     title: `Evidence ${over.id}`, type: "integration", outcome: "passed", recordedAt: over.executedAt, recordedBy: "owner",
     componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["c1"], recordDigest: "digest", ...over,
-  };
+  });
 }
 
 function projectWith(records: TestEvidenceRecord[], controls = [makeControl({ id: "c1", title: "Signed firmware", status: "implemented" })]): Project {
@@ -17,6 +19,23 @@ function projectWith(records: TestEvidenceRecord[], controls = [makeControl({ id
 }
 
 describe("evidenceForControl", () => {
+  it("orders execution instants across timezone offsets rather than timestamp text", () => {
+    const project = projectWith([
+      evidence({ id: "older-pass", executedAt: "2026-10-13T10:00:00+08:00" }),
+      evidence({ id: "newer-fail", executedAt: "2026-10-13T03:00:00Z", outcome: "failed" }),
+    ]);
+    expect(evidenceForControl(project, "c1").map((record) => record.id)).toEqual(["newer-fail", "older-pass"]);
+    expect(controlEvidenceAdvisories(project)).toMatchObject([{ controlId: "c1", kind: "failing" }]);
+  });
+
+  it("uses recorded time when differently formatted execution timestamps name the same instant", () => {
+    const project = projectWith([
+      evidence({ id: "first", executedAt: "2026-10-13T10:00:00+08:00", recordedAt: "2026-10-13T11:00:00+08:00" }),
+      evidence({ id: "second", executedAt: "2026-10-13T02:00:00.000Z", recordedAt: "2026-10-13T04:00:00Z", outcome: "failed" }),
+    ]);
+    expect(evidenceForControl(project, "c1").map((record) => record.id)).toEqual(["second", "first"]);
+  });
+
   it("returns the control's records newest executedAt first, then newest recordedAt", () => {
     const project = projectWith([
       evidence({ id: "e1", executedAt: "2026-09-01T00:00:00.000Z" }),
@@ -49,6 +68,25 @@ describe("evidenceForControl", () => {
 });
 
 describe("controlEvidenceSummary and evidenceLabel", () => {
+  it("surfaces changed evidence instead of presenting it as a passing result", () => {
+    const record = evidence({ id: "tampered", executedAt: "2026-10-13T03:00:00Z", outcome: "failed" });
+    record.outcome = "passed";
+    const project = projectWith([record]);
+    const summary = controlEvidenceSummary(project, "c1");
+    expect(summary.passed).toBe(0);
+    expect(evidenceLabel(summary)).toMatch(/needs review/i);
+    expect(controlEvidenceAdvisories(project)).toMatchObject([{ controlId: "c1", kind: "invalid" }]);
+    expect(reportReadiness(project, "max").checks.find((check) => check.id === "control-evidence")).toMatchObject({ state: "blocking" });
+    expect(buildProjectReview(project, "max").findings.find((finding) => finding.kind === "controlEvidence")?.detail).toMatch(/integrity|timestamp/i);
+  });
+
+  it("surfaces an unparseable execution time even if another passing record exists", () => {
+    const project = projectWith([
+      evidence({ id: "pass", executedAt: "2026-10-13T03:00:00Z" }),
+      evidence({ id: "unknown", executedAt: "invalid-time", outcome: "failed" }),
+    ]);
+    expect(evidenceLabel(controlEvidenceSummary(project, "c1"))).toMatch(/needs review/i);
+  });
   it("counts outcomes and names the latest record", () => {
     const project = projectWith([
       evidence({ id: "e1", executedAt: "2026-09-01T00:00:00.000Z", outcome: "failed" }),
@@ -69,6 +107,13 @@ describe("controlEvidenceSummary and evidenceLabel", () => {
 });
 
 describe("controlEvidenceAdvisories", () => {
+  it.each(["blocked", "notRun"] as const)("keeps a control unresolved after a newer %s result", (outcome) => {
+    const project = projectWith([
+      evidence({ id: "passed", executedAt: "2026-09-01T00:00:00Z" }),
+      evidence({ id: "latest", executedAt: "2026-09-02T00:00:00Z", outcome }),
+    ]);
+    expect(controlEvidenceAdvisories(project)).toMatchObject([{ controlId: "c1", kind: "unverified" }]);
+  });
   it("flags implemented or verified controls without passing evidence, and controls whose latest evidence failed", () => {
     const controls = [
       makeControl({ id: "c1", title: "No evidence yet", status: "implemented" }),

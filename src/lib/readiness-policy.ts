@@ -37,8 +37,11 @@ export function isDefaultReadinessPolicy(policy: ReadinessPolicy): boolean {
  */
 export function treatingControls(project: Project, threat: ThreatScenario, policy: ReadinessPolicy = DEFAULT_READINESS_POLICY): ResolvedControl[] {
   if (policy.treatment === "active") return activeControls(project, threat);
-  return controlsOf(project, threat).filter(({ control }) =>
-    control.status === "verified" && controlEvidenceSummary(project, control.id).latest?.outcome === "passed");
+  return controlsOf(project, threat).filter(({ control }) => {
+    if (control.status !== "verified") return false;
+    const evidence = controlEvidenceSummary(project, control.id);
+    return !evidence.invalid && evidence.latest?.outcome === "passed";
+  });
 }
 
 export function isTreated(project: Project, threat: ThreatScenario, policy: ReadinessPolicy = DEFAULT_READINESS_POLICY): boolean {

@@ -45,6 +45,7 @@ import type {
   ReportNarrativeDraft,
   ReportSourceRef,
   ReportStudioState,
+  ReportWorkflowStatus,
   RiskTreatmentOption,
   RiskValue,
 } from "./types";
@@ -167,6 +168,11 @@ export function reportFingerprint(project: Project, method: FeasibilityMethod): 
       // moves them out, so it is hashed here. Conditional on non-empty so a project without
       // controls keeps its pre-registry fingerprint.
       ...(project.controls?.length ? { controls: project.controls } : {}),
+      // Evidence changes the control appendix, readiness gates and treatment claims.
+      // Hash the full records: their digests alone cannot detect an altered payload.
+      ...(project.continuousAssurance?.testEvidence?.length
+        ? { testEvidence: project.continuousAssurance.testEvidence }
+        : {}),
       aiEvidence: (project.aiEvidence ?? []).map((record) => ({
         id: record.id,
         outputFingerprint: record.outputFingerprint,
@@ -191,6 +197,13 @@ export function reportFingerprint(project: Project, method: FeasibilityMethod): 
       version: REPORT_TEMPLATE.version,
     },
   });
+}
+
+/** Current publication status; the stored approval remains intact as review history. */
+export function reportPublicationState(project: Project, method: FeasibilityMethod): { status: ReportWorkflowStatus; baselineCurrent: boolean } {
+  const studio = reportStudioState(project);
+  const baselineCurrent = !!studio.baselineFingerprint && studio.baselineFingerprint === reportFingerprint(project, method);
+  return { status: studio.status === "approved" && !baselineCurrent ? "draft" : studio.status, baselineCurrent };
 }
 
 function projectRef(project: Project): ReportSourceRef {
@@ -399,6 +412,7 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
   const evidenceAdvisories = controlEvidenceAdvisories(project);
   const unverifiedControls = evidenceAdvisories.filter((advisory) => advisory.kind === "unverified");
   const failingControls = evidenceAdvisories.filter((advisory) => advisory.kind === "failing");
+  const invalidControls = evidenceAdvisories.filter((advisory) => advisory.kind === "invalid");
   const anyControlEvidence = (project.continuousAssurance?.testEvidence ?? []).some((record) => (record.controlIds ?? []).length > 0);
 
   const checks: ReportReadinessCheck[] = [
@@ -467,14 +481,15 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
       })),
     },
     {
-      // Advisory by design (spec §2.2): status stays the engineer's decision; this check only
-      // says when an implemented control has never had a passing test, or its latest test failed.
+      // Test outcomes advise the engineer; records with broken integrity block publication.
       id: "control-evidence",
       label: "Control evidence",
-      detail: evidenceAdvisories.length
+      detail: invalidControls.length
+        ? `${invalidControls.length} control(s) have evidence with invalid integrity or timestamps. Review the sealed records before publication.`
+        : evidenceAdvisories.length
         ? `${unverifiedControls.length} control${unverifiedControls.length === 1 ? "" : "s"} marked implemented or verified without passing evidence; ${failingControls.length} with failing latest evidence.`
         : anyControlEvidence ? "Every implemented control has passing evidence." : "No controls carry evidence yet.",
-      state: evidenceAdvisories.length ? "warning" : "passed",
+      state: invalidControls.length ? "blocking" : evidenceAdvisories.length ? "warning" : "passed",
       sourceRefs: evidenceAdvisories.map((advisory) => ({ kind: "control" as const, id: advisory.controlId, label: advisory.title })),
     },
     {
@@ -841,6 +856,8 @@ export interface ReportExport {
     feasibilityMethod: FeasibilityMethod;
     assessmentModelVersion: number;
     fingerprint: string;
+    /** Effective status of this exported analysis; project.reportStudio retains the recorded decision. */
+    publication: ReturnType<typeof reportPublicationState>;
   };
   project: Project;
   readiness: ReportReadiness;
@@ -886,6 +903,7 @@ export function reportExport(project: Project, method: FeasibilityMethod): Repor
       feasibilityMethod: method,
       assessmentModelVersion: ASSESSMENT_MODEL_VERSION,
       fingerprint: reportFingerprint(project, method),
+      publication: reportPublicationState(project, method),
     },
     project,
     readiness: reportReadiness(project, method),
