@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { resolveAssetRecordSelection, resolveTaraSelectionOnEffect, useApp, type AssetRecordSelection } from "../lib/store";
 import { newItem, projectReadiness, summarizeProject } from "../lib/engine";
 import { buildGuidedJourney, type BoundaryExample, type BoundaryExampleId } from "../lib/guided-experience";
+import { nextGuidedTask } from "../lib/guided-next-task";
 import { ItemEditor } from "../components/builder/ItemEditor";
 import { RiskRegister } from "../components/builder/RiskRegister";
 import { AssetEditor } from "../components/builder/AssetEditor";
@@ -89,6 +90,8 @@ export function TARAView() {
   const summary = useMemo(() => (project ? summarizeProject(project, app.feasibilityMethod) : null), [project, app.feasibilityMethod]);
   const readiness = useMemo(() => (project ? projectReadiness(project, app.feasibilityMethod) : null), [project, app.feasibilityMethod]);
   const journey = useMemo(() => (readiness ? buildGuidedJourney(readiness) : null), [readiness]);
+  const nextTask = useMemo(() => (project ? nextGuidedTask(project, app.feasibilityMethod) : null), [project, app.feasibilityMethod]);
+  const editorRef = useRef<HTMLDivElement>(null);
 
   // Resets selection to the first item on mount/project-switch, the same as
   // before Task 11 -- also the one place a search result's pending selection
@@ -232,6 +235,25 @@ export function TARAView() {
     setAssetRecordSelection(null);
   };
 
+  const continueAnalysis = () => {
+    if (!nextTask) return;
+    if (nextTask.kind === "boundary") { openBoundary(); return; }
+    if (nextTask.kind === "reports") { app.setView("reports"); return; }
+    const target = nextTask.target;
+    if (target.view !== "tara") {
+      app.setPendingSelection(target);
+      app.setView(target.view);
+      return;
+    }
+    setRegisterFocus(null);
+    setShowRegister(false);
+    setSelectedItemId(target.itemId ?? null);
+    setSelectedAssetId(target.assetId ?? null);
+    setAssetRecordSelection(resolveAssetRecordSelection(target));
+    editorRef.current?.scrollTo({ top: 0 });
+    editorRef.current?.focus();
+  };
+
   // The threat context the Assistant gets: derived from assetRecordSelection,
   // not a separately-tracked id -- see that state's own doc above for why a
   // second, independent "which threat" variable is exactly the ambiguity
@@ -265,8 +287,8 @@ export function TARAView() {
       {/* left: tree */}
       <div className="tara-left">
         <div className="row tara-tree-head">
-          <span className="section-title section-title-flush">Items</span>
-          <Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => openBoundary()}>Boundary</Button>
+          <span className="section-title section-title-flush">Boundaries</span>
+          <Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => openBoundary()}>Add boundary</Button>
         </div>
         <button type="button" className={`btn btn-sm ${showRegister ? "btn-accent" : "btn-subtle"}`} aria-pressed={showRegister} onClick={() => { setRegisterFocus(null); setShowRegister((current) => !current); }}>Risk register</button>
         <div className="tara-tree-list">
@@ -300,11 +322,11 @@ export function TARAView() {
 
         {project.items.length > 0 && summary && readiness && (
           <div className="analysis-pulse-card">
-            <div className="analysis-pulse-head"><span>Analysis pulse</span><b>{readiness.score}%</b></div>
+            <div className="analysis-pulse-head"><span>Analysis progress</span><b>{readiness.score}%</b></div>
             <div className="progress-track"><span style={{ width: `${readiness.score}%` }} /></div>
             <div className="analysis-pulse-next">{readiness.nextAction}</div>
             <div className="analysis-pulse-stats">
-              <span><b>{readiness.steps.filter((step) => step.complete).length}/{readiness.steps.length}</b> stages ready</span>
+              <span><b>{readiness.steps.filter((step) => step.complete).length}/{readiness.steps.length}</b> steps recorded</span>
               {summary.unassessedThreatCount > 0 && <Pill tone="warn">{summary.unassessedThreatCount} need assessment</Pill>}
               {(summary.riskCounts[5] ?? 0) + (summary.riskCounts[4] ?? 0) > 0 ? (
                 <Pill tone="danger"><IconWarning size={11} /> {(summary.riskCounts[5] ?? 0) + (summary.riskCounts[4] ?? 0)} priority</Pill>
@@ -317,7 +339,7 @@ export function TARAView() {
       </div>
 
       {/* center: editor */}
-      <div className="tara-center">
+      <div className="tara-center" ref={editorRef} tabIndex={-1} role="region" aria-label="Analysis editor">
         {showRegister ? (
           <RiskRegister project={project} method={app.feasibilityMethod} focus={registerFocus ?? undefined} onOpen={(target) => {
             setSelectedItemId(target.itemId ?? null);
@@ -335,9 +357,9 @@ export function TARAView() {
           />
         ) : (
           <div className="guided-editor-stack">
-            {journey && <GuidedStageBanner journey={journey} />}
+            {journey && nextTask && <GuidedStageBanner journey={journey} nextTask={nextTask} onContinue={continueAnalysis} />}
             {!selectedItem ? (
-              <EmptyState icon={<IconCar size={24} />} title="Select a system boundary" hint="Choose a boundary from the item tree to continue the analysis." />
+              <EmptyState icon={<IconCar size={24} />} title="Select a system boundary" hint="Choose a boundary from the list to continue the analysis." />
             ) : selectedAsset ? (
               <AssetEditor itemId={selectedItem.id} asset={selectedAsset} assetRecordSelection={assetRecordSelection} onSelectRecord={setAssetRecordSelection} />
             ) : (

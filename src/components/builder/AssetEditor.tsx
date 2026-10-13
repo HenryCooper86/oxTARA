@@ -747,26 +747,34 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
         const suggestions = controlThreatId === t.id ? controlSuggestions(app.current, t, controlDraft, refOf) : [];
         return (
           <div className={recordRowClass("threat-card", isRecordSelected(assetRecordSelection, "threat", t.id))} id={recordDomId("threat", t.id)} key={t.id}>
-            <div className="threat-card-head" onClick={() => toggleThreat(t.id)}>
-              {expanded ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
-              <div className="threat-body-flex">
-                <div className="row row-wrap gap-8">
-                  <RecordRef value={refOf(t.id)} /><b className="fs-sm">{t.title}</b>
-                  <StridePill stride={t.stride} />
-                  <RiskPill value={risk} />
-                  {isSafetyRelevant(tAsil) && <Pill tone="danger">ASIL {tAsil} safety-relevant</Pill>}
-                  <Pill tone={t.status === "mitigated" ? "success" : t.status === "notApplicable" ? "default" : "warn"}>
-                    {THREAT_STATUS_LABELS[t.status ?? "notStarted"]}
-                  </Pill>
-                </div>
-              </div>
+            <div className="threat-card-head">
+              <button
+                type="button"
+                className="threat-card-toggle"
+                aria-expanded={expanded}
+                aria-controls={expanded ? `${recordDomId("threat", t.id)}-content` : undefined}
+                onClick={() => toggleThreat(t.id)}
+              >
+                {expanded ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
+                <span className="threat-body-flex">
+                  <span className="row row-wrap gap-8">
+                    <RecordRef value={refOf(t.id)} /><b className="fs-sm">{t.title}</b>
+                    <StridePill stride={t.stride} />
+                    <RiskPill value={risk} />
+                    {isSafetyRelevant(tAsil) && <Pill tone="danger">ASIL {tAsil} safety-relevant</Pill>}
+                    <Pill tone={t.status === "mitigated" ? "success" : t.status === "notApplicable" ? "default" : "warn"}>
+                      {THREAT_STATUS_LABELS[t.status ?? "notStarted"]}
+                    </Pill>
+                  </span>
+                </span>
+              </button>
               <div className="row">
-                <IconBtn icon={<IconEdit size={15} />} title="Edit" onClick={(e) => { e.stopPropagation(); setEditingThreat(t); setOpen("threat"); }} />
-                <IconBtn danger icon={<IconTrash size={15} />} title="Delete" onClick={(e) => { e.stopPropagation(); removeThreat(t.id); }} />
+                <IconBtn icon={<IconEdit size={15} />} title="Edit" ariaLabel={`Edit threat ${t.title}`} onClick={() => { setEditingThreat(t); setOpen("threat"); }} />
+                <IconBtn danger icon={<IconTrash size={15} />} title="Delete" ariaLabel={`Delete threat ${t.title}`} onClick={() => removeThreat(t.id)} />
               </div>
             </div>
             {expanded && (
-              <div className="threat-card-body">
+              <div className="threat-card-body" id={`${recordDomId("threat", t.id)}-content`}>
                 <div className="muted small mb-8">{t.description || "No description"}</div>
                 {t.attackMethod && (
                   <div className="small mb-8"><span className="muted-2">Attack method:</span> {t.attackMethod}</div>

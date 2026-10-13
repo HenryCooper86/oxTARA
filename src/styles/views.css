@@ -122,6 +122,10 @@
 .guided-stage-status { margin-top: var(--space-1); color: var(--text-tertiary); font-size: var(--text-2xs-size); }
 .guided-stage-current .guided-stage-status { color: var(--accent-text); }
 .guided-stage-complete .guided-stage-status { color: var(--status-success-fg); }
+.item-safety-goals { border-top: 1px solid var(--border-subtle); padding-top: var(--space-3); }
+.item-safety-goals > summary { cursor: pointer; padding: var(--space-2) 0; color: var(--text-primary); font-weight: 600; }
+.item-safety-goals > summary span { margin-left: var(--space-2); font-weight: 400; }
+.item-safety-goals[open] > summary { margin-bottom: var(--space-2); }
 
 .tree-item {
   display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--radius-md); cursor: pointer;
@@ -161,7 +165,9 @@
 .asset-block-body { padding: 4px 14px 14px; }
 
 .threat-card { border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-sunken); margin: 10px 0; overflow: hidden; }
-.threat-card-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; }
+.threat-card-head { display: flex; align-items: center; gap: 10px; padding: 4px 12px; }
+.threat-card-toggle { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 6px 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.threat-card-toggle:hover { color: var(--accent-text); }
 .threat-card-body { padding: 4px 12px 12px; border-top: 1px solid var(--border-subtle); }
 
 .path-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); margin: 7px 0; background: var(--surface-raised); }

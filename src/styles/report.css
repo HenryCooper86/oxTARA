@@ -20,6 +20,7 @@
 .report-studio-meta b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-print-base-size); }
 .report-studio-meta code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); font: var(--text-print-xs-size) var(--font-mono); }
 .report-studio-meta span:nth-of-type(2) + code { grid-column: 1 / -1; }
+.report-metadata > summary { padding: var(--space-2) 0; color: var(--text-secondary); font-size: var(--text-xs-size); cursor: pointer; }
 .report-studio-toolbar { min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 0 5px 0 0; border: 1px solid var(--border-subtle); border-top-left-radius: var(--radius-lg); border-top-right-radius: var(--radius-lg); background: var(--surface-canvas); }
 .report-studio-toolbar .tabs { align-self: stretch; margin: 0; border-bottom: 0; }
 .report-studio-toolbar .tab { padding-inline: 15px; }
@@ -52,6 +53,21 @@
 .report-readiness-checks > button { grid-template-columns: 17px minmax(0,1fr); }
 .report-readiness-checks > button > svg { margin-top: 2px; color: var(--status-warning-fg); }
 .report-readiness-checks > button > svg:first-child { flex: 0 0 auto; }
+.report-readiness-checks .pill { align-self: flex-start; }
+.report-check-help { margin: var(--space-2) var(--space-1); color: var(--text-secondary); font-size: var(--text-xs-size); }
+.report-readiness-checks .report-readiness-check { width: 100%; display: grid; grid-template-columns: 17px minmax(0, 1fr); gap: var(--space-1); padding: var(--space-2) var(--space-1); text-align: left; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); }
+.report-readiness-checks .report-readiness-check:hover { color: var(--text-primary); background: var(--surface-overlay); }
+.report-readiness-checks .report-readiness-check > span { display: flex; min-width: 0; flex-direction: column; gap: var(--space-1); }
+.report-readiness-checks .report-readiness-check b, .report-readiness-checks .report-readiness-check small { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.report-readiness-checks .report-readiness-check b { font-size: var(--text-xs-size); }
+.report-readiness-checks .report-readiness-check small { color: var(--text-secondary); font-size: var(--text-2xs-size); }
+.report-readiness-checks .report-check-blocking > svg { color: var(--status-danger-fg); }
+.report-readiness-checks .report-check-warning > svg { color: var(--status-warning-fg); }
+.report-readiness-checks .report-check-passed > svg { color: var(--status-success-fg); }
+.report-readiness-checks summary, .report-narrative-review > summary, .report-project-export > summary { padding: var(--space-2) var(--space-1); color: var(--text-primary); font-size: var(--text-xs-size); cursor: pointer; }
+.report-export-options { display: flex; flex-direction: column; gap: var(--space-3); }
+.report-export-options p { margin: var(--space-1) 0 0; color: var(--text-secondary); font-size: var(--text-xs-size); }
+.report-project-export { margin-top: var(--space-4); padding-top: var(--space-2); border-top: 1px solid var(--border-subtle); }
 .report-studio-canvas { min-width: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--surface-canvas); }
 .report-canvas-statusbar { min-height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 11px; color: var(--text-tertiary); background: var(--surface-canvas); border-bottom: 1px solid var(--border-subtle); font-size: var(--text-print-sm-size); }
 .report-canvas-statusbar > div { display: flex; align-items: center; gap: 8px; }

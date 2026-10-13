@@ -50,7 +50,7 @@ export function AnalysisSetupForm({
         </div>
       </fieldset>
 
-      <Field label="What are you assessing?" hint="Give this analysis a short, recognisable name.">
+      <Field label="Analysis name" hint="Name the assessment. You’ll define its system boundaries next.">
         <TextInput
           autoFocus
           name="name"
@@ -63,7 +63,7 @@ export function AnalysisSetupForm({
         />
       </Field>
 
-      <Field label="Who uses it and where does it operate?" hint="Describe the vehicle, platform, service, or operating environment.">
+      <Field label="Vehicle or operating environment (optional)" hint="Describe who uses the vehicle, platform, or service, and where it operates.">
         <TextInput
           name="vehicleType"
           value={draft.vehicleType}
@@ -72,7 +72,7 @@ export function AnalysisSetupForm({
         />
       </Field>
 
-      <Field label="What connects to it or sits outside its boundary?" hint="Note important interfaces, external services, users, and operating context.">
+      <Field label="Assessment context (optional)" hint="Note important interfaces, external services, or assumptions. Add detail as the assessment develops.">
         <TextArea
           name="description"
           value={draft.description}
@@ -105,7 +105,7 @@ export function AnalysisSetupDialog({ open, onClose, ...formProps }: AnalysisSet
       )}
     >
       <div className="modal-intro">
-        Answer three plain-language questions now, then define the system boundary in the analysis workspace.
+        Start with a name. Add context now if you have it, then define the system boundaries in Analysis.
       </div>
       <AnalysisSetupForm {...formProps} />
     </Modal>

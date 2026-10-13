@@ -208,19 +208,19 @@ export function Dashboard() {
                 <div className="project-subtitle">{project.vehicleType || project.description || "Automotive cybersecurity analysis"}</div>
 
                 <div className="readiness-row">
-                  <span>Analysis readiness</span><b>{readiness}%</b>
+                  <span>Analysis progress</span><b>{readiness}%</b>
                 </div>
-                <div className="progress-track project-progress" role="progressbar" aria-label={`${project.name} analysis readiness`} aria-valuenow={readiness} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${readiness}%` }} /></div>
+                <div className="progress-track project-progress" role="progressbar" aria-label={`${project.name} analysis progress`} aria-valuenow={readiness} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${readiness}%` }} /></div>
 
                 <div className="project-metrics">
-                  <div><b>{n(project.itemCount)}</b><span>Items</span></div>
+                  <div><b>{n(project.itemCount)}</b><span>Boundaries</span></div>
                   <div><b>{n(project.assetCount)}</b><span>Assets</span></div>
                   <div><b>{n(project.threatCount)}</b><span>Threats</span></div>
                   <div><b>{n(project.attackPathCount)}</b><span>Paths</span></div>
                 </div>
 
                 <div className="next-action">
-                  <span><small>Next best action</small>{project.nextAction || "Open the analysis to refresh its readiness pulse."}</span>
+                  <span><small>Next action</small>{project.nextAction || "Open the analysis to find the next task."}</span>
                   <IconChevronRight size={16} />
                 </div>
                 <div className="project-updated">Updated {timeAgo(project.updatedAt)}</div>

@@ -82,7 +82,7 @@ describe("Shell (rendered inside AppProvider)", () => {
   // into a second, sr-only copy beside it.
   it("makes the topbar view title a polite live region, present from first paint", () => {
     const markup = renderShell();
-    expect(markup).toContain('<span class="topbar-title" aria-live="polite" aria-atomic="true">Command center</span>');
+    expect(markup).toContain('<span class="topbar-title" aria-live="polite" aria-atomic="true">Home</span>');
   });
 
   it("exposes an accessible control for collapsing the application sidebar", () => {
@@ -459,7 +459,7 @@ describe("Shell.tsx source — global keydown listener", () => {
     );
   });
 
-  it("uses TARA Canvas as the professional architecture-route title", () => {
-    expect(shellSource).toContain('architecture: "TARA Canvas"');
+  it("keeps TARA Canvas in the shared workspace-name registry", () => {
+    expect(NAV.find((item) => item.id === "architecture")?.label).toBe("TARA Canvas");
   });
 });

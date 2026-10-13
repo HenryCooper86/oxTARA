@@ -1,5 +1,6 @@
 import type { BoundaryExample, BoundaryExampleId, GuidedJourney } from "../../lib/guided-experience";
 import { BOUNDARY_EXAMPLES } from "../../lib/guided-experience";
+import type { GuidedNextTask } from "../../lib/guided-next-task";
 import { Button } from "../ui";
 import { IconLibrary, IconPlus } from "../icons";
 
@@ -84,28 +85,38 @@ const STATUS_LABEL: Record<GuidedJourney["stages"][number]["status"], string> = 
   upcoming: "Upcoming",
 };
 
-export function GuidedStageBanner({ journey }: { journey: GuidedJourney }) {
+export function GuidedStageBanner({ journey, nextTask, onContinue }: {
+  journey: GuidedJourney;
+  nextTask?: GuidedNextTask;
+  onContinue?: () => void;
+}) {
   const activeIndex = journey.stages.findIndex((stage) => stage.id === journey.activeStage.id);
+  const reviewing = nextTask?.kind === "reports";
   return (
     <section className="guided-stage-banner" aria-labelledby="guided-stage-heading">
       <div className="guided-stage-copy">
         <div className="guided-stage-meta">
-          <span>Step {activeIndex + 1} of {journey.stages.length}</span>
-          <span>{journey.activeStage.professionalTerm}</span>
+          <span>{reviewing ? "Core steps recorded" : `Step ${activeIndex + 1} of ${journey.stages.length}`}</span>
+          <span>{reviewing ? "Report review" : journey.activeStage.professionalTerm}</span>
         </div>
-        <h2 id="guided-stage-heading">{journey.activeStage.question}</h2>
-        <p>{journey.activeStage.detail}</p>
+        <h2 id="guided-stage-heading">{reviewing ? "Review your analysis" : journey.activeStage.question}</h2>
+        <p>{nextTask?.detail ?? journey.activeStage.detail}</p>
+        {nextTask && onContinue && (
+          <Button variant="primary" size="sm" className="mt-10" onClick={onContinue}>
+            {reviewing ? "Review report" : "Continue analysis"}
+          </Button>
+        )}
       </div>
       <div className="guided-stage-list" role="list" aria-label="Analysis stages">
         {journey.stages.map((stage) => (
           <div
             key={stage.id}
             role="listitem"
-            className={`guided-stage guided-stage-${stage.status}`}
-            aria-current={stage.status === "current" ? "step" : undefined}
+            className={`guided-stage guided-stage-${reviewing ? "complete" : stage.status}`}
+            aria-current={!reviewing && stage.status === "current" ? "step" : undefined}
           >
             <span className="guided-stage-label">{STAGE_LABEL[stage.id]}</span>
-            <span className="guided-stage-status">{STATUS_LABEL[stage.status]}</span>
+            <span className="guided-stage-status">{reviewing ? "Recorded" : STATUS_LABEL[stage.status]}</span>
           </div>
         ))}
       </div>

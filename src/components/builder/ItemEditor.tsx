@@ -85,33 +85,8 @@ export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset:
           </div>
         )}
         <div className="muted small mt-10">
-          An item is the component or system under analysis. Add the assets (ECUs, data, services, channels) it contains.
+          This system boundary is an item in the TARA model. Add the assets (ECUs, data, services, channels) that need protection.
         </div>
-      </Card>
-
-      <div className="section-title">Safety goals ({item.safetyGoals?.length ?? 0})</div>
-      <Card>
-        {(item.safetyGoals ?? []).length === 0 && (
-          <div className="muted small mb-10">
-            No safety goals yet. Define the top-level safety requirements (ISO 26262) that damage scenarios can be linked to.
-          </div>
-        )}
-        {(item.safetyGoals ?? []).map((g) => (
-          <div key={g.id} className="path-row">
-            <div className="col flex-1 gap-3px">
-              <div className="row row-wrap gap-8">
-                <b className="fs-sm">{g.title}</b>
-                <Pill tone={g.asil === "D" ? "danger" : g.asil === "C" ? "warn" : "info"}>ASIL {g.asil}</Pill>
-              </div>
-              {g.description && <div className="muted small">{g.description}</div>}
-            </div>
-            <div className="row">
-              <IconBtn icon={<IconEdit size={15} />} title="Edit" onClick={() => openSafetyGoal(g)} />
-              <IconBtn danger icon={<IconTrash size={15} />} title="Delete" onClick={() => removeSafetyGoal(g.id)} />
-            </div>
-          </div>
-        ))}
-        <Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => openSafetyGoal()}>Add safety goal</Button>
       </Card>
 
       <div className="section-title">Assets ({item.assets.length})</div>
@@ -154,9 +129,37 @@ export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset:
         <Button variant="subtle" icon={<IconPlus size={14} />} onClick={() => setShowAddAsset(true)} className="align-self-start">Add asset</Button>
       )}
 
-      <Modal open={editingMeta} title="Edit item" onClose={() => setEditingMeta(false)}
+      <details className="item-safety-goals" key={item.id}>
+        <summary>Safety goals ({item.safetyGoals?.length ?? 0}) <span className="muted small">Optional safety links</span></summary>
+        <Card>
+          {(item.safetyGoals ?? []).length === 0 && (
+            <div className="muted small mb-10">
+              No safety goals yet. Define the top-level safety requirements (ISO 26262) that damage scenarios can be linked to.
+            </div>
+          )}
+          {(item.safetyGoals ?? []).map((g) => (
+            <div key={g.id} className="path-row">
+              <div className="col flex-1 gap-3px">
+                <div className="row row-wrap gap-8">
+                  <b className="fs-sm">{g.title}</b>
+                  <Pill tone={g.asil === "D" ? "danger" : g.asil === "C" ? "warn" : "info"}>ASIL {g.asil}</Pill>
+                </div>
+                {g.description && <div className="muted small">{g.description}</div>}
+              </div>
+              <div className="row">
+                <IconBtn icon={<IconEdit size={15} />} title="Edit" onClick={() => openSafetyGoal(g)} />
+                <IconBtn danger icon={<IconTrash size={15} />} title="Delete" onClick={() => removeSafetyGoal(g.id)} />
+              </div>
+            </div>
+          ))}
+          <Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => openSafetyGoal()}>Add safety goal</Button>
+        </Card>
+
+      </details>
+
+      <Modal open={editingMeta} title="Edit boundary" onClose={() => setEditingMeta(false)}
         footer={<><Button variant="ghost" onClick={() => setEditingMeta(false)}>Cancel</Button><Button variant="primary" onClick={saveMeta} disabled={!name.trim()}>Save</Button></>}>
-        <Field label="Item name"><TextInput autoFocus value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Boundary name"><TextInput autoFocus value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Description"><TextArea value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
       </Modal>
 

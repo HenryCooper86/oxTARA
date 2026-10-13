@@ -136,6 +136,12 @@ function classOf(markup: string, domId: string): string {
 }
 
 describe("TARAView selection wiring", () => {
+  it("shows an actionable next task for the unfinished boundary", () => {
+    const markup = renderWith(null);
+    expect(markup).toContain("Continue analysis");
+    expect(markup).toContain("Describe the boundary and operating context for Zonal E/E platform.");
+  });
+
   it("relays a damage hit down to AssetEditor, lighting that row and not its sibling", () => {
     const markup = renderWith(hit({ kind: "damage", id: "dmg-2" }));
     // Exact `toBe`, both directions: `toContain("is-selected")` would pass on

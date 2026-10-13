@@ -251,6 +251,27 @@ function render(selection: AssetRecordSelection | null): string {
   return renderToStaticMarkup(<AssetEditor itemId="itm-1" asset={fixtureAsset()} assetRecordSelection={selection} />);
 }
 
+describe("threat disclosure accessibility", () => {
+  it("uses a named button with collapsed state and separate edit/delete controls", () => {
+    const markup = render(null);
+    const toggle = markup.match(/<button[^>]*aria-expanded="false"[^>]*>[\s\S]*?<\/button>/)?.[0];
+    expect(toggle).toBeDefined();
+    expect(toggle).toContain("Threat thr-1");
+    expect(toggle).not.toContain("icon-btn");
+    expect(markup).toContain('aria-label="Edit threat Threat thr-1"');
+  });
+
+  it("connects the expanded button to its visible content", () => {
+    const markup = render({ kind: "threat", id: "thr-1", threatId: "thr-1" });
+    const toggle = markup.match(/<button[^>]*aria-expanded="true"[^>]*>/)?.[0];
+    expect(toggle).toBeDefined();
+    const controlledId = toggle?.match(/aria-controls="([^"]+)"/)?.[1];
+    expect(controlledId).toBeTruthy();
+    expect(markup).toContain(`id="${controlledId}"`);
+    expect(markup).toContain("Stolen credentials replayed");
+  });
+});
+
 /**
  * The `class` attribute of the one element carrying `domId`, read back off
  * the rendered markup. Deliberately keyed by each row's *own* id (which the

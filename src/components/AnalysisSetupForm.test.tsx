@@ -39,16 +39,16 @@ function props(overrides: Partial<React.ComponentProps<typeof AnalysisSetupForm>
 }
 
 describe("AnalysisSetupForm", () => {
-  it("asks the three approved plain-language questions with helpers and examples", () => {
+  it("distinguishes the analysis name from optional context and keeps examples", () => {
     const markup = renderToStaticMarkup(<AnalysisSetupForm {...props()} />);
-    expect(markup).toContain("What are you assessing?");
-    expect(markup).toContain("Give this analysis a short, recognisable name.");
+    expect(markup).toContain("Analysis name");
+    expect(markup).toContain("Name the assessment. You’ll define its system boundaries next.");
     expect(markup).toContain('placeholder="Central gateway TARA"');
-    expect(markup).toContain("Who uses it and where does it operate?");
-    expect(markup).toContain("Describe the vehicle, platform, service, or operating environment.");
+    expect(markup).toContain("Vehicle or operating environment (optional)");
+    expect(markup).toContain("Describe who uses the vehicle, platform, or service, and where it operates.");
     expect(markup).toContain('placeholder="Connected passenger vehicle used by fleet operators"');
-    expect(markup).toContain("What connects to it or sits outside its boundary?");
-    expect(markup).toContain("Note important interfaces, external services, users, and operating context.");
+    expect(markup).toContain("Assessment context (optional)");
+    expect(markup).toContain("Note important interfaces, external services, or assumptions. Add detail as the assessment develops.");
     expect(markup).toContain('placeholder="Telematics cloud, diagnostic tools, mobile app, CAN and Ethernet networks"');
     expect(markup).toContain("Connected passenger vehicle");
     expect(markup).toContain("Central gateway ECU");

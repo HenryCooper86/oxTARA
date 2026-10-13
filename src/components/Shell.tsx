@@ -397,18 +397,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     ? "Offline intelligence"
     : `${selectedProvider.name} · ${protocolLabel(selectedProvider.protocol)}`;
 
-  const viewTitle: Record<View, string> = {
-    dashboard: "Command center",
-    tara: "TARA workspace",
-    architecture: "TARA Canvas",
-    safety: "Functional safety & HARA",
-    assurance: "Cybersecurity assurance case",
-    governance: "Enterprise governance",
-    continuousAssurance: "Continuous product assurance",
-    library: "Threat intelligence library",
-    reports: "Evidence & reports",
-    settings: "Workspace settings",
-  };
+  const viewTitle = NAV.find((item) => item.id === app.view)!.label;
 
   const toggleSidebar = () => {
     setSidebarCollapsed((current) => {
@@ -498,7 +487,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 {readiness.openTreatmentCount > 0 ? (
                   <><IconWarning size={12} /> {readiness.openTreatmentCount} treatment gap{readiness.openTreatmentCount === 1 ? "" : "s"}</>
                 ) : (
-                  <><IconShield size={12} /> Analysis pulse</>
+                  <><IconShield size={12} /> Analysis progress</>
                 )}
               </div>
             </button>
@@ -528,7 +517,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               <IconSidebar size={18} weight="bold" mirrored={sidebarCollapsed} />
             </button>
             {app.current && app.view !== "dashboard" && (
-              <button className="icon-btn" title="Close project and return to command center" aria-label="Close project and return to command center" onClick={app.closeProject}>
+              <button className="icon-btn" title="Close project and return Home" aria-label="Close project and return Home" onClick={app.closeProject}>
                 <IconArrowLeft size={17} />
               </button>
             )}
@@ -546,7 +535,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   on every view change from any source (⌘1-9, the palette's
                   "Go to ..." commands, a sidebar click), and the workspace
                   name is not duplicated in the accessibility tree. */}
-              <span className="topbar-title" aria-live="polite" aria-atomic="true">{viewTitle[app.view]}</span>
+              <span className="topbar-title" aria-live="polite" aria-atomic="true">{viewTitle}</span>
               {app.current && app.view !== "dashboard" && <span className="topbar-project">{app.current.name}</span>}
             </div>
             <div className="topbar-spacer" />

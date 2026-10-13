@@ -6,13 +6,14 @@ import {
   IconDownload,
   IconFile,
   IconRefresh,
-  IconWarning,
   IconX,
 } from "../components/icons";
 import { ReadinessPolicyEditor } from "../components/ReadinessPolicyEditor";
 import { ReportDocument } from "../components/ReportDocument";
+import { ReportExportDialog, type ReportExportFormat } from "../components/ReportExportDialog";
+import { ReportReadinessPanel } from "../components/ReportReadinessPanel";
 import { RiskModelEditor } from "../components/RiskModelEditor";
-import { Button, EmptyState, Pill, Tabs } from "../components/ui";
+import { Button, EmptyState, Field, Modal, Pill, Tabs, TextArea } from "../components/ui";
 import {
   attackFeasibility,
   assetMaxImpact,
@@ -33,6 +34,7 @@ import {
   reportPublicationState,
   reportReadiness,
   reportStudioState,
+  type ReportReadinessCheck,
 } from "../lib/reporting";
 import { useApp } from "../lib/store";
 import { PRINT_REPORT_EVENT } from "../lib/commands";
@@ -72,8 +74,18 @@ export function Reports() {
   const [mode, setMode] = useState<"studio" | "matrix" | "evidence" | "coverage" | "case">("studio");
   const [selectedClaimId, setSelectedClaimId] = useState("C-002");
   const [exporting, setExporting] = useState(false);
+  const [showExport, setShowExport] = useState(false);
+  const [showContext, setShowContext] = useState(false);
+  const [contextDraft, setContextDraft] = useState("");
   const [generatingNarrative, setGeneratingNarrative] = useState(false);
   const narrativeSequence = useRef(0);
+  const reviewerRef = useRef<HTMLInputElement>(null);
+  const reviewControlsRef = useRef<HTMLDivElement>(null);
+  const narrativeRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    setShowContext(false);
+    setShowExport(false);
+  }, [project?.id]);
 
   const summary = useMemo(() => project ? summarizeProject(project, app.feasibilityMethod) : null, [project, app.feasibilityMethod]);
   const studio = useMemo(() => project ? reportStudioState(project) : null, [project]);
@@ -155,7 +167,7 @@ export function Reports() {
         icon={<IconFile size={24} />}
         title="No project open"
         hint="Open a project to produce its evidence-backed TARA report."
-        action={<Button variant="primary" onClick={() => app.setView("dashboard")}>Go to command center</Button>}
+        action={<Button variant="primary" onClick={() => app.setView("dashboard")}>Go to Home</Button>}
       />
     );
   }
@@ -274,18 +286,73 @@ export function Reports() {
     app.toast(`Report revision R${studio.revision + 1} created`, "success");
   };
 
+  const exportSelected = (format: ReportExportFormat) => {
+    if (exporting) return;
+    setShowExport(false);
+    if (format === "pdf") printReport();
+    else if (format === "docx") void exportDocx();
+    else void exportText(format);
+  };
+
+  const requestEditableRevision = () => {
+    if (!reportLocked) return false;
+    reviewControlsRef.current?.scrollIntoView({ block: "nearest" });
+    reviewControlsRef.current?.querySelector("button")?.focus();
+    app.toast("Create a new revision to edit the report context or reviewer.", "info");
+    return true;
+  };
+
+  const editContext = () => {
+    if (requestEditableRevision()) return;
+    setContextDraft(project.description);
+    setShowContext(true);
+  };
+
+  const saveContext = () => {
+    if (!contextDraft.trim() || requestEditableRevision()) return;
+    app.mutateProject((current) => { current.description = contextDraft.trim(); }, "Edit assessment context");
+    setShowContext(false);
+    app.toast("Assessment context saved", "success");
+  };
+
+  const inspectCheck = (check: ReportReadinessCheck) => {
+    if (check.id === "review-assignment") {
+      if (requestEditableRevision()) return;
+      reviewerRef.current?.scrollIntoView({ block: "nearest" });
+      reviewerRef.current?.focus();
+      return;
+    }
+    if (check.id === "scope") {
+      if (!project.description.trim() || project.items.length) editContext();
+      else app.setView("tara");
+      return;
+    }
+    if (check.id === "narrative" && narrativeRef.current) {
+      narrativeRef.current.open = true;
+      narrativeRef.current.scrollIntoView({ block: "nearest" });
+      narrativeRef.current.querySelector("summary")?.focus();
+      return;
+    }
+    const claim = claims.find((entry) => entry.sourceRefs.some((ref) => check.sourceRefs.some((source) => ref.kind === source.kind && ref.id === source.id))) ?? claims[0];
+    if (claim) setSelectedClaimId(claim.id);
+  };
+
   return (
     <div className="report-studio-page">
       <header className="report-studio-titlebar">
         <div>
           <span className="eyebrow">Evidence-backed reporting</span>
-          <h1>Report Studio</h1>
-          <p>Turn the live TARA model into a reviewable engineering record with claim-level traceability.</p>
+          <h1>Reports</h1>
+          <p>Review the evidence, resolve publication checks, and export your assessment.</p>
         </div>
-        <div className="report-studio-meta">
-          <span>Template</span><b>{REPORT_TEMPLATE.name}</b><code>v{REPORT_TEMPLATE.version}</code>
-          <span>Analysis fingerprint</span><code>{fingerprint}</code>
-        </div>
+        <details className="report-metadata">
+          <summary>Report details</summary>
+          <div className="report-studio-meta">
+            <span>Template</span><b>{REPORT_TEMPLATE.name}</b><code>v{REPORT_TEMPLATE.version}</code>
+            <span>Analysis fingerprint</span><code>{fingerprint}</code>
+          </div>
+          <Button variant="subtle" size="sm" className="mt-10" onClick={editContext}>Edit assessment context</Button>
+        </details>
       </header>
 
       <div className="report-studio-toolbar">
@@ -293,7 +360,7 @@ export function Reports() {
           active={mode}
           onChange={(value) => setMode(value as typeof mode)}
           tabs={[
-            { id: "studio", label: "Report Studio" },
+            { id: "studio", label: "Report review" },
             { id: "matrix", label: "Risk matrix" },
             { id: "evidence", label: <>AI evidence <span className="tab-count">{project.aiEvidence?.length ?? 0}</span></> },
             { id: "coverage", label: "Coverage" },
@@ -301,13 +368,7 @@ export function Reports() {
           ]}
         />
         <div className="report-studio-actions">
-          <Button variant="ghost" icon={<IconDownload size={14} />} onClick={() => void exportText("json")} disabled={exporting}>JSON</Button>
-          <Button variant="ghost" icon={<IconDownload size={14} />} onClick={() => void exportText("markdown")} disabled={exporting}>Markdown</Button>
-          <Button variant="subtle" icon={<IconDownload size={14} />} onClick={() => void exportDocx()} disabled={exporting}>Word (.docx)</Button>
-          <Button variant="subtle" icon={<IconFile size={14} />} onClick={printReport}>Print / Save PDF</Button>
-          <Button variant="primary" icon={<IconBrain size={14} />} onClick={() => void draftNarrative()} disabled={generatingNarrative || reportLocked}>
-            {generatingNarrative ? "Drafting…" : "Draft narrative"}
-          </Button>
+          <Button variant="primary" icon={<IconDownload size={14} />} onClick={() => setShowExport(true)} disabled={exporting}>{exporting ? "Exporting…" : "Export report"}</Button>
         </div>
       </div>
 
@@ -316,7 +377,7 @@ export function Reports() {
           <aside className="report-studio-sidebar" aria-label="Report structure and readiness">
             <div className="report-studio-panel-head">
               <div><span>Edition</span><b>{REPORT_EDITIONS[studio.audience].label}</b></div>
-              <Pill tone={studio.status === "approved" ? "success" : studio.status === "inReview" ? "warn" : "default"}>{statusLabel(studio.status)}</Pill>
+              <Pill tone={publication.status === "approved" ? "success" : publication.status === "inReview" ? "warn" : "default"}>{statusLabel(publication.status)}</Pill>
             </div>
             <label className="report-edition-select">
               <span>Report audience</span>
@@ -325,6 +386,8 @@ export function Reports() {
               </select>
               <small>{REPORT_EDITIONS[studio.audience].purpose}</small>
             </label>
+
+            <ReportReadinessPanel readiness={readiness} onInspect={inspectCheck} />
 
             <div className="report-sidebar-section">
               <span>Report claims</span>
@@ -335,15 +398,6 @@ export function Reports() {
               ))}
             </div>
 
-            <div className="report-sidebar-section report-readiness-checks">
-              <div className="report-sidebar-section-title"><span>Publication gates</span><b>{readiness.score}%</b></div>
-              {readiness.checks.map((check) => (
-                <button type="button" key={check.id} onClick={() => check.sourceRefs[0] && setSelectedClaimId(claims.find((claim) => claim.sourceRefs.some((ref) => ref.id === check.sourceRefs[0].id))?.id ?? selectedClaimId)}>
-                  {check.state === "passed" ? <IconCheck size={13} /> : check.state === "warning" ? <IconWarning size={13} /> : <IconX size={13} />}
-                  <span><b>{check.label}</b><small>{check.detail}</small></span>
-                </button>
-              ))}
-            </div>
           </aside>
 
           <main className="report-studio-canvas">
@@ -376,10 +430,10 @@ export function Reports() {
               </div>
             )}
 
-            <div className="report-inspector-section report-narrative-review">
-              <div className="report-inspector-section-head"><span>AI narrative review</span><IconBrain size={15} /></div>
+            <details className="report-inspector-section report-narrative-review" ref={narrativeRef} open={studio.narrative?.decision.status === "pending" || undefined}>
+              <summary>Optional narrative {studio.narrative?.decision.status === "pending" && <Pill tone="warn">Needs review</Pill>}</summary>
               {!studio.narrative ? (
-                <p>No AI-authored narrative is attached. The report is using oxTARA's deterministic briefing.</p>
+                <p>The report already includes a briefing from the assessment data. You can also draft an AI-assisted narrative for engineer review.</p>
               ) : !narrativeMatchesEdition ? (
                 <p>The saved draft targets the {REPORT_EDITIONS[studio.narrative.audience].label} edition. Draft a new narrative for this audience.</p>
               ) : (
@@ -399,17 +453,17 @@ export function Reports() {
                   )}
                 </>
               )}
-              <Button size="sm" variant="subtle" icon={<IconRefresh size={13} />} onClick={() => void draftNarrative()} disabled={generatingNarrative || reportLocked}>
-                {studio.narrative ? "Draft replacement" : "Draft with current provider"}
+              <Button size="sm" variant="subtle" icon={<IconBrain size={13} />} onClick={() => void draftNarrative()} disabled={generatingNarrative || reportLocked}>
+                {generatingNarrative ? "Drafting…" : studio.narrative ? "Draft replacement" : "Draft narrative"}
               </Button>
-            </div>
+            </details>
 
             <div className="report-inspector-section">
               <div className="report-inspector-section-head"><span>Document control</span><IconFile size={15} /></div>
               <label className="field"><span className="field-label">Prepared by</span><input className="input" disabled={reportLocked} value={studio.owner ?? ""} placeholder="Name or team" onChange={(event) => updateStudio({ owner: event.target.value }, "Edit report owner")} /></label>
-              <label className="field"><span className="field-label">Reviewer</span><input className="input" disabled={reportLocked} value={studio.reviewer ?? ""} placeholder="Reviewer name" onChange={(event) => updateStudio({ reviewer: event.target.value }, "Edit report reviewer")} /></label>
+              <label className="field"><span className="field-label">Reviewer</span><input ref={reviewerRef} className="input" disabled={reportLocked} value={studio.reviewer ?? ""} placeholder="Reviewer name" onChange={(event) => updateStudio({ reviewer: event.target.value }, "Edit report reviewer")} /></label>
               <label className="field"><span className="field-label">Approval note</span><textarea className="input textarea" disabled={reportLocked} value={studio.approvalNote ?? ""} placeholder="Decision and conditions" onChange={(event) => updateStudio({ approvalNote: event.target.value }, "Edit report approval note")} /></label>
-              <div className="report-workflow-actions">
+              <div className="report-workflow-actions" ref={reviewControlsRef}>
                 {studio.status === "draft" && <Button size="sm" variant="subtle" onClick={() => setWorkflowStatus("inReview")}>Send to review</Button>}
                 {studio.status === "inReview" && <Button size="sm" variant="primary" icon={<IconCheck size={13} />} onClick={() => setWorkflowStatus("approved")}>Approve baseline</Button>}
                 {studio.status === "approved" && <Button size="sm" variant="subtle" icon={<IconRefresh size={13} />} onClick={createRevision}>Create next revision</Button>}
@@ -502,6 +556,13 @@ export function Reports() {
           </div>
         </div>
       )}
+      <ReportExportDialog open={showExport} onClose={() => setShowExport(false)} onExport={exportSelected} busy={exporting} status={statusLabel(publication.status)} />
+      <Modal open={showContext} title="Assessment context" onClose={() => setShowContext(false)}
+        footer={<><Button variant="ghost" onClick={() => setShowContext(false)}>Cancel</Button><Button variant="primary" disabled={!contextDraft.trim() || reportLocked} onClick={saveContext}>Save context</Button></>}>
+        <Field label="Assessment context" hint="Describe the purpose, scope, assumptions, and key interfaces covered by this analysis. This context is included in the report.">
+          <TextArea autoFocus value={contextDraft} onChange={(event) => setContextDraft(event.target.value)} />
+        </Field>
+      </Modal>
     </div>
   );
 }
