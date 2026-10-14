@@ -76,7 +76,6 @@ import {
 
 export type { IconProps };
 
-export const IconDashboard = SquaresFourIcon;
 export const IconCar = CarProfileIcon;
 export const IconShield = ShieldCheckIcon;
 export const IconLibrary = BooksIcon;

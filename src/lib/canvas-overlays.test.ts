@@ -7,6 +7,7 @@ import {
   coverageGaps,
   DEFAULT_LENS,
   factsFor,
+  flowCoverageGaps,
   overlaySummary,
   riskBand,
   type OverlayLens,
@@ -233,6 +234,28 @@ describe("coverageGaps", () => {
   it("treats every element as a gap when nothing has been analysed", () => {
     const architecture: Architecture = { elements: [element("e1"), element("e2")], flows: [] };
     expect(coverageGaps(architecture, null).size).toBe(2);
+  });
+});
+
+describe("flowCoverageGaps", () => {
+  const element = (id: string): ArchElement =>
+    ({ id, name: id, kind: "process", description: "", boundaries: [] });
+  const flow = (id: string): Architecture["flows"][number] => ({
+    id, name: id, sourceId: "e1", targetId: "e2", protocol: "CAN",
+    authenticated: false, crossesBoundary: false, description: "",
+  });
+
+  // A flow no threat names is unanalysed; painting it "covered" would claim
+  // the opposite of what the threat index says.
+  it("lists flows with no threat attributed", () => {
+    const architecture: Architecture = { elements: [element("e1"), element("e2")], flows: [flow("f1"), flow("f2")] };
+    const index = buildThreatIndex(projectWith([highRisk(["e1", "e2"], "f1")]), METHOD);
+    expect([...flowCoverageGaps(architecture, index)]).toEqual(["f2"]);
+  });
+
+  it("treats every flow as a gap when nothing has been analysed", () => {
+    const architecture: Architecture = { elements: [element("e1"), element("e2")], flows: [flow("f1")] };
+    expect(flowCoverageGaps(architecture, null).size).toBe(1);
   });
 });
 

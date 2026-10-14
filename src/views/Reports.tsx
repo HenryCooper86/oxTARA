@@ -74,6 +74,11 @@ export function Reports() {
   const [mode, setMode] = useState<"studio" | "matrix" | "evidence" | "coverage" | "case">("studio");
   const [selectedClaimId, setSelectedClaimId] = useState("C-002");
   const [exporting, setExporting] = useState(false);
+  // Re-entrancy guard mirroring RiskRegister.tsx / ControlsRegister.tsx: `exporting` is
+  // React state captured at render, so two same-tick clicks both see `false` and both
+  // export. The ref flips synchronously, before the first await, so it is the real guard;
+  // the state stays purely for UI display.
+  const exportInFlight = useRef(false);
   const [showExport, setShowExport] = useState(false);
   const [showContext, setShowContext] = useState(false);
   const [contextDraft, setContextDraft] = useState("");
@@ -192,6 +197,8 @@ export function Reports() {
   const reportLocked = studio.status === "approved";
 
   const exportText = async (kind: "markdown" | "json") => {
+    if (exportInFlight.current) return;
+    exportInFlight.current = true;
     setExporting(true);
     const filename = kind === "markdown" ? `${slugify(project.name)}-TARA-R${studio.revision}.md` : projectPackageFilename(project);
     const content = kind === "markdown" ? report : projectPackage(project, app.feasibilityMethod);
@@ -201,6 +208,7 @@ export function Reports() {
     } catch (error) {
       app.toast(`Export failed: ${String(error)}`, "error");
     } finally {
+      exportInFlight.current = false;
       setExporting(false);
     }
   };
@@ -208,7 +216,8 @@ export function Reports() {
   // The same sections and numbers as the Markdown report, as a real Word document — the
   // format assessment teams mark up in review. Bytes are snapshotted before the dialog opens.
   const exportDocx = async () => {
-    if (exporting) return;
+    if (exportInFlight.current) return;
+    exportInFlight.current = true;
     setExporting(true);
     const filename = `${slugify(project.name)}-TARA-R${studio.revision}.docx`;
     const bytes = generateReportDocx(project, app.feasibilityMethod);
@@ -218,6 +227,7 @@ export function Reports() {
     } catch (error) {
       app.toast(`Export failed: ${String(error)}`, "error");
     } finally {
+      exportInFlight.current = false;
       setExporting(false);
     }
   };
@@ -287,7 +297,7 @@ export function Reports() {
   };
 
   const exportSelected = (format: ReportExportFormat) => {
-    if (exporting) return;
+    if (exportInFlight.current) return;
     setShowExport(false);
     if (format === "pdf") printReport();
     else if (format === "docx") void exportDocx();
@@ -409,7 +419,7 @@ export function Reports() {
               <span>{REPORT_EDITIONS[studio.audience].label} · print-ready preview</span>
             </div>
             <div className="report-paper-stage">
-              <ReportDocument project={project} method={app.feasibilityMethod} studio={reportDisplayStudio} readiness={readiness} claims={claims} risks={risks} narrative={acceptedNarrative} selectedClaimId={selectedClaimId} onSelectClaim={setSelectedClaimId} />
+              <ReportDocument project={project} method={app.feasibilityMethod} studio={reportDisplayStudio} readiness={readiness} risks={risks} narrative={acceptedNarrative} selectedClaimId={selectedClaimId} onSelectClaim={setSelectedClaimId} />
             </div>
           </main>
 

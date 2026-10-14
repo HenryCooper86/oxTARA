@@ -41,10 +41,6 @@ const DERIVE_PAD_X = 24;
 const DERIVE_PAD_TOP = 38;
 const DERIVE_PAD_BOTTOM = 28;
 
-export interface ElementRect extends BoundaryRect {
-  id: string;
-}
-
 /**
  * The regions implied by elements' `boundaries` name tags — the pre-geometry
  * behaviour, preserved exactly so an unmigrated project looks unchanged.
@@ -115,9 +111,14 @@ export function materializeRegions(regions: TrustBoundaryRegion[]): TrustBoundar
 }
 
 export function normalizeRegion(rect: BoundaryRect): BoundaryRect {
+  // x/y are floored at the world origin here, the one place every boundary
+  // geometry funnels through: the canvas clips at overflow:hidden and the
+  // minimap clamps, so a negative origin would persist off-world geometry the
+  // views disagree about. resizeRegion only clamps edges against each other,
+  // so without this a nw/w/n grip dragged past the origin escaped.
   return {
-    x: Math.round(rect.x),
-    y: Math.round(rect.y),
+    x: Math.max(0, Math.round(rect.x)),
+    y: Math.max(0, Math.round(rect.y)),
     width: Math.max(MIN_BOUNDARY_SIZE, Math.round(rect.width)),
     height: Math.max(MIN_BOUNDARY_SIZE, Math.round(rect.height)),
   };
@@ -142,14 +143,16 @@ export function resizeRegion(rect: BoundaryRect, handle: ResizeHandle, dx: numbe
   const bottom = y + height;
 
   if (handle.includes("w")) {
-    x = Math.min(x + dx, right - MIN_BOUNDARY_SIZE);
+    // The west edge pins at the world origin rather than dragging the rect
+    // off-world; the east edge stays put instead of drifting out with it.
+    x = Math.max(0, Math.min(x + dx, right - MIN_BOUNDARY_SIZE));
     width = right - x;
   }
   if (handle.includes("e")) {
     width = Math.max(MIN_BOUNDARY_SIZE, width + dx);
   }
   if (handle.includes("n")) {
-    y = Math.min(y + dy, bottom - MIN_BOUNDARY_SIZE);
+    y = Math.max(0, Math.min(y + dy, bottom - MIN_BOUNDARY_SIZE));
     height = bottom - y;
   }
   if (handle.includes("s")) {

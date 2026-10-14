@@ -160,6 +160,8 @@ export function normalizeAiSettings(raw: unknown): AiSettings {
     systemPrompt: String(value.systemPrompt ?? ""),
     theme,
     density,
+    // Absent = on (types.ts); only an explicit false must survive the round-trip.
+    monitorScheduling: value.monitorScheduling === false ? false : undefined,
   };
 }
 

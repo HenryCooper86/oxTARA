@@ -37,7 +37,6 @@ import {
   canvasGroupPreviewRect,
   canvasMoveCommand,
   canvasObjectKeyEffect,
-  canvasPointerDraftEffect,
   canvasRootKeyDecision,
   canvasSelectionBounds,
   canvasStencilDrop,
@@ -55,7 +54,6 @@ import {
   selectionAnnouncement,
   SelectionAnnouncer,
   shouldCommitPointerDraft,
-  visibleSelectableElementIds,
   visibleSelectableRefs,
   commitCanvasViewport,
   reportCanvasFrameSize,
@@ -348,15 +346,6 @@ describe("Phase 2A canvas editing decisions", () => {
     expect(isPrimaryCanvasPointer({ button: 0, isPrimary: false })).toBe(false);
     expect(isPrimaryCanvasPointer({ button: 1, isPrimary: true })).toBe(false);
     expect(isPrimaryCanvasPointer({ button: 2, isPrimary: true })).toBe(false);
-  });
-
-  it("ignores cross-pointer preview, commit, and cancellation while the initiating pointer owns the draft", () => {
-    expect(canvasPointerDraftEffect(7, 8, "pointermove")).toEqual({ kind: "ignore" });
-    expect(canvasPointerDraftEffect(7, 8, "pointerup")).toEqual({ kind: "ignore" });
-    expect(canvasPointerDraftEffect(7, 8, "pointercancel")).toEqual({ kind: "ignore" });
-    expect(canvasPointerDraftEffect(7, 7, "pointermove")).toEqual({ kind: "preview" });
-    expect(canvasPointerDraftEffect(7, 7, "pointerup")).toEqual({ kind: "commit" });
-    expect(canvasPointerDraftEffect(7, 7, "pointercancel")).toEqual({ kind: "cancel" });
   });
 
   it("admits exactly one pointer draft owner across mixed surfaces and releases it only for that pointer", () => {
@@ -1551,11 +1540,9 @@ describe("ArchitectureCanvas Phase 2A markup", () => {
       { kind: "flow", id: "expanded-flow" },
       { kind: "boundary", id: "vehicle" },
     ]);
-    expect(visibleSelectableElementIds(
-      architecture,
-      resolvedGroups,
-      locked,
-    )).toEqual(["outside", "c", "d"]);
+    expect(visibleSelectableRefs(architecture, resolvedGroups, locked)
+      .filter((ref) => ref.kind === "element")
+      .map((ref) => ref.id)).toEqual(["outside", "c", "d"]);
   });
 
   it("renders a real accessible connect button and a lock description without hiding analytical actions", () => {

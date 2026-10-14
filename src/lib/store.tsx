@@ -108,8 +108,17 @@ function lsLoad<T>(key: string, fallback: T): T {
   }
 }
 
-function lsSave(key: string, v: unknown) {
-  try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* ignore */ }
+function lsSave(key: string, v: unknown): boolean {
+  try { localStorage.setItem(key, JSON.stringify(v)); return true; } catch { return false; }
+}
+
+/** LS_PROJECTS with the one shape guarantee the web store relies on: valid
+ *  JSON of the wrong shape (manual edit, another writer) is a corrupted
+ *  store, not a list — treat it as empty rather than throwing out of every
+ *  caller's map/find. */
+function lsLoadProjects(): Project[] {
+  const parsed = lsLoad<unknown>(LS_PROJECTS, []);
+  return Array.isArray(parsed) ? (parsed as Project[]) : [];
 }
 
 function loadBrowserSettings(): AiSettings {
@@ -681,8 +690,9 @@ export async function importProjectVia(ports: ImportProjectPorts, incoming: Proj
     ports.clearTimer(ports.saveTimer.current);
     ports.saveTimer.current = null;
   }
-  // Accept the imported snapshot after both awaits, superseding edits to the old
-  // same-ID analysis that were retained or queued while import was in progress.
+  // The dirty map needs no matching cleanup here: finishReplacement's save
+  // re-marks the id with the imported snapshot, displacing any superseded
+  // edit (proven by project-autosave.test.ts's "edited during import" test).
   ports.finishReplacement(p);
   ports.applyCurrent(p);
   ports.setView("tara");
@@ -1028,13 +1038,13 @@ function webStore() {
     // isolation one unreadable localStorage project threw out of refreshProjects as an
     // unhandled rejection with setProjects never called.
     list: (method: FeasibilityMethod): ProjectMeta[] =>
-      deriveProjectMetas(lsLoad<Project[]>(LS_PROJECTS, []), method),
+      deriveProjectMetas(lsLoadProjects(), method),
     load: (id: string): Project | null => {
-      const all = lsLoad<Project[]>(LS_PROJECTS, []);
+      const all = lsLoadProjects();
       return all.find((p) => p.id === id) ?? null;
     },
     save: (p: Project) => {
-      const all = lsLoad<Project[]>(LS_PROJECTS, []);
+      const all = lsLoadProjects();
       const idx = all.findIndex((x) => x.id === p.id);
       if (idx >= 0) all[idx] = p;
       else all.push(p);
@@ -1042,7 +1052,8 @@ function webStore() {
       localStorage.setItem(LS_PROJECTS, JSON.stringify(all));
     },
     remove: (id: string) => {
-      lsSave(LS_PROJECTS, lsLoad<Project[]>(LS_PROJECTS, []).filter((x) => x.id !== id));
+      // Like save(): a failed delete must surface, not silently keep the project.
+      localStorage.setItem(LS_PROJECTS, JSON.stringify(lsLoadProjects().filter((x) => x.id !== id)));
     },
   };
 }
@@ -1210,6 +1221,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setCurrent(next);
   }, []);
   const saveTimer = useRef<number | null>(null);
+  // The project the armed debounce will write — needed because scheduleSave
+  // re-arming for a different project must flush the superseded one, not
+  // drop it (see scheduleSave).
+  const saveTimerProject = useRef<string | null>(null);
   // Ids deleteProject has removed during this session. The autosave debounce
   // closes over a project *value*, so a timer armed before a delete would
   // write a full copy of a project that no longer exists back to storage when
@@ -1233,10 +1248,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setCanRedo(historyRef.current.canRedo());
   }, []);
 
+  // Every dismissal timer is tracked so an unmount (or a hot reload in dev)
+  // can cancel them — an untracked timer would fire setToasts on an unmounted
+  // provider.
+  const toastTimers = useRef<Set<number>>(new Set());
+  useEffect(() => {
+    const timers = toastTimers.current;
+    return () => {
+      for (const timer of timers) window.clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
+
   const toast = useCallback((msg: string, kind: ToastKind = "info") => {
     const id = toastId.current++;
     setToasts((t) => [...t, { id, kind, msg }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4200);
+    const timer = window.setTimeout(() => {
+      toastTimers.current.delete(timer);
+      setToasts((t) => t.filter((x) => x.id !== id));
+    }, 4200);
+    toastTimers.current.add(timer);
   }, []);
 
   const seenStorageWarnings = useRef<Set<string>>(new Set());
@@ -1338,8 +1369,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     const sanitized = settingsWithoutPersistedSecrets(next);
     persistedRef.current = sanitized;
-    lsSave(LS_SETTINGS, sanitized);
-    return sanitized;
+    // Report the write failure so saveSettingsNow can toast an error instead
+    // of claiming a save that never happened.
+    return lsSave(LS_SETTINGS, sanitized) ? sanitized : null;
   }, []);
 
   const saveSettingsNow = useCallback(async () => {
@@ -1356,7 +1388,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [persistSettings, toast]);
 
   const updateSettings = useCallback((s: Partial<AiSettings>) => {
-    setSettings((prev) => ({ ...prev, ...s }));
+    // Eagerly, before setState — see applyCurrent. A same-tick saveSettingsNow
+    // (the monitor-scheduling toggle in Settings.tsx does exactly this) reads
+    // settingsRef before React re-mirrors it from state; without the eager
+    // write it would persist the pre-change settings.
+    const next = { ...settingsRef.current, ...s };
+    settingsRef.current = next;
+    setSettings(next);
   }, []);
 
   // Theme and density persist immediately, the same way setFeasibilityMethod does
@@ -1509,9 +1547,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const scheduleSave = useCallback(
     (next: Project) => {
       projectSaves.markDirty(next);
-      if (saveTimer.current) window.clearTimeout(saveTimer.current);
+      if (saveTimer.current) {
+        window.clearTimeout(saveTimer.current);
+        // Re-arming for a DIFFERENT project must not silently drop the armed
+        // project's debounce: its edit is only in the coordinator's in-memory
+        // dirty map (and this timer closure) until something writes it, and a
+        // disk-reading reopen would hand back the stale copy. Flush it now.
+        if (saveTimerProject.current && saveTimerProject.current !== next.id) void projectSaves.flush();
+      }
+      saveTimerProject.current = next.id;
       saveTimer.current = window.setTimeout(() => {
         saveTimer.current = null;
+        saveTimerProject.current = null;
         void runScheduledSave(persistProject, setSaveState, next, (id) => deletedIds.current.has(id));
       }, 700);
     },
@@ -1607,6 +1654,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [notifyStorageWarning]);
 
   const openProject = useCallback(async (id: string) => {
+    // Flush before loading: loadProject reads from disk, and any edit still
+    // inside its autosave debounce (or superseded out of the timer) exists
+    // only in the coordinator's dirty map until it is written. Without this,
+    // reopening a project seconds after an edit handed back the stale disk
+    // copy, and the next edit built on it would overwrite the newer dirty
+    // snapshot when it eventually flushed.
+    if (saveTimer.current) {
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+      saveTimerProject.current = null;
+    }
+    await projectSaves.flush();
     const p = await loadProject(id);
     if (!p) return;
     clearHistory();
@@ -1615,7 +1674,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // is opened, instead of waiting for an unrelated analytical edit.
     void persistProject(p);
     setView("tara");
-  }, [loadProject, clearHistory, applyCurrent, persistProject]);
+  }, [loadProject, clearHistory, applyCurrent, persistProject, projectSaves]);
 
   const importProject = useCallback(
     (incoming: Project): Promise<Project | null> =>
@@ -1698,7 +1757,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           return false;
         }
       }
-      webStore().remove(id);
+      // The browser fallback store also holds projects in pure-web dev, so
+      // both stores are kept in step; a failure here only matters when the
+      // fallback IS the store (Tauri mode already deleted from disk above).
+      try {
+        webStore().remove(id);
+      } catch (error) {
+        if (!isTauri()) {
+          deletedIds.current.delete(id);
+          toast(persistenceErrorMessage("Project could not be deleted", error), "error");
+          return false;
+        }
+      }
       // currentRef.current, not `current`: deleteProject is async (the
       // invoke above), so by the time this line runs, some other direct
       // assignment (createProject, openProject, ...) may already have run

@@ -148,7 +148,9 @@ function normalizedComponentType(value: unknown): BomComponentType {
 
 function normalizedSeverity(value: unknown, score?: number): VulnerabilitySeverity {
   const severity = String(value ?? "").toLowerCase();
-  if (["low", "medium", "high", "critical"].includes(severity)) return severity as VulnerabilitySeverity;
+  // "moderate" is GitHub/OSV's spelling of the medium band.
+  const band = severity === "moderate" ? "medium" : severity;
+  if (["low", "medium", "high", "critical"].includes(band)) return band as VulnerabilitySeverity;
   if (score === undefined) return "unknown";
   if (score >= 9) return "critical";
   if (score >= 7) return "high";
@@ -381,12 +383,62 @@ interface ParsedAdvisory {
   modifiedAt?: string;
 }
 
+const CVSS3_VALUES: Record<string, Record<string, number>> = {
+  AV: { N: 0.85, A: 0.62, L: 0.55, P: 0.2 },
+  AC: { L: 0.77, H: 0.44 },
+  UI: { N: 0.85, R: 0.62 },
+  CIA: { H: 0.56, L: 0.22, N: 0 },
+};
+
+/** CVSS v3.x Roundup — the integer-arithmetic form from the FIRST specification, used
+ *  instead of `Math.ceil(x * 10) / 10` to avoid floating-point error at the boundary. */
+function cvss3Roundup(value: number): number {
+  const intInput = Math.round(value * 100_000);
+  return intInput % 10_000 === 0 ? intInput / 100_000 : (Math.floor(intInput / 10_000) + 1) / 10;
+}
+
+/** Base score of a CVSS v3.0/v3.1 vector string via the official equations. Returns
+ *  undefined for malformed vectors (missing metrics, unknown values) — never throws. */
+function cvss3BaseScore(vector: string): number | undefined {
+  if (!/^CVSS:3\.[01]\//.test(vector.trim())) return undefined;
+  const metrics: Record<string, string> = {};
+  for (const part of vector.trim().split("/").slice(1)) {
+    const [key, value] = part.split(":");
+    if (!key || !value || key in metrics) return undefined;
+    metrics[key] = value;
+  }
+  const scope = metrics.S === "U" ? false : metrics.S === "C" ? true : undefined;
+  const av = CVSS3_VALUES.AV[metrics.AV ?? ""];
+  const ac = CVSS3_VALUES.AC[metrics.AC ?? ""];
+  const ui = CVSS3_VALUES.UI[metrics.UI ?? ""];
+  const c = CVSS3_VALUES.CIA[metrics.C ?? ""];
+  const i = CVSS3_VALUES.CIA[metrics.I ?? ""];
+  const a = CVSS3_VALUES.CIA[metrics.A ?? ""];
+  const pr = scope === undefined ? undefined
+    : metrics.PR === "N" ? 0.85
+    : metrics.PR === "L" ? (scope ? 0.68 : 0.62)
+    : metrics.PR === "H" ? (scope ? 0.5 : 0.27)
+    : undefined;
+  if (av === undefined || ac === undefined || ui === undefined || c === undefined || i === undefined || a === undefined || pr === undefined || scope === undefined) return undefined;
+  const iscBase = 1 - (1 - c) * (1 - i) * (1 - a);
+  const impact = scope ? 7.52 * (iscBase - 0.029) - 3.25 * Math.pow(iscBase - 0.02, 15) : 6.42 * iscBase;
+  if (impact <= 0) return 0;
+  const exploitability = 8.22 * av * ac * pr * ui;
+  return cvss3Roundup(scope ? Math.min(1.08 * (impact + exploitability), 10) : Math.min(impact + exploitability, 10));
+}
+
 function cvssScoreFromOsv(entry: JsonObject): number | undefined {
   const database = isObject(entry.database_specific) ? entry.database_specific : undefined;
   const score = database?.cvss_score;
   if (typeof score === "number" && score >= 0 && score <= 10) return score;
   for (const severity of asArray(entry.severity)) {
     if (!isObject(severity)) continue;
+    // Real OSV `severity[]` entries carry a CVSS vector string, not a bare number.
+    if (asString(severity.type)?.startsWith("CVSS_V3")) {
+      const vectorScore = cvss3BaseScore(asString(severity.score) ?? "");
+      if (vectorScore !== undefined) return vectorScore;
+      continue;
+    }
     const numeric = Number(asString(severity.score));
     if (Number.isFinite(numeric) && numeric >= 0 && numeric <= 10) return numeric;
   }

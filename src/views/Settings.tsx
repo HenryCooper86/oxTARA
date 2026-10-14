@@ -101,6 +101,10 @@ export function Settings() {
   };
 
   const removeProvider = (provider: AiProviderConfig) => {
+    // Irreversible: drops the profile and its stored credential reference and,
+    // when active, flips the app back to offline — same confirm-the-loss
+    // pattern as Dashboard's project delete.
+    if (!window.confirm(`Delete provider "${provider.name}"? Its profile and stored credential reference are removed${settings.activeProviderId === provider.id ? " and analysis falls back to offline" : ""}. This cannot be undone.`)) return;
     const providers = settings.providers.filter((item) => item.id !== provider.id);
     app.updateSettings({
       providers,
@@ -123,15 +127,24 @@ export function Settings() {
   };
 
   const runTest = async (provider: AiProviderConfig) => {
+    // One shared testingId drives every card's spinner, so only one test can
+    // be in flight: a second click must be ignored, otherwise the first
+    // test's completion would clear the id and re-enable that button
+    // mid-flight, allowing duplicate requests.
+    if (testingId) return;
     setTestingId(provider.id);
     setTestResults((results) => {
       const next = { ...results };
       delete next[provider.id];
       return next;
     });
-    const result = await testProvider(provider);
-    setTestResults((results) => ({ ...results, [provider.id]: result }));
-    setTestingId(null);
+    try {
+      const result = await testProvider(provider);
+      setTestResults((results) => ({ ...results, [provider.id]: result }));
+    } finally {
+      // In a finally so a rejection can't leave the spinner stuck forever.
+      setTestingId(null);
+    }
   };
 
   const chooseDiscoveredModel = (provider: AiProviderConfig, model: string) => {

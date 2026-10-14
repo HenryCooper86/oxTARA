@@ -386,12 +386,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }, [advancedExpanded]);
 
   const hasProject = !!app.current;
-  const readiness = app.current ? projectReadiness(app.current, app.feasibilityMethod) : null;
-  const summary = app.current ? summarizeProject(app.current, app.feasibilityMethod) : null;
+  // Shell subscribes to the whole store, so every keystroke re-renders it —
+  // memoize the full items→assets→threats→attackPaths walks exactly as the
+  // views do (TARAView.tsx), keyed on the project reference + primitive args.
+  const readiness = useMemo(() => (app.current ? projectReadiness(app.current, app.feasibilityMethod) : null), [app.current, app.feasibilityMethod]);
+  const summary = useMemo(() => (app.current ? summarizeProject(app.current, app.feasibilityMethod) : null), [app.current, app.feasibilityMethod]);
+  const pendingSafety = useMemo(() => (app.current ? safetySummary(app.current).pendingCount : 0), [app.current]);
+  const pendingEvidence = useMemo(() => app.current?.aiEvidence?.filter((record) => record.decision.status === "pending").length ?? 0, [app.current?.aiEvidence]);
+  const pendingAssurance = useMemo(() => app.current?.continuousAssurance?.monitorFindings?.filter((finding) => finding.status !== "resolved").length ?? 0, [app.current?.continuousAssurance?.monitorFindings]);
   const priorityRisks = (summary?.riskCounts[5] ?? 0) + (summary?.riskCounts[4] ?? 0);
-  const pendingEvidence = app.current?.aiEvidence?.filter((record) => record.decision.status === "pending").length ?? 0;
-  const pendingSafety = app.current ? safetySummary(app.current).pendingCount : 0;
-  const pendingAssurance = app.current?.continuousAssurance?.monitorFindings?.filter((finding) => finding.status !== "resolved").length ?? 0;
   const selectedProvider = activeProvider(app.settings);
   const providerStatusLabel = selectedProvider.protocol === "offline"
     ? "Offline intelligence"

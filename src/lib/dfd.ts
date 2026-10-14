@@ -244,8 +244,8 @@ const PROCESS_WORDS = [
   "controller", "module", "unit", "sensor", "perception",
 ];
 const DATASTORE_WORDS = [
-  "data store", "database", "firmware", "maps", "log", "telemetry", "storage", "profile",
-  "credentials", "config", "key", "certificate", "sensor data", "camera data", "record",
+  "data store", "database", "maps", "log", "telemetry", "storage", "profile",
+  "credentials", "config", "certificate", "sensor data", "camera data", "record",
 ];
 const EXTERNAL_WORDS = [
   "server", "cloud", "backend", "driver", "passenger", "environment", "update server",
@@ -261,11 +261,22 @@ const SENSOR = ["sensor", "camera", "radar", "lidar", "ultrasonic", "gnss"];
 
 const includesAny = (value: string, words: string[]) => words.some((word) => value.includes(word));
 
+// Bare substring matching misclassified whole product names: the letters
+// k-e-y inside "Keyless Entry Module" made a process look like a data store,
+// and the wrong kind changes which threat rules fire. Kind words therefore
+// match on token boundaries, with an optional trailing plural "s" per token
+// so "Actuators" still matches "actuator".
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const wordPattern = (phrase: string) => new RegExp(
+  `\\b${phrase.split(/[^a-z0-9]+/).filter(Boolean).map((token) => `${escapeRegExp(token)}s?`).join("[^a-z0-9]+")}\\b`,
+);
+const matchesAnyWord = (value: string, words: string[]) => words.some((word) => wordPattern(word).test(value));
+
 export function elementKindFor(name: string): ElementKind {
   const normalized = name.toLowerCase();
-  if (includesAny(normalized, DATASTORE_WORDS)) return "dataStore";
-  if (includesAny(normalized, EXTERNAL_WORDS)) return "externalInteractor";
-  if (includesAny(normalized, PROCESS_WORDS)) return "process";
+  if (matchesAnyWord(normalized, DATASTORE_WORDS)) return "dataStore";
+  if (matchesAnyWord(normalized, EXTERNAL_WORDS)) return "externalInteractor";
+  if (matchesAnyWord(normalized, PROCESS_WORDS)) return "process";
   return "process";
 }
 
@@ -283,7 +294,8 @@ export function protocolClasses(protocol: string): ProtocolClass[] {
 function safetyCritical(element: ArchElement): boolean {
   if (element.security?.safetyCritical !== undefined) return element.security.safetyCritical;
   return includesAny(element.name.toLowerCase(), [
-    "brake", "steering", "actuator", "airbag", "sensor fusion", "bms", "powertrain", "chassis", "adas",
+    "brake", "braking", "steering", "actuator", "airbag", "sensor fusion", "bms",
+    "powertrain", "chassis", "adas", "lka",
   ]);
 }
 

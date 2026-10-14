@@ -136,10 +136,12 @@ fn backup_file(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-fn storage_write_guard() -> Result<MutexGuard<'static, ()>, String> {
-    STORAGE_WRITE_LOCK
-        .lock()
-        .map_err(|_| "storage mutation lock is unavailable".to_string())
+fn storage_write_guard() -> MutexGuard<'static, ()> {
+    // The guarded state is `()` — there is no invariant a panic could leave
+    // violated, so a poisoned lock is safe to recover. Mapping poisoning to an
+    // error instead would permanently disable every project/settings save and
+    // recovery read until the app is restarted.
+    STORAGE_WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 #[cfg(unix)]
@@ -161,17 +163,17 @@ fn sync_parent(_parent: &Path) -> Result<(), String> {
 fn atomic_replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path
         .parent()
-        .ok_or_else(|| "storage path has no parent directory".to_string())?;
-    std::fs::create_dir_all(parent).map_err(|e| format!("cannot create storage directory: {e}"))?;
+        .ok_or_else(|| "target path has no parent directory".to_string())?;
+    std::fs::create_dir_all(parent).map_err(|e| format!("cannot create target directory: {e}"))?;
     let mut temp = NamedTempFile::new_in(parent)
-        .map_err(|e| format!("cannot create temporary storage file: {e}"))?;
+        .map_err(|e| format!("cannot create temporary file: {e}"))?;
     temp.write_all(bytes)
-        .map_err(|e| format!("cannot write temporary storage file: {e}"))?;
+        .map_err(|e| format!("cannot write temporary file: {e}"))?;
     temp.as_file()
         .sync_all()
-        .map_err(|e| format!("cannot sync temporary storage file: {e}"))?;
+        .map_err(|e| format!("cannot sync temporary file: {e}"))?;
     temp.persist(path)
-        .map_err(|e| format!("cannot atomically replace storage file: {}", e.error))?;
+        .map_err(|e| format!("cannot atomically replace target file: {}", e.error))?;
     sync_parent(parent)
 }
 
@@ -278,7 +280,7 @@ where
             // Re-read while holding the mutation lock before deciding recovery
             // is still necessary, then keep the repair atomic with respect to
             // saves and deletes.
-            let _write_guard = storage_write_guard()?;
+            let _write_guard = storage_write_guard();
             let primary_error = match read_validated(path, validate) {
                 Ok(data) => {
                     return Ok(StoredLoadResult {
@@ -325,7 +327,7 @@ where
     validate(document)?;
     let bytes = serde_json::to_vec_pretty(document)
         .map_err(|e| format!("cannot serialize stored data: {e}"))?;
-    let _write_guard = storage_write_guard()?;
+    let _write_guard = storage_write_guard();
 
     // Only a copy that still parses and validates is allowed to replace the
     // last-known-good backup. If the primary is already damaged, preserve the
@@ -361,7 +363,7 @@ fn write_settings_with_backup(path: &Path, document: &serde_json::Value) -> Resu
     settings_data_from_document(document)?;
     let bytes = serde_json::to_vec_pretty(document)
         .map_err(|e| format!("cannot serialize stored settings: {e}"))?;
-    let _write_guard = storage_write_guard()?;
+    let _write_guard = storage_write_guard();
 
     if let Ok(current_bytes) = std::fs::read(path) {
         let current_is_sanitized = serde_json::from_slice::<serde_json::Value>(&current_bytes)
@@ -429,7 +431,7 @@ fn default_settings_value() -> serde_json::Value {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn load_settings(app: AppHandle) -> Result<StoredLoadResult, String> {
     let path = settings_file(&app)?;
     if !path.exists() && !backup_file(&path).exists() {
@@ -458,7 +460,7 @@ fn load_settings(app: AppHandle) -> Result<StoredLoadResult, String> {
     Ok(stored)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn save_settings(app: AppHandle, settings: serde_json::Value) -> Result<serde_json::Value, String> {
     let path = settings_file(&app)?;
     if !settings.is_object() {
@@ -483,7 +485,7 @@ fn save_settings(app: AppHandle, settings: serde_json::Value) -> Result<serde_js
 
 // ---------------- Commands: projects ----------------
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_project_data(app: AppHandle) -> Result<StoredProjectList, String> {
     // Returns the stored `data` blob for every project, so the frontend can derive
     // the project metadata itself.
@@ -524,7 +526,7 @@ fn list_project_data(app: AppHandle) -> Result<StoredProjectList, String> {
     Ok(StoredProjectList { projects, warnings })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn load_project(app: AppHandle, id: String) -> Result<StoredLoadResult, String> {
     let path = project_file(&app, &id)?;
     read_with_recovery(&path, &|document| {
@@ -541,7 +543,7 @@ fn load_project(app: AppHandle, id: String) -> Result<StoredLoadResult, String> 
 /// risk math instead of a second one here that would drift. The envelope key is kept so
 /// the metadata key remains in the versioned on-disk envelope for forward
 /// compatibility; do not reintroduce a reader for it.
-#[tauri::command]
+#[tauri::command(async)]
 fn save_project(
     app: AppHandle,
     id: String,
@@ -560,10 +562,10 @@ fn save_project(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_project(app: AppHandle, id: String) -> Result<(), String> {
     let path = project_file(&app, &id)?;
-    let _write_guard = storage_write_guard()?;
+    let _write_guard = storage_write_guard();
     if path.exists() {
         std::fs::remove_file(&path).map_err(|e| e.to_string())?;
     }
@@ -576,12 +578,12 @@ fn delete_project(app: AppHandle, id: String) -> Result<(), String> {
 
 // ---------------- Commands: files ----------------
 
-#[tauri::command]
+#[tauri::command(async)]
 fn write_text_file(path: String, content: String) -> Result<(), String> {
-    std::fs::write(&path, content).map_err(|e| format!("cannot write file: {e}"))
+    atomic_replace(Path::new(&path), content.as_bytes())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn read_text_file(path: String) -> Result<String, String> {
     std::fs::read_to_string(&path).map_err(|e| format!("cannot read file: {e}"))
 }
@@ -589,12 +591,14 @@ fn read_text_file(path: String) -> Result<String, String> {
 // The OOXML exports (report .docx, register .xlsx) arrive as byte arrays; the JSON IPC
 // serializes a JS number array into this Vec<u8>. Files are small (registers and reports
 // stay in the hundreds of KB), so no chunking is warranted.
-#[tauri::command]
+// Writes go through atomic_replace: the save dialog may point at an existing file the
+// user chose to overwrite, and a crash or full disk mid-write must not leave it truncated.
+#[tauri::command(async)]
 fn write_binary_file(path: String, data: Vec<u8>) -> Result<(), String> {
-    std::fs::write(&path, data).map_err(|e| format!("cannot write file: {e}"))
+    atomic_replace(Path::new(&path), &data)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn read_binary_file(path: String) -> Result<Vec<u8>, String> {
     std::fs::read(&path).map_err(|e| format!("cannot read file: {e}"))
 }

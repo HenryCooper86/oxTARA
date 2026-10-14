@@ -58,3 +58,27 @@ describe("annexMapping", () => {
     expect(markdown).toContain("**No match**");
   });
 });
+
+describe("annexMapping — word-boundary matching", () => {
+  it("does not match keywords inside ordinary English words", () => {
+    // Every keyword here used to hit as a substring: "can" (modal verb), "ip" in
+    // "equipment", "ros" in "across", "api" in "rapid", "code"/"data" in "decode"/"metadata".
+    const result = annexMapping(projectWith(["Attackers can pivot across equipment to rapidly decode metadata"], []));
+    const byId = Object.fromEntries(result.rows.map((row) => [row.id, row]));
+    expect(byId["A-communication-channels"].state).toBe("attention");
+    expect(byId["A-backend-servers"].state).toBe("attention");
+    expect(byId["A-vehicle-data-code"].state).toBe("attention");
+  });
+
+  it("matches the CAN bus as a vehicle network keyword", () => {
+    const result = annexMapping(projectWith(["CAN bus injection of forged frames"], []));
+    const byId = Object.fromEntries(result.rows.map((row) => [row.id, row]));
+    expect(byId["A-communication-channels"].state).toBe("present");
+  });
+
+  it("still matches a standalone API acronym", () => {
+    const result = annexMapping(projectWith(["Backend API key leak"], []));
+    const byId = Object.fromEntries(result.rows.map((row) => [row.id, row]));
+    expect(byId["A-backend-servers"].state).toBe("present");
+  });
+});

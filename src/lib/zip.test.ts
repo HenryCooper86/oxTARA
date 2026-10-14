@@ -82,4 +82,17 @@ describe("zipSync", () => {
     expect(entries[0].data.length).toBe(0);
     expect(decoder.decode(entries[1].data)).toBe("x");
   });
+
+  it("stores names verbatim — ZIP names are not XML, so no xml-escaping", () => {
+    // Before the fix the name ran through xmlEscape: `a&b.xml` was stored as
+    // `a&amp;b.xml` while the duplicate guard checked the raw name, so two names that
+    // escape to the same bytes would have collided silently.
+    const archive = zipSync([entry("a&b<c>.xml", "payload")]);
+    expect(readStoredEntries(archive).map((found) => found.name)).toEqual(["a&b<c>.xml"]);
+  });
+
+  it("rejects a non-ASCII entry name, as the docblock promises", () => {
+    expect(() => zipSync([entry("présentation.xml", "x")])).toThrow(/non-ASCII zip entry name/);
+    expect(() => zipSync([entry("ok.xml", "x"), entry("日本語.xml", "y")])).toThrow(/non-ASCII zip entry name/);
+  });
 });

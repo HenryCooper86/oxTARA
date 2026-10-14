@@ -743,9 +743,14 @@ export function suggestThreats(assetName: string, assetDescription: string): Thr
 
 export function suggestAttackPaths(assetName: string, threatTitle: string): AttackPathTemplate[] {
   const t = templateFor(assetName);
-  const firstWord = threatTitle.toLowerCase().split(" ")[0] ?? "";
+  const firstWord = threatTitle.trim().toLowerCase().split(" ")[0] ?? "";
+  // An empty title makes `includes("")` true and an unmatched title used to fall back to the
+  // first template threat — both return arbitrary paths presented as suggestions. The only
+  // caller (the offline AI fallback) renders the list as-is, so an empty list is the
+  // graceful "no suggestions" answer.
+  if (!firstWord) return [];
   const th = t.threats.find((x) => x.title.toLowerCase().includes(firstWord));
-  return th ? th.attackPaths : t.threats[0]?.attackPaths ?? [];
+  return th ? th.attackPaths : [];
 }
 
 export function suggestFeasibility(assetName: string): FeasibilityMetrics {

@@ -20,7 +20,6 @@ import {
   REPORT_TEMPLATE,
   treatmentDecisionRows,
   type PriorityRiskRow,
-  type ReportClaim,
   type ReportReadiness,
 } from "../lib/reporting";
 import { assuranceState, goalComplete } from "../lib/assurance";
@@ -85,7 +84,6 @@ export function ReportDocument({
   method,
   studio,
   readiness,
-  claims,
   risks,
   narrative,
   selectedClaimId,
@@ -95,7 +93,6 @@ export function ReportDocument({
   method: FeasibilityMethod;
   studio: ReportStudioState;
   readiness: ReportReadiness;
-  claims: ReportClaim[];
   risks: PriorityRiskRow[];
   narrative: string;
   selectedClaimId: string;

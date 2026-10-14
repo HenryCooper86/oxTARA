@@ -17,15 +17,20 @@ export function parseCsv(text: string): CsvCell[][] {
   let record: CsvCell[] = [];
   let inQuotes = false;
   let fieldWasQuoted = false;
+  // `endField` resets `fieldWasQuoted` as part of its reset, so it hands the flag back to
+  // `endRecord` first: without that, the blank-line test below always saw `false` and a
+  // record of one explicitly-quoted empty field (`""`) was dropped as if it were a blank line.
   const endField = () => {
     record.push(field);
     field = "";
+    const wasQuoted = fieldWasQuoted;
     fieldWasQuoted = false;
+    return wasQuoted;
   };
   const endRecord = () => {
-    endField();
+    const lastFieldWasQuoted = endField();
     // A record of one empty, unquoted field is the blank line between records — dropped.
-    if (record.length === 1 && record[0] === "" && !fieldWasQuoted) {
+    if (record.length === 1 && record[0] === "" && !lastFieldWasQuoted) {
       record = [];
       return;
     }
@@ -64,6 +69,8 @@ export function parseCsv(text: string): CsvCell[][] {
     field += char;
   }
   if (inQuotes) throw new Error("unterminated quoted field in CSV");
-  if (field !== "" || record.length > 0) endRecord();
+  // `fieldWasQuoted` still holds the final field's flag here (no endField ran yet), so a
+  // file whose last line is exactly `""` flushes its record instead of vanishing.
+  if (field !== "" || record.length > 0 || fieldWasQuoted) endRecord();
   return records;
 }

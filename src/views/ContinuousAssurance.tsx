@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useApp } from "../lib/store";
 import type {
+  BomComponent,
   BomComponentType,
   ChangeImpactLevel,
   ChangeImpactStatus,
@@ -8,6 +9,7 @@ import type {
   VexJustification,
   VexStatement,
   VexStatus,
+  VulnerabilityRecord,
   VulnerabilitySeverity,
 } from "../lib/types";
 import {
@@ -25,6 +27,8 @@ import {
   createChangeImpactAssessment,
   recordVexStatement,
   setChangeImpactStatus,
+  updateBomComponent,
+  updateVulnerability,
 } from "../lib/continuous-assurance";
 import { evidenceTone } from "../lib/control-evidence";
 import { governanceMemberCan, governancePermissions, selectGovernanceActor } from "../lib/governance";
@@ -81,12 +85,86 @@ function vexPairKey(vulnerabilityId: string, componentId: string): string {
   return `${vulnerabilityId}\u0000${componentId}`;
 }
 
+// The add/edit forms share one draft shape per register; an `editingId` switches the
+// submit target between add* and update* in the lib. Both lib functions append their
+// own audit entries and skip no-op writes, so no view-level change detection here.
+export const EMPTY_COMPONENT_DRAFT = { name: "", version: "", type: "library" as BomComponentType, supplier: "", purl: "", licenses: "" };
+export type ComponentDraft = typeof EMPTY_COMPONENT_DRAFT;
+
+export const EMPTY_VULNERABILITY_DRAFT = { cveId: "", summary: "", severity: "high" as VulnerabilitySeverity, cvssScore: "", source: "", componentId: "", fixedVersion: "" };
+export type VulnerabilityDraft = typeof EMPTY_VULNERABILITY_DRAFT;
+
+export function componentToDraft(component: BomComponent): ComponentDraft {
+  return {
+    name: component.name,
+    version: component.version,
+    type: component.type,
+    supplier: component.supplier ?? "",
+    purl: component.purl ?? "",
+    licenses: component.licenses.join(", "),
+  };
+}
+
+export function vulnerabilityToDraft(vulnerability: VulnerabilityRecord): VulnerabilityDraft {
+  return {
+    cveId: vulnerability.cveId,
+    summary: vulnerability.summary,
+    severity: vulnerability.severity,
+    cvssScore: vulnerability.cvssScore === undefined ? "" : String(vulnerability.cvssScore),
+    source: vulnerability.source,
+    componentId: vulnerability.componentIds[0] ?? "",
+    fixedVersion: vulnerability.fixedVersion ?? "",
+  };
+}
+
+/** The mutation handed to `commit` for the BOM form: add when no record is being
+ *  edited, otherwise an update of that record. */
+export function applyComponentDraft(current: Project, draft: ComponentDraft, editingId: string | null, actorId?: string): Project {
+  const input = {
+    name: draft.name,
+    version: draft.version,
+    type: draft.type,
+    supplier: draft.supplier,
+    purl: draft.purl,
+    licenses: splitValues(draft.licenses),
+  };
+  return editingId ? updateBomComponent(current, editingId, input, actorId) : addBomComponent(current, input, actorId);
+}
+
+/** The mutation handed to `commit` for the vulnerability form. The form tracks a
+ *  single affected component, wrapped as `[componentId]` like the add path; an empty
+ *  CVSS string maps to `undefined`, which `updateVulnerability` reads as "keep". */
+export function applyVulnerabilityDraft(current: Project, draft: VulnerabilityDraft, editingId: string | null, actorId?: string): Project {
+  const score = draft.cvssScore.trim() ? Number(draft.cvssScore) : undefined;
+  if (editingId) {
+    return updateVulnerability(current, editingId, {
+      summary: draft.summary,
+      source: draft.source,
+      severity: draft.severity,
+      cvssScore: score,
+      componentIds: [draft.componentId],
+      fixedVersion: draft.fixedVersion,
+    }, actorId);
+  }
+  return addVulnerability(current, {
+    cveId: draft.cveId,
+    summary: draft.summary,
+    severity: draft.severity,
+    cvssScore: score,
+    source: draft.source,
+    componentIds: [draft.componentId],
+    fixedVersion: draft.fixedVersion,
+  }, actorId);
+}
+
 export function ContinuousAssurance() {
   const app = useApp();
   const project = app.current;
   const [tab, setTab] = useState<AssuranceTab>("inventory");
-  const [componentDraft, setComponentDraft] = useState({ name: "", version: "", type: "library" as BomComponentType, supplier: "", purl: "", licenses: "" });
-  const [vulnerabilityDraft, setVulnerabilityDraft] = useState({ cveId: "", summary: "", severity: "high" as VulnerabilitySeverity, cvssScore: "", source: "", componentId: "" });
+  const [componentDraft, setComponentDraft] = useState<ComponentDraft>(EMPTY_COMPONENT_DRAFT);
+  const [editingComponentId, setEditingComponentId] = useState<string | null>(null);
+  const [vulnerabilityDraft, setVulnerabilityDraft] = useState<VulnerabilityDraft>(EMPTY_VULNERABILITY_DRAFT);
+  const [editingVulnerabilityId, setEditingVulnerabilityId] = useState<string | null>(null);
   const [vexDraft, setVexDraft] = useState({ vulnerabilityId: "", componentId: "", status: "underInvestigation" as VexStatus, justification: "vulnerableCodeNotInExecutePath" as VexJustification, impactStatement: "", actionStatement: "" });
   const [changeDraft, setChangeDraft] = useState({ title: "", summary: "", impact: "medium" as ChangeImpactLevel, baselineId: "", componentId: "", vulnerabilityId: "", evidenceId: "", requiredActions: "" });
   const [changeNotes, setChangeNotes] = useState<Record<string, string>>({});
@@ -180,29 +258,50 @@ export function ContinuousAssurance() {
     }
   }
 
-  function addComponent() {
-    const committed = commit((current) => addBomComponent(current, {
-      name: componentDraft.name,
-      version: componentDraft.version,
-      type: componentDraft.type,
-      supplier: componentDraft.supplier,
-      purl: componentDraft.purl,
-      licenses: splitValues(componentDraft.licenses),
-    }, activeId), "Component added to BOM");
-    if (committed) setComponentDraft({ name: "", version: "", type: "library", supplier: "", purl: "", licenses: "" });
+  function submitComponent() {
+    const committed = commit(
+      (current) => applyComponentDraft(current, componentDraft, editingComponentId, activeId),
+      editingComponentId ? "Component updated" : "Component added to BOM",
+    );
+    if (committed) {
+      setComponentDraft(EMPTY_COMPONENT_DRAFT);
+      setEditingComponentId(null);
+    }
   }
 
-  function addCve() {
-    const score = vulnerabilityDraft.cvssScore.trim() ? Number(vulnerabilityDraft.cvssScore) : undefined;
-    const committed = commit((current) => addVulnerability(current, {
-      cveId: vulnerabilityDraft.cveId,
-      summary: vulnerabilityDraft.summary,
-      severity: vulnerabilityDraft.severity,
-      cvssScore: score,
-      source: vulnerabilityDraft.source,
-      componentIds: [vulnerabilityDraft.componentId],
-    }, activeId), "Vulnerability added to triage");
-    if (committed) setVulnerabilityDraft({ cveId: "", summary: "", severity: "high", cvssScore: "", source: "", componentId: "" });
+  function startComponentEdit(id: string) {
+    const component = state?.components.find((candidate) => candidate.id === id);
+    if (!component) return;
+    setComponentDraft(componentToDraft(component));
+    setEditingComponentId(id);
+  }
+
+  function cancelComponentEdit() {
+    setComponentDraft(EMPTY_COMPONENT_DRAFT);
+    setEditingComponentId(null);
+  }
+
+  function submitCve() {
+    const committed = commit(
+      (current) => applyVulnerabilityDraft(current, vulnerabilityDraft, editingVulnerabilityId, activeId),
+      editingVulnerabilityId ? "Vulnerability updated" : "Vulnerability added to triage",
+    );
+    if (committed) {
+      setVulnerabilityDraft(EMPTY_VULNERABILITY_DRAFT);
+      setEditingVulnerabilityId(null);
+    }
+  }
+
+  function startVulnerabilityEdit(id: string) {
+    const vulnerability = state?.vulnerabilities.find((candidate) => candidate.id === id);
+    if (!vulnerability) return;
+    setVulnerabilityDraft(vulnerabilityToDraft(vulnerability));
+    setEditingVulnerabilityId(id);
+  }
+
+  function cancelVulnerabilityEdit() {
+    setVulnerabilityDraft(EMPTY_VULNERABILITY_DRAFT);
+    setEditingVulnerabilityId(null);
   }
 
   function recordVex() {
@@ -312,21 +411,22 @@ export function ContinuousAssurance() {
                   return <article id={`continuous-component-${component.id}`} tabIndex={-1} className={`continuous-record ${searchTarget === `component-${component.id}` ? "is-search-target" : ""}`} key={component.id}>
                     <div className="continuous-record-icon"><IconFile size={19} /></div>
                     <div className="continuous-record-main"><span>{BOM_COMPONENT_TYPE_LABELS[component.type]} · {component.scope}</span><b>{component.name} <em>{component.version}</em></b><p>{component.supplier || "Supplier not recorded"}{component.purl ? ` · ${component.purl}` : ""}</p><code>{component.bomRef}</code></div>
-                    <div className="continuous-record-meta"><Pill tone={cveCount ? "warn" : "success"}>{cveCount} CVE{cveCount === 1 ? "" : "s"}</Pill><small>{component.licenses.join(", ") || "No license data"}</small></div>
+                    <div className="continuous-record-meta"><Pill tone={cveCount ? "warn" : "success"}>{cveCount} CVE{cveCount === 1 ? "" : "s"}</Pill><small>{component.licenses.join(", ") || "No license data"}</small><Button size="sm" variant="subtle" disabled={!canManageInventory} onClick={() => startComponentEdit(component.id)}>Edit</Button></div>
                   </article>;
                 })}
               </div>
             )}
           </section>
           <aside className="continuous-panel continuous-side-panel">
-            <div className="continuous-panel-head"><div><span>Controlled action</span><b>Add BOM component</b></div><IconPlus size={18} /></div>
+            <div className="continuous-panel-head"><div><span>Controlled action</span><b>{editingComponentId ? "Edit BOM component" : "Add BOM component"}</b></div><IconPlus size={18} /></div>
             <div className="continuous-form">
               <div className="continuous-form-row"><Field label="Name"><TextInput value={componentDraft.name} onChange={(event) => setComponentDraft((draft) => ({ ...draft, name: event.target.value }))} placeholder="OpenSSL" /></Field><Field label="Version"><TextInput value={componentDraft.version} onChange={(event) => setComponentDraft((draft) => ({ ...draft, version: event.target.value }))} placeholder="3.2.1" /></Field></div>
               <Field label="Component type"><Select value={componentDraft.type} onChange={(event) => setComponentDraft((draft) => ({ ...draft, type: event.target.value as BomComponentType }))} options={COMPONENT_TYPE_OPTIONS} /></Field>
               <Field label="Supplier"><TextInput value={componentDraft.supplier} onChange={(event) => setComponentDraft((draft) => ({ ...draft, supplier: event.target.value }))} placeholder="Supplier or upstream project" /></Field>
               <Field label="Package URL" hint="CycloneDX/SPDX-ready identity"><TextInput value={componentDraft.purl} onChange={(event) => setComponentDraft((draft) => ({ ...draft, purl: event.target.value }))} placeholder="pkg:generic/openssl@3.2.1" /></Field>
               <Field label="Licenses" hint="Comma separated SPDX identifiers"><TextInput value={componentDraft.licenses} onChange={(event) => setComponentDraft((draft) => ({ ...draft, licenses: event.target.value }))} placeholder="Apache-2.0" /></Field>
-              <Button icon={<IconPlus size={16} />} disabled={!canManageInventory || !componentDraft.name.trim() || !componentDraft.version.trim()} onClick={addComponent}>Add to BOM</Button>
+              <Button icon={<IconPlus size={16} />} disabled={!canManageInventory || !componentDraft.name.trim() || !componentDraft.version.trim()} onClick={submitComponent}>{editingComponentId ? "Save changes" : "Add to BOM"}</Button>
+              {editingComponentId && <Button variant="subtle" onClick={cancelComponentEdit}>Cancel</Button>}
             </div>
           </aside>
         </div>
@@ -342,7 +442,7 @@ export function ContinuousAssurance() {
               <div className="continuous-vulnerability-list">
                 {state.vulnerabilities.map((vulnerability) => (
                   <article id={`continuous-vulnerability-${vulnerability.id}`} tabIndex={-1} className={`continuous-vulnerability ${searchTarget === `vulnerability-${vulnerability.id}` ? "is-search-target" : ""}`} key={vulnerability.id}>
-                    <div className="continuous-vulnerability-head"><div><span>{vulnerability.source} · detected {shortDate(vulnerability.detectedAt)}</span><b>{vulnerability.cveId}</b></div><Pill tone={severityTone(vulnerability.severity)}>{VULNERABILITY_SEVERITY_LABELS[vulnerability.severity]}{vulnerability.cvssScore === undefined ? "" : ` · ${vulnerability.cvssScore}`}</Pill></div>
+                    <div className="continuous-vulnerability-head"><div><span>{vulnerability.source} · detected {shortDate(vulnerability.detectedAt)}</span><b>{vulnerability.cveId}</b></div><Pill tone={severityTone(vulnerability.severity)}>{VULNERABILITY_SEVERITY_LABELS[vulnerability.severity]}{vulnerability.cvssScore === undefined ? "" : ` · ${vulnerability.cvssScore}`}</Pill><Button size="sm" variant="subtle" disabled={!canTriage} onClick={() => startVulnerabilityEdit(vulnerability.id)}>Edit</Button></div>
                     <p>{vulnerability.summary}</p>
                     <div className="continuous-vex-links">
                       {vulnerability.componentIds.map((componentId) => {
@@ -358,15 +458,17 @@ export function ContinuousAssurance() {
           </section>
           <aside className="continuous-panel continuous-side-panel">
             <div className="continuous-panel-head"><div><span>Controlled actions</span><b>CVE and VEX</b></div><IconWarning size={18} /></div>
-            <details className="continuous-disclosure" open={state.vulnerabilities.length === 0}>
-              <summary>Add vulnerability</summary>
+            <details className="continuous-disclosure" open={editingVulnerabilityId !== null || state.vulnerabilities.length === 0}>
+              <summary>{editingVulnerabilityId ? "Edit vulnerability" : "Add vulnerability"}</summary>
               <div className="continuous-form">
-                <div className="continuous-form-row"><Field label="CVE id"><TextInput value={vulnerabilityDraft.cveId} onChange={(event) => setVulnerabilityDraft((draft) => ({ ...draft, cveId: event.target.value }))} placeholder="CVE-2026-12345" /></Field><Field label="CVSS"><TextInput type="number" min="0" max="10" step="0.1" value={vulnerabilityDraft.cvssScore} onChange={(event) => setVulnerabilityDraft((draft) => ({ ...draft, cvssScore: event.target.value }))} placeholder="8.1" /></Field></div>
+                <div className="continuous-form-row"><Field label="CVE id"><TextInput value={vulnerabilityDraft.cveId} disabled={editingVulnerabilityId !== null} onChange={(event) => setVulnerabilityDraft((draft) => ({ ...draft, cveId: event.target.value }))} placeholder="CVE-2026-12345" /></Field><Field label="CVSS"><TextInput type="number" min="0" max="10" step="0.1" value={vulnerabilityDraft.cvssScore} onChange={(event) => setVulnerabilityDraft((draft) => ({ ...draft, cvssScore: event.target.value }))} placeholder="8.1" /></Field></div>
                 <Field label="Severity"><Select value={vulnerabilityDraft.severity} onChange={(event) => setVulnerabilityDraft((draft) => ({ ...draft, severity: event.target.value as VulnerabilitySeverity }))} options={SEVERITY_OPTIONS} /></Field>
                 <Field label="Affected component"><Select value={vulnerabilityDraft.componentId} onChange={(event) => setVulnerabilityDraft((draft) => ({ ...draft, componentId: event.target.value }))} options={[{ value: "", label: "Select component" }, ...state.components.map((component) => ({ value: component.id, label: `${component.name} ${component.version}` }))]} /></Field>
                 <Field label="Advisory source"><TextInput value={vulnerabilityDraft.source} onChange={(event) => setVulnerabilityDraft((draft) => ({ ...draft, source: event.target.value }))} placeholder="NVD or supplier advisory" /></Field>
+                <Field label="Fixed version" hint="Version that resolves this CVE, if known"><TextInput value={vulnerabilityDraft.fixedVersion} onChange={(event) => setVulnerabilityDraft((draft) => ({ ...draft, fixedVersion: event.target.value }))} placeholder="3.2.2" /></Field>
                 <Field label="Summary"><TextArea rows={3} value={vulnerabilityDraft.summary} onChange={(event) => setVulnerabilityDraft((draft) => ({ ...draft, summary: event.target.value }))} /></Field>
-                <Button disabled={!canTriage || !vulnerabilityDraft.cveId.trim() || !vulnerabilityDraft.summary.trim() || !vulnerabilityDraft.componentId} onClick={addCve}>Add vulnerability</Button>
+                <Button disabled={!canTriage || !vulnerabilityDraft.cveId.trim() || !vulnerabilityDraft.summary.trim() || !vulnerabilityDraft.componentId} onClick={submitCve}>{editingVulnerabilityId ? "Save changes" : "Add vulnerability"}</Button>
+                {editingVulnerabilityId && <Button variant="subtle" onClick={cancelVulnerabilityEdit}>Cancel</Button>}
               </div>
             </details>
             <details className="continuous-disclosure" open={state.vulnerabilities.length > 0}>

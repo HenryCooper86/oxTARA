@@ -104,7 +104,10 @@ export function Library() {
       architectures: pack.architectures.filter((t) => matchesQuery(t.name + " " + t.description)),
     }))
     .filter((pack) => pack.templates.length > 0 || pack.architectures.length > 0);
-  const filteredPackCount = filteredPacks.reduce((sum, pack) => sum + pack.templates.length, 0);
+  // Count templates AND architecture starters: `filteredPacks` keeps a pack
+  // when either matches, so a templates-only count here desyncs the pill and
+  // the empty state from what the list below actually renders.
+  const filteredPackCount = filteredPacks.reduce((sum, pack) => sum + pack.templates.length + pack.architectures.length, 0);
 
   const addToProject = (tpl: (typeof ASSET_TEMPLATES)[number]) => {
     if (!project) { app.toast("Open a project first", "error"); return; }
@@ -272,13 +275,13 @@ export function Library() {
               <IconSearch size={16} className="library-search-icon" />
               <input className="input library-search-input" aria-label="Search platform packs" type="search" placeholder="Search platforms (e.g. journey, RDK, toolchain, teleoperation…)" value={query} onChange={(e) => setQuery(e.target.value)} />
             </div>
-            <Pill tone="accent">{filteredPackCount} template{filteredPackCount === 1 ? "" : "s"}</Pill>
+            <Pill tone="accent">{filteredPackCount} match{filteredPackCount === 1 ? "" : "es"}</Pill>
           </div>
 
-          {filteredPackCount === 0 && (
+          {filteredPacks.length === 0 && (
             <div className="library-empty" role="status">
               <IconSearch size={28} />
-              <h2>No matching platform templates</h2>
+              <h2>No matching platform packs</h2>
               <p>Try a platform keyword such as journey, RDK, toolchain, or teleoperation.</p>
               <Button variant="subtle" onClick={() => setQuery("")}>Clear search</Button>
             </div>
@@ -289,7 +292,10 @@ export function Library() {
                 <b className="fs-xs">{pack.vendor}</b>
                 <span className="muted small">{pack.blurb}</span>
               </div>
-              <TemplateGrid templates={pack.templates} idPrefix="platform-template" expanded={expanded} toggle={toggle} onAdd={addPlatformToProject} disabled={addDisabled} disabledTitle={addDisabledTitle} />
+              {/* ids must be pack-scoped: `TemplateGrid` builds them from the
+                  local index, so a shared prefix duplicates ids across packs
+                  and breaks every toggle's aria-controls target. */}
+              <TemplateGrid templates={pack.templates} idPrefix={`platform-template-${pack.id}`} expanded={expanded} toggle={toggle} onAdd={addPlatformToProject} disabled={addDisabled} disabledTitle={addDisabledTitle} />
               {pack.architectures.length > 0 && (
                 <>
                   <div className="row row-wrap gap-7 mt-10 mb-6">

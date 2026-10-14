@@ -413,3 +413,68 @@ describe("continuous monitors and ecosystem receipts", () => {
     }, "owner", T1)).toThrow(/credentials/i);
   });
 });
+
+describe("OSV CVSS vector severities", () => {
+  const importOsv = (entry: Record<string, unknown>) => importAdvisoryDocument(withBom(), {
+    format: "osv",
+    sourceName: "OSV.dev",
+    document: JSON.stringify({
+      id: "GHSA-example",
+      aliases: ["CVE-2026-12345"],
+      summary: "TLS parser memory corruption",
+      affected: [{ package: { name: "OpenSSL", purl: "pkg:generic/openssl" } }],
+      ...entry,
+    }),
+  }, "owner", T2, "import-osv", "caudit-osv").continuousAssurance!.vulnerabilities[0];
+
+  it("derives the base score from a CVSS v3.1 vector string and bands it critical", () => {
+    // Reference values verified against the FIRST CVSS v3.1 specification equations
+    // (ISC_Base 0.914816, Impact 5.873, Exploitability 3.887, Roundup(9.760) = 9.8).
+    const vulnerability = importOsv({ severity: [{ type: "CVSS_V3", score: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" }] });
+    expect(vulnerability.cvssScore).toBe(9.8);
+    expect(vulnerability.severity).toBe("critical");
+  });
+
+  it("derives a medium score from a CVSS v3.0 vector", () => {
+    // CVSS:3.0/AV:L/AC:H/PR:N/UI:R/S:U/C:H/I:N/A:N → Roundup(3.5952 + 1.0483) = 4.7 → medium.
+    const vulnerability = importOsv({ severity: [{ type: "CVSS_V3", score: "CVSS:3.0/AV:L/AC:H/PR:N/UI:R/S:U/C:H/I:N/A:N" }] });
+    expect(vulnerability.cvssScore).toBe(4.7);
+    expect(vulnerability.severity).toBe("medium");
+  });
+
+  it("maps the GitHub/OSV 'moderate' database severity onto the medium band", () => {
+    const vulnerability = importOsv({ database_specific: { severity: "moderate" } });
+    expect(vulnerability.severity).toBe("medium");
+  });
+
+  it("yields no score and no throw for a malformed vector", () => {
+    const vulnerability = importOsv({ severity: [{ type: "CVSS_V3", score: "CVSS:3.1/AV:N/AC:??/PR:N" }] });
+    expect(vulnerability.cvssScore).toBeUndefined();
+    expect(vulnerability.severity).toBe("unknown");
+  });
+
+  it("raises a monitor finding for a vector-only critical OSV advisory", () => {
+    // End-to-end for the original defect: an advisory whose only severity signal is the
+    // vector string used to import as "unknown" and be silently skipped by the monitor.
+    let project = importAdvisoryDocument(withBom(), {
+      format: "osv",
+      sourceName: "OSV.dev",
+      document: JSON.stringify({
+        id: "GHSA-example",
+        aliases: ["CVE-2026-12345"],
+        summary: "TLS parser memory corruption",
+        severity: [{ type: "CVSS_V3", score: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" }],
+        affected: [{ package: { name: "OpenSSL", purl: "pkg:generic/openssl" } }],
+      }),
+    }, "owner", T2, "import-osv", "caudit-osv");
+    expect(project.continuousAssurance?.vulnerabilities[0].severity).toBe("critical");
+    project = createAssuranceMonitor(project, {
+      name: "Critical CVE exposure",
+      kind: "vulnerabilityExposure",
+      cadence: "daily",
+    }, "owner", T2, "monitor-1", "caudit-monitor");
+    project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-1", "caudit-run", ["finding-1"]);
+    expect(project.continuousAssurance?.monitorRuns[0]).toMatchObject({ status: "attention", findingIds: ["finding-1"] });
+    expect(project.continuousAssurance?.monitorFindings[0]).toMatchObject({ severity: "critical", status: "open" });
+  });
+});

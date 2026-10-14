@@ -16,6 +16,7 @@ import type { AttackTrace } from "../lib/attack-trace";
 import {
   coverageGaps,
   factsFor,
+  flowCoverageGaps,
   overlaySummary,
   riskBand,
   type OverlayMode,
@@ -28,12 +29,14 @@ import {
   curvePath,
   placeFlowLabels,
   type FlowCurve,
+  type LabelPlacement,
 } from "../lib/canvas-labels";
 import {
   materializeRegions,
   membershipFor,
   MIN_BOUNDARY_SIZE,
   nestingDepth,
+  normalizeRegion,
   resizeRegion,
   resolveRegions,
   RESIZE_HANDLES,
@@ -541,16 +544,6 @@ export function canvasDraftTargetIsValid(
   return current.memberIds.every((id) => capturedIds.has(id));
 }
 
-export function canvasPointerDraftEffect(
-  activePointerId: number,
-  eventPointerId: number,
-  eventType: "pointermove" | "pointerup" | "pointercancel",
-): { kind: "ignore" | "preview" | "commit" | "cancel" } {
-  if (activePointerId !== eventPointerId) return { kind: "ignore" };
-  if (eventType === "pointermove") return { kind: "preview" };
-  return { kind: eventType === "pointerup" ? "commit" : "cancel" };
-}
-
 const ALIGN_TITLES: Record<AlignMode, string> = {
   left: "Align left edges", hcenter: "Align horizontal centres", right: "Align right edges",
   top: "Align top edges", vmiddle: "Align vertical centres", bottom: "Align bottom edges",
@@ -584,16 +577,6 @@ function constrain(position: CanvasPosition): CanvasPosition {
 // the keyboard order can never list a region the canvas does not draw.
 function regionsFor(architecture: Architecture, positions: Map<string, CanvasPosition>): TrustBoundaryRegion[] {
   return resolveRegions(architecture.boundaries, architecture.elements, positions, NODE_WIDTH, NODE_HEIGHT);
-}
-
-export function visibleSelectableElementIds(
-  architecture: Architecture,
-  resolvedGroups?: ResolvedCanvasGroups,
-  lockedObjectKeys?: ReadonlySet<string>,
-): string[] {
-  return visibleSelectableRefs(architecture, resolvedGroups, lockedObjectKeys)
-    .filter((ref): ref is Extract<ArchitectureObjectRef, { kind: "element" }> => ref.kind === "element")
-    .map(({ id }) => id);
 }
 
 export function visibleSelectableRefs(
@@ -1224,6 +1207,10 @@ export function ArchitectureCanvas({
     () => (overlay === "coverage" ? coverageGaps(architecture, threatIndex) : new Set<string>()),
     [overlay, architecture, threatIndex],
   );
+  const flowGaps = useMemo(
+    () => (overlay === "coverage" ? flowCoverageGaps(architecture, threatIndex) : new Set<string>()),
+    [overlay, architecture, threatIndex],
+  );
 
   // The overlay class an object carries. Risk reuses the product's existing
   // risk ramp -- `risk-critical` means the same red here as on a risk pill in
@@ -1231,7 +1218,7 @@ export function ArchitectureCanvas({
   const overlayClass = (kind: "element" | "flow", id: string) => {
     if (overlay === "none") return "";
     if (overlay === "coverage") {
-      return kind === "element" && gaps.has(id) ? " overlay-gap" : " overlay-covered";
+      return (kind === "element" ? gaps.has(id) : flowGaps.has(id)) ? " overlay-gap" : " overlay-covered";
     }
     return ` overlay-risk overlay-${riskBand(factsFor(threatIndex, kind, id))}`;
   };
@@ -1325,7 +1312,7 @@ export function ArchitectureCanvas({
       setGuides({ vertical: [], horizontal: [] });
     }
   }, [
-    architecture.elements, interactive, lockedObjectKeys, onBoundaries, onCommand,
+    architecture.elements, compatibleSourceIds, interactive, lockedObjectKeys, onBoundaries, onCommand,
     onMove, onMoveMany, onMulti, onRequest, visibleBoundaries, visibleElements, visibleGroups,
   ]);
 
@@ -1399,21 +1386,36 @@ export function ArchitectureCanvas({
   // Flows are routed around the nodes they would otherwise cross, once, here.
   // The drawn path and the label anchor both read from this map, so a bowed
   // flow keeps its label on the line it actually takes.
+  //
+  // While a node/group drag is in flight, positions change on every
+  // pointermove, and routing every flow around every obstacle per pixel of
+  // drag is what made large diagrams jank. A drag only needs the flows to
+  // follow their endpoints, so during one the curves are plain endpoint
+  // curves; the memo recomputes with full routing once on drop.
+  const dragInFlight = activeDraft?.kind === "node" || activeDraft?.kind === "group";
   const flowCurves = useMemo(() => {
     const map = new Map<string, FlowCurve>();
     for (const flow of visibleFlows) {
       const visual = visualFlows.get(flow.id);
       if (!visual) continue;
+      const straight = flowCurve(visual.source, visual.target);
+      if (dragInFlight) {
+        map.set(flow.id, straight);
+        continue;
+      }
       const obstacles = obstaclesForFlow(nodeRects, visual.sourceVisualId, visual.targetVisualId);
-      map.set(flow.id, routeAround(flowCurve(visual.source, visual.target), obstacles).curve);
+      map.set(flow.id, routeAround(straight, obstacles).curve);
     }
     return map;
-  }, [visibleFlows, visualFlows, nodeRects]);
+  }, [visibleFlows, visualFlows, nodeRects, dragInFlight]);
 
   // Label anchors come off the same curve the flow draws, then move only far
   // enough to clear a node or another label. Flows are fed in their stable
   // array order so placement never reshuffles when a node moves.
   const labelPlacements = useMemo(() => {
+    // Labels sit out the drag with the routing (see flowCurves above): an
+    // empty map renders no labels, and placement re-runs once on drop.
+    if (dragInFlight) return new Map<string, LabelPlacement>();
     const anchors = visibleFlows.flatMap((flow) => {
       const curve = flowCurves.get(flow.id);
       return curve ? [{ id: flow.id, point: curveMidpoint(curve) }] : [];
@@ -1426,7 +1428,7 @@ export function ArchitectureCanvas({
       x: region.x + 4, y: region.y + 2, width: 150, height: 24,
     }));
     return new Map(placeFlowLabels(anchors, [...nodeRects, ...zoneLabels]).map((placement) => [placement.id, placement]));
-  }, [visibleFlows, flowCurves, nodeRects, visibleBoundaries]);
+  }, [visibleFlows, flowCurves, nodeRects, visibleBoundaries, dragInFlight]);
 
   // The world grows to hold its content plus slack to drag into, so the
   // diagram is never boxed in by a constant.
@@ -1575,7 +1577,7 @@ export function ArchitectureCanvas({
   const runAutoLayout = () => {
     if (!onCommand && !onLayout) return;
     const next = layeredLayout(
-      architecture.elements.map((element) => ({ id: element.id, kind: element.kind })),
+      architecture.elements.map((element) => ({ id: element.id })),
       architecture.flows,
       { nodeWidth: NODE_WIDTH, nodeHeight: NODE_HEIGHT, originX: 60, originY: 60 },
     );
@@ -1636,12 +1638,12 @@ export function ArchitectureCanvas({
       const dy = (event.clientY - draft.startY) / viewport.k;
       const geometry = draft.handle
         ? resizeRegion(draft.origin, draft.handle, dx, dy)
-        : {
-          x: Math.max(0, snapTo(draft.origin.x + dx, GRID)),
-          y: Math.max(0, snapTo(draft.origin.y + dy, GRID)),
+        : normalizeRegion({
+          x: snapTo(draft.origin.x + dx, GRID),
+          y: snapTo(draft.origin.y + dy, GRID),
           width: draft.origin.width,
           height: draft.origin.height,
-        };
+        });
       replaceActiveDraft({ ...draft, geometry });
       return;
     }

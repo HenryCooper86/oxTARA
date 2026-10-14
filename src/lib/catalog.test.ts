@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSET_TEMPLATES, draftAsset, draftThreats, suggestFeasibility, templateFor } from "./catalog";
+import { ASSET_TEMPLATES, draftAsset, draftThreats, suggestAttackPaths, suggestFeasibility, templateFor } from "./catalog";
 import { evidenceFingerprint } from "./evidence";
 import type { AttackPathTemplate } from "./catalog";
 import type { FeasibilityMetrics } from "./types";
@@ -199,5 +199,24 @@ describe("template instantiation", () => {
       expect(threat.pendingControlTitles).toEqual(template.threats[i].mitigations);
       expect(threat.controlLinks).toEqual([]);
     });
+  });
+});
+
+describe("suggestAttackPaths — no arbitrary suggestions", () => {
+  it("returns nothing for an empty or whitespace-only threat title", () => {
+    // An empty first word makes `includes("")` true, which used to return the first
+    // template threat's paths as if they were suggestions for the user's threat.
+    expect(suggestAttackPaths("Gateway ECU", "")).toEqual([]);
+    expect(suggestAttackPaths("Gateway ECU", "   ")).toEqual([]);
+  });
+
+  it("returns nothing when no template threat title contains the first word", () => {
+    expect(suggestAttackPaths("Gateway ECU", "Xyzzy nothing matches this")).toEqual([]);
+  });
+
+  it("still suggests the matched template threat's paths for a matching title", () => {
+    const template = templateFor("Gateway ECU");
+    const first = template.threats[0];
+    expect(suggestAttackPaths("Gateway ECU", `${first.title.split(" ")[0]} — custom variant`)).toEqual(first.attackPaths);
   });
 });

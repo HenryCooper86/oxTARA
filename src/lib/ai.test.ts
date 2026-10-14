@@ -1,7 +1,18 @@
-import { describe, expect, it } from "vitest";
-import { buildStructuredPrompt, FEASIBILITY_SCALE_PROMPT } from "./ai";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { askAssistant, buildStructuredPrompt, clampNum, FEASIBILITY_SCALE_PROMPT, generateStructured } from "./ai";
 import type { GenContext } from "./ai";
-import type { GenKind } from "./types";
+import { DEFAULT_AI_SETTINGS, OFFLINE_PROVIDER } from "./providers";
+import type { AiSettings, GenKind } from "./types";
+
+// ai.ts's Tauri seam. The tests below run in node, where the real `@tauri-apps/api`
+// `listen` rejects ("window is not defined") — the simulateLlmReply helper replaces both
+// halves with a scripted provider reply instead.
+const tauri = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  listen: vi.fn(),
+}));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: tauri.invoke }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: tauri.listen }));
 
 function context(kind: GenKind): GenContext {
   return {
@@ -83,5 +94,117 @@ describe("buildStructuredPrompt", () => {
     const prompt = buildStructuredPrompt("threats", context("threats"));
     expect(prompt).toContain("Central gateway");
     expect(prompt).toContain("Zonal E/E platform");
+  });
+});
+
+describe("clampNum", () => {
+  // The invariant: a rating the model never gave must surface as reviewable
+  // middle-of-scale (2 on 0-4, 3 on 1-5), never silently as the safest value.
+  // generation.ts's toPath defaults missing feasibility metrics to 3; clampNum has to
+  // agree, or the same half-specified LLM output is neutral in one layer and minimal
+  // risk in the other.
+  it("normalizes missing or non-numeric ratings to the rounded range midpoint", () => {
+    expect(clampNum(undefined, 0, 4)).toBe(2);
+    expect(clampNum(null, 0, 4)).toBe(2);
+    expect(clampNum(undefined, 1, 5)).toBe(3);
+    expect(clampNum("not-a-number", 1, 5)).toBe(3);
+    expect(clampNum(NaN, 0, 4)).toBe(2);
+  });
+
+  it("rounds fractional ratings before clamping them into range", () => {
+    expect(clampNum(3.5, 0, 4)).toBe(4);
+    expect(clampNum(1.4, 1, 5)).toBe(1);
+    expect(clampNum(4.6, 0, 4)).toBe(4); // rounds to 5, clamps to 4
+    expect(clampNum(0.4, 1, 5)).toBe(1); // rounds to 0, clamps to 1
+  });
+
+  it("keeps explicit scale extremes exactly as rated", () => {
+    expect(clampNum(0, 0, 4)).toBe(0);
+    expect(clampNum(1, 1, 5)).toBe(1);
+    expect(clampNum(4, 0, 4)).toBe(4);
+    expect(clampNum(5, 1, 5)).toBe(5);
+  });
+});
+
+function llmSettings(): AiSettings {
+  return {
+    ...DEFAULT_AI_SETTINGS,
+    activeProviderId: "llm-1",
+    routingMode: "manual",
+    providers: [{ ...OFFLINE_PROVIDER, id: "llm-1", name: "Test LLM", protocol: "openai-compatible", baseUrl: "http://localhost:9/v1", model: "test-model", enabled: true, priority: 1 }],
+  };
+}
+
+/** Wires the mocked Tauri seam so `streamChat` sees one provider reply of `payload` as JSON. */
+function simulateLlmReply(payload: unknown) {
+  const listeners: Record<string, (event: { payload: Record<string, unknown> }) => void> = {};
+  tauri.listen.mockImplementation(async (event: string, handler: (event: { payload: Record<string, unknown> }) => void) => {
+    listeners[event] = handler;
+    return () => {};
+  });
+  tauri.invoke.mockImplementation(async (_command: string, args: { req: { signalId: string } }) => {
+    const { signalId } = args.req;
+    listeners["ai:token"]?.({ payload: { signalId, delta: JSON.stringify(payload) } });
+    listeners["ai:status"]?.({ payload: { signalId, status: "done" } });
+  });
+}
+
+beforeEach(() => {
+  tauri.invoke.mockReset();
+  tauri.listen.mockReset();
+});
+
+describe("askAssistant", () => {
+  it("flags the offline built-in answer as notConfigured, so the UI labels it built-in rather than LLM", async () => {
+    // DEFAULT_AI_SETTINGS has only the offline provider, so this exercises the real
+    // offline short-circuit — the answer no LLM ever produced must not be attributed to one.
+    const res = await askAssistant(DEFAULT_AI_SETTINGS, [{ role: "user", content: "What is STRIDE?" }], "sig-offline");
+    expect(res.ok).toBe(true);
+    expect(res.notConfigured).toBe(true);
+  }, 15000);
+
+  it("turns a listener-registration failure into a StreamResult error instead of a rejection", async () => {
+    // Before the listen calls moved inside streamProvider's try, this rejected out of
+    // askAssistant entirely and left the caller's UI permanently busy.
+    tauri.listen.mockRejectedValue(new Error("event bridge unavailable"));
+    const res = await askAssistant(llmSettings(), [{ role: "user", content: "hello" }], "sig-listen-fail");
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain("event bridge unavailable");
+  });
+});
+
+describe("generateStructured normalization", () => {
+  it("rounds fractional LLM impact ratings and keeps explicit 0/1, through normDamage", async () => {
+    simulateLlmReply({
+      items: [{ title: "Brake control lost", description: "", impact: { safety: 3.5, financial: 0, operational: 4, privacy: 1 } }],
+    });
+    const res = await generateStructured(llmSettings(), context("damage"), "sig-damage");
+    expect(res.ok).toBe(true);
+    expect(res.source).toBe("llm");
+    expect(res.items).toEqual([{
+      title: "Brake control lost",
+      description: "",
+      impact: { safety: 4, financial: 0, operational: 4, privacy: 1 },
+    }]);
+  });
+
+  it("normalizes missing LLM feasibility metrics to the midpoint of 1-5, through normPath", async () => {
+    simulateLlmReply({
+      items: [{ title: "Replayed key fob", feasibility: { elapsedTime: 1.6, equipment: 1 } }],
+    });
+    const res = await generateStructured(llmSettings(), context("attackPaths"), "sig-paths");
+    expect(res.ok).toBe(true);
+    expect(res.items).toEqual([{
+      title: "Replayed key fob",
+      description: "",
+      vector: "remote",
+      feasibility: {
+        elapsedTime: 2, // 1.6 rounds before clamping
+        specialistExpertise: 3, // missing → midpoint, never the 1 an unassessed floor would give
+        knowledge: 3,
+        windowOfOpportunity: 3,
+        equipment: 1, // explicit low rating survives
+      },
+    }]);
   });
 });

@@ -12,10 +12,3 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 export function strProp(value: unknown, key: string): string | undefined {
   return isRecord(value) && typeof value[key] === "string" ? (value[key] as string) : undefined;
 }
-
-/** Reads a finite number property from unknown parsed JSON, or undefined. */
-export function numProp(value: unknown, key: string): number | undefined {
-  return isRecord(value) && typeof value[key] === "number" && Number.isFinite(value[key])
-    ? (value[key] as number)
-    : undefined;
-}

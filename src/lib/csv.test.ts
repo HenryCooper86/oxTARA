@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseCsv } from "./csv";
+import { csvCell } from "./risk-register";
 
 describe("parseCsv", () => {
   it("parses plain rows with CRLF", () => {
@@ -33,5 +34,17 @@ describe("parseCsv", () => {
   it("treats an empty input as no records and rejects an unterminated quote", () => {
     expect(parseCsv("")).toEqual([]);
     expect(() => parseCsv('"starts but never ends')).toThrow(/unterminated/);
+  });
+
+  it("keeps a record of one explicitly-quoted empty field, dropping only truly blank lines", () => {
+    // The `""` line is data (one empty field), the bare empty line is a separator — the
+    // quoted flag, not the empty content, is what distinguishes them.
+    expect(parseCsv('""\n')).toEqual([[""]]);
+    expect(parseCsv('""\n\n""')).toEqual([[""], [""]]);
+    expect(parseCsv("a\n\nb")).toEqual([["a"], ["b"]]);
+    // Round-trip through oxTARA's own CSV writer (which quotes every field): a leading
+    // empty cell must survive the parse unchanged.
+    expect(parseCsv([["", "x"]].map((row) => row.map(csvCell).join(",")).join("\n") + "\n")).toEqual([["", "x"]]);
+    expect(parseCsv([[""]].map((row) => row.map(csvCell).join(",")).join("\n") + "\n")).toEqual([[""]]);
   });
 });

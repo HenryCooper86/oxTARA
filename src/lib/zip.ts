@@ -7,7 +7,6 @@
 // stack for its exports) and gives byte-stable output for the same input: fixed entry
 // timestamps, entries written in the order given, no extra fields. Compression can be added
 // behind `zipSync` later without any caller changing.
-import { xmlEscape } from "./xml";
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -53,6 +52,10 @@ export function zipSync(entries: ZipEntry[]): Uint8Array {
   for (const entry of entries) {
     if (seen.has(entry.name)) throw new Error(`duplicate zip entry: ${entry.name}`);
     seen.add(entry.name);
+    // Enforced, not just documented: every caller today passes fixed OOXML part names
+    // (pure ASCII). The duplicate guard above must run on the same bytes the archive
+    // stores, so names are encoded verbatim below — never xmlEscape'd.
+    if (!/^[\x00-\x7F]*$/.test(entry.name)) throw new Error(`non-ASCII zip entry name: ${entry.name}`);
   }
   const encoder = new TextEncoder();
   const parts: Uint8Array[] = [];
@@ -62,7 +65,7 @@ export function zipSync(entries: ZipEntry[]): Uint8Array {
   const put32 = (view: DataView, position: number, value: number) => view.setUint32(position, value >>> 0, true);
 
   for (const entry of entries) {
-    const nameBytes = encoder.encode(xmlEscape(entry.name));
+    const nameBytes = encoder.encode(entry.name);
     const checksum = crc32(entry.data);
     const local = new Uint8Array(30 + nameBytes.length);
     const localView = new DataView(local.buffer);

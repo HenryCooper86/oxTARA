@@ -130,17 +130,31 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
       role: m.role === "user" ? "user" as const : "assistant" as const,
       content: m.text!,
     }));
-    const res = await askAssistant(
-      app.settings,
-      [...hist, { role: "user" as const, content: q }],
-      signalId,
-      {
-        onToken: (delta) => setMessages((m) => m.map((x) => x.id === botId ? { ...x, text: (x.text ?? "") + delta } : x)),
-      },
-    );
-    setMessages((m) => m.map((x) => x.id === botId ? { ...x, text: res.text || x.text || "(no response)", busy: false, source: res.notConfigured ? "built-in" : res.ok ? "llm" : "error" } : x));
-    setBusy(false);
-    scrollDown();
+    // Same try/catch/finally discipline as runStructured: without it a rejecting
+    // askAssistant (listener bridge down, provider error) escaped as an unhandled
+    // rejection and left both the message's busy flag and the panel's `busy` state set
+    // forever — an eternal "thinking…" bubble and a permanently disabled Send button.
+    try {
+      const res = await askAssistant(
+        app.settings,
+        [...hist, { role: "user" as const, content: q }],
+        signalId,
+        {
+          onToken: (delta) => setMessages((m) => m.map((x) => x.id === botId ? { ...x, text: (x.text ?? "") + delta } : x)),
+        },
+      );
+      setMessages((m) => m.map((x) => x.id === botId ? { ...x, text: res.text || x.text || res.error || "(no response)", busy: false, source: res.notConfigured ? "built-in" : res.ok ? "llm" : "error" } : x));
+    } catch (e) {
+      // Flip the placeholder out of its busy state and append the same error-message
+      // shape runStructured uses, so the failure is visible in the transcript.
+      setMessages((m) => [
+        ...m.map((x) => x.id === botId ? { ...x, busy: false } : x),
+        { id: uid("m"), role: "bot" as const, text: `Error: ${String(e)}` },
+      ]);
+    } finally {
+      setBusy(false);
+      scrollDown();
+    }
   };
 
   const insertAll = (msg: Msg) => {

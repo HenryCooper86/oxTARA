@@ -90,8 +90,11 @@ describe("attackFeasibility", () => {
     expect(attackFeasibility(FEAS(9), "average")).toBe(5);
   });
 
-  it("max does not clamp — riskValue clamps downstream", () => {
-    expect(attackFeasibility(FEAS(9), "max")).toBe(9);
+  it("max clamps into 1..5 the same way average does", () => {
+    // A stored out-of-range metric must not leak into report/UI display through the max
+    // method: both branches clamp, riskValue's own clamp stays as the downstream backstop.
+    expect(attackFeasibility(FEAS(9), "max")).toBe(5);
+    expect(attackFeasibility(FEAS(0), "max")).toBe(1);
     expect(riskValue(attackFeasibility(FEAS(9), "max"), 5)).toBe(EXPECTED_RISK[4][4]);
   });
 });
@@ -659,6 +662,34 @@ describe("generateReport references and rationale", () => {
     // value 1, no ASIL) and makeAttackPath defaults to FEAS(3) over "adjacent network".
     expect(md).toContain("| — | D | 0 | 0 | 0 | 0 | 1 | — | — |");
     expect(md).toContain("| — | P | adjacent network | 3 | 3 | 3 | 3 | 3 | 3 | 1 | **1** | — |");
+  });
+
+  it("prints the impact and feasibility of the path that produces the max risk, not the asset max or the first path", () => {
+    // Path 1 is the most feasible (AF 5) but its damage scenario is negligible (impact 1) →
+    // risk 2. Path 2 is harder (AF 3) but lands on a worse damage scenario (impact 4) →
+    // risk 3, the threat's max. The asset also carries an unlinked top damage scenario
+    // (impact 5), so the old row printed Impact 5 / Feasibility 5 next to Risk 3 — values
+    // from three different paths that never combine into the shown risk.
+    const negligible = makeDamage({ id: "d-negligible", impact: IMPACT(0) });
+    const severe = makeDamage({ id: "d-severe", impact: IMPACT(3) });
+    const top = makeDamage({ id: "d-top", impact: IMPACT(4) });
+    const path1 = makeAttackPath({ title: "Easy but harmless", feasibility: FEAS(5), damageScenarioId: "d-negligible" });
+    const path2 = makeAttackPath({ title: "Harder but severe", feasibility: FEAS(3), damageScenarioId: "d-severe" });
+    const project = makeProject({
+      items: [makeItem({ name: "Body domain", assets: [makeAsset({
+        name: "Gateway",
+        damageScenarios: [negligible, severe, top],
+        threatScenarios: [makeThreat({ title: "Spoofed frames", attackPaths: [path1, path2] })],
+      })] })],
+    });
+    const md = generateReport(project, "max");
+    expect(md).toContain("| Body domain | Gateway | Spoofed frames | 4 | 3 | **3** |");
+  });
+
+  it("prints dashes for impact and feasibility when the threat is unassessed", () => {
+    const project = makeProject({ items: [makeItem({ name: "Body domain", assets: [makeAsset({ name: "Gateway", threatScenarios: [makeThreat({ title: "Spoofed frames", attackPaths: [] })] })] })] });
+    const md = generateReport(project, "max");
+    expect(md).toContain("| Body domain | Gateway | Spoofed frames | — | — | **Needs assessment** |");
   });
 });
 

@@ -162,6 +162,21 @@ export function coverageGaps(architecture: Architecture, index: ThreatIndex | nu
   return gaps;
 }
 
+/**
+ * Flow ids with no threat attributed, for the coverage overlay.
+ *
+ * Same rule as the element gaps: a flow no threat names is unanalysed, and
+ * painting it "covered" would claim the exact opposite of what the index
+ * says. Threats attribute to their flow via `architectureSource.flowId`.
+ */
+export function flowCoverageGaps(architecture: Architecture, index: ThreatIndex | null): Set<string> {
+  const gaps = new Set<string>();
+  for (const flow of architecture.flows) {
+    if (factsFor(index, "flow", flow.id).threatCount === 0) gaps.add(flow.id);
+  }
+  return gaps;
+}
+
 /** One-line summary for the overlay legend. */
 export function overlaySummary(mode: OverlayMode, index: ThreatIndex | null, gaps: number): string {
   if (mode === "none" || !index) return "";

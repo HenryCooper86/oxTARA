@@ -306,8 +306,6 @@ export function alignmentGuides(
 
 export interface LayoutNode {
   id: string;
-  /** Elements with no incoming flow start at layer 0 regardless of this. */
-  kind?: string;
 }
 
 export interface LayoutEdge {

@@ -47,24 +47,30 @@ async function streamProvider(
   let done = false;
   let terminalError: string | null = null;
   let notConfigured = false;
-
-  const unToken = await listen<{ signalId: string; delta: string }>("ai:token", (e) => {
-    if (e.payload.signalId !== signalId) return;
-    text += e.payload.delta;
-    handlers.onToken?.(e.payload.delta);
-  });
-  const unStatus = await listen<{ signalId: string; status: string; message?: string }>("ai:status", (e) => {
-    if (e.payload.signalId !== signalId) return;
-    handlers.onStatus?.(e.payload.status, e.payload.message);
-    if (e.payload.status === "done") done = true;
-    if (e.payload.status === "error") {
-      terminalError = e.payload.message ?? "unknown error";
-      if (terminalError.includes("AI_NOT_CONFIGURED")) notConfigured = true;
-      done = true;
-    }
-  });
+  // The listener registrations live INSIDE the try: a rejected `listen` (event bridge
+  // unavailable, e.g. running outside the Tauri shell) must take the same error path as a
+  // rejected `invoke`, not escape `streamProvider` as an unhandled rejection that leaves
+  // callers' UI permanently busy. The unsubscribe fns are therefore optional in `finally`.
+  let unToken: (() => void) | undefined;
+  let unStatus: (() => void) | undefined;
 
   try {
+    unToken = await listen<{ signalId: string; delta: string }>("ai:token", (e) => {
+      if (e.payload.signalId !== signalId) return;
+      text += e.payload.delta;
+      handlers.onToken?.(e.payload.delta);
+    });
+    unStatus = await listen<{ signalId: string; status: string; message?: string }>("ai:status", (e) => {
+      if (e.payload.signalId !== signalId) return;
+      handlers.onStatus?.(e.payload.status, e.payload.message);
+      if (e.payload.status === "done") done = true;
+      if (e.payload.status === "error") {
+        terminalError = e.payload.message ?? "unknown error";
+        if (terminalError.includes("AI_NOT_CONFIGURED")) notConfigured = true;
+        done = true;
+      }
+    });
+
     await invoke("ai_stream_chat", {
       req: {
         signalId,
@@ -90,8 +96,8 @@ async function streamProvider(
   } catch (e) {
     return { ok: false, text, error: String(e), notConfigured: String(e).includes("AI_NOT_CONFIGURED") };
   } finally {
-    unToken();
-    unStatus();
+    unToken?.();
+    unStatus?.();
   }
 }
 
@@ -161,10 +167,15 @@ export interface GenResult {
   trace: AiEvidenceProviderTrace;
 }
 
-function clampNum(v: unknown, lo: number, hi: number): number {
-  const n = typeof v === "number" ? v : parseInt(String(v ?? "0"), 10);
-  if (Number.isNaN(n)) return lo;
-  return Math.max(lo, Math.min(hi, n));
+// A missing or non-numeric rating must surface as reviewable middle-of-scale, never
+// silently minimal risk: these values feed attackPathRisk, so defaulting to the scale
+// floor would mark an unassessed path as the safest possible. The rounded midpoint
+// (0-4 → 2, 1-5 → 3) matches generation.ts's neutral-3 default for missing feasibility
+// metrics, keeping the two normalization layers in agreement.
+export function clampNum(v: unknown, lo: number, hi: number): number {
+  const n = typeof v === "number" ? v : parseInt(String(v ?? ""), 10);
+  if (Number.isNaN(n)) return Math.round((lo + hi) / 2);
+  return Math.max(lo, Math.min(hi, Math.round(n)));
 }
 
 function sanitize<T>(items: unknown[], valid: (x: unknown) => boolean): T[] {
@@ -531,7 +542,9 @@ export async function askAssistant(
       await new Promise((r) => setTimeout(r, 4));
     }
     handlers.onStatus?.("done");
-    return { ok: true, text: full };
+    // `notConfigured` is what Assistant.tsx keys the "built-in" source label on — without
+    // it this offline answer is attributed to an LLM that never ran.
+    return { ok: true, text: full, notConfigured: true };
   }
 
   const sys = settings.systemPrompt.trim() ? settings.systemPrompt : DEFAULT_SYSTEM_PROMPT;
@@ -551,12 +564,4 @@ export async function testProvider(provider: AiProviderConfig): Promise<{ ok: bo
     const msg = String(e);
     return { ok: false, detail: msg.includes("AI_NOT_CONFIGURED") ? "Configure a provider first." : msg };
   }
-}
-
-/** Free-text helpers for damage drafts etc. */
-export function draftDamageFromLib(name: string, desc: string) {
-  return draftDamage(name, desc);
-}
-export function draftThreatsFromLib(name: string, desc: string) {
-  return draftThreats(name, desc);
 }

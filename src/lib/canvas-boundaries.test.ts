@@ -149,6 +149,21 @@ describe("resizeRegion", () => {
     expect(resized.x).toBe(base.x);
     expect(resized.width).toBe(base.width);
   });
+
+  // The canvas clips at overflow:hidden and the minimap clamps, so a negative
+  // origin would persist geometry the views disagree about. normalizeRegion
+  // floors x/y at the world origin for every path, resize included.
+  it("never lets a north/west grip drag the origin off the world", () => {
+    const dragged = resizeRegion(base, "nw", -10_000, -10_000);
+    expect(dragged.x).toBe(0);
+    expect(dragged.y).toBe(0);
+    expect(dragged.width).toBeGreaterThanOrEqual(MIN_BOUNDARY_SIZE);
+    expect(dragged.height).toBeGreaterThanOrEqual(MIN_BOUNDARY_SIZE);
+    // Edges stay consistent: the west/north edges pin at the origin and the
+    // far edges keep covering exactly what they covered before the drag.
+    expect(dragged.x + dragged.width).toBe(base.x + base.width);
+    expect(dragged.y + dragged.height).toBe(base.y + base.height);
+  });
 });
 
 describe("coverage and membership", () => {

@@ -22,15 +22,15 @@ export const ANNEX_MAPPING_QUALIFIER =
   "UN R155 Annex 5 mapping — oxTARA's own informative, keyword-derived mapping of recorded threat scenarios (Part A) and registered controls (Part B) to the annex's areas. It reproduces no annex category text verbatim and is not a compliance determination; the regulation's full category list must be consulted for type-approval work.";
 
 /** The annex's seven areas (both parts share them), with matching keywords. Keywords are
- *  matched as substrings over lowercased threat titles + descriptions (Part A) or control
+ *  matched as whole words over lowercased threat titles + descriptions (Part A) or control
  *  titles (Part B); a threat may legitimately match several areas. */
 const ANNEX5_AREAS: AnnexArea[] = [
   { id: "backend-servers", title: "Backend servers for remote services", keywords: ["backend", "server", "cloud", "fleet", "remote service", "api"] },
-  { id: "communication-channels", title: "Communication channels", keywords: ["communication", "channel", "jam", "blinding", "intercept", "eavesdrop", "spoof", "replay", "message", "bus", "can", "ethernet", "v2x", "wi-fi", "wifi", "bluetooth", "cellular", "network", "telemetry", "dds", "ros"] },
+  { id: "communication-channels", title: "Communication channels", keywords: ["communication", "channel", "jam", "blinding", "intercept", "eavesdrop", "spoof", "replay", "message", "bus", "can bus", "ethernet", "v2x", "wi-fi", "wifi", "bluetooth", "cellular", "network", "telemetry", "dds"] },
   { id: "update-procedures", title: "Update procedures", keywords: ["update", "ota", "firmware", "rollback", "package", "reflash", "image", "software release"] },
   { id: "unintended-human-actions", title: "Unintended human actions", keywords: ["human", "user", "operator", "driver", "social", "phishing", "credential", "insider", "misconfig", "negligent", "workshop", "tester", "development interface", "engineering access"] },
   { id: "external-connectivity", title: "External connectivity", keywords: ["usb", "obd", "diagnostic", "external device", "dongle", "port", "sd card", "media", "mobile app", "plug", "charging"] },
-  { id: "vehicle-data-code", title: "Vehicle data and code", keywords: ["data", "code", "retrieval", "exfiltrat", "privacy", "personal", "location", "ip", "model", "theft", "steal", "extract", "dump", "reverse", "modify", "tamper", "integrity", "confidential"] },
+  { id: "vehicle-data-code", title: "Vehicle data and code", keywords: ["data", "code", "retrieval", "exfiltrat", "privacy", "personal", "location", "model", "theft", "steal", "extract", "dump", "reverse", "modify", "tamper", "integrity", "confidential"] },
   { id: "potential-vulnerabilities", title: "Potential vulnerabilities", keywords: ["vulnerab", "cve", "exploit", "weakness", "bug", "flaw", "parser", "injection", "malware", "default credential", "unauthenticated"] },
 ];
 
@@ -52,7 +52,12 @@ export interface AnnexMappingResult {
   partBTotal: number;
 }
 
-const matches = (text: string, keywords: string[]) => keywords.some((keyword) => text.includes(keyword));
+// Keywords match on word boundaries, not as substrings: without boundaries "can" matches
+// the modal verb, "ip" matches "equipment", "ros" matches "across" and "code" matches
+// "decode" — ordinary English words would mark threats as matching an annex area. Multi-word
+// keywords ("can bus", "sd card") work because the interior space/punctuation is literal.
+const matches = (text: string, keywords: string[]) =>
+  keywords.some((keyword) => new RegExp(`\\b${keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text));
 
 function rowFor(part: AnnexPart, area: AnnexArea, texts: { text: string; title: string }[]): AnnexMappingRow {
   const matched = texts.filter(({ text }) => matches(text, area.keywords));

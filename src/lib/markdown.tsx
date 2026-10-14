@@ -1,6 +1,7 @@
 // Minimal markdown renderer (headings, lists, tables, code, inline styles).
 // Deliberately avoids regex escapes and backtick literals for robustness.
 import React from "react";
+import { isTauri } from "./store";
 
 const BT = String.fromCharCode(96); // backtick
 const FENCE = BT + BT + BT;
@@ -56,6 +57,15 @@ export function safeLinkHref(href: string): string | undefined {
  * that only reads the anchor back could not tell it was dropped.
  */
 export function openExternalLink(href: string): void {
+  // Desktop: no new-window handler is registered, so window.open is silently
+  // cancelled by the webview — the opener plugin hands the URL to the system
+  // browser instead. That crossing also ends the reverse-tabnabbing concern
+  // the feature string below guards against: an external browser shares no
+  // window.opener with this webview.
+  if (isTauri()) {
+    void import("@tauri-apps/plugin-opener").then(({ openUrl }) => openUrl(href));
+    return;
+  }
   window.open(href, "_blank", "noopener");
 }
 

@@ -8,7 +8,7 @@ import { evidenceReviewStatus, GEN_KIND_LABELS } from "./evidence";
 import { controlsOf, CONTROL_STATUS_LABELS, isImplemented } from "./controls";
 import { controlEvidenceSummary, evidenceLabel } from "./control-evidence";
 import { recordRef } from "./record-refs";
-import { RISK_LABELS, RISK_NAMES, RISK_ORDER } from "./risk-labels";
+import { RISK_LABELS, RISK_NAMES } from "./risk-labels";
 import { DEFAULT_RISK_MODEL, isDefaultRiskModel, riskModelOf } from "./risk-model";
 import { uid } from "./uid";
 import { CAL_TABLE, TREATMENT_LABELS, recordedResidualRisk, treatmentComplete, treatmentSummary } from "./treatment";
@@ -43,14 +43,6 @@ export const IMPACT_CATEGORY_LABELS: { key: keyof ImpactRating; label: string; h
   { key: "privacy", label: "Privacy", hint: "Personal data" },
 ];
 
-export const IMPACT_LEVEL_LABELS = [
-  "negligible",
-  "moderate",
-  "major",
-  "severe",
-  "critical",
-];
-
 export const FEAS_METRIC_LABELS: { key: keyof FeasibilityMetrics; label: string; hint: string }[] = [
   { key: "elapsedTime", label: "Elapsed time", hint: "Time the attacker needs" },
   { key: "specialistExpertise", label: "Specialist expertise", hint: "Skill level required" },
@@ -59,13 +51,11 @@ export const FEAS_METRIC_LABELS: { key: keyof FeasibilityMetrics; label: string;
   { key: "equipment", label: "Equipment", hint: "Tools / hardware required" },
 ];
 
-export const FEAS_LEVEL_LABELS = ["", "very low", "low", "medium", "high", "very high"];
-
-// `RISK_LABELS`, `RISK_ORDER` and `RISK_NAMES` moved to risk-labels.ts so risk-model.ts can
+// `RISK_LABELS` and `RISK_NAMES` moved to risk-labels.ts so risk-model.ts can
 // use them without a risk-model↔engine import cycle; imported above and re-exported here so
 // every existing importer keeps working. The 5x5 matrix itself is now per project:
 // `DEFAULT_RISK_MODEL` in risk-model.ts holds the ISO/SAE 21434 style default.
-export { RISK_LABELS, RISK_NAMES, RISK_ORDER };
+export { RISK_LABELS, RISK_NAMES };
 
 // Microsoft-TMT-style priority label (Critical/High/Medium/Low/Informational)
 export const TMT_PRIORITY_LABELS: Record<RiskValue, string> = {
@@ -179,7 +169,7 @@ export function attackFeasibility(m: FeasibilityMetrics, method: FeasibilityMeth
   if (method === "average") {
     return clamp(vals.reduce((a, b) => a + b, 0) / vals.length, 1, 5);
   }
-  return Math.max(...vals);
+  return clamp(Math.max(...vals), 1, 5);
 }
 
 /** Impact value 1..5 from the four damage-scenario categories. */
@@ -377,10 +367,6 @@ export function newProject(partial: Partial<Project> = {}): Project {
   };
 }
 
-export function getArchitecture(p: Project): import("./types").Architecture {
-  return p.architecture ?? { elements: [], flows: [] };
-}
-
 export function newItem(partial: Partial<Item> = {}): Item {
   return {
     id: uid("itm"),
@@ -547,9 +533,24 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
         const r = threatRisk(asset, threat, method, model);
-        const ap = threat.attackPaths[0];
-        const af = ap && !assessmentGap(asset, ap) ? attackFeasibility(ap.feasibility, method) : "—";
-        push(`| ${esc(item.name)} | ${esc(asset.name)} | ${esc(threat.title)} | ${r === null ? "—" : assetMaxImpact(asset)} | ${af} | **${r ?? "Needs assessment"}** |`);
+        // Impact and feasibility must come from the path that PRODUCES the max risk — the
+        // asset-level maximum and the first path can belong to different scenarios, so the
+        // row would print values that never combine into the shown risk value. A non-null
+        // threatRisk means every path is assessed, so the argmax path always exists then.
+        let impact: number | "—" = "—";
+        let af: number | "—" = "—";
+        if (r !== null) {
+          let best: AttackPath = threat.attackPaths[0];
+          let bestRisk = attackPathRisk(asset, best, method, model) ?? 0;
+          for (const path of threat.attackPaths.slice(1)) {
+            const risk = attackPathRisk(asset, path, method, model) ?? 0;
+            if (risk > bestRisk) { best = path; bestRisk = risk; }
+          }
+          const dmg = best.damageScenarioId ? asset.damageScenarios.find((d) => d.id === best.damageScenarioId) : undefined;
+          impact = dmg ? impactValue(dmg.impact) : assetMaxImpact(asset);
+          af = attackFeasibility(best.feasibility, method);
+        }
+        push(`| ${esc(item.name)} | ${esc(asset.name)} | ${esc(threat.title)} | ${impact} | ${af} | **${r ?? "Needs assessment"}** |`);
       }
     }
   }

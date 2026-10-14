@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ReportDocument } from "./ReportDocument";
-import { priorityRisks, reportClaims, reportReadiness, reportStudioState } from "../lib/reporting";
+import { priorityRisks, reportReadiness, reportStudioState } from "../lib/reporting";
 import { newClaim, newGoal } from "../lib/assurance";
 import { FEAS, IMPACT, LENIENT_RISK_MODEL, STRICT_RISK_MODEL, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, sealTestEvidence } from "../lib/__fixtures__/project";
 import { withRecordRefs } from "../lib/record-refs";
@@ -20,7 +20,6 @@ function renderReport(project: Project): string {
       method="max"
       studio={studio}
       readiness={reportReadiness(project, "max")}
-      claims={reportClaims(project, "max")}
       risks={priorityRisks(project, "max")}
       narrative="Deterministic narrative for the test."
       selectedClaimId=""
@@ -37,7 +36,6 @@ function renderEngineering(project: Project): string {
       method="max"
       studio={studio}
       readiness={reportReadiness(project, "max")}
-      claims={reportClaims(project, "max")}
       risks={priorityRisks(project, "max")}
       narrative="Deterministic narrative for the test."
       selectedClaimId=""
@@ -158,7 +156,7 @@ describe("engineering edition detail tables", () => {
   it("marks a missing rationale and keeps the tables out of the executive edition", () => {
     const project = withRecordRefs(makeProject({ items: [makeItem({ assets: [makeAsset({ damageScenarios: [makeDamage()], threatScenarios: [makeThreat({ attackPaths: [makeAttackPath()] })] })] })] }));
     expect(renderEngineering(project)).toContain("No rationale");
-    const executive = renderToStaticMarkup(<ReportDocument project={project} method="max" studio={{ ...reportStudioState(project), audience: "executive" }} readiness={reportReadiness(project, "max")} claims={reportClaims(project, "max")} risks={priorityRisks(project, "max")} narrative="n" selectedClaimId="" onSelectClaim={() => {}} />);
+    const executive = renderToStaticMarkup(<ReportDocument project={project} method="max" studio={{ ...reportStudioState(project), audience: "executive" }} readiness={reportReadiness(project, "max")} risks={priorityRisks(project, "max")} narrative="n" selectedClaimId="" onSelectClaim={() => {}} />);
     expect(executive).not.toContain("report-damage-table");
   });
 
@@ -206,7 +204,6 @@ describe("engineering edition detail tables", () => {
         method="max"
         studio={{ ...reportStudioState(project), audience: "executive" }}
         readiness={reportReadiness(project, "max")}
-        claims={reportClaims(project, "max")}
         risks={priorityRisks(project, "max")}
         narrative="n"
         selectedClaimId=""
@@ -258,7 +255,6 @@ describe("priority-risk table mitigation coverage label", () => {
         method="max"
         studio={{ ...reportStudioState(project), audience: "supplier" }}
         readiness={reportReadiness(project, "max")}
-        claims={reportClaims(project, "max")}
         risks={priorityRisks(project, "max")}
         narrative="n"
         selectedClaimId=""
@@ -413,7 +409,6 @@ describe("controls appendix", () => {
         method="max"
         studio={{ ...reportStudioState(project), audience: "executive" }}
         readiness={reportReadiness(project, "max")}
-        claims={reportClaims(project, "max")}
         risks={priorityRisks(project, "max")}
         narrative="n"
         selectedClaimId=""
@@ -428,7 +423,6 @@ describe("controls appendix", () => {
         method="max"
         studio={{ ...reportStudioState(project), audience: "supplier" }}
         readiness={reportReadiness(project, "max")}
-        claims={reportClaims(project, "max")}
         risks={priorityRisks(project, "max")}
         narrative="n"
         selectedClaimId=""

@@ -63,4 +63,18 @@ describe("provider credential persistence", () => {
     });
     expect(JSON.stringify(persisted)).not.toContain("do-not-persist");
   });
+
+  // The Settings "Run due assurance monitors automatically" toggle writes
+  // monitorScheduling: false; normalizeAiSettings is the load path for BOTH
+  // storage backends, so dropping the field here turned the toggle back on
+  // after every restart.
+  it("survives a monitorScheduling=false round-trip through normalize", () => {
+    const off = normalizeAiSettings({ monitorScheduling: false });
+    expect(off.monitorScheduling).toBe(false);
+    expect(normalizeAiSettings(JSON.parse(JSON.stringify(off))).monitorScheduling).toBe(false);
+
+    // Absent (and any non-false) means on — the toggle's default.
+    expect(normalizeAiSettings({}).monitorScheduling).toBeUndefined();
+    expect(normalizeAiSettings({ monitorScheduling: true }).monitorScheduling).toBeUndefined();
+  });
 });

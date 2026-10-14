@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  AUTOMOTIVE_RULE_PACK, architectureThreatIdentity, elementKindFor, flowSecurityCoverage,
+  AUTOMOTIVE_RULE_PACK, ARCH_ELEMENT_SUGGESTIONS, architectureThreatIdentity, elementKindFor, flowSecurityCoverage,
   GENERATED_FEASIBILITY, generatedThreatIdentity, generateThreatsFromArchitecture,
   protocolClasses, validateArchitecture,
 } from "./dfd";
@@ -212,6 +212,16 @@ describe("a safety-critical target escalates findings to critical", () => {
   it("also treats a safety keyword in the element name as safety-critical", () => {
     const architecture = safetyCriticalArchitecture();
     architecture.elements[1].name = "Brake actuator ECU";
+    delete architecture.elements[1].security;
+    const priorities = generateThreatsFromArchitecture(architecture).map((threat) => threat.priority);
+    expect(priorities).toContain("critical");
+  });
+
+  // "braking".includes("brake") is false, so the gerund form used to slip past
+  // the keyword list even though PROCESS_WORDS recognised the name.
+  it("flags the gerund form of a safety keyword too", () => {
+    const architecture = safetyCriticalArchitecture();
+    architecture.elements[1].name = "Braking ECU";
     delete architecture.elements[1].security;
     const priorities = generateThreatsFromArchitecture(architecture).map((threat) => threat.priority);
     expect(priorities).toContain("critical");
@@ -455,6 +465,22 @@ describe("elementKindFor", () => {
 
   it("defaults an unrecognized name to process", () => {
     expect(elementKindFor("zzz-unknown")).toBe("process");
+  });
+
+  // The stencil drag path ships a kind with every suggestion; the type-a-name
+  // path infers one. Substring word matching used to disagree with the
+  // stencil ("Keyless Entry Module" contains "key"), and the wrong kind
+  // changes which threat rules fire, so the two paths must agree on every
+  // suggestion, not just the ones that once broke.
+  it("agrees with the declared kind of every architecture element suggestion", () => {
+    for (const suggestion of ARCH_ELEMENT_SUGGESTIONS) {
+      expect(elementKindFor(suggestion.name), suggestion.name).toBe(suggestion.kind);
+    }
+  });
+
+  it("does not let the letters of a short word inside a longer one change the kind", () => {
+    expect(elementKindFor("Keyless Entry Module")).toBe("process");
+    expect(elementKindFor("OTA / Firmware Update Server")).toBe("externalInteractor");
   });
 });
 
