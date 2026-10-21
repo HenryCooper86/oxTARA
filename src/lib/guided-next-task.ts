@@ -2,6 +2,7 @@ import { assessmentGap, attackPathRisk, isRiskAcceptable, validImpact } from "./
 import { isTreated, readinessPolicyOf } from "./readiness-policy";
 import { riskModelOf } from "./risk-model";
 import { treatmentComplete } from "./treatment";
+import { feasibilityMethodOf } from "./feasibility-method";
 import type { SearchHit } from "./search";
 import type { Asset, FeasibilityMethod, Item, Project, ThreatScenario } from "./types";
 
@@ -13,6 +14,7 @@ export type GuidedNextTask =
 /** Read-only navigation in the same stage order as projectReadiness. Shared rating
  * and treatment checks keep the guide aligned with the engineering model. */
 export function nextGuidedTask(project: Project, method: FeasibilityMethod): GuidedNextTask {
+  method = feasibilityMethodOf(project, method); // stored method wins; `method` is a fallback
   const record = (detail: string, item: Item, asset?: Asset, threat?: ThreatScenario, target?: Partial<SearchHit>): GuidedNextTask => ({
     kind: "record", detail,
     target: {

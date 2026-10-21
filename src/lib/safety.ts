@@ -5,6 +5,7 @@ import type {
   FunctionalSafetyState,
   HazardousEvent,
   HaraClassification,
+  HaraRating,
   Project,
   SafetyGoal,
 } from "./types";
@@ -86,10 +87,18 @@ export function effectiveAsil(event: HazardousEvent): Asil {
   return event.classification.assignedAsil ?? event.classification.calculatedAsil;
 }
 
+/** Selected, bounded ratings with a consistent derived ASIL; zero is valid, null is unset. */
+export function classificationRatingsComplete(classification: HaraClassification): classification is HaraClassification & HaraRating {
+  const { severity, exposure, controllability } = classification;
+  return typeof severity === "number" && Number.isInteger(severity) && severity >= 0 && severity <= 3
+    && typeof exposure === "number" && Number.isInteger(exposure) && exposure >= 0 && exposure <= 4
+    && typeof controllability === "number" && Number.isInteger(controllability) && controllability >= 0 && controllability <= 3
+    && classification.calculatedAsil === asilOf(severity, exposure, controllability);
+}
+
 export function classificationComplete(classification: HaraClassification): boolean {
-  return classification.severity > 0
-    && classification.exposure > 0
-    && classification.controllability > 0
+  return classificationRatingsComplete(classification)
+    && (!classification.assignedAsil || Object.prototype.hasOwnProperty.call(ASIL_META, classification.assignedAsil))
     && classification.severityRationale.trim().length > 0
     && classification.exposureRationale.trim().length > 0
     && classification.controllabilityRationale.trim().length > 0
@@ -118,11 +127,22 @@ export function findSafetyGoal(project: Project, goalId: string | undefined): (S
   return goalId ? allSafetyGoals(project).find((goal) => goal.id === goalId) : undefined;
 }
 
+/** References must resolve within the event's item and, when selected, its asset. */
+export function eventReferencesComplete(project: Project, event: HazardousEvent): boolean {
+  const item = project.items.find((candidate) => candidate.id === event.itemId);
+  if (!item) return false;
+  const asset = event.assetId ? item.assets.find((candidate) => candidate.id === event.assetId) : undefined;
+  if (event.assetId && !asset) return false;
+  const assets = asset ? [asset] : item.assets;
+  return event.linkedDamageScenarioIds.every((id) => assets.some((candidate) => candidate.damageScenarios.some((damage) => damage.id === id)))
+    && (!event.safetyGoalId || !!item.safetyGoals?.some((goal) => goal.id === event.safetyGoalId));
+}
+
 export function newHazardousEvent(partial: Partial<HazardousEvent> & Pick<HazardousEvent, "itemId">): HazardousEvent {
   const timestamp = nowIso();
-  const severity = partial.classification?.severity ?? 0;
-  const exposure = partial.classification?.exposure ?? 0;
-  const controllability = partial.classification?.controllability ?? 0;
+  const severity = partial.classification?.severity ?? null;
+  const exposure = partial.classification?.exposure ?? null;
+  const controllability = partial.classification?.controllability ?? null;
   return {
     id: partial.id ?? uid("hev"),
     itemId: partial.itemId,
@@ -142,7 +162,7 @@ export function newHazardousEvent(partial: Partial<HazardousEvent> & Pick<Hazard
       severityRationale: partial.classification?.severityRationale ?? "",
       exposureRationale: partial.classification?.exposureRationale ?? "",
       controllabilityRationale: partial.classification?.controllabilityRationale ?? "",
-      calculatedAsil: asilOf(severity, exposure, controllability),
+      calculatedAsil: asilOf(severity ?? 0, exposure ?? 0, controllability ?? 0),
       assignedAsil: partial.classification?.assignedAsil,
       overrideReason: partial.classification?.overrideReason,
       source: partial.classification?.source ?? "engineer",
@@ -176,9 +196,9 @@ export function legacyHaraCandidates(project: Project): HazardousEvent[] {
       linkedDamageScenarioIds: [damage.id],
       safetyGoalId: damage.safetyGoalId,
       classification: {
-        severity: hara?.severity ?? 0,
-        exposure: hara?.exposure ?? 0,
-        controllability: hara?.controllability ?? 0,
+        severity: hara?.severity ?? null,
+        exposure: hara?.exposure ?? null,
+        controllability: hara?.controllability ?? null,
         severityRationale: "",
         exposureRationale: "",
         controllabilityRationale: "",
@@ -194,7 +214,9 @@ export function legacyHaraCandidates(project: Project): HazardousEvent[] {
 export function safetySummary(project: Project): SafetySummary {
   const events = functionalSafetyState(project).hazardousEvents;
   const asilCounts: Record<Asil, number> = { QM: 0, A: 0, B: 0, C: 0, D: 0 };
-  for (const event of events) asilCounts[effectiveAsil(event)]++;
+  for (const event of events) {
+    if (classificationRatingsComplete(event.classification)) asilCounts[effectiveAsil(event)]++;
+  }
   return {
     eventCount: events.length,
     acceptedCount: events.filter((event) => event.classification.decision.status === "accepted").length,
@@ -219,6 +241,7 @@ export function safetyReadiness(project: Project): SafetyReadiness {
   });
   const incompleteGoals = allSafetyGoals(project).filter((goal) => goal.asil !== "QM" && (!goal.safeState?.trim() || !goal.verificationCriteria?.trim()));
   const unlinked = events.filter((event) => event.linkedDamageScenarioIds.length === 0);
+  const invalidReferences = events.filter((event) => !eventReferencesComplete(project, event));
 
   const checks: SafetyReadinessCheck[] = [
     {
@@ -243,6 +266,15 @@ export function safetyReadiness(project: Project): SafetyReadiness {
       detail: incompleteDefinition.length ? `${incompleteDefinition.length} event${incompleteDefinition.length === 1 ? " is" : "s are"} missing situation, hazard, harm or affected-person context.` : "Every hazardous event has the required context.",
       state: incompleteDefinition.length ? "blocking" : "passed",
       eventIds: incompleteDefinition.map((event) => event.id),
+    },
+    {
+      id: "event-references",
+      label: "Event reference integrity",
+      detail: invalidReferences.length
+        ? `${invalidReferences.length} event${invalidReferences.length === 1 ? " has" : "s have"} a missing or out-of-scope item, asset, damage scenario or safety-goal reference.`
+        : "Every event reference resolves within its item and selected asset.",
+      state: invalidReferences.length ? "blocking" : "passed",
+      eventIds: invalidReferences.map((event) => event.id),
     },
     {
       id: "classification",
@@ -279,9 +311,9 @@ export function safetyReadiness(project: Project): SafetyReadiness {
     {
       id: "cyber-interface",
       label: "TARA interface",
-      detail: unlinked.length ? `${unlinked.length} HARA event${unlinked.length === 1 ? " has" : "s have"} no cybersecurity damage-scenario link.` : "Every HARA event is linked to the TARA evidence graph.",
-      state: unlinked.length ? "warning" : "passed",
-      eventIds: unlinked.map((event) => event.id),
+      detail: invalidReferences.length ? "Resolve missing or out-of-scope event references before relying on TARA traceability." : unlinked.length ? `${unlinked.length} HARA event${unlinked.length === 1 ? " has" : "s have"} no cybersecurity damage-scenario link.` : "Every HARA event is linked to the TARA evidence graph.",
+      state: invalidReferences.length ? "blocking" : unlinked.length ? "warning" : "passed",
+      eventIds: [...new Set([...unlinked, ...invalidReferences].map((event) => event.id))],
     },
     {
       id: "reviewer",
@@ -303,9 +335,9 @@ export function safetyFingerprint(project: Project): string {
   const assetIds = new Set(state.hazardousEvents.map((event) => event.assetId));
   const damageIds = new Set(state.hazardousEvents.flatMap((event) => event.linkedDamageScenarioIds));
   return evidenceFingerprint({
-    // Version 2 includes the operating context and live evidence the HARA depends on.
-    // Old approvals deliberately require review against this broader baseline.
-    fingerprintVersion: 2,
+    // Version 3 requires review under explicit unset ratings and reference/range validation.
+    // Version 2 introduced the operating context and linked evidence below.
+    fingerprintVersion: 3,
     standardVersion: state.standardVersion,
     scope: { description: project.description, vehicleType: project.vehicleType },
     items: project.items.map((item) => ({

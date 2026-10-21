@@ -6,8 +6,10 @@ import {
   HARA_SCALE,
   allSafetyGoals,
   classificationComplete,
+  classificationRatingsComplete,
   effectiveAsil,
   eventDefinitionComplete,
+  eventReferencesComplete,
   findSafetyGoal,
   functionalSafetyState,
   legacyHaraCandidates,
@@ -78,6 +80,7 @@ export function FunctionalSafety() {
   const state = project ? functionalSafetyState(project) : null;
   const events = state?.hazardousEvents ?? [];
   const selectedEvent = events.find((event) => event.id === selectedEventId) ?? null;
+  const selectedRatingsComplete = selectedEvent ? classificationRatingsComplete(selectedEvent.classification) : false;
   const readiness = useMemo(() => project ? safetyReadiness(project) : null, [project]);
   const summary = useMemo(() => project ? safetySummary(project) : null, [project]);
   const candidates = useMemo(() => project ? legacyHaraCandidates(project) : [], [project]);
@@ -85,6 +88,7 @@ export function FunctionalSafety() {
     ...damage,
     itemId: item.id,
     itemName: item.name,
+    assetId: asset.id,
     assetName: asset.name,
   })))) : [], [project]);
   const currentFingerprint = project ? safetyFingerprint(project) : "";
@@ -208,13 +212,13 @@ export function FunctionalSafety() {
     app.toast("Hazardous event removed", "info");
   };
 
-  const setRating = (eventId: string, key: "severity" | "exposure" | "controllability", value: number) => {
+  const setRating = (eventId: string, key: "severity" | "exposure" | "controllability", value: number | null) => {
     updateEvent(eventId, (event) => {
       event.classification[key] = value;
       event.classification.calculatedAsil = asilOf(
-        key === "severity" ? value : event.classification.severity,
-        key === "exposure" ? value : event.classification.exposure,
-        key === "controllability" ? value : event.classification.controllability,
+        event.classification.severity ?? 0,
+        event.classification.exposure ?? 0,
+        event.classification.controllability ?? 0,
       );
       event.classification.assignedAsil = undefined;
       event.classification.overrideReason = undefined;
@@ -224,8 +228,8 @@ export function FunctionalSafety() {
 
   const decideClassification = (event: HazardousEvent, status: "accepted" | "rejected") => {
     if (locked) return;
-    if (status === "accepted" && (!classificationComplete(event.classification) || !eventDefinitionComplete(event))) {
-      app.toast("Complete the event definition and all S/E/C rationales before acceptance", "error");
+    if (status === "accepted" && (!classificationComplete(event.classification) || !eventDefinitionComplete(event) || !eventReferencesComplete(project, event))) {
+      app.toast("Complete the event definition, S/E/C ratings and rationales, and resolve missing references before acceptance", "error");
       return;
     }
     updateEvent(event.id, (draft) => {
@@ -294,6 +298,12 @@ export function FunctionalSafety() {
 
   const linkDamageScenario = (eventId: string) => {
     if (!damageLinkDraft || locked) return;
+    const event = events.find((candidate) => candidate.id === eventId);
+    const damage = damageRecords.find((candidate) => candidate.id === damageLinkDraft);
+    if (!event || !damage || damage.itemId !== event.itemId || (event.assetId && damage.assetId !== event.assetId)) {
+      app.toast("Select damage evidence within this event's item and selected asset", "error");
+      return;
+    }
     updateEvent(eventId, (event) => {
       if (!event.linkedDamageScenarioIds.includes(damageLinkDraft)) event.linkedDamageScenarioIds.push(damageLinkDraft);
     }, "Link cybersecurity damage evidence");
@@ -389,7 +399,7 @@ export function FunctionalSafety() {
                   <button key={event.id} id={safetyEventRowDomId(event.id)} className={selectedEventId === event.id ? "active" : ""} onClick={() => setSelectedEventId(event.id)}>
                     <span className="safety-event-index">HE-{String(index + 1).padStart(2, "0")}</span>
                     <span className="safety-event-copy"><b>{event.title}</b><small>{item?.name ?? "Unknown item"}</small></span>
-                    <AsilPill asil={effectiveAsil(event)} />
+                    {classificationRatingsComplete(event.classification) ? <AsilPill asil={effectiveAsil(event)} /> : <Pill>Not rated</Pill>}
                     <span className={`safety-decision-dot decision-${event.classification.decision.status}`} title={decisionLabel(event)} />
                   </button>
                 );
@@ -417,7 +427,7 @@ export function FunctionalSafety() {
                     <span>{project.items.find((item) => item.id === selectedEvent.itemId)?.name ?? "Unknown item"}</span>
                     <TextInput disabled={locked} value={selectedEvent.title} aria-label="Hazardous event title" onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.title = e.target.value; }, "Edit event title")} />
                   </div>
-                  <div className="safety-editor-badges"><AsilPill asil={effectiveAsil(selectedEvent)} /><Pill tone={selectedEvent.classification.decision.status === "accepted" ? "success" : selectedEvent.classification.decision.status === "rejected" ? "danger" : "warn"}>{decisionLabel(selectedEvent)}</Pill></div>
+                  <div className="safety-editor-badges">{selectedRatingsComplete ? <AsilPill asil={effectiveAsil(selectedEvent)} /> : <Pill>Not rated</Pill>}<Pill tone={selectedEvent.classification.decision.status === "accepted" ? "success" : selectedEvent.classification.decision.status === "rejected" ? "danger" : "warn"}>{decisionLabel(selectedEvent)}</Pill></div>
                 </div>
 
                 {locked && <div className="safety-lock-banner"><IconShield size={15} /><span>This approved revision is locked. Create the next revision to change the analysis.</span></div>}
@@ -441,17 +451,17 @@ export function FunctionalSafety() {
                       const rationaleKey = `${key}Rationale` as "severityRationale" | "exposureRationale" | "controllabilityRationale";
                       return (
                         <div className="safety-rating-card" key={key}>
-                          <div><span>{title}</span><b>{HARA_SCALE[key].find((option) => option.value === selectedEvent.classification[key])?.code}</b></div>
-                          <Select disabled={locked} value={String(selectedEvent.classification[key])} onChange={(e) => setRating(selectedEvent.id, key, Number(e.target.value))} options={HARA_SCALE[key].map((option) => ({ value: String(option.value), label: `${option.code} — ${option.label}` }))} />
+                          <div><span>{title}</span><b>{HARA_SCALE[key].find((option) => option.value === selectedEvent.classification[key])?.code ?? "Not selected"}</b></div>
+                          <Select aria-label={title} disabled={locked} value={selectedEvent.classification[key] === null ? "" : String(selectedEvent.classification[key])} onChange={(e) => setRating(selectedEvent.id, key, e.target.value === "" ? null : Number(e.target.value))} options={[{ value: "", label: "Select a rating" }, ...HARA_SCALE[key].map((option) => ({ value: String(option.value), label: `${option.code} — ${option.label}` }))]} />
                           <TextArea disabled={locked} rows={3} placeholder={`${title} rationale (required for acceptance)`} value={selectedEvent.classification[rationaleKey]} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.classification[rationaleKey] = e.target.value; if (event.classification.source !== "model") event.classification.source = "engineer"; }, `Edit ${title.toLowerCase()} rationale`)} />
                         </div>
                       );
                     })}
                   </div>
                   <div className="safety-asil-decision">
-                    <div className="safety-calculated-asil"><span>Calculated classification</span><AsilPill asil={selectedEvent.classification.calculatedAsil} /><small>{ASIL_META[selectedEvent.classification.calculatedAsil].meaning}</small></div>
+                    <div className="safety-calculated-asil"><span>Calculated classification</span>{selectedRatingsComplete ? <><AsilPill asil={selectedEvent.classification.calculatedAsil} /><small>{ASIL_META[selectedEvent.classification.calculatedAsil].meaning}</small></> : <><Pill>Not rated</Pill><small>Select all three S/E/C ratings.</small></>}</div>
                     <Field label="Assigned classification" hint="Selecting a different result requires an explicit override rationale.">
-                      <Select disabled={locked} value={selectedEvent.classification.assignedAsil ?? ""} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.classification.assignedAsil = (e.target.value || undefined) as Asil | undefined; }, e.target.value ? "Override ASIL classification" : "Clear ASIL override")} options={[{ value: "", label: `Use calculated (${ASIL_META[selectedEvent.classification.calculatedAsil].label})` }, ...ASIL_ORDER.map((asil) => ({ value: asil, label: ASIL_META[asil].label }))]} />
+                      <Select disabled={locked || !selectedRatingsComplete} value={selectedEvent.classification.assignedAsil ?? ""} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.classification.assignedAsil = (e.target.value || undefined) as Asil | undefined; }, e.target.value ? "Override ASIL classification" : "Clear ASIL override")} options={[{ value: "", label: selectedRatingsComplete ? `Use calculated (${ASIL_META[selectedEvent.classification.calculatedAsil].label})` : "Select S/E/C ratings first" }, ...ASIL_ORDER.map((asil) => ({ value: asil, label: ASIL_META[asil].label }))]} />
                     </Field>
                     {selectedEvent.classification.assignedAsil && selectedEvent.classification.assignedAsil !== selectedEvent.classification.calculatedAsil && (
                       <Field label="Override rationale" className="safety-override-rationale"><TextArea disabled={locked} rows={2} value={selectedEvent.classification.overrideReason ?? ""} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.classification.overrideReason = e.target.value; }, "Edit ASIL override rationale")} /></Field>
@@ -477,9 +487,9 @@ export function FunctionalSafety() {
                       }) : <small>No cybersecurity damage scenario linked.</small>}</div>
                       {!locked && (
                         <div className="safety-link-picker">
-                          <Select value={damageLinkDraft} onChange={(e) => setDamageLinkDraft(e.target.value)} options={[
+                          <Select aria-label="TARA damage scenario" value={damageLinkDraft} onChange={(e) => setDamageLinkDraft(e.target.value)} options={[
                             { value: "", label: "Select a TARA damage scenario" },
-                            ...damageRecords.filter((damage) => damage.itemId === selectedEvent.itemId && !selectedEvent.linkedDamageScenarioIds.includes(damage.id)).map((damage) => ({ value: damage.id, label: `${damage.assetName} / ${damage.title}` })),
+                            ...damageRecords.filter((damage) => damage.itemId === selectedEvent.itemId && (!selectedEvent.assetId || damage.assetId === selectedEvent.assetId) && !selectedEvent.linkedDamageScenarioIds.includes(damage.id)).map((damage) => ({ value: damage.id, label: `${damage.assetName} / ${damage.title}` })),
                           ]} />
                           <Button variant="ghost" size="sm" disabled={!damageLinkDraft} onClick={() => linkDamageScenario(selectedEvent.id)}>Link evidence</Button>
                         </div>
@@ -556,7 +566,7 @@ export function FunctionalSafety() {
               {events.map((event) => {
                 const linkedDamage = project.items.flatMap((item) => item.assets.flatMap((asset) => asset.damageScenarios)).filter((damage) => event.linkedDamageScenarioIds.includes(damage.id));
                 const goal = findSafetyGoal(project, event.safetyGoalId);
-                return <tr key={event.id}><td>{linkedDamage.length ? linkedDamage.map((damage) => <span key={damage.id}>{damage.title}</span>) : <small>Not linked</small>}</td><td><button onClick={() => { setSelectedEventId(event.id); setTab("hara"); }}>{event.title}</button><small>{event.hazard || "Hazard not defined"}</small></td><td><code>S{event.classification.severity} · E{event.classification.exposure} · C{event.classification.controllability}</code></td><td><AsilPill asil={effectiveAsil(event)} /></td><td>{goal ? <><b>{goal.title}</b><small>{ASIL_META[goal.asil].label}</small></> : <small>{effectiveAsil(event) === "QM" ? "Not required" : "Missing"}</small>}</td><td><Pill tone={event.classification.decision.status === "accepted" ? "success" : event.classification.decision.status === "rejected" ? "danger" : "warn"}>{event.classification.decision.status}</Pill></td></tr>;
+                return <tr key={event.id}><td>{linkedDamage.length ? linkedDamage.map((damage) => <span key={damage.id}>{damage.title}</span>) : <small>Not linked</small>}</td><td><button onClick={() => { setSelectedEventId(event.id); setTab("hara"); }}>{event.title}</button><small>{event.hazard || "Hazard not defined"}</small></td><td><code>S{event.classification.severity ?? "—"} · E{event.classification.exposure ?? "—"} · C{event.classification.controllability ?? "—"}</code></td><td>{classificationRatingsComplete(event.classification) ? <AsilPill asil={effectiveAsil(event)} /> : <Pill>Not rated</Pill>}</td><td>{goal ? <><b>{goal.title}</b><small>{ASIL_META[goal.asil].label}</small></> : <small>{effectiveAsil(event) === "QM" ? "Not required" : "Missing"}</small>}</td><td><Pill tone={event.classification.decision.status === "accepted" ? "success" : event.classification.decision.status === "rejected" ? "danger" : "warn"}>{event.classification.decision.status}</Pill></td></tr>;
               })}
               {!events.length && <tr><td colSpan={6}>No hazardous events are available for interface analysis.</td></tr>}
             </tbody></table>

@@ -7,6 +7,8 @@ import type { AiSettings, CanvasSavedView, FeasibilityMethod, Project, RiskModel
 import type { Control } from "./types";
 import { LS_CONTROL_LIBRARY, dedupeLibraryControls, libraryControlFromControl, removeLibraryControl, sanitizeLibraryControl, upsertLibraryControl, type LibraryControl } from "./control-library";
 import { newProject, projectMeta } from "./engine";
+import { feasibilityMethodOf, isFeasibilityMethod, withFeasibilityMethod } from "./feasibility-method";
+import { validateImportedProject } from "./project-validate";
 import { createHistory, type History } from "./history";
 import { DEFAULT_AI_SETTINGS, normalizeAiSettings, settingsWithoutPersistedSecrets } from "./providers";
 import { applyAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference, type ThemePreference } from "./theme";
@@ -97,6 +99,9 @@ export function ensureProtectedProjectState(project: Project): Project {
 const LS_PROJECTS = "tara-agent.projects.v1";
 const LS_SETTINGS = "tara-agent.settings.v1";
 const LS_METHOD = "tara-agent.method.v1";
+// One-time freeze of the device default as it stood when the per-project
+// feasibility field shipped — see capturedLegacyMethod.
+const LS_METHOD_CAPTURE = "tara-agent.method-capture.v1";
 const LS_DEFAULT_RISK_MODEL = "tara-agent.default-risk-model.v1";
 
 function lsLoad<T>(key: string, fallback: T): T {
@@ -110,6 +115,34 @@ function lsLoad<T>(key: string, fallback: T): T {
 
 function lsSave(key: string, v: unknown): boolean {
   try { localStorage.setItem(key, JSON.stringify(v)); return true; } catch { return false; }
+}
+
+/**
+ * The migration freeze for local projects that predate the per-project
+ * feasibility method. Those projects carry no `feasibilityMethod`, so until
+ * they are opened (and stamped) they must be metered under the device default
+ * they were last rated under — which, once this build ships, is a HISTORICAL
+ * value: the Settings default now means "what new analyses capture" and may
+ * be toggled at any time, and an unopened legacy project re-rating because a
+ * future-project knob moved is exactly the reliability gap this closes.
+ *
+ * So the first run of this build captures LS_METHOD's current value (the
+ * pre-upgrade choice, "average" when none was stored) under
+ * LS_METHOD_CAPTURE and never rewrites it; every later call — including in
+ * later sessions, and after any number of default toggles — returns that
+ * frozen capture. `read`/`write` are injected so tests can drive storage
+ * without a DOM; production passes lsLoad/lsSave shims.
+ */
+export function capturedLegacyMethod(
+  read: (key: string) => unknown,
+  write: (key: string, value: FeasibilityMethod) => void,
+): FeasibilityMethod {
+  const captured = read(LS_METHOD_CAPTURE);
+  if (isFeasibilityMethod(captured)) return captured;
+  const priorDefault = read(LS_METHOD);
+  const value = isFeasibilityMethod(priorDefault) ? priorDefault : "average";
+  write(LS_METHOD_CAPTURE, value);
+  return value;
 }
 
 /** LS_PROJECTS with the one shape guarantee the web store relies on: valid
@@ -152,7 +185,8 @@ interface AppCtx {
   loadProject: (id: string) => Promise<Project | null>;
   /** Persists a project read from a file under its own id and opens it. Replaces a same-id project. */
   importProject: (project: Project) => Promise<Project | null>;
-  updateProject: (fn: (p: Project) => Project, label?: string) => void;
+  /** Async producers may require an originating project; mismatches create no history or save. */
+  updateProject: (fn: (p: Project) => Project, label?: string, expectedProjectId?: string) => void;
   /** Persists presentation-only saved views without creating analytical history. */
   updateCanvasSavedViews: (transform: (views: CanvasSavedView[]) => CanvasSavedView[]) => void;
   previewCanvasCommand: (command: SystemCanvasCommand) => CanvasCommandPlan;
@@ -179,8 +213,20 @@ interface AppCtx {
   settings: AiSettings;
   updateSettings: (s: Partial<AiSettings>) => void;
   saveSettingsNow: () => Promise<void>;
+  // The EFFECTIVE method of the current analysis: the open project's stored
+  // `feasibilityMethod` when a project is open, the device default otherwise.
+  // Every current-project consumer (dashboard, reports, treatment, …) reads
+  // this, so no open-project calculation ever depends on another project's or
+  // the device's method. Setting it edits the OPEN project (undoable, saved,
+  // and re-rating its risks invalidates accepted narratives via the report
+  // fingerprint); with nothing open it edits the device default.
   feasibilityMethod: FeasibilityMethod;
   setFeasibilityMethod: (m: FeasibilityMethod) => void;
+  // The device default FUTURE projects capture at creation. Independent of
+  // the effective method: changing it never re-rates existing work, and
+  // changing an open project's method never rewrites the default.
+  defaultFeasibilityMethod: FeasibilityMethod;
+  setDefaultFeasibilityMethod: (m: FeasibilityMethod) => void;
   theme: ThemePreference;
   setTheme: (t: ThemePreference) => void;
   density: DensityPreference;
@@ -404,9 +450,9 @@ function restoreWithProtectedState(snapshot: Project, current: Project | null): 
 }
 
 export function createProjectMutators(ports: ProjectMutationPorts) {
-  function updateProject(fn: (p: Project) => Project, label: string = DEFAULT_EDIT_LABEL): void {
+  function updateProject(fn: (p: Project) => Project, label: string = DEFAULT_EDIT_LABEL, expectedProjectId?: string): void {
     const prev = ports.currentRef.current;
-    if (!prev) return;
+    if (!prev || (expectedProjectId !== undefined && prev.id !== expectedProjectId)) return;
     // Snapshot *before* the change -- see the ProjectMutationPorts comment
     // above for why reading currentRef.current here is safe now.
     //
@@ -636,7 +682,28 @@ export async function runScheduledSave(
  * saveTimer/refreshProjects/clearHistory plumbing, so the decision logic
  * needs to live somewhere a test can call with fakes for each of those.
  *
- * Two things this owns beyond the obvious persist-then-open:
+ * Four things this owns beyond the obvious persist-then-open:
+ *
+ * Complete-the-throwing-preparation-FIRST. `ensureProtectedProjectState`,
+ * `captureFeasibilityMethod` and the post-migration `validatePrepared` gate
+ * validate and migrate the imported blob and can throw or reject (an
+ * unsupported continuous-assurance schema version, a legacy-ID collision only
+ * the migration fold can create). Every lifecycle mutation below them --
+ * re-admitting a deleted id, cancelling the
+ * replaced project's pending autosave -- must run only once the import is
+ * known good. A rejected import that had already cancelled the timer would
+ * silently drop the open same-id project's last edit out of its debounce:
+ * the edit exists only in the coordinator's dirty map until the timer fires,
+ * and nothing would ever re-arm it.
+ *
+ * `captureFeasibilityMethod` -- stamping the method ONCE, onto the prepared
+ * object, before anything else sees it. The stamp captures the device
+ * default for an import that carries none (bare legacy file), and the SAME
+ * stamped object flows to persistence, `applyCurrent` and
+ * `finishReplacement`. Stamping separately in the persist path (a copy for
+ * disk, the unstamped original for memory) left the open project resolving
+ * its method through the device default forever -- changing the default
+ * later would silently re-rate an imported analysis.
  *
  * `ports.deletedIds.current.delete(incoming.id)` -- re-admitting the id.
  * deleteProject's `deletedIds` set exists so a stale autosave debounce can't
@@ -666,6 +733,18 @@ export interface ImportProjectPorts {
   currentRef: { current: Project | null };
   deletedIds: { current: Set<string> };
   clearTimer: (id: number) => void;            // window.clearTimeout in the provider
+  /** Stamps the prepared import's feasibility method (device default when the
+   * file carries none) exactly once; AppProvider passes
+   * `(p) => withFeasibilityMethod(p, feasibilityMethodRef.current)`. */
+  captureFeasibilityMethod: (p: Project) => Project;
+  /** Validates the RESULTING core graph after every migration has run and
+   * returns an actionable error sentence, or null when the import is sound.
+   * AppProvider passes project-validate.ts's validateImportedProject: it is
+   * what catches collisions only migrations can create -- e.g. a controls[]
+   * entry whose id equals the deterministic ctl_<sha16> id the legacy
+   * bare-string mitigation fold just generated -- and it also covers direct
+   * app.importProject callers that bypassed the file parser's raw validation. */
+  validatePrepared: (p: Project) => string | null;
   persistProject: (p: Project) => Promise<boolean>;
   finishReplacement: (p: Project) => void;
   refreshProjects: () => Promise<void>;
@@ -675,12 +754,20 @@ export interface ImportProjectPorts {
 }
 
 export async function importProjectVia(ports: ImportProjectPorts, incoming: Project): Promise<Project | null> {
+  // Preparation only from here until the first lifecycle mutation: the calls
+  // below can throw or reject, and a rejected import must leave every timer,
+  // id set and open project exactly as it was. The post-migration validation
+  // gate runs LAST in preparation, on the fully migrated and stamped object:
+  // the legacy-ID fold can generate a controls[] id that collides with one
+  // already in the tree, which no raw-file check can see.
+  const p = ports.captureFeasibilityMethod(ensureProtectedProjectState(incoming));
+  const invalid = ports.validatePrepared(p);
+  if (invalid) throw new Error(invalid);
   ports.deletedIds.current.delete(incoming.id);
   if (ports.saveTimer.current && ports.currentRef.current?.id === incoming.id) {
     ports.clearTimer(ports.saveTimer.current);
     ports.saveTimer.current = null;
   }
-  const p = ensureProtectedProjectState(incoming);
   if (!await ports.persistProject(p)) return null;
   await ports.refreshProjects();
   ports.clearHistory();
@@ -1000,6 +1087,16 @@ export function assuranceTabForPendingSelection(hit: SearchHit | null): "goals" 
  * empty (`persistProject` returns early and never writes localStorage). The dashboard
  * then showed zero projects, with no toast and no error, while every file on disk was
  * intact. The Rust command this replaced degraded one row at a time; so does this.
+ *
+ * `method` is a FALLBACK, not the portfolio's method: every row is metered under its
+ * OWN project's stored `feasibilityMethod` (see feasibility-method.ts), so the
+ * dashboard never totals a mixture the way a single app-wide method did -- one device's
+ * default must not re-rate another device's stored analysis. Only rows for legacy
+ * projects that predate the field (never opened or saved since) still resolve to the
+ * fallback; opening or saving one stamps it, permanently. AppProvider passes the
+ * FROZEN legacy capture for that fallback (legacyFeasibilityMethodRef), never the
+ * mutable future-project default, so toggling the default in Settings cannot re-rate
+ * an unopened legacy project.
  */
 export function deriveProjectMetas(
   all: Project[],
@@ -1020,7 +1117,7 @@ export function deriveProjectMetas(
         // through this same boundary -- see `ensureProtectedProjectState`'s own callers)
         // shows the true numbers. This is pure and safe to call on data already migrated
         // (every migration function returns the same object when nothing needs to change).
-        return [projectMeta(ensureProtectedProjectState(p), method)];
+        return [projectMeta(ensureProtectedProjectState(p), feasibilityMethodOf(p, method))];
       } catch (e) {
         console.error("skipping a project whose meta could not be derived", e);
         onFailure?.(p, e);
@@ -1037,8 +1134,8 @@ function webStore() {
     // this call sits OUTSIDE refreshProjects' try, so without the same per-project
     // isolation one unreadable localStorage project threw out of refreshProjects as an
     // unhandled rejection with setProjects never called.
-    list: (method: FeasibilityMethod): ProjectMeta[] =>
-      deriveProjectMetas(lsLoadProjects(), method),
+    list: (fallback: FeasibilityMethod): ProjectMeta[] =>
+      deriveProjectMetas(lsLoadProjects(), fallback),
     load: (id: string): Project | null => {
       const all = lsLoadProjects();
       return all.find((p) => p.id === id) ?? null;
@@ -1085,25 +1182,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => { applyAppearance(theme, density); }, [theme, density]);
 
+  // The DEVICE DEFAULT, not the app-wide analysis method: each project carries
+  // its own `feasibilityMethod` (captured from this default at creation and on
+  // bare-legacy import), and `app.feasibilityMethod` below is the effective
+  // method of the OPEN project. This state decides ONLY what new analyses
+  // capture — local legacy projects resolve through the frozen capture below,
+  // so toggling this default never re-rates existing work.
+  //
   // Default: average. `max` discards four of the five ISO/SAE 21434 metrics and
   // saturates -- roughly a third of template attack paths rate 5 under it, which
   // destroys the discrimination the risk matrix exists to provide. Averaging is
   // monotonic in the Annex G sum, so it preserves that ordering. `max` stays
   // available as a deliberately conservative posture (5 = easy to mount, so the
   // maximum is the most pessimistic reading), and an explicitly stored choice is
-  // never overwritten -- LS_METHOD is only ever written by setFeasibilityMethod
+  // never overwritten -- LS_METHOD is only ever written by setDefaultFeasibilityMethod
   // below, so this default reaches exactly the installs that never chose.
   const [feasibilityMethod, setFeasibilityMethodState] = useState<FeasibilityMethod>(() =>
     lsLoad<FeasibilityMethod>(LS_METHOD, "average"),
   );
   // Mirrors the state for the callbacks that must NOT be re-created when the
-  // method changes: persistProject and refreshProjects are `useCallback(_, [])`
+  // default changes: persistProject and refreshProjects are `useCallback(_, [])`
   // on the autosave path, and giving them a dependency would change their
   // identity and ripple into scheduleSave -- the path that has already cost this
-  // file a Critical. Written only in setFeasibilityMethod (an event handler),
-  // never in render, so it carries none of the render-mirroring hazard the
-  // comment above `currentRef` warns about.
+  // file a Critical. Written only in setDefaultFeasibilityMethod (an event
+  // handler), never in render, so it carries none of the render-mirroring hazard
+  // the comment above `currentRef` warns about.
   const feasibilityMethodRef = useRef<FeasibilityMethod>(feasibilityMethod);
+  // The FROZEN fallback for local projects that predate the per-project field:
+  // captured once (see capturedLegacyMethod) from the device default as it
+  // stood at first run of this build, immutable for the app's lifetime and
+  // across sessions. Every LOCAL unstamped read — portfolio rows, load, write
+  // — resolves through this, never through the mutable future-project default.
+  // New-project creation and bare-legacy IMPORT stamping deliberately use
+  // feasibilityMethodRef instead: an import arriving today is new work on this
+  // device and captures today's default.
+  const legacyFeasibilityMethodRef = useRef<FeasibilityMethod>(
+    capturedLegacyMethod(
+      (key) => lsLoad<unknown>(key, null),
+      (key, value) => { lsSave(key, value); },
+    ),
+  );
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [overlay, setOverlayState] = useState<OverlayId | null>(null);
@@ -1279,28 +1397,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const refreshSeq = useRef(0);
   const refreshProjects = useCallback(async () => {
-    // Only the newest refresh may publish. Every call captures the method at call time
-    // and awaits an IPC round-trip, and this round introduced the first trigger that can
-    // carry a DIFFERENT method (the Settings toggle). Close a project and toggle within
-    // that round-trip, and if the older call resolves last the list reverts to
-    // old-method rows and stays there -- the mixed-method portfolio sum again, reached
-    // by a race instead of by staleness.
+    // Only the newest refresh may publish. Every call captures the fallback at
+    // call time and awaits an IPC round-trip, and this round has a trigger that
+    // can carry a DIFFERENT fallback (the Settings default toggle). Close a
+    // project and toggle within that round-trip, and if the older call resolves
+    // last the list reverts to rows derived under the previous fallback -- the
+    // stale-row portfolio sum, reached by a race instead of by staleness.
     const seq = ++refreshSeq.current;
     const publish = (next: ProjectMeta[]) => { if (seq === refreshSeq.current) setProjects(next); };
-    const method = feasibilityMethodRef.current;
+    // Frozen legacy capture, not the mutable future-project default: unstamped
+    // legacy rows must not re-rate because the user toggled the default.
+    const fallback = legacyFeasibilityMethodRef.current;
     if (isTauri()) {
       try {
         // Derive meta here rather than trusting a stored blob (the `list_projects`
         // command that returned one has been removed).
         // highRiskCount, criticalRiskCount, openTreatmentCount, readinessScore and
-        // nextAction are all functions of the feasibility method, which the user can
-        // change at any time -- so a meta written under one method and read under
-        // another is wrong, and the dashboard would sum a mixture across projects
-        // (recomputing only the open one, which Dashboard.tsx does, hides it for
-        // exactly one row). Recomputing in Rust would mean a second implementation of
-        // the risk math; this keeps one, and matches the browser fallback below.
+        // nextAction are all functions of the feasibility method -- per project now,
+        // each row under its own stored method with `fallback` only for legacy
+        // projects that predate the field (see deriveProjectMetas). Recomputing in
+        // Rust would mean a second implementation of the risk math; this keeps one,
+        // and matches the browser fallback below.
         const stored = await invoke<StoredProjectList>("list_project_data");
-        publish(deriveProjectMetas(stored.projects, method, (project, error) => {
+        publish(deriveProjectMetas(stored.projects, fallback, (project, error) => {
           const identity = project.name || project.id || "Unknown project";
           notifyStorageWarning(persistenceErrorMessage(`${identity} could not be loaded`, error));
         }));
@@ -1311,7 +1430,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       }
     }
-    publish(webStore().list(method));
+    publish(webStore().list(fallback));
   }, [notifyStorageWarning]);
 
   useEffect(() => {
@@ -1333,7 +1452,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [notifyStorageWarning]);
 
-  // Re-derive the project list on mount and whenever the aggregation method changes.
+  // Derive the project list once per provider lifetime (mount), plus whenever
+  // refreshProjects itself changes identity (its storage-warning notifier).
   //
   // This effect covers mount too -- useEffect always runs after the initial commit,
   // whatever its deps -- so there is deliberately no second mount-time call. There used
@@ -1341,20 +1461,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // whole corpus over IPC and ran the risk engine across it TWICE (four times under
   // StrictMode in dev) for identical results.
   //
-  // `app.projects` holds meta computed under whatever method was current when the list
-  // was last built, and nothing else rebuilds it -- refreshProjects runs on mount,
-  // create, delete, close and explicit save. Without this, toggling the method in
-  // Settings left every row stale while Dashboard's memo (which does depend on the
-  // method) recomputed the OPEN project fresh and merged it in, so the portfolio strip
-  // totalled one new-method row against N old-method ones. That is the same
-  // mixed-method sum the persisted-meta fix removed, re-entered through the toggle
-  // instead of through an upgrade.
+  // It deliberately NO LONGER depends on the device default. Rows are metered
+  // under each project's own stored method, and the only population without
+  // one -- never-opened legacy projects -- resolves through the FROZEN legacy
+  // capture (see legacyFeasibilityMethodRef), which never changes after first
+  // run: toggling the future-project default in Settings has nothing to
+  // re-derive here. The historical bug this effect's old `feasibilityMethod`
+  // dependency fixed -- stale rows after a method toggle -- is now
+  // structurally impossible instead of patched around. The open project's row
+  // is recomputed live by Dashboard's memo from `app.feasibilityMethod`, the
+  // effective method.
   //
   // refreshProjects only changes if its storage-warning notifier changes; that notifier
   // is stable, so this dependency cannot ripple into the autosave path.
   useEffect(() => {
     void refreshProjects();
-  }, [feasibilityMethod, refreshProjects]);
+  }, [refreshProjects]);
 
   const persistSettings = useCallback(async (next: AiSettings): Promise<AiSettings | null> => {
     if (isTauri()) {
@@ -1397,7 +1519,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSettings(next);
   }, []);
 
-  // Theme and density persist immediately, the same way setFeasibilityMethod does
+  // Theme and density persist immediately, the same way setDefaultFeasibilityMethod does
   // below — unlike the rest of AiSettings (providers, routing, prompt, API keys),
   // which stays staged in memory until the explicit Save button in views/Settings.tsx
   // calls saveSettingsNow.
@@ -1433,7 +1555,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => query.removeEventListener("change", onChange);
   }, [theme, density]);
 
-  const setFeasibilityMethod = useCallback((m: FeasibilityMethod) => {
+  // The device-default setter: persist immediately (LS_METHOD) and never touch
+  // any project. New projects capture this value at creation via createProject;
+  // changing it never re-rates existing work. The EFFECTIVE-method setter lives
+  // further down, next to the project mutators it needs.
+  const setDefaultFeasibilityMethod = useCallback((m: FeasibilityMethod) => {
     feasibilityMethodRef.current = m;   // eagerly, before setState -- see applyCurrent
     setFeasibilityMethodState(m);
     lsSave(LS_METHOD, m);
@@ -1500,7 +1626,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return reportProjectSaveFailure(error);
     }
   }, [reportProjectSaveFailure]);
-  const writeProject = useCallback(async (p: Project) => {
+  const writeProject = useCallback(async (raw: Project) => {
+    // Storage-boundary stamp: a project that predates the per-project field
+    // captures the FROZEN legacy default HERE, on its first write, so the
+    // on-disk data always carries an explicit method and never re-rates when
+    // the future-project default changes later. (Bare-legacy imports are
+    // already stamped with the CURRENT default on the import path, so this
+    // stamp is a no-op for them.) A project that already stores a method is
+    // returned unchanged — the capture is written exactly once and stays
+    // reproducible.
+    const p = withFeasibilityMethod(raw, legacyFeasibilityMethodRef.current);
     if (isTauri()) {
       try {
         await invoke("save_project", { id: p.id, meta: projectMeta(p, feasibilityMethodRef.current), data: p });
@@ -1572,6 +1707,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [scheduleSave, syncHistoryFlags, applyCurrent],
   );
 
+  // The EFFECTIVE-method setter (see AppCtx). With a project open this is an
+  // ordinary analytical edit: it goes through updateProject, so it is undoable,
+  // autosaved, and — because every risk-derived number and the report
+  // fingerprint are functions of the method — re-rating under the new method
+  // invalidates any accepted narrative/approval recorded under the old one.
+  // With nothing open there is no analysis to edit, so it means the same thing
+  // the old app-global setter meant: change the device default future projects
+  // capture.
+  const setFeasibilityMethod = useCallback((m: FeasibilityMethod) => {
+    if (!currentRef.current) {
+      setDefaultFeasibilityMethod(m);
+      return;
+    }
+    updateProject((p) => (feasibilityMethodOf(p, m) === m ? p : { ...p, feasibilityMethod: m }), "Feasibility method");
+  }, [updateProject, setDefaultFeasibilityMethod]);
+
   const mutateProject = useCallback(
     (mutate: (p: Project) => void, label?: string) => mutateProjectVia(updateProject, mutate, label),
     [updateProject],
@@ -1639,18 +1790,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [current?.id]);
 
   const loadProject = useCallback(async (id: string): Promise<Project | null> => {
+    // Load-boundary stamp, mirroring writeProject: a legacy local project that
+    // predates the per-project field captures the FROZEN legacy default the
+    // moment it is read, so what the engineer sees (and what openProject
+    // immediately re-persists below) is what the next save keeps — the default
+    // it was last rated under, not whatever the future-project default is
+    // today. Projects that already store a method pass through untouched.
+    let stored: Project | null = null;
     if (isTauri()) {
       try {
-        const stored = await invoke<StoredLoadResult<Project>>("load_project", { id });
-        notifyStorageWarning(stored.warning, stored.recovered);
-        return ensureProtectedProjectState(stored.data);
+        const result = await invoke<StoredLoadResult<Project>>("load_project", { id });
+        notifyStorageWarning(result.warning, result.recovered);
+        stored = result.data;
       } catch (error) {
         notifyStorageWarning(persistenceErrorMessage("Project could not be opened", error));
         return null;
       }
+    } else {
+      stored = webStore().load(id);
     }
-    const stored = webStore().load(id);
-    return stored ? ensureProtectedProjectState(stored) : null;
+    return stored ? withFeasibilityMethod(ensureProtectedProjectState(stored), legacyFeasibilityMethodRef.current) : null;
   }, [notifyStorageWarning]);
 
   const openProject = useCallback(async (id: string) => {
@@ -1682,6 +1841,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         {
           saveTimer, currentRef, deletedIds,
           clearTimer: (id) => window.clearTimeout(id),
+          captureFeasibilityMethod: (project) => withFeasibilityMethod(project, feasibilityMethodRef.current),
+          validatePrepared: validateImportedProject,
           persistProject, refreshProjects, clearHistory, applyCurrent, setView,
           finishReplacement: (project) => { void persistProject(project); },
         },
@@ -1702,7 +1863,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const createProject = useCallback(
     async (data: { name: string; vehicleType: string; description: string }) => {
-      const p = applyDefaultRiskModel(ensureProtectedProjectState(newProject({ name: data.name, vehicleType: data.vehicleType, description: data.description })), defaultRiskModelRef.current);
+      // Capture the device default NOW: the project owns its aggregation
+      // method from its first save, and later default changes never re-rate
+      // it. Same eager-ref read as writeProject — createProject can race a
+      // same-tick setDefaultFeasibilityMethod.
+      const p = applyDefaultRiskModel(ensureProtectedProjectState(newProject({ name: data.name, vehicleType: data.vehicleType, description: data.description, feasibilityMethod: feasibilityMethodRef.current })), defaultRiskModelRef.current);
       if (!await persistProject(p)) return null;
       await refreshProjects();
       clearHistory();
@@ -1798,7 +1963,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     current, openProject, closeProject, createProject, defaultRiskModel, setDefaultRiskModel, controlLibrary, saveControlToLibrary, removeControlFromLibrary, clearControlLibrary, deleteProject, loadProject, importProject,
     updateProject, updateCanvasSavedViews, previewCanvasCommand, executeCanvasCommand, mutateProject, commitGovernance, commitContinuousAssurance, undo, redo, canUndo, canRedo, saveNow, saveState,
     settings, updateSettings, saveSettingsNow,
-    feasibilityMethod, setFeasibilityMethod,
+    // Effective method of the open project (its stored method, falling back to
+    // the device default — stamped at load/save, so in practice always stored),
+    // or the device default when nothing is open. Reading it from `current`
+    // here re-derives on every assignment to `current`, including undo/redo of
+    // a feasibility-method edit.
+    feasibilityMethod: feasibilityMethodOf(current, feasibilityMethod),
+    setFeasibilityMethod,
+    defaultFeasibilityMethod: feasibilityMethod,
+    setDefaultFeasibilityMethod,
     theme, setTheme, density, setDensity,
     toasts, toast,
     assistantOpen, setAssistantOpen,

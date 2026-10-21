@@ -39,3 +39,4 @@ describe("Settings.tsx source — destructive and async guards", () => {
     expect(body.slice(finallyAt)).toContain("setTestingId(null)");
   });
 });
+

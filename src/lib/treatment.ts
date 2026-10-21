@@ -1,6 +1,7 @@
 // oxTARA — ISO/SAE 21434 risk treatment decisions and residual risk
 import { assetMaxImpact, validFeasibility, validImpact, assessmentGap, attackFeasibility, attackPathRisk, clamp, impactValue, isRiskAcceptable, riskValue } from "./engine";
 import { DEFAULT_RISK_MODEL, riskModelOf } from "./risk-model";
+import { feasibilityMethodOf } from "./feasibility-method";
 import type { AttackPath, AttackVector, Asset, Cal, FeasibilityMethod, Project, RiskModel, RiskTreatmentOption, RiskValue } from "./types";
 
 export const TREATMENT_LABELS: Record<RiskTreatmentOption, string> = {
@@ -76,6 +77,7 @@ export interface TreatmentSummary {
  * `RiskTreatmentDecision` on `AttackPath`.
  */
 export function treatmentSummary(project: Project, method: FeasibilityMethod): TreatmentSummary {
+  method = feasibilityMethodOf(project, method); // stored method wins; `method` is a fallback
   const model = riskModelOf(project);
   let required = 0;
   let decided = 0;

@@ -50,6 +50,34 @@ describe("classificationComplete", () => {
   it("treats a whitespace-only rationale as missing", () => {
     expect(classificationComplete({ ...COMPLETE_CLASSIFICATION, severityRationale: "   " })).toBe(false);
   });
+
+  it.each(["severity", "exposure", "controllability"] as const)("accepts an explicitly selected zero %s as QM", (key) => {
+    expect(classificationComplete({ ...COMPLETE_CLASSIFICATION, [key]: 0, calculatedAsil: "QM" })).toBe(true);
+  });
+
+  it.each([
+    ["severity", null], ["severity", -1], ["severity", 4], ["severity", 1.5],
+    ["exposure", null], ["exposure", 5], ["exposure", Number.NaN],
+    ["controllability", null], ["controllability", 4], ["controllability", Number.POSITIVE_INFINITY],
+  ] as const)("keeps invalid or unselected %s=%s unresolved despite rationales", (key, value) => {
+    expect(classificationComplete({ ...COMPLETE_CLASSIFICATION, [key]: value })).toBe(false);
+  });
+
+  it("refuses a stored calculation that disagrees with S/E/C even with an override", () => {
+    expect(classificationComplete({
+      ...COMPLETE_CLASSIFICATION, calculatedAsil: "A", assignedAsil: "D", overrideReason: "Do not trust stale calculation",
+    })).toBe(false);
+  });
+
+  it("does not interpret an unselected new event as a zero-rated QM decision", () => {
+    const event = newHazardousEvent({ itemId: "item" });
+    Object.assign(event.classification, {
+      severityRationale: "No injury", exposureRationale: "Routine", controllabilityRationale: "Controllable",
+    });
+    expect(classificationComplete(event.classification)).toBe(false);
+    Object.assign(event.classification, { severity: 0, exposure: 0, controllability: 0 });
+    expect(classificationComplete(event.classification)).toBe(true);
+  });
 });
 
 describe("eventDefinitionComplete", () => {
@@ -86,11 +114,48 @@ describe("safetyReadiness", () => {
       expect(["passed", "warning", "blocking"]).toContain(check.state);
     }
   });
+
+  it.each(["itemId", "assetId", "safetyGoalId"] as const)("blocks an unresolved event %s", (key) => {
+    const project = makeProject();
+    const event = newHazardousEvent({ itemId: project.items[0].id, [key]: "deleted-record" });
+    project.functionalSafety = { ...functionalSafetyState(project), hazardousEvents: [event] };
+    const check = safetyReadiness(project).checks.find((candidate) => candidate.id === "event-references");
+    expect(check?.state).toBe("blocking");
+    expect(check?.eventIds).toEqual([event.id]);
+  });
+
+  it("distinguishes absent cyber links from deleted or out-of-item damage evidence", () => {
+    const damage = makeDamage({ id: "damage" });
+    const otherItem = makeItem({ id: "other-item", assets: [makeAsset({ damageScenarios: [damage] })] });
+    const project = makeProject();
+    project.items.push(otherItem);
+    const event = newHazardousEvent({ itemId: project.items[0].id });
+    project.functionalSafety = { ...functionalSafetyState(project), hazardousEvents: [event] };
+    const cyberCheck = () => safetyReadiness(project).checks.find((candidate) => candidate.id === "cyber-interface");
+    expect(cyberCheck()?.state).toBe("warning");
+    event.linkedDamageScenarioIds = ["deleted-damage"];
+    expect(cyberCheck()?.state).toBe("blocking");
+    event.linkedDamageScenarioIds = [damage.id];
+    expect(cyberCheck()?.state).toBe("blocking");
+    event.itemId = otherItem.id;
+    expect(cyberCheck()?.state).toBe("passed");
+    event.assetId = project.items[0].assets[0].id;
+    expect(cyberCheck()?.state).toBe("blocking");
+  });
 });
 
 describe("safetySummary", () => {
   it("reports zero pending classifications for a project with no events", () => {
     expect(safetySummary(makeProject()).pendingCount).toBe(0);
+  });
+
+  it("does not count an unselected event as a QM assessment", () => {
+    const project = makeProject();
+    const event = newHazardousEvent({ itemId: project.items[0].id });
+    project.functionalSafety = { ...functionalSafetyState(project), hazardousEvents: [event] };
+    expect(safetySummary(project).asilCounts.QM).toBe(0);
+    Object.assign(event.classification, { severity: 0, exposure: 0, controllability: 0 });
+    expect(safetySummary(project).asilCounts.QM).toBe(1);
   });
 });
 
@@ -154,10 +219,6 @@ describe("safetyFingerprint", () => {
 });
 
 describe("legacyHaraCandidates", () => {
-  // Real behavior differs from the brief's assumption: this derives a migration
-  // candidate for every not-yet-linked damage scenario, not only HARA-rated ones —
-  // a damage scenario with no prior HARA rating still becomes a QM-defaulted
-  // candidate for engineer review. See src/lib/safety.ts:154-190.
   it("returns nothing when the project has no damage scenarios to migrate", () => {
     expect(legacyHaraCandidates(makeProject())).toEqual([]);
   });
@@ -175,6 +236,10 @@ describe("legacyHaraCandidates", () => {
     });
     const candidates = legacyHaraCandidates(project);
     expect(candidates).toHaveLength(2);
-    expect(candidates.map((candidate) => candidate.classification.calculatedAsil)).toEqual(["D", "QM"]);
+    expect(candidates[0].classification.calculatedAsil).toBe("D");
+    expect(candidates[1].classification.severity).toBeNull();
+    expect(candidates[1].classification.exposure).toBeNull();
+    expect(candidates[1].classification.controllability).toBeNull();
+    expect(classificationComplete(candidates[1].classification)).toBe(false);
   });
 });

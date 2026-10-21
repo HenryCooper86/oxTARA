@@ -20,6 +20,7 @@ import { continuousAssuranceSummary } from "./continuous-assurance";
 import { riskModelOf } from "./risk-model";
 import { safetyReadiness, safetySummary } from "./safety";
 import { treatmentSummary } from "./treatment";
+import { feasibilityMethodOf } from "./feasibility-method";
 import type { FeasibilityMethod, Project } from "./types";
 
 export type CoverageState = "present" | "attention" | "missing" | "out-of-scope";
@@ -49,6 +50,7 @@ export const COVERAGE_STATE_LABELS: Record<CoverageState, string> = {
 
 /** Builds the coverage matrix. Every state is derived; nothing is stored or user-set. */
 export function standardsCoverage(project: Project, method: FeasibilityMethod): CoverageRow[] {
+  method = feasibilityMethodOf(project, method); // stored method wins; `method` is a fallback
   const items = project.items;
   const assets = items.flatMap((item) => item.assets);
   const threats = assets.flatMap((asset) => asset.threatScenarios);

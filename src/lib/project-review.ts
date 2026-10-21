@@ -15,6 +15,7 @@ import { riskModelOf } from "./risk-model";
 import { compareAssessmentBaseline } from "./assessment-changes";
 import { recordRef } from "./record-refs";
 import { treatmentComplete } from "./treatment";
+import { feasibilityMethodOf } from "./feasibility-method";
 import type { AiEvidenceProviderTrace, AiSettings, FeasibilityMethod, Project, RiskValue } from "./types";
 import type { SearchHit as RegisterSearchHit } from "./search";
 
@@ -46,6 +47,7 @@ export interface ProjectReview {
 
 /** Collects and orders the review agenda. Deterministic; recomputed on every call. */
 export function buildProjectReview(project: Project, method: FeasibilityMethod): ProjectReview {
+  method = feasibilityMethodOf(project, method); // stored method wins; `method` is a fallback
   const model = riskModelOf(project);
   const findings: ReviewFinding[] = [];
 

@@ -3,6 +3,7 @@ import { recordRef, parseRecordRefQuery, recordRefMatches } from "./record-refs"
 import { riskModelOf } from "./risk-model";
 import { recordedResidualRisk, treatmentComplete, TREATMENT_LABELS } from "./treatment";
 import { buildXlsx } from "./xlsx";
+import { feasibilityMethodOf } from "./feasibility-method";
 import type { SearchHit } from "./search";
 import type { FeasibilityMethod, Project, RiskValue } from "./types";
 
@@ -39,6 +40,7 @@ export interface RiskRegisterRow {
 }
 /** A read-only projection; missing evidence never becomes a calculated low risk. */
 export function buildRiskRegister(project: Project, method: FeasibilityMethod): RiskRegisterRow[] {
+  method = feasibilityMethodOf(project, method); // stored method wins; `method` is a fallback
   const model = riskModelOf(project);
   const rows: RiskRegisterRow[] = [];
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {

@@ -92,6 +92,10 @@ knowledge base — so it works fully offline too.
   every format) shows the derived standards-coverage matrix: where each ISO/SAE 21434 /
   ISO 26262 work product's evidence lives and its current state. An advisory UN R155 Annex 5
   mapping also groups threats and controls; organisation-wide compliance remains outside the workbench.
+  Approval baselines also bind BOM/vulnerability evidence, governance coverage, document-control
+  fields and narrative state. Changed inputs demote effective approval without erasing its history.
+  Accepted narratives are used only while their source fingerprint remains current; stale or
+  unverifiable drafts require regeneration and engineer review.
 - **Architecture & DFD workbench** — an interactive, Microsoft-TMT-inspired vehicle data-flow
   canvas with automotive stencils, draggable processes/data stores/external interactors, protocols,
   trust zones and explicit security-control properties. A versioned, deterministic automotive rule
@@ -102,9 +106,14 @@ knowledge base — so it works fully offline too.
   mandatory rationale, explicit engineer acceptance and reviewer-gated baseline approval. Safety
   goals capture safe state, FTTI and verification intent, while the **TARA↔HARA interface** traces
   cybersecurity damage scenarios without mixing cyber risk and ASIL.
+  Unselected S/E/C ratings remain unrated; explicit zero ratings are valid. Invalid ranges,
+  inconsistent calculated classifications and missing or out-of-scope evidence references remain unresolved.
 - **Persistence** — projects auto-save as JSON in the OS application-data directory. Projects can
   be imported from an exported file and exported from any dashboard card, keeping the file's id;
   a same-id project is replaced only after confirmation.
+  Project imports validate assessment structures, record identities, rating domains and supplied
+  methodology before replacement. Unsupported methods or invalid custom matrices are refused,
+  rather than silently substituted; valid incomplete drafts remain unresolved.
 
 ## Tech stack
 
@@ -235,15 +244,24 @@ Two complementary analyses are combined:
   risk. Cybersecurity damage scenarios are linked as trace evidence through the TARA↔HARA interface.
 
 Risk value is computed as `f(impact value, attack feasibility value)` using a 5×5 matrix (ISO/SAE
-21434 style). Attack feasibility defaults to the **maximum** of the five metrics and can be switched
-to their **average** in Settings. By default risk values ≤ 2 are treated as acceptable and higher
-values require an explicit treatment decision; each project can carry its own matrix and acceptance
-threshold (Reports → Risk matrix → Edit risk model), which travels with the exported file and is
-printed in the report. A captured model can also be set as the **default for new analyses** on the
-device (Reports → Risk matrix → Default for new analyses). A project can also require a verified control with passing evidence before
-a risk counts as treated (Reports → Risk matrix, "Treatment counts as done when"), and that choice
-likewise travels with the exported file and is part of the report fingerprint. The report
-documents the matrix and rating scales in full.
+21434 style). New analyses default to the **average** of the five metrics; **maximum** remains
+available as a conservative choice. Settings separates the current analysis's method from the
+device default for future analyses. The selected method is stored with the project and travels
+with exported files; changing the future default never re-rates existing work.
+
+Existing local analyses without a stored method retain a one-time capture of the pre-upgrade
+device method. Older project packages recover their exported `meta.feasibilityMethod`. A legacy
+file with neither field captures the importing device's default with an explicit notice; review
+that choice because missing historical methodology cannot be inferred.
+
+By default risk values ≤ 2 are treated as acceptable and higher values require an explicit
+treatment decision. Each project can carry its own matrix and acceptance threshold
+(Reports → Risk matrix → Edit risk model), included in its exports and report. A captured model
+can also be the device's default for new analyses. Projects may require a verified control with
+passing evidence before a risk counts as treated (Reports → Risk matrix, "Treatment counts as
+done when"); otherwise any non-rejected linked control counts as coverage, not proof of
+effectiveness or residual-risk acceptance. The policy travels with the file and enters the report
+fingerprint. The report documents the matrix and rating scales in full.
 
 See the [engineering reliability review](docs/product/2026-10-13-engineering-reliability.md)
 for the latest verified fixes, approval-baseline changes, and remaining priorities.

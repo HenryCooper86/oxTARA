@@ -2,18 +2,20 @@
 // to read one back. No DOM, no Tauri; the dialogs live in file-exchange.ts.
 import { reportExport, reportStudioState } from "./reporting";
 import { slugify } from "./download";
+import { displayValue, isRecord, validateImportedProject } from "./project-validate";
+import { isFeasibilityMethod } from "./feasibility-method";
 import type { FeasibilityMethod, Project } from "./types";
 
 export type ProjectFileShape = "package" | "storage" | "project";
+/** Where an imported project's feasibility method came from: stated on the project record,
+ *  restored from the package header of a legacy export, or absent (a bare legacy file the
+ *  storage boundary stamps with this device's default — see importProjectFlow's toast). */
+export type FeasibilityMethodSource = "project" | "package" | "none";
 export type ParsedProjectFile =
-  | { ok: true; project: Project; shape: ProjectFileShape }
+  | { ok: true; project: Project; shape: ProjectFileShape; methodSource: FeasibilityMethodSource }
   | { ok: false; error: string };
 
 const NOT_A_PROJECT = "The file does not contain an oxTARA project.";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function hasItems(value: unknown): value is Record<string, unknown> & { items: unknown[] } {
   return isRecord(value) && Array.isArray(value.items);
@@ -28,21 +30,34 @@ function locate(root: unknown): { candidate: Record<string, unknown>; shape: Pro
   return null;
 }
 
-/** The same minimum the Rust storage layer enforces, plus what the editors need not to crash. */
-function validate(candidate: Record<string, unknown>): string | null {
-  if (typeof candidate.id !== "string" || candidate.id.trim() === "") return "The project is missing a valid id.";
-  if (typeof candidate.name !== "string") return "The project is missing a name.";
-  const items = candidate.items as unknown[];
-  for (const [index, item] of items.entries()) {
-    if (!isRecord(item) || typeof item.id !== "string") return `Item ${index + 1} is not a record.`;
-    if (!Array.isArray(item.assets)) return `Item ${item.id} has no assets list.`;
-    for (const [assetIndex, asset] of item.assets.entries()) {
-      if (!isRecord(asset) || typeof asset.id !== "string") return `Asset ${assetIndex + 1} of item ${item.id} is not a record.`;
-      if (!Array.isArray(asset.damageScenarios)) return `Asset ${asset.id} has no damage scenarios list.`;
-      if (!Array.isArray(asset.threatScenarios)) return `Asset ${asset.id} has no threat scenarios list.`;
-    }
+/**
+ * Resolves the feasibility method a file carries. The Report Studio package has always
+ * stated the exporter's method in its header (`meta.feasibilityMethod`), while the
+ * project record itself only began storing one when methods became per-project. A legacy
+ * package's header is the only record of how its risks were judged, so it is restored
+ * onto the project rather than silently re-judged with the importing device's default.
+ * A header that disagrees with an explicit project method, or an unsupported value in
+ * either place, is rejected: guessing would change every risk in the analysis.
+ */
+function resolveFeasibilityMethod(
+  candidate: Record<string, unknown>,
+  root: Record<string, unknown>,
+  shape: ProjectFileShape,
+): { methodSource: FeasibilityMethodSource } | { error: string } {
+  const meta = shape === "package" && isRecord(root.meta) ? root.meta.feasibilityMethod : undefined;
+  const stated = candidate.feasibilityMethod;
+  if (meta !== undefined && !isFeasibilityMethod(meta)) {
+    return { error: `The export header's feasibility method ${displayValue(meta)} is not supported; use "max" or "average".` };
   }
-  return null;
+  if (meta !== undefined && stated !== undefined && meta !== stated) {
+    return { error: `The export header's feasibility method ${displayValue(meta)} conflicts with the project's ${displayValue(stated)}.` };
+  }
+  if (stated !== undefined) return { methodSource: "project" };
+  if (meta !== undefined) {
+    candidate.feasibilityMethod = meta;
+    return { methodSource: "package" };
+  }
+  return { methodSource: "none" };
 }
 
 export function parseProjectFile(text: string): ParsedProjectFile {
@@ -54,9 +69,14 @@ export function parseProjectFile(text: string): ParsedProjectFile {
   }
   const located = locate(root);
   if (!located) return { ok: false, error: NOT_A_PROJECT };
-  const error = validate(located.candidate);
-  if (error) return { ok: false, error };
-  return { ok: true, project: located.candidate as unknown as Project, shape: located.shape };
+  // Core records are checked deeply (project-validate.ts) before a caller can hand this
+  // project to the store, so a malformed core record can neither replace an existing
+  // project nor reach a later screen. Protected subsystems keep their own boundaries.
+  const structural = validateImportedProject(located.candidate);
+  if (structural) return { ok: false, error: structural };
+  const method = resolveFeasibilityMethod(located.candidate, root as Record<string, unknown>, located.shape);
+  if ("error" in method) return { ok: false, error: method.error };
+  return { ok: true, project: located.candidate as unknown as Project, shape: located.shape, methodSource: method.methodSource };
 }
 
 /** The full Report Studio package, pretty-printed — the one JSON every export writes. */

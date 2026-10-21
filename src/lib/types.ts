@@ -207,7 +207,10 @@ export interface HaraRating {
 export type SafetyDecisionStatus = "pending" | "accepted" | "rejected";
 export type SafetyWorkflowStatus = "draft" | "inReview" | "approved";
 
-export interface HaraClassification extends HaraRating {
+export interface HaraClassification {
+  severity: number | null; // S0..S3; null = not selected yet
+  exposure: number | null; // E0..E4; null = not selected yet
+  controllability: number | null; // C0..C3; null = not selected yet
   severityRationale: string;
   exposureRationale: string;
   controllabilityRationale: string;
@@ -406,6 +409,18 @@ export interface Project {
   recordRefs?: RecordRefState;
   /** Risk rating policy. Absent means the ISO/SAE 21434-style default in risk-model.ts. */
   riskModel?: RiskModel;
+  /**
+   * How the five attack-feasibility metrics are aggregated into one 1–5 value
+   * ("max" or "average"). A property of the analysis, not of the device: it is
+   * captured from the device default when the project is created (or when a
+   * legacy project that predates the field is first loaded/saved) and then
+   * travels with the project through saves and file exchange. Absent means a
+   * legacy project not yet stamped; readers resolve it through
+   * `feasibilityMethodOf` (feasibility-method.ts), which falls back to the
+   * caller-supplied default. Deliberately not part of AiSettings: two devices
+   * with different defaults must derive identical risks from identical data.
+   */
+  feasibilityMethod?: FeasibilityMethod;
   /** Readiness policy. Absent means the default (`treatment: "active"`); written only when stricter. */
   readinessPolicy?: ReadinessPolicy;
   /** The controls registry. */
@@ -938,6 +953,11 @@ export interface ReportNarrativeDraft {
   provider: AiEvidenceProviderTrace;
   assurance: AiEvidenceAssurance;
   evidenceRefs: ReportSourceRef[];
+  /** Fingerprint of the analysis content and audience this narrative was generated
+   * from (`narrativeSourceFingerprint`, reporting.ts). Absent on narratives drafted
+   * before the field existed; acceptance and rendering treat absent as unverifiable
+   * and fall back to the deterministic narrative. */
+  sourceFingerprint?: string;
   decision: {
     status: ReportNarrativeDecision;
     decidedAt?: string;

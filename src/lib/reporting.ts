@@ -9,6 +9,7 @@ import {
   threatRisk,
   uid,
 } from "./engine";
+import { feasibilityMethodOf } from "./feasibility-method";
 import { controlsOf, isImplemented } from "./controls";
 import { controlEvidenceAdvisories } from "./control-evidence";
 import { activeProvider, OFFLINE_PROVIDER, providerCandidates } from "./providers";
@@ -17,6 +18,7 @@ import { isDefaultReadinessPolicy, isTreated, readinessPolicyOf } from "./readin
 import { annexMapping, type AnnexMappingResult } from "./annex-mapping";
 import { standardsCoverage, type CoverageRow } from "./standards-coverage";
 import {
+  classificationRatingsComplete,
   effectiveAsil,
   functionalSafetyState,
   safetyFingerprint,
@@ -134,9 +136,21 @@ export function reportStudioState(project: Project): ReportStudioState {
   };
 }
 
-export function reportFingerprint(project: Project, method: FeasibilityMethod): string {
+/**
+ * The analysis content every report artifact derives from: scope, architecture, the
+ * TARA records, functional safety, the assurance case, controls, evidence, the
+ * effective feasibility method and the assessment engine version. Shared verbatim by
+ * the publication fingerprint and the narrative source fingerprint so the two can
+ * never disagree about what the *analysis* was — only about the report-only fields
+ * layered on top of it. `method` must already be resolved
+ * (`feasibilityMethodOf`): the stored project method wins over any device default,
+ * so identical project data hashes identically everywhere.
+ */
+function analysisFingerprintPayload(project: Project, method: FeasibilityMethod) {
   const policy = readinessPolicyOf(project);
-  return evidenceFingerprint({
+  const assurance = project.continuousAssurance;
+  const governance = project.governance;
+  return {
     project: {
       id: project.id,
       name: project.name,
@@ -147,6 +161,13 @@ export function reportFingerprint(project: Project, method: FeasibilityMethod): 
       items: project.items,
       architecture: project.architecture,
       functionalSafety: project.functionalSafety,
+      // The versioned safety fingerprint, not just the raw records: HARA semantics can
+      // change what the report renders for unchanged data (e.g. unrated events printing
+      // "Not rated" instead of a QM placeholder), and a semantics bump must demote report
+      // baselines approved under the old rules rather than silently grandfather them.
+      // Conditional on the subsystem being present so a project without HARA content
+      // keeps its exact fingerprint.
+      ...(project.functionalSafety ? { safetyFingerprint: safetyFingerprint(project) } : {}),
       // The assurance case gates publication (see the `assurance-case` check), so a change to it
       // must demote an approved report the same way a change to the analysis does. Included only
       // when present, so the key is entirely absent from the hashed payload for a project that
@@ -168,11 +189,28 @@ export function reportFingerprint(project: Project, method: FeasibilityMethod): 
       // moves them out, so it is hashed here. Conditional on non-empty so a project without
       // controls keeps its pre-registry fingerprint.
       ...(project.controls?.length ? { controls: project.controls } : {}),
+      // The BOM inventory, vulnerability records and VEX statements drive the coverage
+      // matrix's monitoring row and, through the control-evidence gate, what the report
+      // claims about verified treatment. Full records, conditional on non-empty for the
+      // same migration reason as every key above — a project whose continuous-assurance
+      // state is empty (or was never initialized) keeps its exact pre-feature fingerprint.
+      ...(assurance?.components?.length ? { bomComponents: assurance.components } : {}),
+      ...(assurance?.vulnerabilities?.length ? { vulnerabilities: assurance.vulnerabilities } : {}),
+      ...(assurance?.vexStatements?.length ? { vexStatements: assurance.vexStatements } : {}),
       // Evidence changes the control appendix, readiness gates and treatment claims.
       // Hash the full records: their digests alone cannot detect an altered payload.
-      ...(project.continuousAssurance?.testEvidence?.length
-        ? { testEvidence: project.continuousAssurance.testEvidence }
-        : {}),
+      ...(assurance?.testEvidence?.length ? { testEvidence: assurance.testEvidence } : {}),
+      // The governance coverage row of the standards matrix renders the sealed-baseline
+      // count and the audit-trail length, and every governance action appends an audit
+      // entry — so binding baseline identity/digest plus the audit-entry count captures
+      // each rendered governance fact without hashing the frozen snapshots (which are
+      // historical copies of the analysis already hashed above, not current content).
+      ...(governance && ((governance.baselines?.length ?? 0) || (governance.auditLog?.length ?? 0)) ? {
+        governanceCoverage: {
+          baselines: (governance.baselines ?? []).map(({ id, name, createdBy, createdAt, digest }) => ({ id, name, createdBy, createdAt, digest })),
+          auditEntries: governance.auditLog?.length ?? 0,
+        },
+      } : {}),
       aiEvidence: (project.aiEvidence ?? []).map((record) => ({
         id: record.id,
         outputFingerprint: record.outputFingerprint,
@@ -182,6 +220,67 @@ export function reportFingerprint(project: Project, method: FeasibilityMethod): 
     },
     method,
     assessmentModelVersion: ASSESSMENT_MODEL_VERSION,
+  };
+}
+
+export function reportFingerprint(project: Project, method: FeasibilityMethod): string {
+  const effectiveMethod = feasibilityMethodOf(project, method);
+  const studio = reportStudioState(project);
+  // Report-only content: the template identity, revision, edition, document-control
+  // names, approval note and the accepted narrative all render on the sheet (cover,
+  // document control, the Word/Markdown metadata block), so a change to any of them
+  // must demote an approved baseline exactly like an analysis change does. Content
+  // keys are conditional-on-value so a project that never set them keeps its exact
+  // pre-existing fingerprint (the same rule `assurance`/`riskModel` follow inside
+  // the analysis payload); the whole `report` object appears only once the project
+  // has Report Studio state, since a project without it renders none of this.
+  //
+  // The workflow-only fields stay out on purpose: `status`, `baselineFingerprint`
+  // itself and `updatedAt` are records of the approval act, not of the sheet.
+  // Self-drift is avoided on the write side, not by omission: the approval flow
+  // finalizes the approval note BEFORE capturing the baseline fingerprint, so the
+  // state an approval stores is already the state it hashed (see `setWorkflowStatus`
+  // in Reports.tsx).
+  const report: Record<string, unknown> = {};
+  if (project.reportStudio) {
+    // The stored template identity is what prints; REPORT_TEMPLATE's live values
+    // are hashed separately below as the generation semantics.
+    report.template = { id: studio.templateId, version: studio.templateVersion };
+    report.revision = studio.revision;
+    if (studio.audience !== "engineering") report.audience = studio.audience;
+    if (studio.owner?.trim()) report.owner = studio.owner.trim();
+    if (studio.reviewer?.trim()) report.reviewer = studio.reviewer.trim();
+    if (studio.approvalNote?.trim()) report.approvalNote = studio.approvalNote.trim();
+  }
+  // The narrative binds at full state, not just its accepted text: the review gate
+  // renders in the readiness list (pending, stale and rejected drafts each print a
+  // different row), and the provenance line (provider, decided-at) prints under an
+  // acceptance. Drafting, replacing, accepting or rejecting a narrative therefore
+  // moves the fingerprint — a report approved before any of those acts no longer
+  // describes the sheet. The narrative's own source fingerprint is included so a
+  // re-drafted replacement moves the baseline even while still pending. The workflow
+  // around it never binds: status, baseline, updatedAt.
+  const narrative = project.reportStudio?.narrative;
+  if (narrative) {
+    const rendersCurrent = narrative.decision.status === "accepted"
+      && narrative.audience === studio.audience
+      && narrative.sourceFingerprint === narrativeSourceFingerprint(project, effectiveMethod, studio.audience);
+    report.narrative = {
+      audience: narrative.audience,
+      decision: narrative.decision.status,
+      ...(narrative.sourceFingerprint ? { sourceFingerprint: narrative.sourceFingerprint } : {}),
+      // Text and provenance print only for a verified-current acceptance; a stale or
+      // unreviewed draft contributes nothing but its gate state, exactly like the sheet.
+      ...(rendersCurrent ? {
+        content: narrative.content,
+        decidedAt: narrative.decision.decidedAt,
+        provider: { name: narrative.provider.providerName, model: narrative.provider.model },
+      } : {}),
+    };
+  }
+  return evidenceFingerprint({
+    ...analysisFingerprintPayload(project, effectiveMethod),
+    ...(Object.keys(report).length ? { report } : {}),
     // `name` is pinned to its pre-rebrand string rather than read from
     // REPORT_TEMPLATE. This object feeds the fingerprint, and the fingerprint is
     // what an approved report stores as its baseline -- so letting a
@@ -197,6 +296,94 @@ export function reportFingerprint(project: Project, method: FeasibilityMethod): 
       version: REPORT_TEMPLATE.version,
     },
   });
+}
+
+/** Version of the narrative-generation inputs. Bump when generation semantics change
+ * so every narrative drafted under the old semantics reads as needing re-review. */
+const NARRATIVE_SOURCE_VERSION = "report-narrative-v1";
+
+/**
+ * Fingerprint of everything a report narrative is generated from: the shared analysis
+ * payload, the audience it is written for, and the reviewer-assignment fact the
+ * generation evidence pack's readiness consumes. Deliberately excludes the narrative
+ * itself and every report-workflow decision (status, baseline, acceptance) — those are
+ * outputs, not inputs — so accepting or rejecting a narrative can never move the
+ * fingerprint its own freshness is judged against. The narrative's own review gate is
+ * normalized to passed by `narrativeReadiness` during generation only, so a saved
+ * draft cannot contaminate its replacement. Live fallback prose uses actual readiness.
+ */
+export function narrativeSourceFingerprint(project: Project, method: FeasibilityMethod, audience: ReportAudience): string {
+  return evidenceFingerprint({
+    ...analysisFingerprintPayload(project, feasibilityMethodOf(project, method)),
+    reviewerAssigned: !!reportStudioState(project).reviewer?.trim(),
+    audience,
+    narrativeSource: NARRATIVE_SOURCE_VERSION,
+  });
+}
+
+/** Why a saved narrative can no longer be accepted — or trusted — against the current analysis. */
+export type NarrativeFreshness = "ok" | "audience-mismatch" | "missing-fingerprint" | "stale-fingerprint";
+
+/** Engineer-facing explanation of each non-ok freshness result, reused by the readiness
+ * check and the Report Studio inspector so both say the same thing. */
+export const NARRATIVE_FRESHNESS_DETAIL: Record<Exclude<NarrativeFreshness, "ok">, string> = {
+  "audience-mismatch": "The saved narrative was drafted for a different report edition; draft a new narrative for this audience.",
+  "missing-fingerprint": "The saved narrative predates evidence fingerprinting and cannot be verified against the current analysis; regenerate it for engineer review.",
+  "stale-fingerprint": "The analysis changed after this narrative was drafted; regenerate it and repeat the engineer review.",
+};
+
+function narrativeStaleness(
+  saved: ReportNarrativeDraft,
+  project: Project,
+  method: FeasibilityMethod,
+  audience: ReportAudience,
+): NarrativeFreshness {
+  if (saved.audience !== audience) return "audience-mismatch";
+  // A narrative drafted before fingerprints existed can never be proven current —
+  // treat it as unverifiable rather than trusting it silently.
+  if (!saved.sourceFingerprint) return "missing-fingerprint";
+  if (saved.sourceFingerprint !== narrativeSourceFingerprint(project, method, audience)) return "stale-fingerprint";
+  return "ok";
+}
+
+/** Freshness of the project's saved narrative against the current analysis and edition.
+ * "ok" also when no narrative is saved at all — there is nothing to re-review. */
+export function narrativeFreshness(project: Project, method: FeasibilityMethod): NarrativeFreshness {
+  const saved = project.reportStudio?.narrative;
+  return saved
+    ? narrativeStaleness(saved, project, feasibilityMethodOf(project, method), reportStudioState(project).audience)
+    : "ok";
+}
+
+export interface ReportNarrativeView {
+  /** The text the report prints: the accepted model narrative when current, else the deterministic briefing. */
+  content: string;
+  /** "accepted" only for an engineer-accepted narrative verified current; "fallback" is the deterministic briefing. */
+  status: "accepted" | "fallback";
+  /** True when a saved narrative exists but can no longer be trusted against the current analysis. */
+  stale: boolean;
+  reason?: Exclude<NarrativeFreshness, "ok">;
+}
+
+/**
+ * The single resolution of which narrative a report renders. A saved narrative prints
+ * only when an engineer accepted it AND its `sourceFingerprint` still matches the
+ * analysis it was drafted from; every other case — never drafted, pending, rejected,
+ * drafted for another edition, drafted before fingerprints existed, or drafted from
+ * evidence that has since changed — falls back to the deterministic narrative, which
+ * derives live from the same data and cannot be stale. Nothing re-accepts
+ * automatically: the saved decision is retained untouched as review history.
+ */
+export function reportNarrativeView(project: Project, method: FeasibilityMethod, audience: ReportAudience): ReportNarrativeView {
+  const effectiveMethod = feasibilityMethodOf(project, method);
+  const saved = project.reportStudio?.narrative;
+  if (!saved || saved.decision.status !== "accepted") {
+    return { content: deterministicNarrative(project, audience, effectiveMethod), status: "fallback", stale: false };
+  }
+  const freshness = narrativeStaleness(saved, project, effectiveMethod, audience);
+  return freshness === "ok"
+    ? { content: saved.content, status: "accepted", stale: false }
+    : { content: deterministicNarrative(project, audience, effectiveMethod), status: "fallback", stale: true, reason: freshness };
 }
 
 /** Current publication status; the stored approval remains intact as review history. */
@@ -223,11 +410,12 @@ function assetRefs(project: Project): ReportSourceRef[] {
 }
 
 export function priorityRisks(project: Project, method: FeasibilityMethod): PriorityRiskRow[] {
+  const effectiveMethod = feasibilityMethodOf(project, method);
   const model = riskModelOf(project);
   const policy = readinessPolicyOf(project);
   const rows: PriorityRiskRow[] = [];
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
-    const risk = threatRisk(asset, threat, method, model);
+    const risk = threatRisk(asset, threat, effectiveMethod, model);
     const linked = controlsOf(project, threat);
     rows.push({
       itemId: item.id,
@@ -262,6 +450,9 @@ export interface TreatmentDecisionRow {
   decisionComplete: boolean;
   option?: RiskTreatmentOption;
   rationale?: string;
+  /** Who recorded the decision and when, when the decision records it. */
+  decidedBy?: string;
+  decidedAt?: string;
   /** Null until explicit valid residual ratings accompany a complete decision. */
   residualRisk: RiskValue | null;
 }
@@ -275,13 +466,14 @@ export interface TreatmentDecisionRow {
  * `ReportDocument` and `reportExport` so the same population is never assembled twice.
  */
 export function treatmentDecisionRows(project: Project, method: FeasibilityMethod): TreatmentDecisionRow[] {
+  const effectiveMethod = feasibilityMethodOf(project, method);
   const model = riskModelOf(project);
   const rows: TreatmentDecisionRow[] = [];
   for (const item of project.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
         for (const path of threat.attackPaths) {
-          const initialRisk = attackPathRisk(asset, path, method, model);
+          const initialRisk = attackPathRisk(asset, path, effectiveMethod, model);
           if (initialRisk === null || isRiskAcceptable(initialRisk, model)) continue;
           rows.push({
             itemId: item.id,
@@ -297,7 +489,9 @@ export function treatmentDecisionRows(project: Project, method: FeasibilityMetho
             decisionComplete: treatmentComplete(path),
             option: path.treatment?.option,
             rationale: path.treatment?.rationale,
-            residualRisk: recordedResidualRisk(asset, path, method, model),
+            decidedBy: path.treatment?.decidedBy,
+            decidedAt: path.treatment?.decidedAt,
+            residualRisk: recordedResidualRisk(asset, path, effectiveMethod, model),
           });
         }
       }
@@ -376,16 +570,19 @@ function assuranceCheckRefs(project: Project, check: AssuranceReadinessCheck): R
 }
 
 export function reportReadiness(project: Project, method: FeasibilityMethod): ReportReadiness {
+  const effectiveMethod = feasibilityMethodOf(project, method);
   const model = riskModelOf(project);
   const policy = readinessPolicyOf(project);
   const assets = project.items.flatMap((item) => item.assets);
   const threats = assets.flatMap((asset) => asset.threatScenarios.map((threat) => ({ asset, threat })));
-  const highWithoutTreatment = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method, model); return risk !== null && !isRiskAcceptable(risk, model); }) && !isTreated(project, threat, policy));
-  const unassessed = threats.filter(({ asset, threat }) => threatRisk(asset, threat, method, model) === null);
+  const highWithoutTreatment = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, effectiveMethod, model); return risk !== null && !isRiskAcceptable(risk, model); }) && !isTreated(project, threat, policy));
+  const unassessed = threats.filter(({ asset, threat }) => threatRisk(asset, threat, effectiveMethod, model) === null);
   const withoutPaths = threats.filter(({ threat }) => threat.attackPaths.length === 0);
-  const evidence = evidenceCounts(project);
-  const architecture = project.architecture;
   const studio = reportStudioState(project);
+  // Freshness of the saved narrative against the current analysis — the narrative
+  // check below explains drift; the sheet itself falls back via `reportNarrativeView`.
+  const narrativeState = narrativeFreshness(project, effectiveMethod);
+  const architecture = project.architecture;
   const safetyState = functionalSafetyState(project);
   const safetyGate = safetyReadiness(project);
   const safetyEvents = safetyState.hazardousEvents;
@@ -396,12 +593,12 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
   // publishable — before this, section 06 could report every gate passed while section 07
   // printed "Undecided" rows directly below it, and a report could be approved with zero
   // treatment decisions recorded and blocking assurance failures open.
-  const treatmentDecisions = treatmentSummary(project, method);
-  const treatmentRows = treatmentDecisionRows(project, method);
+  const treatmentDecisions = treatmentSummary(project, effectiveMethod);
+  const treatmentRows = treatmentDecisionRows(project, effectiveMethod);
   const undecidedRows = treatmentRows.filter((row) => !row.decisionComplete);
   const undecidedCount = treatmentDecisions.required - treatmentDecisions.decided;
   const assurance = assuranceState(project);
-  const assuranceGate = assuranceReadiness(project, method);
+  const assuranceGate = assuranceReadiness(project, effectiveMethod);
   const assuranceStarted = assurance.goals.length > 0 || assurance.claims.length > 0;
   // Risk treatment already has its own first-class report gate immediately above. Keep
   // it in the Assurance workbench's readiness calculation, but do not count the same
@@ -414,6 +611,7 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
   const failingControls = evidenceAdvisories.filter((advisory) => advisory.kind === "failing");
   const invalidControls = evidenceAdvisories.filter((advisory) => advisory.kind === "invalid");
   const anyControlEvidence = (project.continuousAssurance?.testEvidence ?? []).some((record) => (record.controlIds ?? []).length > 0);
+  const evidence = evidenceCounts(project);
 
   const checks: ReportReadinessCheck[] = [
     {
@@ -525,7 +723,10 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
             ? `Functional-safety revision R${safetyState.revision} is approved and current.`
             : `HARA content is complete but functional-safety revision R${safetyState.revision} is not an approved current baseline.`,
       state: !safetyEvents.length ? "warning" : safetyGate.blockers ? "blocking" : safetyBaselineCurrent ? "passed" : "warning",
-      sourceRefs: safetyEvents.map((event) => ({ kind: "hazardousEvent" as const, id: event.id, label: `${event.title} (${effectiveAsil(event)})` })),
+      // An unrated event carries only the QM placeholder from `calculatedAsil` —
+      // label it "Not rated" rather than letting that placeholder read as a
+      // classification an engineer made (same rule ReportDocument prints).
+      sourceRefs: safetyEvents.map((event) => ({ kind: "hazardousEvent" as const, id: event.id, label: `${event.title} (${classificationRatingsComplete(event.classification) ? effectiveAsil(event) : "Not rated"})` })),
     },
     {
       // Surfaces `assuranceReadiness` — the same gate the Assurance workbench's inspector
@@ -555,12 +756,19 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
     {
       id: "narrative",
       label: "Narrative review",
-      detail: studio.narrative?.decision.status === "pending"
-        ? "The AI-authored narrative is awaiting an engineer decision."
-        : studio.narrative?.decision.status === "accepted"
-          ? "The report narrative has an explicit engineer acceptance."
-          : "The deterministic executive briefing will be used.",
-      state: studio.narrative?.decision.status === "pending" ? "warning" : "passed",
+      detail: !studio.narrative
+        ? "The deterministic executive briefing will be used."
+        : narrativeState === "ok"
+          ? studio.narrative.decision.status === "accepted"
+            ? "The report narrative has an explicit engineer acceptance."
+            : studio.narrative.decision.status === "pending"
+              ? "The AI-authored narrative is awaiting an engineer decision."
+              : "The deterministic executive briefing will be used; the rejected draft is retained for traceability."
+          // Not "ok": whatever the saved decision says, the narrative no longer
+          // describes the current analysis — the sheet falls back to the
+          // deterministic briefing until it is regenerated and re-reviewed.
+          : `${NARRATIVE_FRESHNESS_DETAIL[narrativeState]} The report prints the deterministic briefing until then.`,
+      state: studio.narrative && (studio.narrative.decision.status === "pending" || narrativeState !== "ok") ? "warning" : "passed",
       sourceRefs: studio.narrative?.evidenceRefs ?? [],
     },
     {
@@ -580,10 +788,26 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
   return { score, passed, warnings, blockers, checks };
 }
 
+/**
+ * Draft against the readiness expected after this narrative is reviewed.
+ * Normalize its self-dependent gate to passed, retaining the report's denominator.
+ * A pending or stale predecessor must not contaminate its replacement's inputs.
+ */
+function narrativeReadiness(project: Project, method: FeasibilityMethod): ReportReadiness {
+  const readiness = reportReadiness(project, method);
+  const checks = readiness.checks.map((check) => check.id === "narrative" ? { ...check, state: "passed" as const } : check);
+  const passed = checks.filter((check) => check.state === "passed").length;
+  const warnings = checks.filter((check) => check.state === "warning").length;
+  const blockers = checks.filter((check) => check.state === "blocking").length;
+  const score = Math.max(0, Math.round(((passed + warnings * 0.5) / checks.length) * 100));
+  return { score, passed, warnings, blockers, checks };
+}
+
 export function reportClaims(project: Project, method: FeasibilityMethod): ReportClaim[] {
-  const summary = summarizeProject(project, method);
-  const readiness = projectReadiness(project, method);
-  const risks = priorityRisks(project, method);
+  const effectiveMethod = feasibilityMethodOf(project, method);
+  const summary = summarizeProject(project, effectiveMethod);
+  const readiness = projectReadiness(project, effectiveMethod);
+  const risks = priorityRisks(project, effectiveMethod);
   const model = riskModelOf(project);
   // C-002 states an obligation ("N threat scenarios ... require an explicit treatment
   // decision"), so its population is the project's own acceptable threshold
@@ -592,14 +816,14 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
   const aboveThreshold = risks.filter((risk) => risk.risk !== null && !isRiskAcceptable(risk.risk, model));
   const functionalSafety = safetySummary(project);
   const safetyEvents = functionalSafetyState(project).hazardousEvents;
-  const safetyRefs: ReportSourceRef[] = safetyEvents.map((event) => ({ kind: "hazardousEvent", id: event.id, label: `${event.title} (${effectiveAsil(event)})` }));
+  const safetyRefs: ReportSourceRef[] = safetyEvents.map((event) => ({ kind: "hazardousEvent", id: event.id, label: `${event.title} (${classificationRatingsComplete(event.classification) ? effectiveAsil(event) : "Not rated"})` }));
   const architecture = project.architecture;
   const evidence = evidenceCounts(project);
-  const treatmentRows = treatmentDecisionRows(project, method);
+  const treatmentRows = treatmentDecisionRows(project, effectiveMethod);
   const decidedCount = treatmentRows.filter((row) => row.decisionComplete).length;
   const undecidedCount = treatmentRows.length - decidedCount;
   const assurance = assuranceState(project);
-  const assuranceGate = assuranceReadiness(project, method);
+  const assuranceGate = assuranceReadiness(project, effectiveMethod);
   const assuranceCounts = assuranceSummary(project);
   const uncoveredThreatCount = assuranceGate.checks.find((check) => check.id === "goal-coverage")?.refIds.length ?? 0;
   return [
@@ -692,8 +916,13 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
 }
 
 export function deterministicNarrative(project: Project, audience: ReportAudience, method: FeasibilityMethod): string {
-  const summary = summarizeProject(project, method);
-  const risks = priorityRisks(project, method);
+  return narrativeText(project, audience, method, false);
+}
+
+function narrativeText(project: Project, audience: ReportAudience, method: FeasibilityMethod, afterNarrativeReview: boolean): string {
+  const effectiveMethod = feasibilityMethodOf(project, method);
+  const summary = summarizeProject(project, effectiveMethod);
+  const risks = priorityRisks(project, effectiveMethod);
   // Fixed on purpose: `priority` (and the `top`/`focus` severity framing it feeds) describes
   // the standard's own High/Critical bands, independent of any project's acceptable
   // threshold -- that describes-the-scale sentence is fine mixed-band or not.
@@ -725,7 +954,7 @@ export function deterministicNarrative(project: Project, audience: ReportAudienc
         : " Mitigations are recorded for every threat scenario above the acceptable risk threshold; effectiveness evidence and residual-risk decisions still require engineering review.")
       : " Continue validating assumptions and monitoring architecture changes before release.";
   if (audience === "audit") {
-    const readiness = reportReadiness(project, method);
+    const readiness = afterNarrativeReview ? narrativeReadiness(project, effectiveMethod) : reportReadiness(project, effectiveMethod);
     return `The assessment contains ${assetLabel}, ${threatLabel} and ${pathLabel}. Report readiness is ${readiness.score}%, with ${readiness.blockers} blocking and ${readiness.warnings} advisory check${readiness.warnings === 1 ? "" : "s"}.${safetyContext}${focus}${action}`;
   }
   if (audience === "supplier") {
@@ -790,31 +1019,37 @@ export async function generateReportNarrative(
   signalId: string,
   handlers: StreamHandlers = {},
 ): Promise<ReportNarrativeDraft> {
-  const refs = narrativeRefs(project, method);
+  const effectiveMethod = feasibilityMethodOf(project, method);
+  // Captured from the same snapshot the narrative is built from. If the analysis
+  // moves while generation is in flight, the stored fingerprint no longer matches
+  // and the draft reads as stale — it cannot be accepted until it is regenerated.
+  const sourceFingerprint = narrativeSourceFingerprint(project, effectiveMethod, audience);
+  const refs = narrativeRefs(project, effectiveMethod);
   if (providerCandidates(settings).length === 0) {
     await new Promise((resolve) => setTimeout(resolve, 300));
     return {
       id: uid("rpt-ai"),
       audience,
-      content: deterministicNarrative(project, audience, method),
+      content: narrativeText(project, audience, effectiveMethod, true),
       createdAt: new Date().toISOString(),
       source: "built-in",
       provider: builtInTrace(settings),
-      assurance: narrativeAssurance(project, "built-in", method),
+      assurance: narrativeAssurance(project, "built-in", effectiveMethod),
       evidenceRefs: refs,
+      sourceFingerprint,
       decision: { status: "pending" },
     };
   }
 
-  const claims = reportClaims(project, method);
-  const readiness = reportReadiness(project, method);
+  const claims = reportClaims(project, effectiveMethod);
+  const readiness = narrativeReadiness(project, effectiveMethod);
   const evidencePack = {
     project: { name: project.name, vehicleType: project.vehicleType, version: project.version, standard: project.standard },
     audience: REPORT_EDITIONS[audience],
-    feasibilityMethod: method,
+    feasibilityMethod: effectiveMethod,
     readiness: { score: readiness.score, blockers: readiness.blockers, warnings: readiness.warnings },
     claims: claims.map((claim) => ({ id: claim.id, statement: claim.statement })),
-    priorityRisks: priorityRisks(project, method).slice(0, 8),
+    priorityRisks: priorityRisks(project, effectiveMethod).slice(0, 8),
   };
   const result = await streamChat(settings, [
     {
@@ -830,7 +1065,7 @@ export async function generateReportNarrative(
   const attempted = result.attemptedProviders ?? [];
   const content = result.ok && result.text.trim()
     ? result.text.trim().slice(0, 4_000)
-    : deterministicNarrative(project, audience, method);
+    : narrativeText(project, audience, effectiveMethod, true);
   const source = result.ok && result.text.trim() ? "model" as const : "built-in" as const;
   return {
     id: uid("rpt-ai"),
@@ -841,8 +1076,9 @@ export async function generateReportNarrative(
     provider: source === "model"
       ? modelTrace(settings, result.providerId, result.providerName, attempted)
       : builtInTrace(settings, attempted, true),
-    assurance: narrativeAssurance(project, source, method),
+    assurance: narrativeAssurance(project, source, effectiveMethod),
     evidenceRefs: refs,
+    sourceFingerprint,
     decision: { status: "pending", note: result.ok ? undefined : `Built-in narrative used because the configured model was unavailable: ${result.error ?? "unknown error"}` },
   };
 }
@@ -895,34 +1131,35 @@ export interface ReportExport {
  * them from the raw model tree.
  */
 export function reportExport(project: Project, method: FeasibilityMethod): ReportExport {
+  const effectiveMethod = feasibilityMethodOf(project, method);
   const state = assuranceState(project);
   return {
     meta: {
       generatedAt: new Date().toISOString(),
       template: REPORT_TEMPLATE,
-      feasibilityMethod: method,
+      feasibilityMethod: effectiveMethod,
       assessmentModelVersion: ASSESSMENT_MODEL_VERSION,
-      fingerprint: reportFingerprint(project, method),
-      publication: reportPublicationState(project, method),
+      fingerprint: reportFingerprint(project, effectiveMethod),
+      publication: reportPublicationState(project, effectiveMethod),
     },
     project,
-    readiness: reportReadiness(project, method),
-    claims: reportClaims(project, method),
-    priorityRisks: priorityRisks(project, method),
+    readiness: reportReadiness(project, effectiveMethod),
+    claims: reportClaims(project, effectiveMethod),
+    priorityRisks: priorityRisks(project, effectiveMethod),
     assurance: {
       goals: state.goals,
       claims: state.claims,
       summary: assuranceSummary(project),
-      readiness: assuranceReadiness(project, method),
+      readiness: assuranceReadiness(project, effectiveMethod),
     },
-    treatmentDecisions: treatmentDecisionRows(project, method).map(({ residualRisk, ...row }) =>
+    treatmentDecisions: treatmentDecisionRows(project, effectiveMethod).map(({ residualRisk, ...row }) =>
       residualRisk !== null ? { ...row, residualRisk } : row,
     ),
     calTable: {
       table: CAL_TABLE,
       qualifier: CAL_QUALIFIER,
     },
-    coverage: standardsCoverage(project, method),
+    coverage: standardsCoverage(project, effectiveMethod),
     annexMapping: annexMapping(project),
   };
 }

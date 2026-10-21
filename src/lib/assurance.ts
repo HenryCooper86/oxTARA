@@ -9,6 +9,7 @@
 import { attackPathRisk, isRiskAcceptable, nowIso, uid } from "./engine";
 import { riskModelOf } from "./risk-model";
 import { treatmentComplete } from "./treatment";
+import { feasibilityMethodOf } from "./feasibility-method";
 // Type-only, so nothing is imported at runtime and no import cycle is created (search.ts
 // does not import this module, but the type-only form makes that impossible to regress).
 import type { SearchHit } from "./search";
@@ -315,6 +316,7 @@ export interface AssuranceReadiness {
  * links to a goal must link to one that still exists ("claim-goal-link").
  */
 export function assuranceReadiness(project: Project, method: FeasibilityMethod): AssuranceReadiness {
+  method = feasibilityMethodOf(project, method); // stored method wins; `method` is a fallback
   const model = riskModelOf(project);
   const state = assuranceState(project);
   const started = state.goals.length > 0 || state.claims.length > 0;

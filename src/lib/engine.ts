@@ -11,11 +11,13 @@ import { recordRef } from "./record-refs";
 import { RISK_LABELS, RISK_NAMES } from "./risk-labels";
 import { DEFAULT_RISK_MODEL, isDefaultRiskModel, riskModelOf } from "./risk-model";
 import { uid } from "./uid";
-import { CAL_TABLE, TREATMENT_LABELS, recordedResidualRisk, treatmentComplete, treatmentSummary } from "./treatment";
+import { CAL_TABLE, TREATMENT_LABELS, treatmentSummary } from "./treatment";
 import { isTreated, readinessPolicyOf, readinessPolicySummary, treatingControls, treatmentPolicyHint } from "./readiness-policy";
 import { ANNEX_MAPPING_QUALIFIER, annexMapping, annexMappingMarkdown } from "./annex-mapping";
 import { COVERAGE_QUALIFIER, coverageMarkdown, standardsCoverage } from "./standards-coverage";
-import { reportPublicationState } from "./reporting";
+import { NARRATIVE_FRESHNESS_DETAIL, reportNarrativeView, reportPublicationState, treatmentDecisionRows } from "./reporting";
+import { classificationRatingsComplete, safetyFingerprint } from "./safety";
+import { feasibilityMethodOf } from "./feasibility-method";
 
 // ---------- labels ----------
 export const SEC_PROP_LABELS: Record<SecProp, string> = {
@@ -232,7 +234,40 @@ export function threatRisk(asset: Asset, threat: ThreatScenario, method: Feasibi
   return Math.max(...risks as RiskValue[]) as RiskValue;
 }
 
+/**
+ * The risk value plus the impact value and attack feasibility that produce it, taken from
+ * the attack path with the maximum path risk — so a risk-overview row always shows a pair
+ * that combines into the shown risk value. The asset-level maximum impact and the first
+ * path can each belong to a different scenario than the controlling one, so printing
+ * either next to the threat's risk would show values that never combine into it. Null
+ * exactly when `threatRisk` is null (no path, or any path unassessed), in which case the
+ * overview prints unresolved dashes. Ties keep the first path, like `Math.max`.
+ */
+export function controllingRiskFactors(
+  asset: Asset,
+  threat: ThreatScenario,
+  method: FeasibilityMethod,
+  model: RiskModel = DEFAULT_RISK_MODEL,
+): { risk: RiskValue; impact: number; feasibility: number } | null {
+  const risk = threatRisk(asset, threat, method, model);
+  if (risk === null) return null;
+  let best: AttackPath | null = null;
+  let bestRisk = 0;
+  for (const path of threat.attackPaths) {
+    const pathRisk = attackPathRisk(asset, path, method, model) ?? 0;
+    if (!best || pathRisk > bestRisk) { best = path; bestRisk = pathRisk; }
+  }
+  if (!best) return null;
+  // Same impact resolution `attackPathRisk` scores the path with: the linked damage
+  // scenario when it resolves, otherwise the asset-level maximum.
+  const dmg = best.damageScenarioId ? asset.damageScenarios.find((d) => d.id === best.damageScenarioId) : undefined;
+  return { risk, impact: dmg ? impactValue(dmg.impact) : assetMaxImpact(asset), feasibility: attackFeasibility(best.feasibility, method) };
+}
+
 export function summarizeProject(p: Project, method: FeasibilityMethod): ProjectSummary {
+  // A stored project method always wins over the caller's fallback — see
+  // feasibilityMethodOf. Every risk-derived number below is a function of it.
+  const m = feasibilityMethodOf(p, method);
   const model = riskModelOf(p);
   const riskCounts: { [k: number]: number } = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   const worst: { threatTitle: string; assetName: string; risk: RiskValue }[] = [];
@@ -245,7 +280,7 @@ export function summarizeProject(p: Project, method: FeasibilityMethod): Project
       for (const threat of asset.threatScenarios) {
         threatCount++;
         attackPathCount += threat.attackPaths.length;
-        const r = threatRisk(asset, threat, method, model);
+        const r = threatRisk(asset, threat, m, model);
         if (r === null) unassessedThreatCount++;
         else {
           riskCounts[r] = (riskCounts[r] ?? 0) + 1;
@@ -277,6 +312,8 @@ export function summarizeProject(p: Project, method: FeasibilityMethod): Project
 
 /** A product-facing view of how far an analysis has progressed towards a reviewable TARA. */
 export function projectReadiness(p: Project, method: FeasibilityMethod): ProjectReadiness {
+  // Stored project method wins over the caller's fallback — see summarizeProject.
+  const m = feasibilityMethodOf(p, method);
   const model = riskModelOf(p);
   const policy = readinessPolicyOf(p);
   const items = p.items;
@@ -293,7 +330,7 @@ export function projectReadiness(p: Project, method: FeasibilityMethod): Project
   // still green (proven by mutation -- flipping isRiskAcceptable to `r <= 3`
   // failed 11 tests, not one of them a readiness treatment-gate test). Same
   // divergence class already closed at treatment.ts:65.
-  const treatmentRequired = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method, model); return risk !== null && !isRiskAcceptable(risk, model); }));
+  const treatmentRequired = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, m, model); return risk !== null && !isRiskAcceptable(risk, model); }));
   const treated = treatmentRequired.filter(({ threat }) => isTreated(p, threat, policy));
 
   const ratio = (done: number, total: number, empty = 0) => total > 0 ? done / total : empty;
@@ -302,7 +339,7 @@ export function projectReadiness(p: Project, method: FeasibilityMethod): Project
   const assetProgress = ratio(items.filter((item) => item.assets.length > 0).length, items.length);
   const damageProgress = ratio(assets.filter((asset) => asset.damageScenarios.length > 0 && asset.damageScenarios.every((d) => validImpact(d.impact))).length, assets.length);
   const threatProgress = ratio(assets.filter((asset) => asset.threatScenarios.length > 0).length, assets.length);
-  const pathProgress = ratio(threats.filter(({ asset, threat }) => threatRisk(asset, threat, method, model) !== null).length, threats.length);
+  const pathProgress = ratio(threats.filter(({ asset, threat }) => threatRisk(asset, threat, m, model) !== null).length, threats.length);
   const treatmentProgress = treatmentRequired.length > 0
     ? ratio(treated.length, treatmentRequired.length)
     : (threats.length > 0 ? 1 : 0);
@@ -312,7 +349,7 @@ export function projectReadiness(p: Project, method: FeasibilityMethod): Project
   // avoid/reduce/share/retain decision — this step tracks that separately, per attack path.
   // `treatmentSummary` derives the project's own risk model internally, the same one this
   // function already rated `treatmentRequired` against above.
-  const decisions = treatmentSummary(p, method);
+  const decisions = treatmentSummary(p, m);
   const treatmentDecisionProgress = decisions.required > 0
     ? ratio(decisions.decided, decisions.required)
     : (threats.length > 0 ? 1 : 0);
@@ -364,6 +401,11 @@ export function newProject(partial: Partial<Project> = {}): Project {
     controls: partial.controls ?? [],
     architecture: partial.architecture ?? { elements: [], flows: [] },
     aiEvidence: partial.aiEvidence ?? [],
+    // Captured at creation (the store passes the device default) so the
+    // analysis owns its aggregation method from its first save on; see
+    // Project.feasibilityMethod. Optional: templates that omit it resolve
+    // through feasibilityMethodOf like any legacy project.
+    feasibilityMethod: partial.feasibilityMethod,
   };
 }
 
@@ -460,7 +502,12 @@ function esc(s: string): string {
   return s.replace(/\|/g, "\\|").replace(/\n/g, " ");
 }
 
+
 export function generateReport(p: Project, method: FeasibilityMethod): string {
+  // The project's stored feasibility method, when set, is the analysis's own choice and
+  // outranks the device default the caller passed; resolving once here keeps every number
+  // below on one method, whatever default the exporting device carries.
+  method = feasibilityMethodOf(p, method);
   const model = riskModelOf(p);
   const policy = readinessPolicyOf(p);
   const sum = summarizeProject(p, method);
@@ -479,23 +526,38 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   const totalRisk = sum.threatCount || 1;
   const refOf = (id: string) => recordRef(p, id) ?? "—";
   const rationale = (text?: string) => (hasRationale(text) ? esc(text!.trim()) : "—");
+  // HARA inputs render as their level label (S2, E4, C1…) — or an em dash while the
+  // rating is still unset (`null`), never "Snull". A zero rating is a real selection.
+  const haraRating = (prefix: string, value: number | null) => (value === null ? "—" : `${prefix}${value}`);
 
   push(`# TARA Report — ${p.name}`);
   push();
   push(`**Standard:** ${p.standard}  |  **Version:** ${p.version}  |  **Vehicle type:** ${p.vehicleType || "n/a"}`);
   if (reportStudio) {
-    push(`**Report edition:** ${audienceLabels[reportStudio.audience]}  |  **Revision:** ${reportStudio.revision}  |  **Status:** ${reportPublicationState(p, method).status}`);
+    push(`**Report edition:** ${audienceLabels[reportStudio.audience]}  |  **Revision:** ${reportStudio.revision}`);
     push(`**Template:** ${reportStudio.templateId} v${reportStudio.templateVersion}${reportStudio.baselineFingerprint ? `  |  **Baseline:** ${reportStudio.baselineFingerprint}` : ""}`);
   }
+  // Always the effective status, never only the persisted one: a project that never opened
+  // Report Studio is still a draft, and an approval whose baseline drifted demotes here
+  // while the recorded decision stays intact as review history (`reportPublicationState`).
+  push(`**Status:** ${reportPublicationState(p, method).status}`);
   push(`**Generated:** ${new Date().toISOString()}  |  **Attack feasibility method:** ${method === "max" ? "max of the five metrics" : "average of the five metrics"}`);
   push();
   push("## 1. Executive summary");
   push();
-  const acceptedNarrative = reportStudio?.narrative?.decision.status === "accepted" ? reportStudio.narrative.content.trim() : "";
-  if (acceptedNarrative) {
-    push(acceptedNarrative);
+  // The saved narrative speaks for this export only while it is accepted AND current for
+  // this edition (`reportNarrativeView`: audience match plus source fingerprint). Any
+  // other state renders the deterministic briefing — the same text Report Studio shows —
+  // so accepted prose can never appear current against an analysis that moved on.
+  const narrativeView = reportStudio ? reportNarrativeView(p, method, reportStudio.audience) : null;
+  if (narrativeView) {
+    push(narrativeView.content.trim());
     push();
-    push(`_Narrative source: ${reportStudio!.narrative!.provider.providerName} · ${reportStudio!.narrative!.provider.model}; accepted by an engineer on ${reportStudio!.narrative!.decision.decidedAt ?? "an unrecorded date"}._`);
+    if (narrativeView.status === "accepted") {
+      push(`_Narrative source: ${reportStudio!.narrative!.provider.providerName} · ${reportStudio!.narrative!.provider.model}; accepted by an engineer on ${reportStudio!.narrative!.decision.decidedAt ?? "an unrecorded date"}._`);
+    } else if (reportStudio!.narrative && narrativeView.reason) {
+      push(`_Saved narrative not used: ${NARRATIVE_FRESHNESS_DETAIL[narrativeView.reason]}_`);
+    }
   } else {
     push(`${p.items.length} item(s), ${sum.assetCount} asset(s), ${sum.threatCount} threat scenario(s), ${sum.attackPathCount} attack path(s) analysed.`);
     push(`${sum.safetyGoalCount} safety goal(s) defined; ${haraEvents.length} HARA hazardous event(s) recorded and ${acceptedHaraEvents} ASIL classification(s) accepted.`);
@@ -532,25 +594,10 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   for (const item of p.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
-        const r = threatRisk(asset, threat, method, model);
-        // Impact and feasibility must come from the path that PRODUCES the max risk — the
-        // asset-level maximum and the first path can belong to different scenarios, so the
-        // row would print values that never combine into the shown risk value. A non-null
-        // threatRisk means every path is assessed, so the argmax path always exists then.
-        let impact: number | "—" = "—";
-        let af: number | "—" = "—";
-        if (r !== null) {
-          let best: AttackPath = threat.attackPaths[0];
-          let bestRisk = attackPathRisk(asset, best, method, model) ?? 0;
-          for (const path of threat.attackPaths.slice(1)) {
-            const risk = attackPathRisk(asset, path, method, model) ?? 0;
-            if (risk > bestRisk) { best = path; bestRisk = risk; }
-          }
-          const dmg = best.damageScenarioId ? asset.damageScenarios.find((d) => d.id === best.damageScenarioId) : undefined;
-          impact = dmg ? impactValue(dmg.impact) : assetMaxImpact(asset);
-          af = attackFeasibility(best.feasibility, method);
-        }
-        push(`| ${esc(item.name)} | ${esc(asset.name)} | ${esc(threat.title)} | ${impact} | ${af} | **${r ?? "Needs assessment"}** |`);
+        // Impact and feasibility come from the path that PRODUCES the max risk
+        // (`controllingRiskFactors`); an unassessed threat keeps them unresolved.
+        const factors = controllingRiskFactors(asset, threat, method, model);
+        push(`| ${esc(item.name)} | ${esc(asset.name)} | ${esc(threat.title)} | ${factors ? factors.impact : "—"} | ${factors ? factors.feasibility : "—"} | **${factors?.risk ?? "Needs assessment"}** |`);
       }
     }
   }
@@ -695,28 +742,18 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   push();
   push("### Risk treatment decisions");
   push();
-  const treatmentRows: string[] = [];
-  for (const item of p.items) {
-    for (const asset of item.assets) {
-      for (const threat of asset.threatScenarios) {
-        for (const path of threat.attackPaths) {
-          const initial = attackPathRisk(asset, path, method, model);
-          if (initial === null || isRiskAcceptable(initial, model)) continue;
-          const decided = treatmentComplete(path);
-          // Same project model as the initial risk above — treatment.ts now takes it too.
-          const residual = recordedResidualRisk(asset, path, method, model);
-          treatmentRows.push(
-            `| ${esc(threat.title)} / ${esc(path.title)} | ${initial} | ${path.treatment ? TREATMENT_LABELS[path.treatment.option] : "Undecided"} | ${decided ? "Yes" : "No"} | ${residual ?? "Not rated"} |`,
-          );
-        }
-      }
-    }
-  }
+  // Same shared population as Report Studio's document and the JSON export
+  // (`treatmentDecisionRows`), so the handoff carries not just the option but the
+  // complete rationale and who decided, when — a decision an auditor cannot read is a
+  // decision that was never handed over.
+  const treatmentRows = treatmentDecisionRows(p, method).map((row) =>
+    `| ${esc(row.threatTitle)} / ${esc(row.pathTitle)} | ${row.initialRisk} | ${row.option ? TREATMENT_LABELS[row.option] : "Undecided"} | ${row.decisionComplete ? "Yes" : "No"} | ${rationale(row.rationale)} | ${row.decidedBy?.trim() ? esc(row.decidedBy.trim()) : "—"} | ${row.decidedAt ? esc(row.decidedAt) : "—"} | ${row.residualRisk ?? "Not rated"} |`,
+  );
   if (treatmentRows.length === 0) {
     push(`_No attack paths currently exceed the acceptable risk threshold (risk value ≤ ${model.acceptableMax})._`);
   } else {
-    push("| Threat / attack path | Initial risk | Treatment | Decision recorded | Residual risk |");
-    push("|---|---|---|---|---|");
+    push("| Threat / attack path | Initial risk | Treatment | Decision recorded | Decision rationale | Decided by | Decided at | Residual risk |");
+    push("|---|---|---|---|---|---|---|---|");
     L.push(...treatmentRows);
   }
   push();
@@ -725,14 +762,27 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   push("## 6. Functional safety HARA and cybersecurity interface (ISO 26262)");
   push();
   if (haraEvents.length) {
-    push(`**Standard baseline:** ${functionalSafety?.standardVersion ?? "ISO 26262:2018"}  |  **Revision:** R${functionalSafety?.revision ?? 1}  |  **Status:** ${functionalSafety?.status ?? "draft"}`);
+    // An approval is only current while the stored baseline still matches the safety
+    // payload (`safetyFingerprint`); a drifted approval prints as draft, the same rule
+    // as the report-level status above, rather than blessing stale safety content.
+    const safetyBaselineCurrent = !!functionalSafety?.baselineFingerprint && functionalSafety.baselineFingerprint === safetyFingerprint(p);
+    const safetyStatus = functionalSafety?.status === "approved" && !safetyBaselineCurrent
+      ? "draft (safety baseline changed)"
+      : functionalSafety?.status ?? "draft";
+    push(`**Standard baseline:** ${functionalSafety?.standardVersion ?? "ISO 26262:2018"}  |  **Revision:** R${functionalSafety?.revision ?? 1}  |  **Status:** ${safetyStatus}`);
     push();
     push("| Hazardous event | S | E | C | ASIL | Decision | Safety goal | TARA damage links |");
     push("|---|---|---|---|---|---|---|---|");
     for (const event of haraEvents) {
+      const ratingsComplete = classificationRatingsComplete(event.classification);
       const asil = event.classification.assignedAsil ?? event.classification.calculatedAsil;
       const goal = p.items.flatMap((item) => item.safetyGoals ?? []).find((candidate) => candidate.id === event.safetyGoalId);
-      push(`| ${esc(event.title)} | S${event.classification.severity} | E${event.classification.exposure} | C${event.classification.controllability} | **${asil === "QM" ? "QM" : `ASIL ${asil}`}** | ${event.classification.decision.status} | ${goal ? esc(goal.title) : asil === "QM" ? "Not required" : "Missing"} | ${event.linkedDamageScenarioIds.length} |`);
+      // Incomplete ratings (any of S/E/C unset) must not print the QM placeholder as if
+      // it were a verdict: an unclassified event is not rated and its goal requirement
+      // is not yet decidable. Complete zero ratings are a real QM decision.
+      const asilCell = !ratingsComplete ? "Not rated" : asil === "QM" ? "QM" : `ASIL ${asil}`;
+      const goalCell = !ratingsComplete ? "Assessment required" : goal ? esc(goal.title) : asil === "QM" ? "Not required" : "Missing";
+      push(`| ${esc(event.title)} | ${haraRating("S", event.classification.severity)} | ${haraRating("E", event.classification.exposure)} | ${haraRating("C", event.classification.controllability)} | **${asilCell}** | ${event.classification.decision.status} | ${goalCell} | ${event.linkedDamageScenarioIds.length} |`);
     }
     push();
     push("Cybersecurity damage-scenario links preserve cross-domain traceability but do not determine ASIL. This report is an engineering work product, not certification evidence by itself.");

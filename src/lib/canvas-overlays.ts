@@ -21,6 +21,7 @@ import type {
 } from "./types";
 import { isRiskAcceptable, RISK_LABELS, threatRisk } from "./engine";
 import { riskModelOf } from "./risk-model";
+import { feasibilityMethodOf } from "./feasibility-method";
 
 /** What the canvas paints. */
 export type OverlayMode = "none" | "risk" | "coverage";
@@ -96,6 +97,7 @@ export function buildThreatIndex(
   method: FeasibilityMethod,
   lens: OverlayLens = DEFAULT_LENS,
 ): ThreatIndex {
+  method = feasibilityMethodOf(project, method); // stored method wins; `method` is a fallback
   const model = riskModelOf(project);
   const elements = new Map<string, ObjectThreatFacts>();
   const flows = new Map<string, ObjectThreatFacts>();

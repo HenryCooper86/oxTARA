@@ -5,11 +5,16 @@ import { readZipParts } from "./ooxml-test-utils";
 import { attackPathRisk, summarizeProject, threatRisk } from "./engine";
 import { riskModelOf } from "./risk-model";
 import { reportFingerprint, reportStudioState, treatmentDecisionRows } from "./reporting";
+import { functionalSafetyState, newHazardousEvent, safetyFingerprint } from "./safety";
 import type { Project } from "./types";
 
 function documentOf(project: Project): string {
   return readZipParts(generateReportDocx(project, "max")).get("word/document.xml")!;
 }
+
+/** One table cell exactly as docx.ts serializes it: text left, numbers right-aligned. */
+const cell = (value: string | number): string =>
+  `<w:tc><w:tcPr></w:tcPr><w:p><w:pPr>${typeof value === "number" ? '<w:jc w:val="right"/>' : ""}<w:spacing w:after="40" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:t xml:space="preserve">${value}</w:t></w:r></w:p></w:tc>`;
 
 /** A project with one item, one asset, two threats (one with two paths, one unassessed). */
 function richProject(): Project {
@@ -42,7 +47,8 @@ function richProject(): Project {
 describe("generateReportDocx", () => {
   it("prints draft instead of an old approval when the report baseline changes", () => {
     const project = richProject();
-    project.reportStudio = { ...reportStudioState(project), status: "approved", baselineFingerprint: reportFingerprint(project, "max") };
+    project.reportStudio = { ...reportStudioState(project), status: "approved" };
+    project.reportStudio.baselineFingerprint = reportFingerprint(project, "max");
     expect(documentOf(project)).toContain('<w:t xml:space="preserve">approved</w:t>');
     project.items[0].description = "Changed after approval";
     const document = documentOf(project);
@@ -137,5 +143,135 @@ describe("generateReportDocx standards coverage", () => {
     expect(document).toContain("Backend servers for remote services");
     expect(document).toContain("GB 44495-2024");
     expect(document).toContain("GB 44496-2024");
+  });
+});
+
+describe("generateReportDocx handoff reliability", () => {
+  it("prints the impact and feasibility of the controlling path, not the asset max or the first path", () => {
+    // Same shape as the Markdown renderer's controlling-path test: path 1 is easy but
+    // negligible (AF 5 x impact 1 -> 2), path 2 is harder but severe (AF 3 x impact 4 ->
+    // 3, the threat's max), and the asset also carries an unlinked top damage scenario
+    // (impact 5). The old row printed asset-max impact 5 and the FIRST path's AF next to
+    // risk 3 — three values that never combine into the shown risk value.
+    const negligible = makeDamage({ id: "d-negligible", impact: IMPACT(0) });
+    const severe = makeDamage({ id: "d-severe", impact: IMPACT(3) });
+    const top = makeDamage({ id: "d-top", impact: IMPACT(4) });
+    const path1 = makeAttackPath({ title: "Easy but harmless", feasibility: FEAS(5), damageScenarioId: "d-negligible" });
+    const path2 = makeAttackPath({ title: "Harder but severe", feasibility: FEAS(3), damageScenarioId: "d-severe" });
+    const project = makeProject({
+      items: [makeItem({ name: "Body domain", assets: [makeAsset({
+        name: "Gateway",
+        damageScenarios: [negligible, severe, top],
+        threatScenarios: [makeThreat({ title: "Spoofed frames", attackPaths: [path1, path2] })],
+      })] })],
+    });
+    const document = documentOf(project);
+    expect(document).toContain(cell("Body domain") + cell("Gateway") + cell("Spoofed frames") + cell("4") + cell("3") + cell(3));
+    expect(document).not.toContain(cell("Body domain") + cell("Gateway") + cell("Spoofed frames") + cell("5") + cell("5") + cell(3));
+  });
+
+  it("keeps impact and feasibility unresolved for an unassessed threat", () => {
+    const project = makeProject({
+      items: [makeItem({ name: "Body domain", assets: [makeAsset({
+        name: "Gateway",
+        damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+        threatScenarios: [makeThreat({ title: "Spoofed frames", attackPaths: [] })],
+      })] })],
+    });
+    const document = documentOf(project);
+    expect(document).toContain(cell("Body domain") + cell("Gateway") + cell("Spoofed frames") + cell("—") + cell("—") + cell("Needs assessment"));
+  });
+
+  it("hands over the treatment rationale and who decided, when", () => {
+    // AF 4 x impact 5 -> risk 4, above the default threshold of 2: one decided path and
+    // one undecided path both belong in the table, mirroring the Markdown renderer.
+    const damage = makeDamage({ impact: IMPACT(4) });
+    const decided = makeAttackPath({
+      title: "Spoof CAN frames",
+      feasibility: FEAS(4),
+      damageScenarioId: damage.id,
+      treatment: {
+        option: "reduce",
+        rationale: "Signed frames remove the spoofing path; the gateway drops unsigned traffic.",
+        decidedBy: "Ada | Safety team\nAda Lovelace",
+        decidedAt: "2026-10-01T09:30:00.000Z",
+      },
+    });
+    const undecided = makeAttackPath({ title: "Read flash", feasibility: FEAS(4), damageScenarioId: damage.id });
+    const asset = makeAsset({ damageScenarios: [damage], threatScenarios: [makeThreat({ title: "Firmware tamper", attackPaths: [decided, undecided] })] });
+    const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+    const document = documentOf(project);
+    expect(document).toContain("Decision rationale");
+    expect(document).toContain("Decided by");
+    expect(document).toContain("Decided at");
+    // The decider's pipe survives (XML needs no escaping for it) but the newline is
+    // flattened, same as titles and rationales.
+    expect(document).toContain(cell("Firmware tamper / Spoof CAN frames") + cell(4) + cell("Reduce") + cell("Yes") + cell("Signed frames remove the spoofing path; the gateway drops unsigned traffic.") + cell("Ada | Safety team Ada Lovelace") + cell("2026-10-01T09:30:00.000Z") + cell("Not rated"));
+    expect(document).toContain(cell("Firmware tamper / Read flash") + cell(4) + cell("Undecided") + cell("No") + cell("—") + cell("—") + cell("—") + cell("Not rated"));
+  });
+
+  it("always prints the effective status, even for a project that never opened Report Studio", () => {
+    const project = richProject();
+    expect(project.reportStudio).toBeUndefined();
+    const document = documentOf(project);
+    expect(document).toContain(cell("Status") + cell("draft"));
+    expect(document).not.toContain("Report edition");
+  });
+
+  it("lets the project's stored feasibility method outrank the caller's device default", () => {
+    // Metrics where max (5) and average (3) genuinely disagree, on an impact-5 damage
+    // scenario: risk 5 under "max", 3 under "average". A device default of "average"
+    // must not bend a project analysed with "max".
+    const feasibility = { elapsedTime: 5, specialistExpertise: 5, knowledge: 1, windowOfOpportunity: 1, equipment: 1 };
+    const damage = makeDamage({ impact: IMPACT(4) });
+    const threat = makeThreat({ title: "Firmware tamper", attackPaths: [makeAttackPath({ feasibility, damageScenarioId: damage.id })] });
+    const asset = makeAsset({ name: "Gateway", damageScenarios: [damage], threatScenarios: [threat] });
+    const project = makeProject({ feasibilityMethod: "max", items: [makeItem({ name: "Body domain", assets: [asset] })] });
+    expect(threatRisk(asset, threat, "average")).not.toBe(threatRisk(asset, threat, "max"));
+    const document = readZipParts(generateReportDocx(project, "average")).get("word/document.xml")!;
+    expect(document).toContain(cell("Body domain") + cell("Gateway") + cell("Firmware tamper") + cell("5") + cell("5") + cell(5));
+    expect(document).toContain(cell("Attack feasibility method") + cell("max of the five metrics"));
+  });
+
+  it("renders incomplete HARA classifications as not rated, never a placeholder QM verdict", () => {
+    const project = richProject();
+    const event = newHazardousEvent({ itemId: project.items[0].id, title: "Unintended braking" });
+    expect(event.classification.severity).toBeNull();
+    project.functionalSafety = { ...functionalSafetyState(project), hazardousEvents: [event] };
+    let document = documentOf(project);
+    expect(document).toContain(cell("Unintended braking") + cell("—") + cell("—") + cell("—") + cell("Not rated") + cell("pending") + cell("Assessment required") + cell(0));
+    expect(document).not.toContain("Snull");
+    event.classification.severity = 2;
+    document = documentOf(project);
+    expect(document).toContain(cell("Unintended braking") + cell("S2") + cell("—") + cell("—") + cell("Not rated") + cell("pending") + cell("Assessment required") + cell(0));
+    expect(document).not.toContain("Snull");
+    // Complete zero ratings are a real QM decision, not a placeholder.
+    Object.assign(event.classification, { severity: 0, exposure: 0, controllability: 0 });
+    document = documentOf(project);
+    expect(document).toContain(cell("Unintended braking") + cell("S0") + cell("E0") + cell("C0") + cell("QM") + cell("pending") + cell("Not required") + cell(0));
+    // Complete non-QM ratings without a safety goal flag the missing goal.
+    Object.assign(event.classification, { severity: 3, exposure: 4, controllability: 3, calculatedAsil: "D" });
+    document = documentOf(project);
+    expect(document).toContain(cell("Unintended braking") + cell("S3") + cell("E4") + cell("C3") + cell("ASIL D") + cell("pending") + cell("Missing") + cell(0));
+  });
+
+  it("prints the HARA approval as draft once the safety baseline drifts", () => {
+    const project = richProject();
+    const event = newHazardousEvent({ itemId: project.items[0].id, title: "Unintended braking" });
+    project.functionalSafety = {
+      ...functionalSafetyState(project),
+      status: "approved",
+      baselineFingerprint: undefined,
+      hazardousEvents: [event],
+    };
+    // Approved without any recorded baseline: currency cannot be proven, so the export
+    // must not bless the safety content as approved.
+    expect(documentOf(project)).toContain('<w:t xml:space="preserve">draft (safety baseline changed)</w:t>');
+    project.functionalSafety!.baselineFingerprint = safetyFingerprint(project);
+    expect(documentOf(project)).toContain('<w:t xml:space="preserve">approved</w:t>');
+    event.title = "Unintended braking at speed";
+    const document = documentOf(project);
+    expect(document).toContain('<w:t xml:space="preserve">draft (safety baseline changed)</w:t>');
+    expect(document).not.toContain('<w:t xml:space="preserve">approved</w:t>');
   });
 });

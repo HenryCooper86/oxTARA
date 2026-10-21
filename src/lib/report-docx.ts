@@ -14,12 +14,12 @@ import { controlEvidenceSummary, evidenceLabel } from "./control-evidence";
 import { evidenceReviewStatus, GEN_KIND_LABELS } from "./evidence";
 import {
   ASSESSMENT_MODEL_VERSION,
-  assessmentGap as findAssessmentGap,
   assetMaxImpact,
   ATTACK_VECTOR_LABELS,
   attackFeasibility,
   attackPathRisk,
   CLAIM_STATUS_LABELS,
+  controllingRiskFactors,
   damageAsil,
   hasRationale,
   impactValue,
@@ -35,10 +35,12 @@ import {
 import { recordRef } from "./record-refs";
 import { ANNEX_MAPPING_QUALIFIER, ANNEX_MAPPING_STATE_LABELS, annexMapping } from "./annex-mapping";
 import { COVERAGE_QUALIFIER, COVERAGE_STATE_LABELS, standardsCoverage } from "./standards-coverage";
-import { REPORT_EDITIONS, reportPublicationState } from "./reporting";
+import { NARRATIVE_FRESHNESS_DETAIL, REPORT_EDITIONS, reportNarrativeView, reportPublicationState, treatmentDecisionRows } from "./reporting";
+import { feasibilityMethodOf } from "./feasibility-method";
+import { classificationRatingsComplete, safetyFingerprint } from "./safety";
 import { isDefaultRiskModel, riskModelOf } from "./risk-model";
 import { readinessPolicyOf, readinessPolicySummary, treatingControls } from "./readiness-policy";
-import { CAL_QUALIFIER, CAL_TABLE, recordedResidualRisk, TREATMENT_LABELS, treatmentComplete } from "./treatment";
+import { CAL_QUALIFIER, CAL_TABLE, TREATMENT_LABELS } from "./treatment";
 import type { FeasibilityMethod, Project, RiskValue, ThreatScenario } from "./types";
 
 /** Newlines become spaces, matching the Markdown report's `esc()` flattening of cell text. */
@@ -53,6 +55,10 @@ const labelRuns = (label: string, value: string): DocxRun[] => [{ text: `${label
  * the only content the Markdown file does not also carry.
  */
 export function generateReportDocx(project: Project, method: FeasibilityMethod): Uint8Array {
+  // Same rule as the Markdown renderer: the project's stored feasibility method, when
+  // set, outranks the device default the caller passed (`feasibilityMethodOf`), so the
+  // Word handoff carries the analysis's own numbers across devices.
+  method = feasibilityMethodOf(project, method);
   const model = riskModelOf(project);
   const policy = readinessPolicyOf(project);
   const sum = summarizeProject(project, method);
@@ -63,6 +69,9 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
   const totalRisk = sum.threatCount || 1;
   const refOf = (id: string) => recordRef(project, id) ?? "—";
   const rationale = (text?: string) => (hasRationale(text) ? flat(text) : "—");
+  // HARA inputs render as their level label (S2, E4, C1…) — or an em dash while the
+  // rating is still unset (`null`), never "Snull". A zero rating is a real selection.
+  const haraRating = (prefix: string, value: number | null) => (value === null ? "—" : `${prefix}${value}`);
   const blocks: DocxBlock[] = [];
 
   blocks.push({ kind: "title", text: `TARA Report — ${project.name}` });
@@ -71,27 +80,36 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
     ["Version", project.version],
     ["Vehicle type", project.vehicleType || "n/a"],
     ["Generated", new Date().toISOString()],
+    // Always the effective status, never only the persisted one: a project that never
+    // opened Report Studio is still a draft, and an approval whose baseline drifted
+    // demotes here while the recorded decision stays intact (`reportPublicationState`).
+    ["Status", reportPublicationState(project, method).status],
     ["Attack feasibility method", method === "max" ? "max of the five metrics" : "average of the five metrics"],
   ];
   if (reportStudio) {
     coverMeta.splice(3, 0,
       ["Report edition", REPORT_EDITIONS[reportStudio.audience].label],
       ["Revision", `R${reportStudio.revision}`],
-      ["Status", reportPublicationState(project, method).status],
-      ["Template", `${reportStudio.templateId} v${reportStudio.templateVersion}`],
       ...(reportStudio.baselineFingerprint ? [["Baseline", reportStudio.baselineFingerprint] as (string | number | null)[]] : []),
     );
   }
   blocks.push({ kind: "table", headers: ["Field", "Value"], rows: coverMeta });
 
   blocks.push({ kind: "heading", level: 1, text: "1. Executive summary" });
-  const acceptedNarrative = reportStudio?.narrative?.decision.status === "accepted" ? reportStudio.narrative.content.trim() : "";
-  if (acceptedNarrative) {
-    acceptedNarrative.split(/\n{2,}/).forEach((paragraph) => blocks.push({ kind: "paragraph", runs: runs(flat(paragraph)) }));
-    blocks.push({
-      kind: "note",
-      text: `Narrative source: ${reportStudio!.narrative!.provider.providerName} · ${reportStudio!.narrative!.provider.model}; accepted by an engineer on ${reportStudio!.narrative!.decision.decidedAt ?? "an unrecorded date"}.`,
-    });
+  // Same currency rule as the Markdown renderer (`reportNarrativeView`): only an
+  // accepted narrative current for this edition speaks for the export; every other
+  // state renders the deterministic briefing Report Studio also shows.
+  const narrativeView = reportStudio ? reportNarrativeView(project, method, reportStudio.audience) : null;
+  if (narrativeView) {
+    narrativeView.content.trim().split(/\n{2,}/).forEach((paragraph) => blocks.push({ kind: "paragraph", runs: runs(flat(paragraph)) }));
+    if (narrativeView.status === "accepted") {
+      blocks.push({
+        kind: "note",
+        text: `Narrative source: ${reportStudio!.narrative!.provider.providerName} · ${reportStudio!.narrative!.provider.model}; accepted by an engineer on ${reportStudio!.narrative!.decision.decidedAt ?? "an unrecorded date"}.`,
+      });
+    } else if (reportStudio!.narrative && narrativeView.reason) {
+      blocks.push({ kind: "note", text: `Saved narrative not used: ${NARRATIVE_FRESHNESS_DETAIL[narrativeView.reason]}` });
+    }
   } else {
     blocks.push({ kind: "paragraph", runs: runs(`${project.items.length} item(s), ${sum.assetCount} asset(s), ${sum.threatCount} threat scenario(s), ${sum.attackPathCount} attack path(s) analysed.`) });
     blocks.push({ kind: "paragraph", runs: runs(`${sum.safetyGoalCount} safety goal(s) defined; ${haraEvents.length} HARA hazardous event(s) recorded and ${acceptedHaraEvents} ASIL classification(s) accepted.`) });
@@ -123,10 +141,12 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
     kind: "table",
     headers: ["Item", "Asset", "Threat scenario", "Impact", "Attack feasibility", "Risk value"],
     rows: project.items.flatMap((item) => item.assets.flatMap((asset) => asset.threatScenarios.map((threat) => {
-      const r = threatRisk(asset, threat, method, model);
-      const ap = threat.attackPaths[0];
-      const af = ap && !findAssessmentGap(asset, ap) ? String(attackFeasibility(ap.feasibility, method)) : "—";
-      return [item.name, asset.name, threat.title, r === null ? "—" : String(assetMaxImpact(asset)), af, r ?? "Needs assessment"];
+      // Impact and feasibility come from the path that PRODUCES the max risk — the same
+      // controlling path the Markdown overview prints (`controllingRiskFactors`), never
+      // the asset-level maximum or the first path, which can belong to different
+      // scenarios than the shown risk value.
+      const factors = controllingRiskFactors(asset, threat, method, model);
+      return [item.name, asset.name, threat.title, factors ? String(factors.impact) : "—", factors ? String(factors.feasibility) : "—", factors?.risk ?? "Needs assessment"];
     }))),
   });
 
@@ -201,28 +221,23 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
     }),
   });
   blocks.push({ kind: "heading", level: 2, text: "Risk treatment decisions" });
-  const treatmentRows: (string | number | null)[][] = [];
-  for (const item of project.items) {
-    for (const asset of item.assets) {
-      for (const threat of asset.threatScenarios) {
-        for (const path of threat.attackPaths) {
-          const initial = attackPathRisk(asset, path, method, model);
-          if (initial === null || isRiskAcceptable(initial, model)) continue;
-          treatmentRows.push([
-            `${flat(threat.title)} / ${flat(path.title)}`,
-            initial,
-            path.treatment ? TREATMENT_LABELS[path.treatment.option] : "Undecided",
-            treatmentComplete(path) ? "Yes" : "No",
-            recordedResidualRisk(asset, path, method, model) ?? "Not rated",
-          ]);
-        }
-      }
-    }
-  }
+  // Same shared population as the Markdown report, Report Studio's document and the
+  // JSON export (`treatmentDecisionRows`): the recorded option, the complete rationale
+  // and who decided, when — a decision the reviewer cannot read was never handed over.
+  const treatmentRows: (string | number | null)[][] = treatmentDecisionRows(project, method).map((row) => [
+    `${flat(row.threatTitle)} / ${flat(row.pathTitle)}`,
+    row.initialRisk,
+    row.option ? TREATMENT_LABELS[row.option] : "Undecided",
+    row.decisionComplete ? "Yes" : "No",
+    rationale(row.rationale),
+    flat(row.decidedBy) || "—",
+    flat(row.decidedAt) || "—",
+    row.residualRisk ?? "Not rated",
+  ]);
   if (treatmentRows.length === 0) {
     blocks.push({ kind: "paragraph", runs: runs(`No attack paths currently exceed the acceptable risk threshold (risk value ≤ ${model.acceptableMax}).`) });
   } else {
-    blocks.push({ kind: "table", headers: ["Threat / attack path", "Initial risk", "Treatment", "Decision recorded", "Residual risk"], rows: treatmentRows });
+    blocks.push({ kind: "table", headers: ["Threat / attack path", "Initial risk", "Treatment", "Decision recorded", "Decision rationale", "Decided by", "Decided at", "Residual risk"], rows: treatmentRows });
   }
   blocks.push({ kind: "note", text: "Cybersecurity Assurance Levels above follow ISO/SAE 21434:2021 Annex E (informative), Table E.1 example CAL determination — verified against the standard text on 2026-09-08; see the CAL determination table in Methodology below." });
 
@@ -233,19 +248,32 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
       runs: [
         { text: "Standard baseline: ", bold: true }, { text: `${functionalSafety?.standardVersion ?? "ISO 26262:2018"}  |  ` },
         { text: "Revision: ", bold: true }, { text: `R${functionalSafety?.revision ?? 1}  |  ` },
-        { text: "Status: ", bold: true }, { text: functionalSafety?.status ?? "draft" },
+        // An approval is only current while the stored baseline still matches the safety
+        // payload (`safetyFingerprint`); a drifted approval prints as draft, the same
+        // rule as the report-level status, rather than blessing stale safety content.
+        { text: "Status: ", bold: true },
+        {
+          text: functionalSafety?.status === "approved"
+            && !(!!functionalSafety?.baselineFingerprint && functionalSafety.baselineFingerprint === safetyFingerprint(project))
+            ? "draft (safety baseline changed)"
+            : functionalSafety?.status ?? "draft",
+        },
       ],
     });
     blocks.push({
       kind: "table",
       headers: ["Hazardous event", "S", "E", "C", "ASIL", "Decision", "Safety goal", "TARA damage links"],
       rows: haraEvents.map((event) => {
+        const ratingsComplete = classificationRatingsComplete(event.classification);
         const asil = event.classification.assignedAsil ?? event.classification.calculatedAsil;
         const goal = project.items.flatMap((item) => item.safetyGoals ?? []).find((candidate) => candidate.id === event.safetyGoalId);
+        // Incomplete ratings (any of S/E/C unset) must not print the QM placeholder as
+        // if it were a verdict: an unclassified event is not rated and its goal
+        // requirement is not yet decidable. Complete zero ratings are a real QM decision.
         return [
-          flat(event.title), `S${event.classification.severity}`, `E${event.classification.exposure}`, `C${event.classification.controllability}`,
-          asil === "QM" ? "QM" : `ASIL ${asil}`, event.classification.decision.status,
-          goal ? flat(goal.title) : asil === "QM" ? "Not required" : "Missing", event.linkedDamageScenarioIds.length,
+          flat(event.title), haraRating("S", event.classification.severity), haraRating("E", event.classification.exposure), haraRating("C", event.classification.controllability),
+          !ratingsComplete ? "Not rated" : asil === "QM" ? "QM" : `ASIL ${asil}`, event.classification.decision.status,
+          !ratingsComplete ? "Assessment required" : goal ? flat(goal.title) : asil === "QM" ? "Not required" : "Missing", event.linkedDamageScenarioIds.length,
         ];
       }),
     });

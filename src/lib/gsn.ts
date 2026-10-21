@@ -13,6 +13,7 @@ import { evidenceForControl, validControlEvidence } from "./control-evidence";
 import { assuranceState } from "./assurance";
 import { riskModelOf } from "./risk-model";
 import { recordedResidualRisk, treatmentComplete } from "./treatment";
+import { feasibilityMethodOf } from "./feasibility-method";
 import type { Asset, AttackPath, Control, FeasibilityMethod, Project, RiskModel, ThreatScenario } from "./types";
 
 export type GsnNodeKind = "goal" | "strategy" | "context" | "solution" | "undeveloped";
@@ -115,6 +116,7 @@ export interface GsnArgument {
 
 /** Derives the argument. Nothing is stored or user-set. */
 export function buildAssuranceArgument(project: Project, method: FeasibilityMethod): GsnArgument {
+  method = feasibilityMethodOf(project, method); // stored method wins; `method` is a fallback
   const model = riskModelOf(project);
   const counters = new Map<GsnNodeKind, number>();
   const mint = (kind: GsnNodeKind): string => {

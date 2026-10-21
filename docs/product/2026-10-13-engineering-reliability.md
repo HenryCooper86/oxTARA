@@ -46,9 +46,9 @@ The primary changes are in [gsn.ts](../../src/lib/gsn.ts),
 - The risk matrix and calculation algorithms are unchanged. The default readiness policy
   still permits active proposed controls; stricter treatment requires the project's verified policy.
 
-## Remaining priorities
+## Priorities identified in the original review
 
-These are source-confirmed follow-ups, not claims that the whole project is now verified.
+These were source-confirmed follow-ups on 2026-10-13. The current implementation status is recorded in the dated follow-through below.
 
 | Priority | Gap and evidence | Recommended next increment |
 | --- | --- | --- |
@@ -76,3 +76,62 @@ An independent read-only code review reproduced the stale export approval issue,
 then fixed with regression tests and independently rechecked. Its separate finding about unresolved HARA links is
 included in the follow-up table above. Browser/desktop interaction checks and a signed
 installer build were not performed in this review.
+
+## Reliability follow-through (2026-10-21)
+
+The daily-engineering reliability work closes the implementation gaps identified above;
+it does not establish standards conformity or packaged-desktop acceptance.
+
+| Area | Implemented behaviour |
+| --- | --- |
+| Project methodology | `Project.feasibilityMethod` controls every project-level risk projection, portfolio row and report. Settings separates the current analysis from the default for new analyses. File exchange retains the stored method even on a device with the opposite default. |
+| Legacy methodology | A persistent one-time capture preserves the prior method for unstamped local projects, including projects not yet reopened. Old packages recover `meta.feasibilityMethod`; bare legacy files without either method field capture the importer's default with a notice. Missing historical methodology is not inferred. |
+| Imported assessments | Raw files are checked for metadata, core record shapes, rating domains, enums, shared record-ID uniqueness, control links, legacy mitigation structures, and supplied risk/methodology policies. Known architecture, assurance, HARA, report/narrative and AI-evidence shapes are also checked. A second validation after migrations catches generated-ID collisions before persistence or replacement lifecycle changes. Protected governance and continuous-assurance migrations retain their own checks. |
+| Reviewer handoff | Word and Markdown use the same controlling attack path for risk-overview factors and include treatment rationale, deciding engineer and timestamp. Incomplete assessments remain unresolved; absent report settings still export as draft. Markdown attribution is escaped for table cells. |
+| Publication dependencies | Baselines bind BOM/vulnerability/VEX records, rendered governance facts, versioned safety semantics, report identity/revision/audience/document control and narrative state. Approval finalizes report content before hashing, so it does not invalidate itself. Stored approvals remain historical records when effective publication becomes draft. |
+| Narrative review | Generation captures an independent source fingerprint, including reviewer-assignment inputs. Pending, stale, wrong-edition and legacy unverifiable narratives cannot render as current accepted prose. Live fallback audit prose uses actual report readiness; generation projects readiness after narrative review without changing the denominator. Results arriving after a project switch are discarded before touching the other project's history or autosave. |
+| HARA validation | Null means unselected; explicit S0/E0/C0 remains valid. Integer ranges, derived ASIL consistency and item/asset/damage/goal references are checked. The evidence picker follows the same item/asset scope. Unselected or inconsistent classifications show “Not rated,” never a placeholder QM conclusion. |
+
+### Compatibility and remaining limits
+
+- Existing report approvals require a fresh review under the expanded content dependencies.
+  Safety fingerprint version 3 likewise requires new HARA baselines. Decisions are retained;
+  no old approval or narrative is silently reaccepted.
+- Current and historical string/structured-mitigation project formats remain supported,
+  including legacy ID-less mitigation evidence references. Corrupt known records are rejected
+  rather than repaired into valid-looking ratings or proposed controls.
+- Empty scenario lists and valid unselected drafts remain incomplete. Dangling attack-path
+  damage links remain unassessed; existing control migration removes dangling control links.
+  Hazardous-event references must resolve for imported HARA records.
+- The default treatment policy is unchanged: proposed, non-rejected controls provide coverage.
+  Teams requiring verified effectiveness must select the verified-control-with-passing-evidence
+  policy. Neither coverage nor a recorded decision is residual-risk acceptance.
+- Licensed-methodology validation, authenticated organisational approval authority, practicing
+  engineer usability studies, accessibility acceptance and packaged cross-platform recovery
+  remain outside this verification.
+
+### Exercised verification
+
+- `npm run test:run`: **133 files / 2,416 tests passed**.
+- `npm run build`: **passed**, including TypeScript. Existing large-chunk and mixed
+  static/dynamic Tauri-import warnings remain.
+- `npm run lint:styles`: **passed**.
+- Browser: changed the current method independently of the future default; exported a maximum-method
+  project and imported/reopened it under a separate origin's average default with matching risks.
+- Browser: rejected an invalid same-ID custom matrix before any replacement confirmation,
+  leaving the existing analysis intact.
+- Browser: inspected the actual generated Word ZIP/XML. The gateway overview now shows
+  impact 5 / feasibility 4 / risk 4 together, and the saved treatment rationale, engineer,
+  timestamp and unrated residual result are present.
+- Browser: recorded approval through the real review controls; the exported baseline stayed current.
+  Governance and then BOM changes made through domain APIs and exchanged back into the application
+  demoted effective publication to draft while retaining the saved approval.
+- Browser: accepted a built-in narrative, changed reviewer assignment and observed re-review/fallback.
+  Delayed generation followed by switching projects discarded the result instead of attaching it
+  to the other analysis.
+- HARA: reproduced rejection of valid zero ratings and false passage of dangling evidence before
+  the fix; afterwards, the GUI accepted justified S0/E4/C3 as QM, while runtime checks kept unset
+  ratings and dangling references unresolved.
+- Independent correctness and change-specific import-boundary reviews completed with no unresolved
+  findings after corrections. No packaged desktop, live provider/advisory service, or new Rust
+  verification was performed in this follow-through.

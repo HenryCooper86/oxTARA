@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { makeProject } from "./__fixtures__/project";
 import { createProjectSaveCoordinator, installProjectSaveLifecycle } from "./project-autosave";
 import { importProjectVia } from "./store";
+import { withFeasibilityMethod } from "./feasibility-method";
+import { validateImportedProject } from "./project-validate";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -33,6 +35,8 @@ describe("project saves at shutdown", () => {
     const saveTimer: { current: number | null } = { current: null };
     const importing = importProjectVia({
       currentRef, saveTimer, deletedIds: { current: new Set() }, clearTimer: () => {},
+      captureFeasibilityMethod: (project) => withFeasibilityMethod(project, "average"),
+      validatePrepared: validateImportedProject,
       persistProject: saves.save,
       refreshProjects: async () => { refreshStarted.resolve(); if (phase === "refresh") await refreshing.promise; },
       clearHistory: () => {}, applyCurrent: (project) => { currentRef.current = project; }, setView: () => {},

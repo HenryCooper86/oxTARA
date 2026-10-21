@@ -5,6 +5,7 @@ import {
   threatAsil, threatRisk,
 } from "./engine";
 import { withRecordRefs } from "./record-refs";
+import { functionalSafetyState, newHazardousEvent, safetyFingerprint } from "./safety";
 import {
   FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, sealTestEvidence,
 } from "./__fixtures__/project";
@@ -313,6 +314,26 @@ describe("summarizeProject", () => {
     });
     // AF 5, impact 5 -> risk 5
     expect(summarizeProject(project, "max").riskCounts[5]).toBe(1);
+  });
+
+  it("rates under the project's stored method even when the caller passes a different fallback", () => {
+    // The per-project contract: a stored `feasibilityMethod` is the
+    // analysis's own choice, and the `method` argument is only a fallback for
+    // projects that predate the field. Lopsided grid (5,1,1,1,1): max -> AF 5
+    // -> risk 5; average -> AF 2 -> risk 3. A device passing its own default
+    // must not re-rate an analysis that stores the other method.
+    const lopsided = { elapsedTime: 5, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1 };
+    const project = makeProject({
+      feasibilityMethod: "max",
+      items: [makeItem({
+        assets: [makeAsset({
+          damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+          threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: lopsided })] })],
+        })],
+      })],
+    });
+    expect(summarizeProject(project, "average").riskCounts[5]).toBe(1);
+    expect(summarizeProject({ ...project, feasibilityMethod: "average" }, "max").riskCounts[5] ?? 0).toBe(0);
   });
 
   it("surfaces the worst threats with their asset name", () => {
@@ -867,8 +888,8 @@ describe("custom risk model", () => {
     expect(md).toContain("- **Low** Connectivity / Fleet telemetry / Passive tracking");
     expect(md).not.toContain("All assessed risks are within acceptable range");
     // 5. Risk treatment decisions
-    expect(md).toContain("| Rogue update / Injected firmware | 5 | Undecided | No | Not rated |");
-    expect(md).toContain("| Passive tracking / Sniffed link | 2 | Undecided | No | Not rated |");
+    expect(md).toContain("| Rogue update / Injected firmware | 5 | Undecided | No | — | — | — | Not rated |");
+    expect(md).toContain("| Passive tracking / Sniffed link | 2 | Undecided | No | — | — | — | Not rated |");
     expect(md).not.toContain("No attack paths currently exceed the acceptable risk threshold");
   });
 
@@ -921,8 +942,8 @@ describe("custom risk model", () => {
     // cell) but risk 3 under the default (row 2: [1, 1, 2, 2, 3]) -- a call to
     // `recordedResidualRisk` that dropped the model argument would silently print the
     // default's 3 here instead of `strict`'s 5.
-    expect(md).toContain("| Rogue update / Injected firmware | 5 | Reduce | Yes | 5 |");
-    expect(md).not.toContain("| Rogue update / Injected firmware | 5 | Reduce | Yes | 3 |");
+    expect(md).toContain("| Rogue update / Injected firmware | 5 | Reduce | Yes | Bench-verified partial mitigation. | — | — | 5 |");
+    expect(md).not.toContain("| Rogue update / Injected firmware | 5 | Reduce | Yes | Bench-verified partial mitigation. | — | — | 3 |");
   });
 
   // The executive-summary blockquote used to gate on a fixed `riskCounts[5] + riskCounts[4]`
@@ -949,5 +970,98 @@ describe("custom risk model", () => {
     const md = generateReport(makeProject({ items: ratedItems() }), "max");
     expect(md).not.toContain("high or critical");
     expect(md).toContain("No threat scenario currently above the acceptable risk threshold (risk value > 2).");
+  });
+});
+
+describe("generateReport handoff reliability", () => {
+  it("always prints the effective status, even for a project that never opened Report Studio", () => {
+    const project = makeProject();
+    expect(project.reportStudio).toBeUndefined();
+    expect(generateReport(project, "max")).toContain("**Status:** draft");
+  });
+
+  it("lets the project's stored feasibility method outrank the caller's device default", () => {
+    // Metrics where max (5) and average (3) genuinely disagree, on an impact-5 damage
+    // scenario: risk 5 under "max", 3 under "average". A device default of "average"
+    // must not bend a project analysed with "max" — the exported row is the analysis's.
+    const feasibility = { elapsedTime: 5, specialistExpertise: 5, knowledge: 1, windowOfOpportunity: 1, equipment: 1 } satisfies FeasibilityMetrics;
+    const damage = makeDamage({ impact: IMPACT(4) });
+    const threat = makeThreat({ title: "Firmware tamper", attackPaths: [makeAttackPath({ feasibility, damageScenarioId: damage.id })] });
+    const asset = makeAsset({ name: "Gateway", damageScenarios: [damage], threatScenarios: [threat] });
+    const project = makeProject({ feasibilityMethod: "max", items: [makeItem({ name: "Body domain", assets: [asset] })] });
+    // Discrimination guard: if the two methods ever agree on these metrics again, this
+    // test would pass for the wrong reason.
+    expect(threatRisk(asset, threat, "average")).not.toBe(threatRisk(asset, threat, "max"));
+    const md = generateReport(project, "average");
+    expect(md).toContain("| Body domain | Gateway | Firmware tamper | 5 | 5 | **5** |");
+    expect(md).toContain("**Attack feasibility method:** max of the five metrics");
+  });
+
+  it("hands over the complete treatment rationale and who decided, when", () => {
+    // AF 4 x impact 5 -> risk 4, above the default threshold of 2: one decided path and
+    // one undecided path both belong in the table.
+    const damage = makeDamage({ impact: IMPACT(4) });
+    const decided = makeAttackPath({
+      title: "Spoof CAN frames",
+      feasibility: FEAS(4),
+      damageScenarioId: damage.id,
+      treatment: {
+        option: "reduce",
+        rationale: "Signed frames remove the spoofing path; the gateway drops unsigned traffic.",
+        decidedBy: "Ada | Safety team\nAda Lovelace",
+        decidedAt: "2026-10-01T09:30:00.000Z",
+      },
+    });
+    const undecided = makeAttackPath({ title: "Read flash", feasibility: FEAS(4), damageScenarioId: damage.id });
+    const asset = makeAsset({ damageScenarios: [damage], threatScenarios: [makeThreat({ title: "Firmware tamper", attackPaths: [decided, undecided] })] });
+    const md = generateReport(makeProject({ items: [makeItem({ assets: [asset] })] }), "max");
+    expect(md).toContain("| Threat / attack path | Initial risk | Treatment | Decision recorded | Decision rationale | Decided by | Decided at | Residual risk |");
+    // The decider carries a pipe and a newline: both must be escaped/flattened the way
+    // titles and rationales are, or the cell splits the table row.
+    expect(md).toContain("| Firmware tamper / Spoof CAN frames | 4 | Reduce | Yes | Signed frames remove the spoofing path; the gateway drops unsigned traffic. | Ada \\| Safety team Ada Lovelace | 2026-10-01T09:30:00.000Z | Not rated |");
+    expect(md).toContain("| Firmware tamper / Read flash | 4 | Undecided | No | — | — | — | Not rated |");
+  });
+
+  it("renders incomplete HARA classifications as not rated, never a placeholder QM verdict", () => {
+    const project = makeProject();
+    const event = newHazardousEvent({ itemId: project.items[0].id, title: "Unintended braking" });
+    project.functionalSafety = { ...functionalSafetyState(project), hazardousEvents: [event] };
+    // All ratings unset: dashes for the inputs, and the ASIL/goal cells must not borrow
+    // the QM placeholder as if a verdict existed.
+    let md = generateReport(project, "max");
+    expect(md).toContain("| Unintended braking | — | — | — | **Not rated** | pending | Assessment required | 0 |");
+    expect(md).not.toContain("Snull");
+    // Mixed-null (severity selected, E/C unset) is still incomplete.
+    event.classification.severity = 2;
+    md = generateReport(project, "max");
+    expect(md).toContain("| Unintended braking | S2 | — | — | **Not rated** | pending | Assessment required | 0 |");
+    expect(md).not.toContain("Snull");
+    // Complete zero ratings are a real QM decision, not a placeholder.
+    Object.assign(event.classification, { severity: 0, exposure: 0, controllability: 0 });
+    md = generateReport(project, "max");
+    expect(md).toContain("| Unintended braking | S0 | E0 | C0 | **QM** | pending | Not required | 0 |");
+    // Complete non-QM ratings without a safety goal flag the missing goal.
+    Object.assign(event.classification, { severity: 3, exposure: 4, controllability: 3, calculatedAsil: "D" });
+    md = generateReport(project, "max");
+    expect(md).toContain("| Unintended braking | S3 | E4 | C3 | **ASIL D** | pending | Missing | 0 |");
+  });
+
+  it("prints the HARA approval as draft once the safety baseline drifts", () => {
+    const project = makeProject();
+    const event = newHazardousEvent({ itemId: project.items[0].id, title: "Unintended braking" });
+    project.functionalSafety = {
+      ...functionalSafetyState(project),
+      status: "approved",
+      baselineFingerprint: undefined,
+      hazardousEvents: [event],
+    };
+    // Approved without any recorded baseline: currency cannot be proven, so the export
+    // must not bless the safety content as approved.
+    expect(generateReport(project, "max")).toContain("**Revision:** R1  |  **Status:** draft (safety baseline changed)");
+    project.functionalSafety!.baselineFingerprint = safetyFingerprint(project);
+    expect(generateReport(project, "max")).toContain("**Revision:** R1  |  **Status:** approved");
+    event.title = "Unintended braking at speed";
+    expect(generateReport(project, "max")).toContain("**Revision:** R1  |  **Status:** draft (safety baseline changed)");
+    expect(generateReport(project, "max")).not.toContain("**Status:** approved");
   });
 });

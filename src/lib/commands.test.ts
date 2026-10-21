@@ -82,6 +82,8 @@ function stubApp(overrides: Partial<AppContext> = {}): AppContext {
     saveSettingsNow: async () => {},
     feasibilityMethod: "max",
     setFeasibilityMethod: () => {},
+    defaultFeasibilityMethod: "average",
+    setDefaultFeasibilityMethod: () => {},
     theme: "system",
     setTheme: (t) => { app.theme = t; },
     density: "comfortable",

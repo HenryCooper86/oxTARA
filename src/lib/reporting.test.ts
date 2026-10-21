@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  deterministicNarrative, priorityRisks, reportClaims, reportExport, reportFingerprint,
-  reportReadiness, reportStudioState, treatmentDecisionRows,
+  deterministicNarrative, generateReportNarrative, NARRATIVE_FRESHNESS_DETAIL, narrativeFreshness,
+  narrativeSourceFingerprint, priorityRisks, reportClaims, reportExport, reportFingerprint,
+  reportNarrativeView, reportPublicationState, reportReadiness, reportStudioState, treatmentDecisionRows,
 } from "./reporting";
 import { attackPathRisk, generateReport } from "./engine";
 import { assuranceState, newClaim, newGoal } from "./assurance";
@@ -10,7 +11,9 @@ import { FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeContro
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import { ensureProjectControls } from "./controls";
 import { ensureProjectContinuousAssurance } from "./continuous-assurance";
-import type { Project, TestEvidenceRecord, ThreatScenario } from "./types";
+import { DEFAULT_AI_SETTINGS } from "./providers";
+import { functionalSafetyState } from "./safety";
+import type { Project, ReportNarrativeDraft, TestEvidenceRecord, ThreatScenario } from "./types";
 
 /** A project that should clear the basic publication gates. */
 function completeProject() {
@@ -49,7 +52,8 @@ function loadPrePhase3Fixture(): Project {
 describe("reportStudioState", () => {
   it("exports a stale approval as draft while retaining the original project decision", () => {
     const project = completeProject();
-    project.reportStudio = { ...reportStudioState(project), status: "approved", baselineFingerprint: reportFingerprint(project, "max") };
+    project.reportStudio = { ...reportStudioState(project), status: "approved" };
+    project.reportStudio.baselineFingerprint = reportFingerprint(project, "max");
     expect(generateReport(project, "max")).toContain("Status:** approved");
     expect(reportExport(project, "max").meta).toMatchObject({ publication: { status: "approved", baselineCurrent: true } });
     project.items[0].description = "Scope changed after approval";
@@ -138,44 +142,23 @@ describe("reportFingerprint", () => {
     expect(reportFingerprint(project, "max")).not.toBe(before);
   });
 
-  // Migration safety, pinned to a golden value. A project written before the assurance case
-  // existed must keep the exact fingerprint it had, or Phase 3 silently demotes every report
-  // approved before it — `reportStudioState.baselineFingerprint` is compared against this.
-  // A literal is the only assertion that catches that: comparing two live calls passes whether
-  // the assurance key is included conditionally or unconditionally, since `canonicalJson`
-  // renders an absent field and an `undefined` one identically.
-  // If this value changes, the hashed payload changed for legacy projects. That is a migration
-  // event on already-signed reports, not a test to update casually.
+  // An approval recorded under the old evidence scope is history, not a current approval.
   it("requires a fresh report baseline when a legacy project uses the new assessment semantics", () => {
     const legacy = JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
-    expect(legacy.assurance).toBeUndefined();
-    expect(reportFingerprint(legacy, "max")).not.toBe("fp1-9d4f83727b483f10");
+    legacy.reportStudio = { ...reportStudioState(legacy), status: "approved", baselineFingerprint: "fp1-9d4f83727b483f10" };
+    expect(reportPublicationState(legacy, "max")).toEqual({ status: "draft", baselineCurrent: false });
   });
 
-  // Same reasoning as the "assurance case changes" test above: a project's risk model is
-  // hashed into the fingerprint only when set, so a project that never had one (every
-  // project predating this feature) keeps its exact existing fingerprint.
-  //
-  // The absent-case half is pinned to a golden value on the legacy fixture, not a
-  // comparison between two live calls: `reportFingerprint({ ...project }, "max")` would
-  // still agree with `reportFingerprint(project, "max")` even if reporting.ts moved to
-  // unconditionally hashing `riskModel: riskModelOf(project)` (materializing the default
-  // matrix into every project's payload) — both calls would just agree on the new value
-  // instead. A literal against a project with no `riskModel` at all is the only assertion
-  // that turns red the moment the field stops being genuinely conditional.
-  it("changes when a risk model is set, and stays unchanged while the field is absent", () => {
-    const legacy = JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
-    expect(legacy.riskModel).toBeUndefined();
-    expect(reportFingerprint(legacy, "max")).toBe("fp1-aa5da715210e13f2");
+  it("demotes an approved baseline when the project's risk model changes", () => {
     const project = completeProject();
-    const before = reportFingerprint(project, "max");
+    project.reportStudio = { ...reportStudioState(project), status: "approved" };
+    project.reportStudio.baselineFingerprint = reportFingerprint(project, "max");
+    expect(reportPublicationState(project, "max").status).toBe("approved");
     project.riskModel = STRICT_RISK_MODEL;
-    expect(reportFingerprint(project, "max")).not.toBe(before);
+    expect(reportPublicationState(project, "max")).toEqual({ status: "draft", baselineCurrent: false });
   });
 
-  // Registry control status/owner used to live inside `items` (on the mitigation record) and
-  // were hashed there implicitly; now the registry is a sibling field, hashed conditionally
-  // (see the golden-hash test above, whose legacy fixture has no `controls` field at all).
+  // Registry control status and owner remain approval dependencies after leaving the item tree.
   it("changes when a control's status changes, and hashes an empty registry the same as no registry at all", () => {
     const project = completeProject();
     const changed: Project = { ...project, controls: [{ ...project.controls![0], status: "implemented" }] };
@@ -240,10 +223,7 @@ describe("reportFingerprint", () => {
     expect(reportFingerprint(project, "max")).toBe(reportFingerprint(roundTripped, "max"));
   });
 
-  // Same reasoning as the risk-model and assurance-case cases above: the readiness policy
-  // changes what the report claims about treatment, so an approved report must notice a
-  // switch — but only when the field is set, so a project that never had one keeps its
-  // exact existing fingerprint (pinned separately by the legacy golden test above).
+  // Treatment-policy changes alter the report's evidence requirement.
   it("changes when a readiness policy is set, leaving a project without the field unaffected", () => {
     const project = completeProject();
     const before = reportFingerprint(project, "max");
@@ -1430,5 +1410,426 @@ describe("generateReport — UN R155 Annex 5 mapping subsection", () => {
     expect(md).toContain("Backend servers for remote services");
     expect(md).toContain("**Addressed**");
     expect(md).toContain("not a compliance determination");
+  });
+});
+
+// ---------- report content dependencies and narrative freshness ----------
+
+/** A saved narrative shaped exactly like `generateReportNarrative` writes it, carrying
+ * a source fingerprint captured against the given project (or deliberately not). */
+function savedNarrative(project: Project, over: Partial<ReportNarrativeDraft> = {}): ReportNarrativeDraft {
+  return {
+    id: "rpt-ai-test",
+    audience: "engineering",
+    content: "Model narrative accepted after engineer review.",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    source: "built-in",
+    provider: {
+      providerId: "tara-offline",
+      providerName: "oxTARA built-in intelligence",
+      model: "built-in",
+      protocol: "offline",
+      routingMode: "manual",
+      attemptedProviders: ["oxTARA built-in intelligence"],
+      fallbackUsed: false,
+    },
+    assurance: { confidence: "high", assumptions: [], notChecked: [], evidence: [] },
+    evidenceRefs: [],
+    sourceFingerprint: narrativeSourceFingerprint(project, "max", "engineering"),
+    decision: { status: "pending" },
+    ...over,
+  };
+}
+
+describe("reportFingerprint — report-only content binding", () => {
+  it("demotes an approved baseline when the audience changes, in either direction", () => {
+    const project = completeProject();
+    project.reportStudio = reportStudioState(project);
+    const engineering = reportFingerprint(project, "max");
+    project.reportStudio = { ...reportStudioState(project), audience: "executive" };
+    const executive = reportFingerprint(project, "max");
+    expect(executive).not.toBe(engineering);
+    project.reportStudio = { ...reportStudioState(project), audience: "engineering" };
+    expect(reportFingerprint(project, "max")).toBe(engineering);
+  });
+
+  it("binds document-control names, the approval note, the revision and the stored template identity", () => {
+    const project = completeProject();
+    const studio = { ...reportStudioState(project), reviewer: "Ravi" };
+    project.reportStudio = studio;
+    const before = reportFingerprint(project, "max");
+    project.reportStudio = { ...studio, owner: "Ava" };
+    expect(reportFingerprint(project, "max")).not.toBe(before);
+    project.reportStudio = { ...studio, approvalNote: "Conditional release." };
+    expect(reportFingerprint(project, "max")).not.toBe(before);
+    project.reportStudio = { ...studio, revision: studio.revision + 1 };
+    expect(reportFingerprint(project, "max")).not.toBe(before);
+    project.reportStudio = { ...studio, templateVersion: "2.0.0" };
+    expect(reportFingerprint(project, "max")).not.toBe(before);
+  });
+
+  it("excludes the workflow-only fields: status, the baseline itself and updatedAt", () => {
+    const project = completeProject();
+    project.reportStudio = reportStudioState(project);
+    const before = reportFingerprint(project, "max");
+    project.reportStudio = { ...reportStudioState(project), status: "approved" };
+    expect(reportFingerprint(project, "max")).toBe(before);
+    project.reportStudio = { ...reportStudioState(project), baselineFingerprint: before };
+    expect(reportFingerprint(project, "max")).toBe(before);
+    project.reportStudio = { ...reportStudioState(project), updatedAt: "2027-01-01T00:00:00.000Z" };
+    expect(reportFingerprint(project, "max")).toBe(before);
+  });
+});
+
+describe("reportFingerprint — BOM, vulnerability and governance coverage", () => {
+  it("moves when a BOM component is added or renamed", () => {
+    const project = ensureProjectContinuousAssurance(completeProject());
+    const before = reportFingerprint(project, "max");
+    project.continuousAssurance!.components.push({
+      id: "bom-1", bomRef: "bom-1", name: "lwip", version: "2.1.3", type: "library",
+      scope: "required", licenses: ["BSD-3-Clause"], source: "manual",
+      createdAt: "2026-10-01T00:00:00.000Z", updatedAt: "2026-10-01T00:00:00.000Z",
+    });
+    const added = reportFingerprint(project, "max");
+    expect(added).not.toBe(before);
+    project.continuousAssurance!.components[0].name = "lwip 2.1.3-patched";
+    expect(reportFingerprint(project, "max")).not.toBe(added);
+  });
+
+  it("moves when a vulnerability record or a VEX statement changes", () => {
+    const project = ensureProjectContinuousAssurance(completeProject());
+    const before = reportFingerprint(project, "max");
+    project.continuousAssurance!.vulnerabilities.push({
+      id: "vuln-1", cveId: "CVE-2026-1234", summary: "Heap overflow in lwip", source: "nvd",
+      severity: "high", componentIds: ["bom-1"], referenceUrls: [], detectedAt: "2026-10-01T00:00:00.000Z",
+      updatedAt: "2026-10-01T00:00:00.000Z",
+    });
+    const withVuln = reportFingerprint(project, "max");
+    expect(withVuln).not.toBe(before);
+    project.continuousAssurance!.vexStatements.push({
+      id: "vex-1", vulnerabilityId: "vuln-1", componentId: "bom-1", status: "affected",
+      impactStatement: "All versions shipped are affected.", assessedBy: "Ava",
+      createdAt: "2026-10-01T00:00:00.000Z",
+    });
+    expect(reportFingerprint(project, "max")).not.toBe(withVuln);
+  });
+
+  it("moves when governance content changes, and stays put while governance is empty", () => {
+    const project = completeProject();
+    expect(reportFingerprint(project, "max")).toBe(reportFingerprint({ ...project, governance: { schemaVersion: 1, members: [], reviews: [], baselines: [], auditLog: [] } }, "max"));
+    const governed: Project = { ...project, governance: { schemaVersion: 1, members: [], reviews: [], baselines: [{
+      id: "base-1", name: "Release A", createdBy: "Ava", createdAt: "2026-10-01T00:00:00.000Z",
+      digest: "digest-a", snapshot: {} as never,
+    }], auditLog: [] } };
+    const sealed = reportFingerprint(governed, "max");
+    expect(sealed).not.toBe(reportFingerprint(project, "max"));
+    // Every governance act appends an audit entry; the rendered audit-trail length moves with it.
+    governed.governance!.auditLog.push({
+      id: "audit-1", sequence: 1, occurredAt: "2026-10-01T00:00:00.000Z", action: "review.created",
+      entityType: "review", entityId: "review-1", summary: "Review created",
+      stateHash: "h0", previousHash: "genesis", hash: "h1",
+    });
+    expect(reportFingerprint(governed, "max")).not.toBe(sealed);
+  });
+});
+
+describe("reportFingerprint — narrative binding", () => {
+  it("moves when a narrative is drafted, accepted or rejected after approval", () => {
+    const project = completeProject();
+    project.reportStudio = reportStudioState(project);
+    const none = reportFingerprint(project, "max");
+    project.reportStudio!.narrative = savedNarrative(project);
+    const pending = reportFingerprint(project, "max");
+    expect(pending).not.toBe(none);
+    project.reportStudio!.narrative.decision = { status: "accepted", decidedAt: "2026-10-02T00:00:00.000Z" };
+    expect(reportFingerprint(project, "max")).not.toBe(pending);
+    project.reportStudio!.narrative.decision = { status: "rejected", decidedAt: "2026-10-02T00:00:00.000Z" };
+    expect(reportFingerprint(project, "max")).not.toBe(pending);
+  });
+
+  it("binds the text and provenance of a current acceptance, and nothing textual once stale", () => {
+    const project = completeProject();
+    project.reportStudio = { ...reportStudioState(project), narrative: savedNarrative(project, { decision: { status: "accepted", decidedAt: "2026-10-02T00:00:00.000Z" } }) };
+    const accepted = reportFingerprint(project, "max");
+    project.reportStudio!.narrative!.content = "Edited after acceptance.";
+    expect(reportFingerprint(project, "max")).not.toBe(accepted);
+    // Once the analysis drifts, that narrative no longer prints — its content stops
+    // binding (only the gate state does), because the sheet no longer shows it.
+    project.items[0].assets[0].name = "Renamed gateway";
+    const stale = reportFingerprint(project, "max");
+    project.reportStudio!.narrative!.content = "Rewritten while stale.";
+    expect(reportFingerprint(project, "max")).toBe(stale);
+  });
+});
+
+describe("approving a report does not invalidate its own baseline", () => {
+  it("stays current when the approval act finalizes the note before capturing the baseline", () => {
+    // The exact order Reports.tsx now uses: finalize the default approval note, hash the
+    // finalized state, store that hash as the baseline — the approval act itself must be
+    // invisible to the fingerprint it records.
+    const project = completeProject();
+    const inReview = { ...reportStudioState(project), reviewer: "Ravi", status: "inReview" as const };
+    project.reportStudio = inReview;
+    const beforeApproval = reportFingerprint(project, "max");
+    const finalized = { ...inReview, approvalNote: "Approved against the recorded analysis baseline." };
+    const baseline = reportFingerprint({ ...project, reportStudio: finalized }, "max");
+    expect(baseline).not.toBe(beforeApproval);
+    const approved: Project = { ...project, reportStudio: { ...finalized, status: "approved", baselineFingerprint: baseline, updatedAt: new Date().toISOString() } };
+    expect(reportPublicationState(approved, "max")).toEqual({ status: "approved", baselineCurrent: true });
+    // ...while an analysis edit after approval still demotes, keeping the stored decision.
+    approved.items[0].assets[0].name = "Renamed gateway";
+    expect(reportPublicationState(approved, "max")).toEqual({ status: "draft", baselineCurrent: false });
+    expect(approved.reportStudio!.status).toBe("approved");
+  });
+
+  it("accepting a current narrative after approval demotes it", () => {
+    const project = completeProject();
+    const approvedStudio = { ...reportStudioState(project), reviewer: "Ravi", status: "approved" as const };
+    approvedStudio.baselineFingerprint = reportFingerprint({ ...project, reportStudio: approvedStudio }, "max");
+    project.reportStudio = approvedStudio;
+    expect(reportPublicationState(project, "max").status).toBe("approved");
+    project.reportStudio!.narrative = savedNarrative(project, { decision: { status: "accepted", decidedAt: "2026-10-02T00:00:00.000Z" } });
+    expect(reportPublicationState(project, "max")).toEqual({ status: "draft", baselineCurrent: false });
+    expect(project.reportStudio!.status).toBe("approved");
+  });
+});
+
+describe("narrativeSourceFingerprint", () => {
+  it("excludes the narrative itself and every decision about it", () => {
+    const bare = completeProject();
+    const withPending: Project = { ...bare, reportStudio: { ...reportStudioState(bare), narrative: savedNarrative(bare) } };
+    expect(narrativeSourceFingerprint(withPending, "max", "engineering")).toBe(narrativeSourceFingerprint(bare, "max", "engineering"));
+    withPending.reportStudio!.narrative!.decision = { status: "accepted", decidedAt: "2026-10-02T00:00:00.000Z" };
+    withPending.reportStudio!.narrative!.content = "Entirely different text.";
+    expect(narrativeSourceFingerprint(withPending, "max", "engineering")).toBe(narrativeSourceFingerprint(bare, "max", "engineering"));
+  });
+
+  it("includes the audience, the analysis and the method", () => {
+    const project = completeProject();
+    expect(narrativeSourceFingerprint(project, "max", "engineering")).not.toBe(narrativeSourceFingerprint(project, "max", "audit"));
+    expect(narrativeSourceFingerprint(project, "max", "engineering")).not.toBe(narrativeSourceFingerprint(project, "average", "engineering"));
+    const changed = structuredClone(project);
+    changed.items[0].assets[0].name = "Renamed gateway";
+    expect(narrativeSourceFingerprint(changed, "max", "engineering")).not.toBe(narrativeSourceFingerprint(project, "max", "engineering"));
+  });
+
+  it("moves when a reviewer is assigned after drafting — the generation evidence changed", () => {
+    const project = completeProject();
+    const narrative = savedNarrative(project);
+    const withReviewer: Project = { ...project, reportStudio: { ...reportStudioState(project), reviewer: "Ravi", narrative } };
+    expect(narrativeFreshness(withReviewer, "max")).toBe("stale-fingerprint");
+    // Re-drafted against the assigned reviewer, it is current again.
+    withReviewer.reportStudio!.narrative = savedNarrative(withReviewer);
+    expect(narrativeFreshness(withReviewer, "max")).toBe("ok");
+  });
+});
+
+describe("reportNarrativeView", () => {
+  it("prints the deterministic briefing when nothing is saved, and for pending and rejected drafts", () => {
+    const project = completeProject();
+    const fallbackContent = deterministicNarrative(project, "engineering", "max");
+    expect(reportNarrativeView(project, "max", "engineering")).toEqual({ content: fallbackContent, status: "fallback", stale: false });
+    for (const status of ["pending", "rejected"] as const) {
+      const decided: Project = { ...project, reportStudio: { ...reportStudioState(project), narrative: savedNarrative(project, { decision: { status } }) } };
+      expect(reportNarrativeView(decided, "max", "engineering")).toEqual({ content: fallbackContent, status: "fallback", stale: false });
+    }
+  });
+
+  it("prints an accepted narrative only while its source fingerprint is current", () => {
+    const project = completeProject();
+    const narrative = savedNarrative(project, { decision: { status: "accepted", decidedAt: "2026-10-02T00:00:00.000Z" } });
+    project.reportStudio = { ...reportStudioState(project), narrative };
+    expect(reportNarrativeView(project, "max", "engineering")).toEqual({ content: narrative.content, status: "accepted", stale: false });
+    project.items[0].assets[0].name = "Renamed gateway";
+    const drifted = reportNarrativeView(project, "max", "engineering");
+    expect(drifted.status).toBe("fallback");
+    expect(drifted.stale).toBe(true);
+    expect(drifted.reason).toBe("stale-fingerprint");
+    expect(drifted.content).toBe(deterministicNarrative(project, "engineering", "max"));
+    expect(drifted.content).not.toContain(narrative.content);
+  });
+
+  it("never prints a legacy accepted narrative that has no source fingerprint", () => {
+    // A narrative accepted before fingerprints existed can never be proven current —
+    // it falls back with an explanation instead of silently rendering as reviewed.
+    const legacy = savedNarrative(completeProject(), { sourceFingerprint: undefined, decision: { status: "accepted", decidedAt: "2026-09-01T00:00:00.000Z" } });
+    const project: Project = { ...completeProject(), reportStudio: { ...reportStudioState(completeProject()), narrative: legacy } };
+    const view = reportNarrativeView(project, "max", "engineering");
+    expect(view).toMatchObject({ status: "fallback", stale: true, reason: "missing-fingerprint" });
+    expect(view.content).not.toContain(legacy.content);
+    expect(narrativeFreshness(project, "max")).toBe("missing-fingerprint");
+  });
+
+  it("falls back when the saved narrative targets another edition", () => {
+    const project = completeProject();
+    const executive = savedNarrative(project, { audience: "executive", decision: { status: "accepted" } });
+    project.reportStudio = { ...reportStudioState(project), audience: "engineering", narrative: executive };
+    const view = reportNarrativeView(project, "max", "engineering");
+    expect(view).toMatchObject({ status: "fallback", stale: true, reason: "audience-mismatch" });
+    expect(view.content).not.toContain(executive.content);
+  });
+
+  it("reads a narrative as stale when the resolved feasibility method changes under it", () => {
+    const stamped = completeProject();
+    const narrative = savedNarrative(stamped);
+    const project: Project = { ...stamped, feasibilityMethod: "max", reportStudio: { ...reportStudioState(stamped), narrative } };
+    expect(narrativeFreshness(project, "max")).toBe("ok");
+    // Same project re-stamped to average: the risks the narrative was drafted from move.
+    const reStamped: Project = { ...project, feasibilityMethod: "average" };
+    expect(narrativeFreshness(reStamped, "max")).toBe("stale-fingerprint");
+  });
+
+  it("uses the project's stored method over the passed fallback when resolving the source", () => {
+    const stamped = completeProject();
+    const narrative = savedNarrative(stamped); // captured under "max"
+    const project: Project = { ...stamped, feasibilityMethod: "average", reportStudio: { ...reportStudioState(stamped), narrative } };
+    // The narrative was fingerprinted under max; the project now stores average, so it
+    // is stale no matter which fallback the caller passes.
+    expect(narrativeFreshness(project, "max")).toBe("stale-fingerprint");
+    expect(narrativeFreshness(project, "average")).toBe("stale-fingerprint");
+  });
+});
+
+describe("generateReportNarrative", () => {
+  it("captures the source fingerprint of the snapshot it was drafted from, pending review", async () => {
+    const project = completeProject();
+    project.reportStudio = { ...reportStudioState(project), reviewer: "Ravi" };
+    const draft = await generateReportNarrative(DEFAULT_AI_SETTINGS, project, "max", "engineering", "signal-test-1");
+    expect(draft.audience).toBe("engineering");
+    expect(draft.sourceFingerprint).toBe(narrativeSourceFingerprint(project, "max", "engineering"));
+    // Never auto-accepted: a fresh draft always arrives pending.
+    expect(draft.decision.status).toBe("pending");
+    // And it reads as current until the analysis moves under it.
+    const withDraft: Project = { ...project, reportStudio: { ...reportStudioState(project), narrative: draft } };
+    expect(narrativeFreshness(withDraft, "max")).toBe("ok");
+    withDraft.items[0].assets[0].name = "Renamed gateway";
+    expect(narrativeFreshness(withDraft, "max")).toBe("stale-fingerprint");
+  });
+});
+
+describe("audit narrative readiness", () => {
+  it.each(["pending", "stale"] as const)("keeps a %s draft's live fallback consistent with the report", (state) => {
+    const project = completeProject();
+    project.reportStudio = { ...reportStudioState(project), audience: "audit" };
+    project.reportStudio.narrative = savedNarrative(project, {
+      audience: "audit",
+      sourceFingerprint: state === "stale" ? "old-evidence" : narrativeSourceFingerprint(project, "max", "audit"),
+      decision: { status: state === "stale" ? "accepted" : "pending" },
+    });
+    const view = reportNarrativeView(project, "max", "audit");
+    const readiness = reportReadiness(project, "max");
+    expect(view.status).toBe("fallback");
+    expect(view.content).toContain(`Report readiness is ${readiness.score}%`);
+    expect(view.content).toContain(`${readiness.warnings} advisory`);
+  });
+
+  it("drafts a replacement for post-review readiness without its predecessor's warning", async () => {
+    const project = completeProject();
+    project.reportStudio = { ...reportStudioState(project), audience: "audit" };
+    project.reportStudio.narrative = savedNarrative(project, { audience: "audit" });
+    const draft = await generateReportNarrative(DEFAULT_AI_SETTINGS, project, "max", "audit", "replacement-audit");
+    project.reportStudio.narrative = { ...draft, decision: { status: "accepted", decidedAt: "2026-10-21T00:00:00.000Z" } };
+    const view = reportNarrativeView(project, "max", "audit");
+    expect(view.status).toBe("accepted");
+    expect(view.content).toContain(`Report readiness is ${reportReadiness(project, "max").score}%`);
+  });
+});
+
+describe("reportReadiness — narrative review gate", () => {
+  it("warns and explains regeneration when the accepted narrative drifted from its evidence", () => {
+    const project = completeProject();
+    const narrative = savedNarrative(project, { decision: { status: "accepted", decidedAt: "2026-10-02T00:00:00.000Z" } });
+    project.reportStudio = { ...reportStudioState(project), narrative };
+    const current = reportReadiness(project, "max").checks.find((check) => check.id === "narrative");
+    expect(current?.state).toBe("passed");
+    project.items[0].assets[0].name = "Renamed gateway";
+    const stale = reportReadiness(project, "max").checks.find((check) => check.id === "narrative");
+    expect(stale?.state).toBe("warning");
+    expect(stale?.detail).toContain(NARRATIVE_FRESHNESS_DETAIL["stale-fingerprint"]);
+    // The saved acceptance is retained untouched as review history.
+    expect(project.reportStudio!.narrative!.decision.status).toBe("accepted");
+  });
+
+  it("labels an unrated HARA event Not rated in the traceability references", () => {
+    const unrated = completeProject();
+    unrated.functionalSafety = {
+      ...functionalSafetyState(unrated),
+      hazardousEvents: [{
+        id: "hev-unrated", itemId: unrated.items[0].id, assetId: undefined, title: "Unrated event",
+        malfunctioningBehavior: "m", operationalSituation: "o", hazard: "h", harm: "r",
+        affectedPersons: "occupants", linkedDamageScenarioIds: [], safetyGoalId: undefined,
+        classification: {
+          severity: null, exposure: null, controllability: null,
+          severityRationale: "", exposureRationale: "", controllabilityRationale: "",
+          calculatedAsil: "QM", assignedAsil: undefined, overrideReason: undefined,
+          source: "engineer", decision: { status: "pending" },
+        },
+        createdAt: "2026-10-01T00:00:00.000Z", updatedAt: "2026-10-01T00:00:00.000Z",
+      }],
+    };
+    const refs = reportReadiness(unrated, "max").checks.find((check) => check.id === "functional-safety")?.sourceRefs ?? [];
+    expect(refs[0]?.label).toBe("Unrated event (Not rated)");
+  });
+});
+
+describe("treatmentDecisionRows — decision attribution", () => {
+  it("carries the deciding engineer and timestamp from the recorded decision", () => {
+    const project = makeProject({
+      items: [makeItem({
+        assets: [makeAsset({
+          damageScenarios: [makeDamage({ impact: IMPACT(4) })],
+          threatScenarios: [makeThreat({
+            attackPaths: [makeAttackPath({
+              feasibility: FEAS(5),
+              treatment: {
+                option: "reduce",
+                rationale: "Secure boot closes the tampering path.",
+                decidedBy: "Ada",
+                decidedAt: "2026-10-02T00:00:00.000Z",
+              },
+            })],
+          })],
+        })],
+      })],
+    });
+    expect(treatmentDecisionRows(project, "max")[0]).toMatchObject({
+      decidedBy: "Ada",
+      decidedAt: "2026-10-02T00:00:00.000Z",
+      option: "reduce",
+      decisionComplete: true,
+    });
+  });
+});
+
+describe("the project's stored feasibility method takes precedence in report APIs", () => {
+  // Lopsided on purpose: max = 5, average = 9/5 = 1.8 -> 2, so the two methods disagree
+  // on every risk-derived number (see the same grid in the fallback-layer suite above).
+  const LOPSIDED = { elapsedTime: 5, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1 };
+
+  function lopsided(stored: "max" | "average"): Project {
+    return makeProject({
+      feasibilityMethod: stored,
+      items: [makeItem({
+        assets: [makeAsset({
+          damageScenarios: [makeDamage({ impact: IMPACT(2) })],
+          threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: LOPSIDED })] })],
+        })],
+      })],
+    });
+  }
+
+  it("resolves the stored method over the passed fallback everywhere it is hashed or computed", () => {
+    const project = lopsided("average");
+    expect(reportExport(project, "max").meta.feasibilityMethod).toBe("average");
+    expect(reportExport(project, "max").priorityRisks[0].risk).toBe(2);
+    expect(reportFingerprint(project, "max")).toBe(reportFingerprint(project, "average"));
+    expect(reportFingerprint(project, "max")).not.toBe(reportFingerprint(lopsided("max"), "max"));
+  });
+
+  it("falls back to the passed method only when the project stores none", () => {
+    const project = lopsided("max");
+    delete (project as { feasibilityMethod?: unknown }).feasibilityMethod;
+    expect(reportExport(project, "max").priorityRisks[0].risk).toBe(3);
+    expect(reportExport(project, "average").priorityRisks[0].risk).toBe(2);
   });
 });

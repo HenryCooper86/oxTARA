@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { exportProjectByIdFlow, exportProjectFlow, importProjectFlow } from "./project-exchange";
 import { projectMeta } from "./engine";
-import { makeProject } from "./__fixtures__/project";
+import { makeProject, makeThreat } from "./__fixtures__/project";
 import type { AppContext } from "./commands";
 import type { DownloadKind } from "./download";
 import type { Project } from "./types";
@@ -44,7 +44,28 @@ describe("importProjectFlow", () => {
     await expect(importProjectFlow(app, { pick: file(project), confirm: () => { asked = true; return false; } })).resolves.toBe("imported");
     expect(asked).toBe(false);
     expect(imported.map((entry) => entry.id)).toEqual(["prj-new"]);
+    expect(toasts).toEqual(["Project imported", "The file stated no feasibility method; this device's default was recorded on the project"]);
+  });
+
+  it("imports without the capture note when the file states its feasibility method", async () => {
+    const project = { ...makeProject({ id: "prj-pkg" }), feasibilityMethod: "max" as const };
+    const { app, toasts, imported } = fakeApp();
+    const packageFile = async () => ({ name: "Gateway-TARA.json", text: JSON.stringify({ project, meta: { feasibilityMethod: "max" } }) });
+    await expect(importProjectFlow(app, { pick: packageFile })).resolves.toBe("imported");
+    expect(imported.map((entry) => entry.id)).toEqual(["prj-pkg"]);
     expect(toasts).toEqual(["Project imported"]);
+  });
+
+  it("rejects a malformed file before asking to replace or writing anything", async () => {
+    const project = makeProject({ id: "prj-1", name: "Gateway" });
+    project.items[0].assets[0].threatScenarios.push(makeThreat({ id: "thr-bad", stride: "phishing" as never }));
+    let asked = false;
+    const { app, toasts, imported } = fakeApp({ projects: [projectMeta(makeProject({ id: "prj-1", name: "Gateway" }), "max")] });
+    await expect(importProjectFlow(app, { pick: file(project), confirm: () => { asked = true; return true; } })).resolves.toBe("invalid");
+    expect(asked).toBe(false);
+    expect(imported).toEqual([]);
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toContain("thr-bad");
   });
 
   it("asks before replacing a project with the same id, and replaces on yes", async () => {
@@ -54,7 +75,7 @@ describe("importProjectFlow", () => {
     await expect(importProjectFlow(app, { pick: file(project), confirm: (message) => { messages.push(message); return true; } })).resolves.toBe("replaced");
     expect(messages).toEqual(['Replace the existing project "Gateway"? Its current contents will be overwritten.']);
     expect(imported).toHaveLength(1);
-    expect(toasts).toEqual(["Project replaced"]);
+    expect(toasts).toEqual(["Project replaced", "The file stated no feasibility method; this device's default was recorded on the project"]);
   });
 
   it("writes nothing and says so when the replacement is declined", async () => {

@@ -24,9 +24,11 @@ import {
   uid,
 } from "../lib/engine";
 import {
-  deterministicNarrative,
   generateReportNarrative,
+  NARRATIVE_FRESHNESS_DETAIL,
+  narrativeFreshness,
   priorityRisks,
+  reportNarrativeView,
   REPORT_EDITIONS,
   REPORT_TEMPLATE,
   reportClaims,
@@ -188,9 +190,14 @@ export function Reports() {
   };
 
   const narrativeMatchesEdition = studio.narrative?.audience === studio.audience;
-  const acceptedNarrative = narrativeMatchesEdition && studio.narrative?.decision.status === "accepted"
-    ? studio.narrative.content
-    : deterministicNarrative(project, studio.audience, app.feasibilityMethod);
+  // Single resolution of which narrative prints (reportNarrativeView): an accepted
+  // narrative renders only while its source fingerprint still matches the analysis it
+  // was drafted from. Anything else — including an acceptance made stale by later
+  // edits — prints the deterministic briefing, which cannot drift from its data.
+  const narrativeView = reportNarrativeView(project, app.feasibilityMethod, studio.audience);
+  const narrativeStaleReason = studio.narrative && narrativeMatchesEdition
+    ? narrativeFreshness(project, app.feasibilityMethod)
+    : null;
   const publication = reportPublicationState(project, app.feasibilityMethod);
   const baselineCurrent = publication.baselineCurrent;
   const reportDisplayStudio: ReportStudioState = { ...studio, status: publication.status };
@@ -243,15 +250,21 @@ export function Reports() {
         studio.audience,
         `${uid("report-narrative")}-${narrativeSequence.current++}`,
       );
-      app.mutateProject((current) => {
-        current.reportStudio = {
-          ...reportStudioState(current),
-          status: "draft",
-          narrative,
-          updatedAt: new Date().toISOString(),
+      let attached = false;
+      // Check identity in the store before history, timestamps or autosave can touch another analysis.
+      app.updateProject((current) => {
+        attached = true;
+        return {
+          ...current,
+          reportStudio: {
+            ...reportStudioState(current),
+            status: "draft",
+            narrative,
+            updatedAt: new Date().toISOString(),
+          },
         };
-      }, "Draft report narrative");
-      app.toast("Narrative draft ready for engineer review", "success");
+      }, "Draft report narrative", project.id);
+      app.toast(attached ? "Narrative draft ready for engineer review" : "Narrative draft discarded because the active analysis changed", attached ? "success" : "info");
     } catch (error) {
       app.toast(`Narrative generation failed: ${String(error)}`, "error");
     } finally {
@@ -260,9 +273,24 @@ export function Reports() {
   };
 
   const decideNarrative = (status: "accepted" | "rejected") => {
+    // A narrative is accepted only against the analysis it was drafted from. A stale
+    // or unverifiable draft is refused outright — regeneration and re-review, never a
+    // rubber stamp over changed evidence.
+    if (status === "accepted" && narrativeStaleReason && narrativeStaleReason !== "ok") {
+      app.toast(`Narrative not accepted — ${NARRATIVE_FRESHNESS_DETAIL[narrativeStaleReason]}`, "error");
+      return;
+    }
+    let driftRace = false;
     app.mutateProject((current) => {
       const currentStudio = reportStudioState(current);
       if (!currentStudio.narrative) return;
+      // Re-check inside the mutation: the analysis may have moved since this render
+      // (an edit landing while the click was in flight). The saved decision stays
+      // untouched in that case; only a genuinely current draft can be accepted.
+      if (status === "accepted" && narrativeFreshness(current, app.feasibilityMethod) !== "ok") {
+        driftRace = true;
+        return;
+      }
       currentStudio.narrative.decision = {
         status,
         decidedAt: new Date().toISOString(),
@@ -270,6 +298,10 @@ export function Reports() {
       };
       current.reportStudio = { ...currentStudio, updatedAt: new Date().toISOString() };
     }, status === "accepted" ? "Accept report narrative" : "Reject report narrative");
+    if (driftRace) {
+      app.toast("Narrative not accepted — the analysis changed during review; regenerate it before accepting.", "error");
+      return;
+    }
     app.toast(status === "accepted" ? "Narrative accepted into the report" : "Narrative rejected and retained for traceability", status === "accepted" ? "success" : "info");
   };
 
@@ -278,23 +310,49 @@ export function Reports() {
       app.toast(`Resolve ${readiness.blockers} blocking report check${readiness.blockers === 1 ? "" : "s"} before approval`, "error");
       return;
     }
-    updateStudio({
-      status,
-      baselineFingerprint: status === "approved" ? fingerprint : studio.baselineFingerprint,
-      approvalNote: status === "approved" ? studio.approvalNote || "Approved against the recorded analysis baseline." : studio.approvalNote,
+    app.mutateProject((current) => {
+      const currentStudio = reportStudioState(current);
+      // The approval note, revision and template identity are report content — the
+      // fingerprint hashes them — so the baseline is captured from the FINALIZED
+      // state, never from the pre-approval render. Finalizing the default note here
+      // and hashing the result is what keeps an approval from invalidating its own
+      // baseline (`reportFingerprint` hashes the note but not the workflow fields).
+      const finalized: ReportStudioState = status === "approved"
+        ? { ...currentStudio, approvalNote: currentStudio.approvalNote?.trim() || "Approved against the recorded analysis baseline." }
+        : currentStudio;
+      current.reportStudio = {
+        ...finalized,
+        status,
+        updatedAt: new Date().toISOString(),
+        baselineFingerprint: status === "approved"
+          ? reportFingerprint({ ...current, reportStudio: finalized }, app.feasibilityMethod)
+          : currentStudio.baselineFingerprint,
+      };
     }, status === "approved" ? "Approve report" : status === "inReview" ? "Send report for review" : "Return report to draft");
     app.toast(`Report moved to ${statusLabel(status).toLowerCase()}`, status === "approved" ? "success" : "info");
   };
 
   const createRevision = () => {
-    updateStudio({
-      revision: studio.revision + 1,
-      status: "draft",
-      baselineFingerprint: fingerprint,
-      approvalNote: "",
+    app.mutateProject((current) => {
+      const currentStudio = reportStudioState(current);
+      // The revision number prints on the sheet, so the new revision's baseline is
+      // captured against the bumped state — computed inside the mutation, after the
+      // bump, so the fresh baseline matches from the first render.
+      const bumped: ReportStudioState = {
+        ...currentStudio,
+        revision: currentStudio.revision + 1,
+        approvalNote: "",
+      };
+      current.reportStudio = {
+        ...bumped,
+        status: "draft",
+        updatedAt: new Date().toISOString(),
+        baselineFingerprint: reportFingerprint({ ...current, reportStudio: bumped }, app.feasibilityMethod),
+      };
     }, "Create report revision");
     app.toast(`Report revision R${studio.revision + 1} created`, "success");
   };
+
 
   const exportSelected = (format: ReportExportFormat) => {
     if (exportInFlight.current) return;
@@ -419,7 +477,7 @@ export function Reports() {
               <span>{REPORT_EDITIONS[studio.audience].label} · print-ready preview</span>
             </div>
             <div className="report-paper-stage">
-              <ReportDocument project={project} method={app.feasibilityMethod} studio={reportDisplayStudio} readiness={readiness} risks={risks} narrative={acceptedNarrative} selectedClaimId={selectedClaimId} onSelectClaim={setSelectedClaimId} />
+              <ReportDocument project={project} method={app.feasibilityMethod} studio={reportDisplayStudio} readiness={readiness} risks={risks} narrative={narrativeView.content} narrativeAccepted={narrativeView.status === "accepted"} selectedClaimId={selectedClaimId} onSelectClaim={setSelectedClaimId} />
             </div>
           </main>
 
@@ -440,8 +498,8 @@ export function Reports() {
               </div>
             )}
 
-            <details className="report-inspector-section report-narrative-review" ref={narrativeRef} open={studio.narrative?.decision.status === "pending" || undefined}>
-              <summary>Optional narrative {studio.narrative?.decision.status === "pending" && <Pill tone="warn">Needs review</Pill>}</summary>
+            <details className="report-inspector-section report-narrative-review" ref={narrativeRef} open={studio.narrative?.decision.status === "pending" || narrativeView.stale || undefined}>
+              <summary>Optional narrative {(studio.narrative?.decision.status === "pending" || narrativeView.stale) && <Pill tone="warn">{narrativeView.stale ? "Needs re-review" : "Needs review"}</Pill>}</summary>
               {!studio.narrative ? (
                 <p>The report already includes a briefing from the assessment data. You can also draft an AI-assisted narrative for engineer review.</p>
               ) : !narrativeMatchesEdition ? (
@@ -455,9 +513,22 @@ export function Reports() {
                   </div>
                   <div className="report-narrative-draft">{studio.narrative.content}</div>
                   <small>{studio.narrative.assurance.notChecked.length} declared verification gap{studio.narrative.assurance.notChecked.length === 1 ? "" : "s"} · {studio.narrative.evidenceRefs.length} evidence references</small>
+                  {narrativeStaleReason && narrativeStaleReason !== "ok" && (
+                    // The saved decision is retained as history; it simply no longer
+                    // governs what prints. The sheet falls back to the deterministic
+                    // briefing until a fresh narrative is drafted and accepted.
+                    <p className="report-narrative-stale">
+                      {NARRATIVE_FRESHNESS_DETAIL[narrativeStaleReason]}
+                      {studio.narrative.decision.status === "accepted"
+                        ? " The report prints the deterministic briefing until a new narrative is accepted."
+                        : ""}
+                    </p>
+                  )}
                   {studio.narrative.decision.status === "pending" && (
                     <div className="row">
-                      <Button size="sm" variant="primary" icon={<IconCheck size={13} />} onClick={() => decideNarrative("accepted")}>Accept</Button>
+                      <Button size="sm" variant="primary" icon={<IconCheck size={13} />} disabled={!!narrativeStaleReason && narrativeStaleReason !== "ok"} onClick={() => decideNarrative("accepted")}>
+                        {narrativeStaleReason && narrativeStaleReason !== "ok" ? "Accept after regenerate" : "Accept"}
+                      </Button>
                       <Button size="sm" variant="ghost" icon={<IconX size={13} />} onClick={() => decideNarrative("rejected")}>Reject</Button>
                     </div>
                   )}

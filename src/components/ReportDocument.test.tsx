@@ -9,6 +9,8 @@ import { newClaim, newGoal } from "../lib/assurance";
 import { FEAS, IMPACT, LENIENT_RISK_MODEL, STRICT_RISK_MODEL, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, sealTestEvidence } from "../lib/__fixtures__/project";
 import { withRecordRefs } from "../lib/record-refs";
 import type { Control, Project } from "../lib/types";
+import { functionalSafetyState, newHazardousEvent, safetyFingerprint } from "../lib/safety";
+import type { FunctionalSafetyState, HaraClassification } from "../lib/types";
 
 function renderReport(project: Project): string {
   // Only the "audit" edition renders section 07 (the assurance case), which is where the
@@ -22,6 +24,7 @@ function renderReport(project: Project): string {
       readiness={reportReadiness(project, "max")}
       risks={priorityRisks(project, "max")}
       narrative="Deterministic narrative for the test."
+      narrativeAccepted={false}
       selectedClaimId=""
       onSelectClaim={() => {}}
     />,
@@ -38,6 +41,7 @@ function renderEngineering(project: Project): string {
       readiness={reportReadiness(project, "max")}
       risks={priorityRisks(project, "max")}
       narrative="Deterministic narrative for the test."
+      narrativeAccepted={false}
       selectedClaimId=""
       onSelectClaim={() => {}}
     />,
@@ -156,7 +160,7 @@ describe("engineering edition detail tables", () => {
   it("marks a missing rationale and keeps the tables out of the executive edition", () => {
     const project = withRecordRefs(makeProject({ items: [makeItem({ assets: [makeAsset({ damageScenarios: [makeDamage()], threatScenarios: [makeThreat({ attackPaths: [makeAttackPath()] })] })] })] }));
     expect(renderEngineering(project)).toContain("No rationale");
-    const executive = renderToStaticMarkup(<ReportDocument project={project} method="max" studio={{ ...reportStudioState(project), audience: "executive" }} readiness={reportReadiness(project, "max")} risks={priorityRisks(project, "max")} narrative="n" selectedClaimId="" onSelectClaim={() => {}} />);
+    const executive = renderToStaticMarkup(<ReportDocument project={project} method="max" studio={{ ...reportStudioState(project), audience: "executive" }} readiness={reportReadiness(project, "max")} risks={priorityRisks(project, "max")} narrative="n" narrativeAccepted={false} selectedClaimId="" onSelectClaim={() => {}} />);
     expect(executive).not.toContain("report-damage-table");
   });
 
@@ -206,6 +210,7 @@ describe("engineering edition detail tables", () => {
         readiness={reportReadiness(project, "max")}
         risks={priorityRisks(project, "max")}
         narrative="n"
+        narrativeAccepted={false}
         selectedClaimId=""
         onSelectClaim={() => {}}
       />,
@@ -257,6 +262,7 @@ describe("priority-risk table mitigation coverage label", () => {
         readiness={reportReadiness(project, "max")}
         risks={priorityRisks(project, "max")}
         narrative="n"
+        narrativeAccepted={false}
         selectedClaimId=""
         onSelectClaim={() => {}}
       />,
@@ -411,6 +417,7 @@ describe("controls appendix", () => {
         readiness={reportReadiness(project, "max")}
         risks={priorityRisks(project, "max")}
         narrative="n"
+        narrativeAccepted={false}
         selectedClaimId=""
         onSelectClaim={() => {}}
       />,
@@ -425,6 +432,7 @@ describe("controls appendix", () => {
         readiness={reportReadiness(project, "max")}
         risks={priorityRisks(project, "max")}
         narrative="n"
+        narrativeAccepted={false}
         selectedClaimId=""
         onSelectClaim={() => {}}
       />,
@@ -460,5 +468,63 @@ describe("controls appendix", () => {
     expect(section).toContain("<th>Evidence</th>");
     expect(section).toContain("1 · Passed");
     expect(section).toContain(">—<");
+  });
+});
+
+describe("HARA hazardous events — unselected ratings on the report sheet", () => {
+  /** A project whose single item carries one hazardous event built by the real factory. */
+  function projectWithEvent(classification?: HaraClassification, functionalSafety: Partial<FunctionalSafetyState> = {}): Project {
+    const project = makeProject();
+    project.functionalSafety = {
+      ...functionalSafetyState(project),
+      ...functionalSafety,
+      hazardousEvents: [newHazardousEvent({
+        id: "hev-1",
+        itemId: project.items[0].id,
+        title: "Junction crossing brake loss",
+        classification,
+      })],
+    };
+    return project;
+  }
+
+  it("prints — for unselected ratings, Not rated for the ASIL and Assessment required for the goal", () => {
+    // No classification supplied: the event carries null S/E/C and only the internal
+    // QM placeholder. None of that may read on the sheet as a made classification.
+    const markup = renderEngineering(projectWithEvent());
+    expect(markup).toContain("S— · E— · C—");
+    expect(markup).toContain(">Not rated<");
+    expect(markup).toContain("Assessment required");
+    expect(markup).not.toContain(">QM<");
+    expect(markup).not.toContain("S0");
+  });
+
+  it("prints explicit zero ratings as the legitimate inputs they are, with the QM they determine", () => {
+    const markup = renderEngineering(projectWithEvent({
+      severity: 0,
+      exposure: 0,
+      controllability: 0,
+      severityRationale: "No injuries at city speeds.",
+      exposureRationale: "Very rare exposure.",
+      controllabilityRationale: "Fully controllable by the driver.",
+      calculatedAsil: "QM",
+      source: "engineer",
+      decision: { status: "pending" },
+    }));
+    expect(markup).toContain("S0 · E0 · C0");
+    expect(markup).toContain(">QM<");
+    expect(markup).toContain("Not required");
+    expect(markup).not.toContain("Not rated");
+  });
+
+  it("demotes an approved functional-safety baseline whose content no longer matches it", () => {
+    const project = projectWithEvent(undefined, { status: "approved", revision: 2, baselineFingerprint: "fp-of-older-content" });
+    const markup = renderEngineering(project);
+    expect(markup).toContain("draft — analysis changed since the approved baseline");
+    expect(markup).not.toContain("revision R2 is approved");
+
+    // Re-baseline the same content and the approval reads as current again.
+    project.functionalSafety!.baselineFingerprint = safetyFingerprint(project);
+    expect(renderEngineering(project)).toContain("revision R2 is approved");
   });
 });

@@ -317,10 +317,28 @@ export function Settings() {
       </Card>
 
       <Card title="Analysis method">
-        <Field label="Attack feasibility value" hint="How the five feasibility metrics are combined into one value (1–5).">
+        {app.current && (
+          <Field
+            label={<span>Method for “{app.current.name}”</span>}
+            hint="Stored with this analysis. Changing it re-rates its risks and invalidates an accepted report narrative; the change is undoable."
+          >
+            <Select
+              value={app.feasibilityMethod}
+              onChange={(event) => app.setFeasibilityMethod(event.target.value as "max" | "average")}
+              options={[
+                { value: "max", label: "Maximum of the five metrics (conservative)" },
+                { value: "average", label: "Average of the five metrics (default)" },
+              ]}
+            />
+          </Field>
+        )}
+        <Field
+          label="Default for new analyses"
+          hint="Captured when a new analysis is created or a legacy file without methodology is imported. Existing local analyses retain their captured method; changing this default never re-rates them."
+        >
           <Select
-            value={app.feasibilityMethod}
-            onChange={(event) => app.setFeasibilityMethod(event.target.value as "max" | "average")}
+            value={app.defaultFeasibilityMethod}
+            onChange={(event) => app.setDefaultFeasibilityMethod(event.target.value as "max" | "average")}
             options={[
               { value: "max", label: "Maximum of the five metrics (conservative)" },
               { value: "average", label: "Average of the five metrics (default)" },

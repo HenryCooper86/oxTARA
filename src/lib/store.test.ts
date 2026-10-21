@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   assuranceTabForPendingSelection,
+  capturedLegacyMethod,
   createCanvasCommandDispatcher,
   createOverlayMutators,
   createPendingSelectionMutators,
@@ -34,6 +35,7 @@ import { addGovernanceMember, ensureProjectGovernance } from "./governance";
 import { addBomComponent, ensureProjectContinuousAssurance } from "./continuous-assurance";
 import { applyAttackKnowledge, publishAttackKnowledge } from "./continuous-operations";
 import { newProject, projectMeta } from "./engine";
+import { withFeasibilityMethod } from "./feasibility-method";
 import { readCanvasWorkspace } from "./tara-canvas-workspace";
 import { recordRef, withRecordRefs } from "./record-refs";
 import { makeAsset, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
@@ -449,6 +451,19 @@ describe("commitCanvasSavedViewsVia", () => {
 });
 
 describe("createProjectMutators", () => {
+  it("does not attach an async result to another analysis or alter its history and autosave", () => {
+    const h = harness();
+    const current = h.currentRef.current!;
+    h.mutators.updateProject((p) => ({ ...p, description: "Narrative from another analysis" }), "Draft report narrative", "another-project");
+    expect(h.currentRef.current).toBe(current);
+    expect(h.historyRef.current.size()).toBe(0);
+    expect(h.scheduleSave).not.toHaveBeenCalled();
+    h.mutators.updateProject((p) => ({ ...p, description: "Narrative for this analysis" }), "Draft report narrative", current.id);
+    expect(h.currentRef.current?.description).toBe("Narrative for this analysis");
+    expect(h.historyRef.current.size()).toBe(1);
+    expect(h.scheduleSave).toHaveBeenCalledOnce();
+  });
+
   it("keeps rejected canvas commands out of history and autosave", () => {
     const h = harness();
     const current = commandProject();
@@ -1098,6 +1113,8 @@ function importProjectHarness(overrides: Partial<ImportProjectPorts> = {}) {
     currentRef,
     deletedIds,
     clearTimer: (id) => { clearedTimers.push(id); },
+    validatePrepared: () => null,
+    captureFeasibilityMethod: (p) => withFeasibilityMethod(p, "average"),
     persistProject: async (_p) => { calls.push("persistProject"); return true; },
     finishReplacement: () => {},
     refreshProjects: async () => { calls.push("refreshProjects"); },
@@ -1190,6 +1207,86 @@ describe("importProjectVia", () => {
     expect(applied[0].id).toBe(incoming.id);
     expect(views).toEqual(["tara"]);
     expect(result?.id).toBe(incoming.id);
+  });
+
+  // P1 from integration review: the stamped object — not a disk-only copy —
+  // must become the open project. A bare legacy import stamped only inside
+  // the persist path left `current` unstamped, so its method resolved through
+  // the device default forever and toggling the default silently re-rated an
+  // imported analysis.
+  it("stamps a bare legacy import once, and opens that same stamped object", async () => {
+    const incoming = makeProject({ id: "prj-1" }); // no feasibilityMethod
+    const persisted: Project[] = [];
+    const captured: number[] = [];
+    const { ports, applied } = importProjectHarness({
+      captureFeasibilityMethod: (p) => { captured.push(1); return withFeasibilityMethod(p, "max"); },
+      persistProject: async (p) => { persisted.push(p); return true; },
+    });
+
+    const result = await importProjectVia(ports, incoming);
+
+    expect(captured).toHaveLength(1);                      // one captured default, not per-consumer reads
+    expect(persisted[0].feasibilityMethod).toBe("max");    // what disk gets
+    expect(applied[0]).toBe(persisted[0]);                 // what memory gets: the SAME object
+    expect(applied[0].feasibilityMethod).toBe("max");
+    expect(result).toBe(persisted[0]);
+  });
+
+  it("keeps a stored import method; the capture never overrides the file's choice", async () => {
+    const incoming = { ...makeProject({ id: "prj-1" }), feasibilityMethod: "average" as const };
+    const { ports, applied } = importProjectHarness({
+      captureFeasibilityMethod: (p) => withFeasibilityMethod(p, "max"),
+    });
+
+    await importProjectVia(ports, incoming);
+
+    expect(applied[0].feasibilityMethod).toBe("average");
+  });
+
+  // P2 from integration review: preparation (ensureProtectedProjectState)
+  // throws for a corrupt import — and before this fix's reorder it ran after
+  // the same-id pending autosave was already cancelled, so a rejected import
+  // silently dropped the open project's last edit out of its debounce.
+  it("rejects a corrupt import before touching any lifecycle state", async () => {
+    const incoming = {
+      ...makeProject({ id: "prj-1" }),
+      continuousAssurance: { schemaVersion: 999 } as unknown as Project["continuousAssurance"],
+    };
+    const { ports, saveTimer, currentRef, deletedIds, clearedTimers, calls, applied } = importProjectHarness();
+    saveTimer.current = 42;
+    currentRef.current = makeProject({ id: "prj-1" }); // same id: the timer IS this import's to cancel
+    deletedIds.current.add("prj-1");
+
+    await expect(importProjectVia(ports, incoming)).rejects.toThrow(/schema version/);
+
+    expect(clearedTimers).toEqual([]);            // pending autosave untouched
+    expect(saveTimer.current).toBe(42);
+    expect(deletedIds.current.has("prj-1")).toBe(true); // id not re-admitted
+    expect(calls).toEqual([]);                    // nothing persisted, refreshed or applied
+    expect(applied).toEqual([]);
+  });
+
+  // Post-migration validation gate (integration round 2): migrations can
+  // create states no raw-file check can see -- the legacy bare-string
+  // mitigation fold generates deterministic ctl_<sha16> ids that can collide
+  // with ids already in the tree. The gate validates the PREPARED object
+  // (migrated + stamped) and must reject before any lifecycle mutation.
+  it("rejects on the post-migration validator's sentence, before any lifecycle mutation", async () => {
+    const incoming = makeProject({ id: "prj-1" });
+    const { ports, saveTimer, currentRef, clearedTimers, calls, applied, deletedIds } = importProjectHarness({
+      validatePrepared: () => "a control id collides with a legacy-migrated control",
+    });
+    saveTimer.current = 42;
+    currentRef.current = makeProject({ id: "prj-1" });
+    deletedIds.current.add("prj-1");
+
+    await expect(importProjectVia(ports, incoming)).rejects.toThrow("a control id collides with a legacy-migrated control");
+
+    expect(clearedTimers).toEqual([]);
+    expect(saveTimer.current).toBe(42);
+    expect(deletedIds.current.has("prj-1")).toBe(true);
+    expect(calls).toEqual([]);
+    expect(applied).toEqual([]);
   });
 });
 
@@ -1923,14 +2020,29 @@ describe("store.tsx source — the default feasibility method", () => {
     expect(storeSource.length).toBeGreaterThan(1000);
   });
 
-  it("re-derives the project list when the method changes", () => {
-    // The fix for the bug the previous round introduced: without this effect, toggling
-    // the method left every row derived under the old one while Dashboard recomputed
-    // the open project under the new one and totalled the mixture. It is the only
-    // load-bearing line in that fix a refactor can delete with the whole suite green --
-    // gutting the effect body leaves 975/975 passing -- because this repo has no DOM
-    // environment and effects are unreachable by test.
-    expect(storeSource).toMatch(/\}, \[feasibilityMethod, refreshProjects\]\);/);
+  // NOTE: there is deliberately no pin on a `feasibilityMethod` dependency
+  // for the mount-time refresh effect. Rows are metered under per-project
+  // stored methods, and the one method-less population (never-opened legacy
+  // projects) resolves through the FROZEN capture, so a default toggle has
+  // nothing to re-derive -- the stale-rows bug class is closed structurally
+  // (see the frozen-capture tests below), and re-pinning the old dep would
+  // only freeze the removed wiring.
+
+  it("routes LOCAL unstamped reads through the frozen legacy capture, and creation/import through the mutable default", () => {
+    // The migration policy split, pinned at source because AppProvider's
+    // callbacks are unreachable without a DOM: unopened/opened/saved LOCAL
+    // legacy projects must keep rating under the default they were last rated
+    // under (legacyFeasibilityMethodRef — frozen at first run), while NEW
+// projects and bare-legacy IMPORTS capture today's future-project default
+    // (feasibilityMethodRef). Cross-wiring either ref re-introduces exactly
+    // the "toggling the default re-rated existing work" gap.
+    expect(storeSource).toMatch(/const fallback = legacyFeasibilityMethodRef\.current;/);
+    expect(storeSource.match(/withFeasibilityMethod\((?:raw|ensureProtectedProjectState\(stored\)|project), (?:legacyFeasibilityMethodRef|feasibilityMethodRef)\.current\)/g) ?? [])
+      .toEqual([
+        "withFeasibilityMethod(raw, legacyFeasibilityMethodRef.current)",                       // write
+        "withFeasibilityMethod(ensureProtectedProjectState(stored), legacyFeasibilityMethodRef.current)", // load
+        "withFeasibilityMethod(project, feasibilityMethodRef.current)",                          // import capture
+      ]);
   });
 
   it("asks Tauri for project data, not for the stored meta blob", () => {
@@ -1948,12 +2060,82 @@ describe("store.tsx source — the default feasibility method", () => {
     expect(storeSource).toMatch(/notifyStorageWarning\(stored\.warning, stored\.recovered\)/);
   });
 
-  it("defaults to average, and only ever writes LS_METHOD on an explicit choice", () => {
+  it("defaults to average, and only ever writes LS_METHOD on an explicit default choice", () => {
     expect(storeSource).toMatch(/lsLoad<FeasibilityMethod>\(LS_METHOD,\s*"average"\)/);
     // The default only reaches installs that never chose, which is what makes flipping it
     // safe for anyone who deliberately selected "max". That property is exactly "nothing
-    // writes LS_METHOD except setFeasibilityMethod" -- so pin the write count at one.
+    // writes LS_METHOD except setDefaultFeasibilityMethod" -- so pin the write count at
+    // one. The EFFECTIVE-method setter must stay out of this count: writing the device
+    // default as a side effect of editing an open project would re-rate every FUTURE
+    // project too.
     expect(storeSource.match(/lsSave\(LS_METHOD/g) ?? []).toHaveLength(1);
+  });
+
+  it("edits the open project's method through updateProject, never by direct assignment", () => {
+    // The effective-method change is an analytical edit: undoable, autosaved,
+    // and re-rating the project so any accepted narrative/approval recorded
+    // under the old method stops being current (the report fingerprint is a
+    // function of the method). Bypassing updateProject (setCurrent-style) or
+    // persisting without scheduling a save breaks each half of that. Pinned at
+    // source like the effect above: the setter body is unreachable without a
+    // DOM. The no-arg literal "Feasibility method" is the undo toast's label.
+    expect(storeSource).toMatch(
+      /updateProject\(\(p\) => \(feasibilityMethodOf\(p, m\) === m \? p : \{ \.\.\.p, feasibilityMethod: m \}\), "Feasibility method"\);/,
+    );
+    expect(storeSource).toMatch(/feasibilityMethod: feasibilityMethodOf\(current, feasibilityMethod\),/);
+  });
+});
+
+// The frozen legacy-method capture. Local projects that predate the
+// per-project field must keep rating under the device default they were last
+// rated under, even after the future-project default is toggled and across
+// sessions -- the acceptance scenario "unopened legacy metadata/open/export
+// unchanged by a default toggle" rests entirely on this immutability.
+describe("capturedLegacyMethod", () => {
+  const storage = (initial: Record<string, unknown> = {}) => {
+    const map = new Map(Object.entries(initial));
+    return {
+      read: (key: string) => map.get(key),
+      write: (key: string, value: unknown) => { map.set(key, value); },
+      map,
+    };
+  };
+
+  it("captures the prior device default once, and never rewrites it", () => {
+    const { read, write, map } = storage({ "tara-agent.method.v1": "max" });
+    expect(capturedLegacyMethod(read, write)).toBe("max");
+    expect(map.get("tara-agent.method-capture.v1")).toBe("max");
+    // Second call (same session): already captured, no rewrite.
+    expect(capturedLegacyMethod(read, write)).toBe("max");
+  });
+
+  it("defaults the capture to average when no prior choice was stored", () => {
+    const { read, write, map } = storage();
+    expect(capturedLegacyMethod(read, write)).toBe("average");
+    expect(map.get("tara-agent.method-capture.v1")).toBe("average");
+  });
+
+  it("stays frozen across default toggles and new sessions", () => {
+    // First run of the new build: default was "average", capture freezes it.
+    const session1 = storage({ "tara-agent.method.v1": "average" });
+    expect(capturedLegacyMethod(session1.read, session1.write)).toBe("average");
+    // The user toggles the future-project default (LS_METHOD changes)...
+    session1.map.set("tara-agent.method.v1", "max");
+    // ...same session: legacy fallback still the capture.
+    expect(capturedLegacyMethod(session1.read, session1.write)).toBe("average");
+    // ...and a NEW session reading the same storage: still the capture. This
+    // is the line that would fail if the fallback re-read LS_METHOD live.
+    const session2 = storage(Object.fromEntries(session1.map));
+    expect(capturedLegacyMethod(session2.read, session2.write)).toBe("average");
+  });
+
+  it("rewrites a corrupt capture from the prior default exactly once", () => {
+    // A capture that failed to parse or was hand-edited to garbage is treated
+    // as absent and recaptured from the prior default, same as first run --
+    // never silently re-derived from the CURRENT (possibly toggled) default.
+    const corrupt = storage({ "tara-agent.method-capture.v1": "median", "tara-agent.method.v1": "max" });
+    expect(capturedLegacyMethod(corrupt.read, corrupt.write)).toBe("max");
+    expect(corrupt.map.get("tara-agent.method-capture.v1")).toBe("max");
   });
 });
 
@@ -2003,6 +2185,50 @@ describe("deriveProjectMetas", () => {
     };
     expect(deriveProjectMetas([withRisk], "max")[0].criticalRiskCount).toBe(1);
     expect(deriveProjectMetas([withRisk], "average")[0].criticalRiskCount).toBe(0);
+  });
+
+  // The portfolio acceptance: identical data + method yields identical risks
+  // regardless of the device default it is derived under. Same lopsided grid
+  // as the test above (max = risk 5/critical, average = risk 3/not).
+  const riskProject = (id: string, method?: Project["feasibilityMethod"]): Project => ({
+    ...project(id, "2026-01-01T00:00:00.000Z"),
+    feasibilityMethod: method,
+    items: [{
+      id: "itm", name: "Item", description: "", components: [],
+      assets: [{
+        id: "ast", name: "Asset", description: "", securityProperties: ["integrity"],
+        damageScenarios: [{ id: "d", title: "d", description: "", impact: { safety: 4, financial: 0, operational: 0, privacy: 0 } }],
+        threatScenarios: [{
+          id: "t", title: "t", description: "", stride: "tampering", controlLinks: [],
+          attackPaths: [{
+            id: "p", title: "p", description: "", vector: "remote",
+            feasibility: { elapsedTime: 5, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1 },
+          }],
+        }],
+      }],
+    }],
+  });
+
+  it("meters each row under its own stored method, not the fallback", () => {
+    // Two stamped projects on a device whose default matches only one of
+    // them: the portfolio must total one critical row (the "max" project,
+    // lopsided grid -> risk 5) and one non-critical row (the "average"
+    // project -> risk 3). Under the old app-global method one of the two
+    // rows was wrong on every device whose default differed from its
+    // stored choice.
+    const metas = deriveProjectMetas([riskProject("maxp", "max"), riskProject("avgp", "average")], "average");
+    expect(metas.find((m) => m.id === "maxp")?.criticalRiskCount).toBe(1);
+    expect(metas.find((m) => m.id === "avgp")?.criticalRiskCount).toBe(0);
+  });
+
+  it("derives identical rows for a stamped project under two different fallbacks", () => {
+    // The file-exchange half of the acceptance: the same stored project data
+    // read on two devices with different defaults produces the same metas.
+    const stamped = riskProject("s", "max");
+    const [underAverage] = deriveProjectMetas([stamped], "average");
+    const [underMax] = deriveProjectMetas([stamped], "max");
+    expect(underAverage).toEqual(underMax);
+    expect(underAverage.criticalRiskCount).toBe(1); // not vacuously equal
   });
 
   it("drops only the project it cannot read, never the whole list", () => {

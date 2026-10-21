@@ -38,8 +38,9 @@ export async function importProjectFlow(app: AppContext, deps: ImportDeps = {}):
     stored = await app.importProject(parsed.project);
   } catch (error) {
     // ensureProtectedProjectState (called inside app.importProject) throws on content the
-    // parser's shape check admits but a deeper migration can't handle -- an unknown
-    // continuousAssurance.schemaVersion, or a null slipped into damageScenarios. Both
+    // deep structural check admits but a storage-boundary migration can't handle -- e.g.
+    // an unknown continuousAssurance.schemaVersion. (Malformed core records never get
+    // this far: parseProjectFile rejects them before anything is persisted.) Both
     // callers fire this with `void importProjectFlow(app)`, so an uncaught rejection here
     // would surface as nothing but an unhandled-rejection warning, not a toast.
     app.toast(`Import failed: ${error instanceof Error ? error.message : String(error)}`, "error");
@@ -47,6 +48,13 @@ export async function importProjectFlow(app: AppContext, deps: ImportDeps = {}):
   }
   if (!stored) return "failed"; // persistProject already toasted the storage error
   app.toast(existing ? "Project replaced" : "Project imported", "success");
+  if (parsed.methodSource === "none") {
+    // A bare legacy file never stated how its feasibility was judged. The storage
+    // boundary stamps this device's default method onto it as it persists
+    // (withFeasibilityMethod), which keeps future exchanges stable — but the capture
+    // must not be silent, or the import would change judgments without a trace.
+    app.toast("The file stated no feasibility method; this device's default was recorded on the project", "info");
+  }
   return existing ? "replaced" : "imported";
 }
 

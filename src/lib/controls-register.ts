@@ -13,6 +13,7 @@ import { threatRisk, RISK_NAMES } from "./engine";
 import { recordRef, parseRecordRefQuery, recordRefMatches } from "./record-refs";
 import { riskModelOf } from "./risk-model";
 import { buildXlsx } from "./xlsx";
+import { feasibilityMethodOf } from "./feasibility-method";
 import type { SearchHit } from "./search";
 import type { ControlStatus, FeasibilityMethod, Project, RiskValue } from "./types";
 
@@ -45,6 +46,7 @@ const STATUS_ORDER: Record<ControlStatus, number> = { proposed: 0, planned: 1, i
 
 /** A read-only projection over every registry control; risk always comes from `threatRisk`, never recomputed here. */
 export function buildControlsRegister(project: Project, method: FeasibilityMethod): ControlsRow[] {
+  method = feasibilityMethodOf(project, method); // stored method wins; `method` is a fallback
   const model = riskModelOf(project);
   const usage = new Map<string, ControlsRowThreat[]>();
   const linkedPaths = new Map<string, number>();
