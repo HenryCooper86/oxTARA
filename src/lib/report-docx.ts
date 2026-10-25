@@ -75,6 +75,7 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
   const blocks: DocxBlock[] = [];
 
   blocks.push({ kind: "title", text: `TARA Report — ${project.name}` });
+  if (project.trainingExample) blocks.push({ kind: "paragraph", runs: runs(`TRAINING EXAMPLE v${project.trainingExample.version} — synthetic ratings, decisions and evidence. Not a vehicle assessment.`) });
   const coverMeta: (string | number | null)[][] = [
     ["Standard", project.standard],
     ["Version", project.version],

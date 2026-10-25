@@ -17,8 +17,9 @@ import { ControlsRegister } from "./ControlsRegister";
 import { IconBrain, IconDownload, IconSearch } from "../icons";
 import { buildProjectReview, draftProjectReviewNarrative, REVIEW_KIND_LABELS, type ReviewNarrativeDraft } from "../../lib/project-review";
 
-export function RiskRegister({ project, method, onOpen, focus }: {
+export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
   project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit) => void;
+  onTreat?: (target: SearchHit) => void;
   /** Set by TARAView.tsx when a control search hit opens the register directly on the
    *  Controls tab, naming the row to highlight there. */
   focus?: { mode: "register" | "changes" | "controls" | "review"; id?: string };
@@ -141,6 +142,7 @@ export function RiskRegister({ project, method, onOpen, focus }: {
                 <td>{row.residual === null ? <span className="muted small">{row.residualNote}</span> : <RiskPill value={row.residual} />}</td>
                 <td><Pill tone={row.status === "assessment" || row.status === "treatment" ? "warn" : "default"}>{REGISTER_STATUS_LABELS[row.status]}</Pill><small>{row.assessmentGap ?? row.decision}</small>
                   {row.risk !== null && !row.acceptable && <Button variant="ghost" size="sm" className="register-treatment-action" ariaLabel={`${row.status === "recorded" ? "Review" : "Record"} decision for ${row.path}`} onClick={() => {
+                    if (onTreat) { onTreat(row.target); return; }
                     app.setPendingSelection({ ...row.target, view: "assurance" });
                     app.setView("assurance");
                   }}>{row.status === "recorded" ? "Review decision" : "Record decision"}</Button>}

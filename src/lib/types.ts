@@ -395,6 +395,8 @@ export interface ReadinessPolicy {
 
 export interface Project {
   id: string;
+  /** Explicit provenance for a separately created synthetic teaching analysis. */
+  trainingExample?: { id: string; version: number };
   name: string;
   description: string;
   vehicleType: string;
@@ -994,6 +996,10 @@ export interface ProjectMeta {
   highRiskCount?: number;
   criticalRiskCount?: number;
   openTreatmentCount?: number;
+  /** Initial attack-path risks above this project's acceptance threshold. */
+  aboveThresholdPathCount?: number;
+  /** Above-threshold attack paths without a recorded decision and rationale. */
+  pendingDecisionCount?: number;
   readinessScore?: number;
   nextAction?: string;
 }

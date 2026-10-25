@@ -23,6 +23,35 @@ vi.mock("../../lib/store", () => ({
   useApp: () => ({ feasibilityMethod: "max", pendingSelection: null, consumePendingSelection: () => {}, mutateProject: () => {}, toast: () => {}, current: null }),
 }));
 
+describe("TreatmentPanel inside Analysis", () => {
+  function project() {
+    return makeProject({ items: [makeItem({ assets: [makeAsset({
+      damageScenarios: [makeDamage({ impact: IMPACT(3) })],
+      threatScenarios: [makeThreat({ attackPaths: [
+        makeAttackPath({ id: "first", title: "First path", feasibility: FEAS(3) }),
+        makeAttackPath({ id: "chosen", title: "Chosen path", feasibility: FEAS(3), treatment: { option: "reduce", rationale: "Preserve this recorded rationale" } }),
+      ] })],
+    })] })] });
+  }
+
+  it("renders the requested path and recorded rationale without the full treatment navigation", () => {
+    const html = renderToStaticMarkup(<TreatmentPanel project={project()} focusPathId="chosen" />);
+    expect(html).toContain("Chosen path");
+    expect(html).toContain("Preserve this recorded rationale");
+    expect(html).not.toContain("First path");
+    expect(html).not.toContain('class="assurance-nav"');
+  });
+
+  it("does not substitute another path when the requested path no longer needs treatment", () => {
+    const current = project();
+    current.items[0].assets[0].threatScenarios[0].attackPaths[1].feasibility = FEAS(1);
+    const html = renderToStaticMarkup(<TreatmentPanel project={current} focusPathId="chosen" />);
+    expect(html).not.toContain("Preserve this recorded rationale");
+    expect(html).not.toContain("First path");
+    expect(html).toContain("Review the attack path");
+  });
+});
+
 /** A path carrying a fully specified recorded decision, residual ratings included. */
 function decidedPath(): AttackPath {
   return makeAttackPath({

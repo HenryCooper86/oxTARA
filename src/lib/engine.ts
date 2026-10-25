@@ -365,7 +365,7 @@ export function projectReadiness(p: Project, method: FeasibilityMethod): Project
     ["threats", "Threat coverage", "Map credible STRIDE threat scenarios to every asset."],
     ["paths", "Attack paths", "Assess attack paths and feasibility for each threat."],
     ["treatment", "Risk treatment", treatmentPolicyHint(policy)],
-    ["treatmentDecision", "Treatment decisions", "Record an explicit avoid/reduce/share/retain decision, with rationale, for every risk above acceptable."],
+    ["treatmentDecision", "Treatment decisions", `${decisions.required - decisions.decided} treatment decision${decisions.required - decisions.decided === 1 ? "" : "s"} remaining. Record a decision and rationale for each attack path above the acceptance threshold.`],
   ];
   const steps = definitions.map(([id, label, detail], index) => ({
     id,
@@ -380,7 +380,7 @@ export function projectReadiness(p: Project, method: FeasibilityMethod): Project
   return {
     score,
     steps,
-    nextAction: next?.detail ?? "Review the report and record the risk-treatment decision.",
+    nextAction: next?.detail ?? "Review the report, supporting evidence, and approval checks.",
     openTreatmentCount: Math.max(0, treatmentRequired.length - treated.length),
   };
 }
@@ -477,6 +477,7 @@ export function newAttackPath(partial: Partial<AttackPath> = {}): AttackPath {
 export function projectMeta(p: Project, method: FeasibilityMethod): ProjectMeta {
   const summary = summarizeProject(p, method);
   const readiness = projectReadiness(p, method);
+  const decisions = treatmentSummary(p, method);
   return {
     id: p.id,
     name: p.name,
@@ -492,6 +493,8 @@ export function projectMeta(p: Project, method: FeasibilityMethod): ProjectMeta 
     highRiskCount: summary.riskCounts[4] ?? 0,
     criticalRiskCount: summary.riskCounts[5] ?? 0,
     openTreatmentCount: readiness.openTreatmentCount,
+    aboveThresholdPathCount: decisions.required,
+    pendingDecisionCount: decisions.required - decisions.decided,
     readinessScore: readiness.score,
     nextAction: readiness.nextAction,
   };
@@ -531,6 +534,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   const haraRating = (prefix: string, value: number | null) => (value === null ? "—" : `${prefix}${value}`);
 
   push(`# TARA Report — ${p.name}`);
+  if (p.trainingExample) push(`**TRAINING EXAMPLE v${p.trainingExample.version} — synthetic ratings, decisions and evidence. Not a vehicle assessment.**`);
   push();
   push(`**Standard:** ${p.standard}  |  **Version:** ${p.version}  |  **Vehicle type:** ${p.vehicleType || "n/a"}`);
   if (reportStudio) {

@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { newProject, generateReport } from "./engine";
+import { populateGatewayTraining } from "./training-example";
+import { projectPackage, parseProjectFile } from "./project-file";
+import { treatmentDecisionRows, reportReadiness } from "./reporting";
+import { controlEvidenceSummary } from "./control-evidence";
+import { validateImportedProject } from "./project-validate";
+import { generateReportDocx } from "./report-docx";
+import { readZipParts } from "./ooxml-test-utils";
+import { reportFingerprint } from "./reporting";
+import { eventReferencesComplete, classificationRatingsComplete } from "./safety";
+
+const example = () => populateGatewayTraining(newProject({ name: "Training" }));
+describe("Gateway training example", () => {
+  it("hands the linked safety consequence to an unrated HARA draft without inventing an ASIL decision", () => {
+    const project = example();
+    const event = project.functionalSafety?.hazardousEvents[0];
+    expect(event).toBeDefined();
+    expect(eventReferencesComplete(project, event!)).toBe(true);
+    expect(classificationRatingsComplete(event!.classification)).toBe(false);
+    expect(event!.classification.decision.status).toBe("pending");
+    expect(event!.linkedDamageScenarioIds).toEqual([project.items[0].assets[0].damageScenarios[0].id]);
+    expect(project.functionalSafety?.status).toBe("draft");
+    expect(reportReadiness(project, "max").checks.find((check) => check.id === "functional-safety")?.state).toBe("blocking");
+  });
+  it("creates a coherent explained chain with intact synthetic control evidence", () => {
+    const project = example();
+    expect(validateImportedProject(project)).toBeNull();
+    const asset = project.items[0].assets[0];
+    const path = asset.threatScenarios[0].attackPaths[0];
+    expect(path.damageScenarioId).toBe(asset.damageScenarios[0].id);
+    expect(path.feasibilityRationale).toContain("Elapsed time");
+    expect(asset.damageScenarios[0].impactRationale).toContain("Safety");
+    expect(path.treatment?.rationale).toContain("Synthetic");
+    expect(project.continuousAssurance?.testEvidence[0].title).toContain("SYNTHETIC");
+    expect(controlEvidenceSummary(project, project.controls[0].id)).toMatchObject({ passed: 1, count: 1 });
+    expect(treatmentDecisionRows(project, "max")[0].residualRisk).toBeLessThanOrEqual(2);
+    expect(reportReadiness(project, "max").checks.find((check) => check.id === "review-assignment")?.state).toBe("blocking");
+  });
+  it("keeps training identity through package exchange and labels the exported report", () => {
+    const project = example();
+    const parsed = parseProjectFile(projectPackage(project, "max"));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.project.trainingExample).toEqual({ id: "gateway", version: 1 });
+    expect(generateReport(project, "max")).toContain("TRAINING EXAMPLE v1");
+    expect(readZipParts(generateReportDocx(project, "max")).get("word/document.xml")).toContain("TRAINING EXAMPLE v1");
+    const original = reportFingerprint(project, "max");
+    project.trainingExample!.version = 2;
+    expect(reportFingerprint(project, "max")).not.toBe(original);
+  });
+  it("rejects malformed training provenance at the import boundary", () => {
+    expect(parseProjectFile(JSON.stringify({ ...example(), trainingExample: { id: "gateway", version: "1" } })).ok).toBe(false);
+  });
+  it("creates independent records and refuses to populate existing assessments", () => {
+    const first = example(), second = example();
+    expect(first.items[0].id).not.toBe(second.items[0].id);
+    expect(first.controls[0].id).not.toBe(second.controls[0].id);
+    expect(() => populateGatewayTraining(first)).toThrow("empty");
+    second.items[0].assets[0].name = "Changed practice copy";
+    expect(first.items[0].assets[0].name).not.toBe("Changed practice copy");
+  });
+});

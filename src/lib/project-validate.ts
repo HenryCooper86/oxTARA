@@ -691,6 +691,12 @@ export function validateImportedProject(candidate: unknown): string | null {
     if (candidate[key] === undefined) return `The project is missing a ${key}.`;
     if (typeof candidate[key] !== "string") return `The project's ${key} must be text.`;
   }
+  if (candidate.trainingExample !== undefined) {
+    const marker = candidate.trainingExample;
+    if (!isRecord(marker) || typeof marker.id !== "string" || !marker.id.trim() || !Number.isInteger(marker.version) || (marker.version as number) < 1) {
+      return "The project's training example must have an id and a positive integer version.";
+    }
+  }
   // A supplied methodology must hold up on its own: silently resolving an unknown method
   // (or an invalid custom matrix) to a default would change every risk in the analysis.
   if (candidate.feasibilityMethod !== undefined && !isFeasibilityMethod(candidate.feasibilityMethod)) {

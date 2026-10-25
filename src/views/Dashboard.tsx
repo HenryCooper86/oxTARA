@@ -1,8 +1,8 @@
 // Project command center: portfolio risk, readiness and fast starts
 import React, { useMemo, useState } from "react";
 import { useApp } from "../lib/store";
-import { newItem, projectMeta, uid } from "../lib/engine";
-import { draftAsset } from "../lib/catalog";
+import { projectMeta } from "../lib/engine";
+import { GATEWAY_TRAINING_NAME, GATEWAY_TRAINING_DESCRIPTION } from "../lib/training-example";
 import {
   EMPTY_ANALYSIS_SETUP_DRAFT,
   type AnalysisSetupDraft,
@@ -38,7 +38,9 @@ function projectStatus(project: ProjectMeta): { label: string; tone: "default" |
   if (n(project.highRiskCount) > 0) return { label: `${project.highRiskCount} high risk`, tone: "warn" };
   if (n(project.unassessedThreatCount) > 0) return { label: `${project.unassessedThreatCount} need assessment`, tone: "warn" };
   if (n(project.threatCount) === 0) return { label: "Scoping", tone: "accent" };
-  if (n(project.openTreatmentCount) > 0) return { label: "Treatment needed", tone: "warn" };
+  if (n(project.pendingDecisionCount) > 0) return { label: `${project.pendingDecisionCount} decision${project.pendingDecisionCount === 1 ? "" : "s"} needed`, tone: "warn" };
+  if (n(project.aboveThresholdPathCount) > 0) return { label: `${project.aboveThresholdPathCount} above threshold`, tone: "warn" };
+  if (project.aboveThresholdPathCount === undefined || project.unassessedThreatCount === undefined) return { label: "Open to review", tone: "default" };
   return { label: "Within threshold", tone: "success" };
 }
 
@@ -61,7 +63,7 @@ export function Dashboard() {
     assets: sum.assets + n(project.assetCount),
     threats: sum.threats + n(project.threatCount),
     priority: sum.priority + n(project.highRiskCount) + n(project.criticalRiskCount),
-    treatment: sum.treatment + n(project.openTreatmentCount),
+    treatment: sum.treatment + n(project.pendingDecisionCount),
   }), { items: 0, assets: 0, threats: 0, priority: 0, treatment: 0 }), [projects]);
 
   const create = async () => {
@@ -91,37 +93,13 @@ export function Dashboard() {
     setCreatingSample(true);
     try {
       const created = await app.createProject({
-        name: "Zonal Gateway Reference TARA",
-        vehicleType: "Connected passenger vehicle",
-        description: "Reference analysis for a zonal E/E architecture, its central gateway and safety-relevant vehicle networks.",
+        name: GATEWAY_TRAINING_NAME,
+        vehicleType: "Fictional connected passenger vehicle",
+        description: GATEWAY_TRAINING_DESCRIPTION,
+        template: "gateway-training",
       });
       if (!created) return;
-      app.mutateProject((project) => {
-        project.items.push(newItem({
-          name: "Zonal E/E platform",
-          description: "Central gateway and in-vehicle network connecting connectivity, body and safety domains.",
-          components: ["Central gateway", "Telematics unit", "Braking ECU", "Automotive Ethernet", "CAN FD"],
-          assets: [draftAsset("Central Gateway", "Routes and filters traffic between vehicle trust domains and external connectivity paths.")],
-        }));
-        const cloud = uid("elm");
-        const tcu = uid("elm");
-        const gateway = uid("elm");
-        const brakes = uid("elm");
-        project.architecture = {
-          elements: [
-            { id: cloud, name: "Connected services cloud", kind: "externalInteractor", description: "Remote vehicle services and fleet operations.", boundaries: [] },
-            { id: tcu, name: "Telematics control unit", kind: "process", description: "Cellular vehicle edge.", boundaries: ["Vehicle perimeter"] },
-            { id: gateway, name: "Central gateway", kind: "process", description: "Cross-domain routing and policy enforcement.", boundaries: ["Vehicle perimeter", "Safety domain"] },
-            { id: brakes, name: "Braking ECU", kind: "process", description: "Safety-relevant chassis controller.", boundaries: ["Safety domain"] },
-          ],
-          flows: [
-            { id: uid("flw"), name: "Remote commands", sourceId: cloud, targetId: tcu, protocol: "mTLS / HTTPS", crossesBoundary: true, authenticated: true, description: "Signed connected-service commands." },
-            { id: uid("flw"), name: "Vehicle service traffic", sourceId: tcu, targetId: gateway, protocol: "Automotive Ethernet", crossesBoundary: true, authenticated: true, description: "Filtered ingress to vehicle domains." },
-            { id: uid("flw"), name: "Chassis control messages", sourceId: gateway, targetId: brakes, protocol: "CAN FD", crossesBoundary: true, authenticated: false, description: "Safety-relevant control and status frames." },
-          ],
-        };
-      }, "Build reference TARA");
-      app.toast("Reference analysis ready — review its risk posture", "success");
+      app.toast("Training example created — follow the linked scenario, then review its report", "success");
     } finally {
       setCreatingSample(false);
     }
@@ -157,7 +135,7 @@ export function Dashboard() {
           <StatCard label="Assets in scope" value={totals.assets} />
           <StatCard label="Threat scenarios" value={totals.threats} />
           <StatCard label="High + critical risks" value={totals.priority} tone={totals.priority ? "danger" : "default"} />
-          <StatCard label="Treatment gaps" value={totals.treatment} tone={totals.treatment ? "warn" : "default"} />
+          <StatCard label="Decisions needed" value={totals.treatment} tone={totals.treatment ? "warn" : "default"} />
         </section>
       )}
 
@@ -208,9 +186,9 @@ export function Dashboard() {
                 <div className="project-subtitle">{project.vehicleType || project.description || "Automotive cybersecurity analysis"}</div>
 
                 <div className="readiness-row">
-                  <span>Analysis progress</span><b>{readiness}%</b>
+                  <span>Analysis checks completed</span><b>{readiness}%</b>
                 </div>
-                <div className="progress-track project-progress" role="progressbar" aria-label={`${project.name} analysis progress`} aria-valuenow={readiness} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${readiness}%` }} /></div>
+                <div className="progress-track project-progress" role="progressbar" aria-label={`${project.name} analysis checks completed`} aria-valuenow={readiness} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${readiness}%` }} /></div>
 
                 <div className="project-metrics">
                   <div><b>{n(project.itemCount)}</b><span>Boundaries</span></div>
@@ -234,11 +212,11 @@ export function Dashboard() {
         <span className="workspace-reference-icon"><IconSparkle size={24} /></span>
         <div className="workspace-reference-copy">
           <span className="section-kicker">Learn by exploring</span>
-          <h2 id="reference-heading">See a worked example in context.</h2>
-          <p>Explore a zonal gateway with linked assets, threats, attack paths, and a vehicle architecture.</p>
+          <h2 id="reference-heading">Learn with a gateway example.</h2>
+          <p>Create a separate training analysis with explained ratings, a treatment decision and synthetic test evidence. Existing analyses stay as they are.</p>
         </div>
         <Button variant="subtle" icon={<IconChevronRight size={15} />} onClick={() => void createSample()} disabled={creatingSample}>
-          {creatingSample ? "Preparing example…" : "Explore a reference TARA"}
+          {creatingSample ? "Preparing example…" : "Create training example"}
         </Button>
       </section>
       <footer className="workspace-footer">

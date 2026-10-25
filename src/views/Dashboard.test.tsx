@@ -1,12 +1,21 @@
 // Static render of the dashboard with a mocked store — enough to pin the two file-exchange
 // affordances (header Import, per-card Export) and their accessible names.
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Dashboard } from "./Dashboard";
+import { projectMeta } from "../lib/engine";
+import { FEAS, IMPACT, makeAsset, makeAttackPath, makeControl, makeDamage, makeItem, makeProject, makeThreat } from "../lib/__fixtures__/project";
+import { DEFAULT_RISK_MODEL } from "../lib/risk-model";
+import type { ProjectMeta } from "../lib/types";
+
+const holder = vi.hoisted(() => ({ projects: [] as ProjectMeta[] }));
+beforeEach(() => {
+  holder.projects = [{ id: "prj-1", name: "Gateway TARA", updatedAt: "2026-09-07T00:00:00Z", itemCount: 1, description: "", vehicleType: "Passenger car" }];
+});
 
 vi.mock("../lib/store", () => ({
   useApp: () => ({
-    projects: [{ id: "prj-1", name: "Gateway TARA", updatedAt: "2026-09-07T00:00:00Z", itemCount: 1, description: "", vehicleType: "Passenger car" }],
+    projects: holder.projects,
     current: null,
     feasibilityMethod: "max",
     createProject: async () => null,
@@ -26,5 +35,53 @@ describe("Dashboard file exchange controls", () => {
     expect(html).toContain("Import project…");
     expect(html).toContain('aria-label="Export Gateway TARA"');
     expect(html).toContain('aria-label="Delete Gateway TARA"');
+  });
+});
+
+function coveredProject() {
+  return makeProject({
+    controls: [makeControl({ id: "control", status: "proposed" })],
+    items: [makeItem({ description: "Vehicle gateway", assets: [makeAsset({
+      damageScenarios: [makeDamage({ impact: IMPACT(3) })],
+      threatScenarios: [makeThreat({ controlLinks: [{ controlId: "control" }],
+        attackPaths: Array.from({ length: 6 }, (_, i) => makeAttackPath({ id: `path-${i}`, feasibility: FEAS(3) })),
+      })],
+    })] })],
+  });
+}
+
+describe("Dashboard risk status", () => {
+  it("shows six decisions needed even when every medium risk has a proposed control", () => {
+    const meta = projectMeta(coveredProject(), "max");
+    expect(meta).toMatchObject({ openTreatmentCount: 0, pendingDecisionCount: 6, aboveThresholdPathCount: 6 });
+    holder.projects = [meta];
+    const html = renderToStaticMarkup(<Dashboard />);
+    expect(html).toContain("6 decisions needed");
+    expect(html).not.toContain("Within threshold");
+  });
+
+  it("does not equate recorded decisions with initial risks falling below threshold", () => {
+    const project = coveredProject();
+    for (const path of project.items[0].assets[0].threatScenarios[0].attackPaths) {
+      path.treatment = { option: "reduce", rationale: "Implement gateway controls" };
+    }
+    holder.projects = [projectMeta(project, "max")];
+    expect(holder.projects[0]).toMatchObject({ pendingDecisionCount: 0, aboveThresholdPathCount: 6 });
+    const html = renderToStaticMarkup(<Dashboard />);
+    expect(html).toContain("6 above threshold");
+    expect(html).not.toContain("Within threshold");
+  });
+
+  it("uses the project's acceptance threshold rather than treating all medium risks as open", () => {
+    const project = coveredProject();
+    project.riskModel = { ...DEFAULT_RISK_MODEL, acceptableMax: 3 };
+    holder.projects = [projectMeta(project, "max")];
+    expect(holder.projects[0]).toMatchObject({ pendingDecisionCount: 0, aboveThresholdPathCount: 0 });
+    expect(renderToStaticMarkup(<Dashboard />)).toContain("Within threshold");
+  });
+
+  it("never gives an all-clear when metadata is missing", () => {
+    holder.projects[0].threatCount = 1;
+    expect(renderToStaticMarkup(<Dashboard />)).not.toContain("Within threshold");
   });
 });

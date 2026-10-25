@@ -288,7 +288,7 @@ function GoalEditor({ goal, threatEntries, uncoveredThreatIds, onDelete, mutateA
             <TextInput value={goal.owner ?? ""} onChange={(e) => mutateGoal((g) => { g.owner = e.target.value || undefined; }, "Edit goal owner")}
               placeholder="Responsible engineer or team" />
           </Field>
-          <Field label="Security properties">
+          <Field label="Security properties" group>
             <div className="row-wrap">
               {SEC_PROPS.map((sp) => (
                 <button

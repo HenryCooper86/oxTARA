@@ -1,4 +1,4 @@
-import type { BoundaryExample, BoundaryExampleId, GuidedJourney } from "../../lib/guided-experience";
+import type { BoundaryExample, BoundaryExampleId, GuidedJourney, GuidedStageId } from "../../lib/guided-experience";
 import { BOUNDARY_EXAMPLES } from "../../lib/guided-experience";
 import type { GuidedNextTask } from "../../lib/guided-next-task";
 import { Button } from "../ui";
@@ -85,40 +85,46 @@ const STATUS_LABEL: Record<GuidedJourney["stages"][number]["status"], string> = 
   upcoming: "Upcoming",
 };
 
-export function GuidedStageBanner({ journey, nextTask, onContinue }: {
+export function GuidedStageBanner({ journey, nextTask, onContinue, focusedStage }: {
   journey: GuidedJourney;
   nextTask?: GuidedNextTask;
   onContinue?: () => void;
+  /** Show the stage the engineer opened without marking other stages complete. */
+  focusedStage?: GuidedStageId;
 }) {
-  const activeIndex = journey.stages.findIndex((stage) => stage.id === journey.activeStage.id);
-  const reviewing = nextTask?.kind === "reports";
+  const activeStage = journey.stages.find((stage) => stage.id === focusedStage) ?? journey.activeStage;
+  const activeIndex = journey.stages.findIndex((stage) => stage.id === activeStage.id);
+  const reviewing = !focusedStage && nextTask?.kind === "reports";
   return (
     <section className="guided-stage-banner" aria-labelledby="guided-stage-heading">
       <div className="guided-stage-copy">
         <div className="guided-stage-meta">
           <span>{reviewing ? "Core steps recorded" : `Step ${activeIndex + 1} of ${journey.stages.length}`}</span>
-          <span>{reviewing ? "Report review" : journey.activeStage.professionalTerm}</span>
+          <span>{reviewing ? "Report review" : activeStage.professionalTerm}</span>
         </div>
-        <h2 id="guided-stage-heading">{reviewing ? "Review your analysis" : journey.activeStage.question}</h2>
-        <p>{nextTask?.detail ?? journey.activeStage.detail}</p>
+        <h2 id="guided-stage-heading">{reviewing ? "Review your analysis" : activeStage.question}</h2>
+        <p>{focusedStage === "treatment" ? "Record or review the decision below, then return to your assessment. Recording a decision does not mean the residual risk is accepted." : nextTask?.detail ?? activeStage.detail}</p>
         {nextTask && onContinue && (
           <Button variant="primary" size="sm" className="mt-10" onClick={onContinue}>
-            {reviewing ? "Review report" : "Continue analysis"}
+            {reviewing ? "Review report" : nextTask.kind === "treatment" ? "Record treatment decision" : "Continue analysis"}
           </Button>
         )}
       </div>
       <div className="guided-stage-list" role="list" aria-label="Analysis stages">
-        {journey.stages.map((stage) => (
+        {journey.stages.map((stage) => {
+          const status = focusedStage ? stage.id === focusedStage ? "current" : stage.complete ? "complete" : "upcoming" : stage.status;
+          return (
           <div
             key={stage.id}
             role="listitem"
-            className={`guided-stage guided-stage-${reviewing ? "complete" : stage.status}`}
-            aria-current={!reviewing && stage.status === "current" ? "step" : undefined}
+            className={`guided-stage guided-stage-${reviewing ? "complete" : status}`}
+            aria-current={!reviewing && status === "current" ? "step" : undefined}
           >
             <span className="guided-stage-label">{STAGE_LABEL[stage.id]}</span>
-            <span className="guided-stage-status">{reviewing ? "Recorded" : STATUS_LABEL[stage.status]}</span>
+            <span className="guided-stage-status">{reviewing ? "Recorded" : STATUS_LABEL[status]}</span>
           </div>
-        ))}
+          );
+        })}
       </div>
     </section>
   );

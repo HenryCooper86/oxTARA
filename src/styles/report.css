@@ -1,5 +1,4 @@
 /* ---------- reports ---------- */
-.report-preview { background: var(--surface-canvas); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: 24px 28px; max-width: 900px; margin: 0 auto; }
 .report-tabs { margin-top: 22px; }
 .report-tabs .tabs { margin-bottom: 0; }
 /* .tab-count's base rule lives in views.css — both report tabs (Reports.tsx)
@@ -25,7 +24,7 @@
 .report-studio-toolbar .tabs { align-self: stretch; margin: 0; border-bottom: 0; }
 .report-studio-toolbar .tab { padding-inline: 15px; }
 .report-studio-actions { display: flex; align-items: center; gap: 5px; }
-.report-studio-workbench { height: calc(100vh - 215px); min-height: 630px; display: grid; grid-template-columns: 230px minmax(600px,1fr) 315px; border: 1px solid var(--border-subtle); border-top: 0; background: var(--surface-canvas); }
+.report-studio-workbench { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); align-items: start; border: 1px solid var(--border-subtle); border-top: 0; background: var(--surface-canvas); }
 .report-studio-sidebar, .report-studio-inspector { min-width: 0; overflow: auto; background: var(--surface-raised); }
 .report-studio-sidebar { border-right: 1px solid var(--border-subtle); }
 .report-studio-inspector { border-left: 1px solid var(--border-subtle); }
@@ -357,3 +356,10 @@
 .report-figure-flow { fill: none; stroke: var(--report-slate); stroke-width: 1.6; }
 .report-figure-arrow { fill: var(--report-slate); }
 .report-figure-flow-label { fill: var(--report-body); font-size: var(--text-2xs-size); paint-order: stroke; stroke: var(--report-card); stroke-width: 3px; stroke-linejoin: round; }
+
+.report-preview { grid-column: 1 / -1; min-width: 0; border-top: 1px solid var(--border-subtle); }
+.report-preview > summary, .report-source-review > summary { padding: 16px; cursor: pointer; font-weight: 600; color: var(--text-primary); }
+.report-source-review { border-top: 1px solid var(--border-subtle); }
+.report-studio-workbench .report-readiness-check b { font-size: var(--text-sm-size); }
+.report-studio-workbench .report-readiness-check small { font-size: var(--text-xs-size); line-height: 1.5; }
+.report-studio-workbench .report-inspector-section .field-label, .report-studio-workbench .report-inspector-section .input { font-size: var(--text-xs-size); }

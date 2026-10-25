@@ -39,6 +39,7 @@ import {
   type ReportReadinessCheck,
 } from "../lib/reporting";
 import { useApp } from "../lib/store";
+import { collectSearchHits } from "../lib/search";
 import { PRINT_REPORT_EVENT } from "../lib/commands";
 import { slugify } from "../lib/download";
 import { saveBinaryFile, saveTextFile } from "../lib/file-exchange";
@@ -89,6 +90,7 @@ export function Reports() {
   const reviewerRef = useRef<HTMLInputElement>(null);
   const reviewControlsRef = useRef<HTMLDivElement>(null);
   const narrativeRef = useRef<HTMLDetailsElement>(null);
+  const previewRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     setShowContext(false);
     setShowExport(false);
@@ -163,9 +165,25 @@ export function Reports() {
   const printReportRef = useRef(printReport);
   printReportRef.current = printReport;
   useEffect(() => {
+    let wasOpen: boolean | undefined;
     function onPrintRequest() { printReportRef.current(); }
+    function beforePrint() {
+      if (!previewRef.current) return;
+      wasOpen = previewRef.current.open;
+      previewRef.current.open = true;
+    }
+    function afterPrint() {
+      if (previewRef.current && wasOpen !== undefined) previewRef.current.open = wasOpen;
+      wasOpen = undefined;
+    }
     window.addEventListener(PRINT_REPORT_EVENT, onPrintRequest);
-    return () => window.removeEventListener(PRINT_REPORT_EVENT, onPrintRequest);
+    window.addEventListener("beforeprint", beforePrint);
+    window.addEventListener("afterprint", afterPrint);
+    return () => {
+      window.removeEventListener(PRINT_REPORT_EVENT, onPrintRequest);
+      window.removeEventListener("beforeprint", beforePrint);
+      window.removeEventListener("afterprint", afterPrint);
+    };
   }, []);
 
   if (!project || !summary || !studio || !readiness) {
@@ -401,8 +419,23 @@ export function Reports() {
       narrativeRef.current.querySelector("summary")?.focus();
       return;
     }
-    const claim = claims.find((entry) => entry.sourceRefs.some((ref) => check.sourceRefs.some((source) => ref.kind === source.kind && ref.id === source.id))) ?? claims[0];
-    if (claim) setSelectedClaimId(claim.id);
+    if (check.id === "ai-review") { setMode("evidence"); return; }
+    if (check.id === "architecture") { app.setView("architecture"); return; }
+    if (check.id === "functional-safety") { app.setView("safety"); return; }
+    if (check.id === "assurance-case") { app.setView("assurance"); return; }
+    const hits = collectSearchHits(project);
+    const hit = check.sourceRefs.map((ref) => hits.find((entry) => entry.kind === ref.kind && entry.id === ref.id)).find(Boolean);
+    if (hit) {
+      app.setPendingSelection(check.id === "treatment-decisions" ? { ...hit, intent: "treatment" } : hit);
+      app.setView(hit.view);
+      return;
+    }
+    // Empty checks have no source record yet; start in the workspace where it is created.
+    if (["assets", "paths", "assessment-quality", "treatment", "treatment-decisions", "control-evidence"].includes(check.id)) {
+      app.setView("tara");
+      return;
+    }
+    app.toast("This source is no longer available. Review the current assessment records.", "info");
   };
 
   return (
@@ -456,7 +489,8 @@ export function Reports() {
             </label>
 
             <ReportReadinessPanel readiness={readiness} onInspect={inspectCheck} />
-
+            <details className="report-source-review">
+              <summary>Trace claims to evidence</summary>
             <div className="report-sidebar-section">
               <span>Report claims</span>
               {claims.map((claim) => (
@@ -466,22 +500,6 @@ export function Reports() {
               ))}
             </div>
 
-          </aside>
-
-          <main className="report-studio-canvas">
-            <div className="report-canvas-statusbar">
-              <div>
-                <span>R{studio.revision} · {statusLabel(publication.status)}</span>
-                {studio.baselineFingerprint && <b className={baselineCurrent ? "is-current" : "is-changed"}>{baselineCurrent ? "Baseline matches analysis" : "Analysis changed since baseline"}</b>}
-              </div>
-              <span>{REPORT_EDITIONS[studio.audience].label} · print-ready preview</span>
-            </div>
-            <div className="report-paper-stage">
-              <ReportDocument project={project} method={app.feasibilityMethod} studio={reportDisplayStudio} readiness={readiness} risks={risks} narrative={narrativeView.content} narrativeAccepted={narrativeView.status === "accepted"} selectedClaimId={selectedClaimId} onSelectClaim={setSelectedClaimId} />
-            </div>
-          </main>
-
-          <aside className="report-studio-inspector" aria-label="Report review inspector">
             <div className="report-studio-panel-head"><div><span>Trace inspector</span><b>{selectedClaim?.id ?? "No claim"}</b></div></div>
             {selectedClaim && (
               <div className="report-claim-inspector">
@@ -497,6 +515,27 @@ export function Reports() {
                 </div>
               </div>
             )}
+
+            </details>
+
+
+          </aside>
+
+
+
+          <aside className="report-studio-inspector" aria-label="Report review inspector">
+            <div className="report-inspector-section">
+              <div className="report-inspector-section-head"><span>Document control</span><IconFile size={15} /></div>
+              <label className="field"><span className="field-label">Prepared by</span><input className="input" disabled={reportLocked} value={studio.owner ?? ""} placeholder="Name or team" onChange={(event) => updateStudio({ owner: event.target.value }, "Edit report owner")} /></label>
+              <label className="field"><span className="field-label">Reviewer</span><input ref={reviewerRef} className="input" disabled={reportLocked} value={studio.reviewer ?? ""} placeholder="Reviewer name" onChange={(event) => updateStudio({ reviewer: event.target.value }, "Edit report reviewer")} /></label>
+              <label className="field"><span className="field-label">Approval note</span><textarea className="input textarea" disabled={reportLocked} value={studio.approvalNote ?? ""} placeholder="Decision and conditions" onChange={(event) => updateStudio({ approvalNote: event.target.value }, "Edit report approval note")} /></label>
+              <div className="report-workflow-actions" ref={reviewControlsRef}>
+                {studio.status === "draft" && <Button size="sm" variant="subtle" onClick={() => setWorkflowStatus("inReview")}>Send to review</Button>}
+                {studio.status === "inReview" && <Button size="sm" variant="primary" icon={<IconCheck size={13} />} onClick={() => setWorkflowStatus("approved")}>Approve baseline</Button>}
+                {studio.status === "approved" && <Button size="sm" variant="subtle" icon={<IconRefresh size={13} />} onClick={createRevision}>Create next revision</Button>}
+                {studio.status !== "draft" && <Button size="sm" variant="ghost" onClick={() => setWorkflowStatus("draft")}>Return to draft</Button>}
+              </div>
+            </div>
 
             <details className="report-inspector-section report-narrative-review" ref={narrativeRef} open={studio.narrative?.decision.status === "pending" || narrativeView.stale || undefined}>
               <summary>Optional narrative {(studio.narrative?.decision.status === "pending" || narrativeView.stale) && <Pill tone="warn">{narrativeView.stale ? "Needs re-review" : "Needs review"}</Pill>}</summary>
@@ -539,19 +578,23 @@ export function Reports() {
               </Button>
             </details>
 
-            <div className="report-inspector-section">
-              <div className="report-inspector-section-head"><span>Document control</span><IconFile size={15} /></div>
-              <label className="field"><span className="field-label">Prepared by</span><input className="input" disabled={reportLocked} value={studio.owner ?? ""} placeholder="Name or team" onChange={(event) => updateStudio({ owner: event.target.value }, "Edit report owner")} /></label>
-              <label className="field"><span className="field-label">Reviewer</span><input ref={reviewerRef} className="input" disabled={reportLocked} value={studio.reviewer ?? ""} placeholder="Reviewer name" onChange={(event) => updateStudio({ reviewer: event.target.value }, "Edit report reviewer")} /></label>
-              <label className="field"><span className="field-label">Approval note</span><textarea className="input textarea" disabled={reportLocked} value={studio.approvalNote ?? ""} placeholder="Decision and conditions" onChange={(event) => updateStudio({ approvalNote: event.target.value }, "Edit report approval note")} /></label>
-              <div className="report-workflow-actions" ref={reviewControlsRef}>
-                {studio.status === "draft" && <Button size="sm" variant="subtle" onClick={() => setWorkflowStatus("inReview")}>Send to review</Button>}
-                {studio.status === "inReview" && <Button size="sm" variant="primary" icon={<IconCheck size={13} />} onClick={() => setWorkflowStatus("approved")}>Approve baseline</Button>}
-                {studio.status === "approved" && <Button size="sm" variant="subtle" icon={<IconRefresh size={13} />} onClick={createRevision}>Create next revision</Button>}
-                {studio.status !== "draft" && <Button size="sm" variant="ghost" onClick={() => setWorkflowStatus("draft")}>Return to draft</Button>}
-              </div>
-            </div>
+
           </aside>
+          <details className="report-preview" ref={previewRef}>
+            <summary>Preview report</summary>
+          <section className="report-studio-canvas" aria-label="Report preview">
+            <div className="report-canvas-statusbar">
+              <div>
+                <span>R{studio.revision} · {statusLabel(publication.status)}</span>
+                {studio.baselineFingerprint && <b className={baselineCurrent ? "is-current" : "is-changed"}>{baselineCurrent ? "Baseline matches analysis" : "Analysis changed since baseline"}</b>}
+              </div>
+              <span>{REPORT_EDITIONS[studio.audience].label} · print-ready preview</span>
+            </div>
+            <div className="report-paper-stage">
+              <ReportDocument project={project} method={app.feasibilityMethod} studio={reportDisplayStudio} readiness={readiness} risks={risks} narrative={narrativeView.content} narrativeAccepted={narrativeView.status === "accepted"} selectedClaimId={selectedClaimId} onSelectClaim={setSelectedClaimId} />
+            </div>
+          </section>
+          </details>
         </div>
       )}
 

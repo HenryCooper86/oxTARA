@@ -31,6 +31,13 @@ function renderReport(project: Project): string {
   );
 }
 
+it("reports passed publication checks as a count without counting advisory notes as passes", () => {
+  const project = makeProject();
+  const readiness = reportReadiness(project, "max");
+  expect(readiness.warnings).toBeGreaterThan(0);
+  expect(renderReport(project)).toContain(`<b>${readiness.passed}/${readiness.checks.length}</b><span>publication checks passed</span>`);
+});
+
 function renderEngineering(project: Project): string {
   const studio = { ...reportStudioState(project), audience: "engineering" as const };
   return renderToStaticMarkup(

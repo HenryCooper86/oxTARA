@@ -44,6 +44,9 @@ describe("TestEvidenceForm", () => {
     expect(html).toContain("MT-002");
     expect(html).toContain("Audit logging");
     expect((html.match(/type="checkbox"/g) ?? []).length).toBe(2);
+    expect(html).toContain('<legend class="field-label">Linked controls</legend>');
+    const group = html.slice(html.indexOf('<fieldset'), html.indexOf('</fieldset>'));
+    expect(group.match(/<label/g)).toHaveLength(2);
   });
 
   it("renders a locked, pre-filled control checked and disabled; the other control stays free", () => {

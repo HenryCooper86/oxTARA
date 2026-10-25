@@ -6,7 +6,7 @@
 // SAME render's prop reproduce the same-tick double-click the stale `exporting` state
 // used to let through — the ref guard in Reports.tsx is what stops the second one.
 import type { ReactElement } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeProject } from "../lib/__fixtures__/project";
 import { DEFAULT_AI_SETTINGS } from "../lib/providers";
 import type { Project } from "../lib/types";
@@ -15,6 +15,9 @@ const harness = vi.hoisted(() => ({
   project: null as Project | null,
   slots: [] as unknown[],
   cursor: 0,
+  setView: vi.fn(),
+  setPendingSelection: vi.fn(),
+  effects: [] as Array<() => void | (() => void)>,
   saveTextFile: vi.fn(async (_filename: string, _content: string, _kind: string, _filter: string) => true),
   saveBinaryFile: vi.fn(async (_filename: string, _bytes: Uint8Array, _kind: string, _filter: string) => true),
 }));
@@ -36,7 +39,7 @@ vi.mock("react", () => ({
     return harness.slots[slot] as { current: T };
   },
   useMemo: <T,>(factory: () => T) => factory(),
-  useEffect: () => {},
+  useEffect: (effect: () => void | (() => void)) => { harness.effects.push(effect); },
 }));
 
 vi.mock("../lib/store", () => ({
@@ -45,7 +48,8 @@ vi.mock("../lib/store", () => ({
     feasibilityMethod: "max",
     settings: DEFAULT_AI_SETTINGS,
     mutateProject: () => {},
-    setView: () => {},
+    setView: harness.setView,
+    setPendingSelection: harness.setPendingSelection,
     toast: () => {},
   }),
 }));
@@ -74,6 +78,7 @@ function collect(node: unknown, out: AnyElement[] = []): AnyElement[] {
 /** One render pass: the hook-slot cursor resets, the slots (state and refs) persist. */
 function renderReports(): ReactElement {
   harness.cursor = 0;
+  harness.effects = [];
   return Reports() as ReactElement;
 }
 
@@ -95,6 +100,43 @@ beforeEach(() => {
   harness.cursor = 0;
   harness.saveTextFile.mockClear();
   harness.saveBinaryFile.mockClear();
+  harness.setView.mockClear();
+  harness.setPendingSelection.mockClear();
+});
+
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+describe("Reports native printing", () => {
+  it("opens a collapsed preview for native Print and restores it afterward", () => {
+    const events = new EventTarget();
+    vi.stubGlobal("window", events);
+    const preview = collect(renderReports()).find((element) => element.props.className === "report-preview")!;
+    const node = { open: false };
+    (preview.props.ref as { current: unknown }).current = node;
+    const cleanups = harness.effects.map((effect) => effect());
+    events.dispatchEvent(new Event("beforeprint"));
+    expect(node.open).toBe(true);
+    events.dispatchEvent(new Event("afterprint"));
+    expect(node.open).toBe(false);
+    node.open = true;
+    events.dispatchEvent(new Event("beforeprint"));
+    events.dispatchEvent(new Event("afterprint"));
+    expect(node.open).toBe(true);
+    cleanups.forEach((cleanup) => cleanup?.());
+  });
+});
+
+describe("Reports actionable checks", () => {
+  it("opens Analysis for missing assets instead of only selecting a report claim", () => {
+    const panel = collect(renderReports()).find((element) => typeof element.props.onInspect === "function")!;
+    (panel.props.onInspect as (check: unknown) => void)({ id: "assets", sourceRefs: [] });
+    expect(harness.setView).toHaveBeenCalledWith("tara");
+  });
+  it("opens architecture evidence from its review check", () => {
+    const panel = collect(renderReports()).find((element) => typeof element.props.onInspect === "function")!;
+    (panel.props.onInspect as (check: unknown) => void)({ id: "architecture", sourceRefs: [] });
+    expect(harness.setView).toHaveBeenCalledWith("architecture");
+  });
 });
 
 describe("Reports export re-entrancy", () => {

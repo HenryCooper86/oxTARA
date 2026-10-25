@@ -9,13 +9,13 @@ import type { Asset, FeasibilityMethod, Item, Project, ThreatScenario } from "./
 export type GuidedNextTask =
   | { kind: "boundary"; detail: string }
   | { kind: "reports"; detail: string }
-  | { kind: "record"; target: SearchHit; detail: string };
+  | { kind: "record" | "treatment"; target: SearchHit; detail: string };
 
 /** Read-only navigation in the same stage order as projectReadiness. Shared rating
  * and treatment checks keep the guide aligned with the engineering model. */
 export function nextGuidedTask(project: Project, method: FeasibilityMethod): GuidedNextTask {
   method = feasibilityMethodOf(project, method); // stored method wins; `method` is a fallback
-  const record = (detail: string, item: Item, asset?: Asset, threat?: ThreatScenario, target?: Partial<SearchHit>): GuidedNextTask => ({
+  const record = (detail: string, item: Item, asset?: Asset, threat?: ThreatScenario, target?: Partial<SearchHit>): Extract<GuidedNextTask, { target: SearchHit }> => ({
     kind: "record", detail,
     target: {
       kind: threat ? "threat" : asset ? "asset" : "item",
@@ -61,7 +61,7 @@ export function nextGuidedTask(project: Project, method: FeasibilityMethod): Gui
   const missingDecision = needsTreatment.find(({ path }) => !treatmentComplete(path));
   if (missingDecision) {
     const { item, asset, threat, path } = missingDecision;
-    return record(`Record a treatment decision and rationale for ${path.title}.`, item, asset, threat, { kind: "attackPath", id: path.id, label: path.title, view: "assurance" });
+    return { ...record(`Record a treatment decision and rationale for ${path.title}.`, item, asset, threat, { kind: "attackPath", id: path.id, label: path.title }), kind: "treatment" };
   }
   return { kind: "reports", detail: "Review the report, supporting evidence, and publication checks." };
 }

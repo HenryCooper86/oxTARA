@@ -154,6 +154,7 @@ function analysisFingerprintPayload(project: Project, method: FeasibilityMethod)
     project: {
       id: project.id,
       name: project.name,
+      ...(project.trainingExample ? { trainingExample: project.trainingExample } : {}),
       description: project.description,
       vehicleType: project.vehicleType,
       version: project.version,

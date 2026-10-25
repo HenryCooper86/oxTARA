@@ -50,7 +50,8 @@ describe("Shell (rendered inside AppProvider)", () => {
 
   it("renders exactly one tabIndex=0 nav item -- the sidebar nav is a single tab stop", () => {
     const markup = renderShell();
-    expect(markup.match(/tabindex="0"/g) ?? []).toHaveLength(1);
+    const nav = markup.slice(markup.indexOf('<nav'), markup.indexOf('</nav>'));
+    expect(nav.match(/tabindex="0"/g) ?? []).toHaveLength(1);
   });
 
   // I2 (Phase 4 review), part 1 of 3: before this, `grep -rn "aria-current"

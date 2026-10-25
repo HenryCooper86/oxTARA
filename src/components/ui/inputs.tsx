@@ -3,9 +3,16 @@
 // same `.input` visual treatment.
 import React from "react";
 
-export function Field({ label, hint, children, className = "" }: {
-  label?: React.ReactNode; hint?: React.ReactNode; children: React.ReactNode; className?: string;
+export function Field({ label, hint, children, className = "", group = false }: {
+  label?: React.ReactNode; hint?: React.ReactNode; children: React.ReactNode; className?: string; group?: boolean;
 }) {
+  if (group) return (
+    <fieldset className={`field field-group ${className}`}>
+      {label && <legend className="field-label">{label}</legend>}
+      {children}
+      {hint && <span className="field-hint">{hint}</span>}
+    </fieldset>
+  );
   return (
     <label className={`field ${className}`}>
       {label && <span className="field-label">{label}</span>}

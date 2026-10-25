@@ -9,6 +9,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { TagInput } from "./tag-input";
 
 describe("TagInput", () => {
+  it("names the entry field independently of existing tags and suggestion buttons", () => {
+    const markup = renderToStaticMarkup(<TagInput ariaLabel="Add trust zone" values={["Safety domain"]} suggestions={["Vehicle perimeter"]} onChange={() => {}} />);
+    expect(markup).toMatch(/<input[^>]*aria-label="Add trust zone"/);
+    expect(markup).toContain('aria-label="Remove Safety domain"');
+  });
   it("labels each remove button with the tag it removes", () => {
     const markup = renderToStaticMarkup(
       <TagInput values={["spoofing", "tampering"]} onChange={() => {}} />,

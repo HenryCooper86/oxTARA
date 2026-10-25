@@ -2,8 +2,8 @@
 import React, { useState } from "react";
 import { IconX } from "../icons";
 
-export function TagInput({ values, onChange, placeholder = "Add and press Enter", suggestions = [] }: {
-  values: string[]; onChange: (v: string[]) => void; placeholder?: string; suggestions?: string[];
+export function TagInput({ values, onChange, placeholder = "Add and press Enter", suggestions = [], ariaLabel = "Add tag" }: {
+  values: string[]; onChange: (v: string[]) => void; placeholder?: string; suggestions?: string[]; ariaLabel?: string;
 }) {
   const [draft, setDraft] = useState("");
   const add = (v: string) => {
@@ -22,6 +22,7 @@ export function TagInput({ values, onChange, placeholder = "Add and press Enter"
         ))}
       </div>
       <input
+        aria-label={ariaLabel}
         className="input"
         value={draft}
         placeholder={placeholder}

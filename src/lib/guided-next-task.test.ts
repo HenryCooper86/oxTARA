@@ -63,7 +63,7 @@ describe("nextGuidedTask", () => {
     project.riskModel = STRICT_RISK_MODEL;
     project.controls = [makeControl({ id: "control", status: "proposed" })];
     project.items[0].assets[0].threatScenarios[0].controlLinks = [{ controlId: "control" }];
-    expect(nextGuidedTask(project, "max")).toMatchObject({ target: { kind: "attackPath", id: "path", view: "assurance" } });
+    expect(nextGuidedTask(project, "max")).toMatchObject({ kind: "treatment", target: { kind: "attackPath", id: "path", view: "tara" } });
     project.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment = { option: "retain", rationale: "Accepted by the owner" };
     expect(nextGuidedTask(project, "max").kind).toBe("reports");
   });
@@ -79,6 +79,6 @@ describe("nextGuidedTask", () => {
     project.continuousAssurance.testEvidence = [evidence];
     expect(nextGuidedTask(project, "max")).toMatchObject({ target: { kind: "threat", id: "threat", view: "tara" } });
     project.continuousAssurance.testEvidence = [sealTestEvidence({ ...evidence, outcome: "passed" })];
-    expect(nextGuidedTask(project, "max")).toMatchObject({ target: { kind: "attackPath", id: "path", view: "assurance" } });
+    expect(nextGuidedTask(project, "max")).toMatchObject({ kind: "treatment", target: { kind: "attackPath", id: "path", view: "tara" } });
   });
 });

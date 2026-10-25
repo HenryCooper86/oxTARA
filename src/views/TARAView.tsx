@@ -4,10 +4,12 @@ import { resolveAssetRecordSelection, resolveTaraSelectionOnEffect, useApp, type
 import { newItem, projectReadiness, summarizeProject } from "../lib/engine";
 import { buildGuidedJourney, type BoundaryExample, type BoundaryExampleId } from "../lib/guided-experience";
 import { nextGuidedTask } from "../lib/guided-next-task";
+import type { SearchHit } from "../lib/search";
 import { ItemEditor } from "../components/builder/ItemEditor";
 import { RiskRegister } from "../components/builder/RiskRegister";
 import { AssetEditor } from "../components/builder/AssetEditor";
 import { FirstRunChecklist, GuidedStageBanner } from "../components/builder/GuidedJourney";
+import { TreatmentPanel } from "../components/assurance/TreatmentPanel";
 import { Assistant, type AssistantContext } from "../components/Assistant";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { Button, EmptyState, Modal, Field, TextInput, TextArea, Pill } from "../components/ui";
@@ -32,6 +34,10 @@ export function TARAView() {
   // `mountSelection` below is: a control hit that mounts this view cold must show the
   // register open on the right tab in the very first render, not one frame later.
   const [showRegister, setShowRegister] = useState(() => app.pendingSelection?.kind === "control");
+  const [treatmentFocus, setTreatmentFocus] = useState<{ projectId: string; pathId: string; fromRegister: boolean } | null>(() =>
+    project && app.pendingSelection?.kind === "attackPath" && app.pendingSelection.intent === "treatment"
+      ? { projectId: project.id, pathId: app.pendingSelection.id, fromRegister: false } : null);
+  const activeTreatment = treatmentFocus?.projectId === project?.id ? treatmentFocus : null;
   const [registerFocus, setRegisterFocus] = useState<{ mode: "controls"; id: string } | null>(
     () => (app.pendingSelection?.kind === "control" ? { mode: "controls", id: app.pendingSelection.id } : null),
   );
@@ -149,6 +155,9 @@ export function TARAView() {
     projectKeyRef.current = projectKey;
 
     const pending = app.consumePendingSelection();
+    if (projectChanged || pending) setTreatmentFocus(
+      project && pending?.kind === "attackPath" && pending.intent === "treatment"
+        ? { projectId: project.id, pathId: pending.id, fromRegister: false } : null);
     // Handled before `resolveTaraSelectionOnEffect`: that function routes every hit through
     // the item tree (falling back to the first item when the hit carries no itemId of its
     // own), which is exactly wrong for a control -- it has no item or asset to fall back to,
@@ -220,6 +229,7 @@ export function TARAView() {
   };
 
   const openBoundary = (example?: BoundaryExample) => {
+    setTreatmentFocus(null);
     setRegisterFocus(null);
     setShowRegister(false);
     setItemName(example?.name ?? "");
@@ -229,16 +239,29 @@ export function TARAView() {
   };
 
   const selectAsset = (assetId: string) => {
+    setTreatmentFocus(null);
     setRegisterFocus(null);
     setShowRegister(false);
     setSelectedAssetId(assetId);
     setAssetRecordSelection(null);
   };
 
+  const openTreatment = (target: SearchHit, fromRegister = false) => {
+    setTreatmentFocus({ projectId: project.id, pathId: target.id, fromRegister });
+    setRegisterFocus(null);
+    setShowRegister(false);
+    setSelectedItemId(target.itemId ?? null);
+    setSelectedAssetId(target.assetId ?? null);
+    setAssetRecordSelection(resolveAssetRecordSelection(target));
+    editorRef.current?.scrollTo({ top: 0 });
+    editorRef.current?.focus();
+  };
+
   const continueAnalysis = () => {
     if (!nextTask) return;
     if (nextTask.kind === "boundary") { openBoundary(); return; }
     if (nextTask.kind === "reports") { app.setView("reports"); return; }
+    if (nextTask.kind === "treatment") { openTreatment(nextTask.target); return; }
     const target = nextTask.target;
     if (target.view !== "tara") {
       app.setPendingSelection(target);
@@ -290,7 +313,7 @@ export function TARAView() {
           <span className="section-title section-title-flush">Boundaries</span>
           <Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => openBoundary()}>Add boundary</Button>
         </div>
-        <button type="button" className={`btn btn-sm ${showRegister ? "btn-accent" : "btn-subtle"}`} aria-pressed={showRegister} onClick={() => { setRegisterFocus(null); setShowRegister((current) => !current); }}>Risk register</button>
+        <button type="button" className={`btn btn-sm ${showRegister ? "btn-accent" : "btn-subtle"}`} aria-pressed={showRegister} onClick={() => { setTreatmentFocus(null); setRegisterFocus(null); setShowRegister((current) => !current); }}>Risk register</button>
         <div className="tara-tree-list">
           {project.items.length === 0 && (
             <div className="muted small tara-tree-empty">No system boundaries yet.</div>
@@ -300,7 +323,7 @@ export function TARAView() {
               <button
                 id={treeRowDomId("item", it.id)}
                 className={`tree-item ${selectedItemId === it.id && !selectedAssetId && !showRegister ? "active" : ""}`}
-                onClick={() => { setRegisterFocus(null); setShowRegister(false); setSelectedItemId(it.id); setSelectedAssetId(null); setAssetRecordSelection(null); }}
+                onClick={() => { setTreatmentFocus(null); setRegisterFocus(null); setShowRegister(false); setSelectedItemId(it.id); setSelectedAssetId(null); setAssetRecordSelection(null); }}
               >
                 <IconCar size={15} />
                 <span className="tree-item-label truncate">{it.name}</span>
@@ -322,11 +345,11 @@ export function TARAView() {
 
         {project.items.length > 0 && summary && readiness && (
           <div className="analysis-pulse-card">
-            <div className="analysis-pulse-head"><span>Analysis progress</span><b>{readiness.score}%</b></div>
+            <div className="analysis-pulse-head"><span>Analysis checks</span><b>{readiness.score}%</b></div>
             <div className="progress-track"><span style={{ width: `${readiness.score}%` }} /></div>
             <div className="analysis-pulse-next">{readiness.nextAction}</div>
             <div className="analysis-pulse-stats">
-              <span><b>{readiness.steps.filter((step) => step.complete).length}/{readiness.steps.length}</b> steps recorded</span>
+              <span><b>{readiness.steps.filter((step) => step.complete).length}/{readiness.steps.length}</b> checks completed</span>
               {summary.unassessedThreatCount > 0 && <Pill tone="warn">{summary.unassessedThreatCount} need assessment</Pill>}
               {(summary.riskCounts[5] ?? 0) + (summary.riskCounts[4] ?? 0) > 0 ? (
                 <Pill tone="danger"><IconWarning size={11} /> {(summary.riskCounts[5] ?? 0) + (summary.riskCounts[4] ?? 0)} priority</Pill>
@@ -341,7 +364,7 @@ export function TARAView() {
       {/* center: editor */}
       <div className="tara-center" ref={editorRef} tabIndex={-1} role="region" aria-label="Analysis editor">
         {showRegister ? (
-          <RiskRegister project={project} method={app.feasibilityMethod} focus={registerFocus ?? undefined} onOpen={(target) => {
+          <RiskRegister project={project} method={app.feasibilityMethod} focus={registerFocus ?? undefined} onTreat={(target) => openTreatment(target, true)} onOpen={(target) => {
             setSelectedItemId(target.itemId ?? null);
             setSelectedAssetId(target.assetId ?? null);
             setAssetRecordSelection(resolveAssetRecordSelection(target));
@@ -357,8 +380,18 @@ export function TARAView() {
           />
         ) : (
           <div className="guided-editor-stack">
-            {journey && nextTask && <GuidedStageBanner journey={journey} nextTask={nextTask} onContinue={continueAnalysis} />}
-            {!selectedItem ? (
+            {journey && nextTask && <GuidedStageBanner journey={journey} nextTask={activeTreatment ? undefined : nextTask} focusedStage={activeTreatment ? "treatment" : undefined} onContinue={activeTreatment ? undefined : continueAnalysis} />}
+            {activeTreatment ? (
+              <section className="analysis-treatment" aria-label="Record risk treatment">
+                <div className="analysis-treatment-toolbar">
+                  <Button variant="subtle" size="sm" onClick={() => { setTreatmentFocus(null); setShowRegister(activeTreatment.fromRegister); editorRef.current?.focus(); }}>
+                    {activeTreatment.fromRegister ? "Back to risk register" : "Back to assessment"}
+                  </Button>
+                  <span className="muted small">Save the decision when ready. Unsaved edits stay available during this session.</span>
+                </div>
+                <TreatmentPanel key={project.id} project={project} focusPathId={activeTreatment.pathId} />
+              </section>
+            ) : !selectedItem ? (
               <EmptyState icon={<IconCar size={24} />} title="Select a system boundary" hint="Choose a boundary from the list to continue the analysis." />
             ) : selectedAsset ? (
               <AssetEditor itemId={selectedItem.id} asset={selectedAsset} assetRecordSelection={assetRecordSelection} onSelectRecord={setAssetRecordSelection} />

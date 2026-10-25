@@ -19,6 +19,12 @@ vi.mock("../lib/store", () => ({
 beforeEach(() => { holder.project = makeProject({ items: [] }); });
 
 describe("Reports review workflow", () => {
+  it("puts review tasks and document control before an optional report preview", () => {
+    const markup = renderToStaticMarkup(<Reports />);
+    expect(markup.indexOf("Document control")).toBeLessThan(markup.indexOf('class="report-paper-stage"'));
+    expect(markup).toMatch(/<details[^>]*class="report-preview"[^>]*><summary>Preview report<\/summary>/);
+    expect(markup).toMatch(/<details[^>]*class="report-source-review"/);
+  });
   it("has one export entry point and keeps narrative tools outside the main toolbar", () => {
     const markup = renderToStaticMarkup(<Reports />);
     const toolbar = markup.slice(markup.indexOf('class="report-studio-actions"'), markup.indexOf('class="report-studio-workbench"'));

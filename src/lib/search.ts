@@ -78,6 +78,8 @@ export interface SearchHit {
    */
   context: string;
   view: View;
+  /** Open the attack path's treatment editor from a report review task. */
+  intent?: "treatment";
   /** Ancestor ids, present only where the record actually has that
    *  ancestor: set on every hit inside the item tree (item/asset/damage/
    *  threat/attackPath) and on hazardousEvent (itemId only, from

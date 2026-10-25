@@ -1,0 +1,47 @@
+# oxTARA engineer quick start and Tata pilot
+
+This guide describes the current workflow. It does not establish Tata acceptance, approved risk policy, or compliance. Use fictional data for the first session.
+
+## First analysis
+
+1. On Home, choose **Create training example**. It creates a separate, versioned gateway analysis with synthetic ratings, decisions and evidence. Expand **Practice steps** to see the exercise. Existing saved references are not upgraded or overwritten.
+2. Follow the gateway asset to its damage scenario, threat and attack path. Read the impact and feasibility rationales. The example uses the built-in risk matrix and maximum feasibility method. Its test evidence is fabricated teaching material and is labeled accordingly.
+3. Open the risk register. Compare initial risk, recorded treatment and residual risk. A proposed control, a recorded decision and an accepted risk are different facts.
+4. Open **Guidance → Find your engineering workflow**. Follow the entry point for cybersecurity/TARA, ECU software or functional safety. For software work, inspect the synthetic test record in Product assurance. For safety work, inspect the linked hazardous event: it intentionally has no severity, exposure or controllability ratings and no accepted classification. Supply and justify those decisions as a practice exercise; do not infer an ASIL from the cybersecurity rating.
+5. Open Reports. Review blocking checks, click a check to reach its records, and use **Assign reviewer** to reach the reviewer field. Expand the report preview only when needed. Export remains available while the report is Draft.
+6. Return Home and **Start an analysis** for real engineering work. Define the boundary and operating context, add assets, describe damage, add threats and paths, justify ratings, then record controls and treatment. Use the project's approved policy; the training values are not Tata defaults.
+
+An initial risk above the threshold stays visible after a decision is recorded. Leave both residual dimensions blank when residual risk has not been assessed. If only one is re-rated, the other retains its initial rating. Save the decision with a rationale to record the result. Completing analysis checks does not approve the report or accept residual risk.
+
+## Proposed pilot
+
+The requested audience includes all three teams: cybersecurity/TARA, ECU software and functional safety. Invite 4–6 representative engineers covering each role, a reviewer and supplier-evidence responsibilities. Agree the actual Tata business unit and vehicle context first. Run individual 30–45 minute sessions with tasks relevant to each participant, then a shared handoff review. This is a proposed study, not research already conducted.
+
+Use the training copy for a short warm-up, then give a fictional gateway scenario without showing the click path. Ask participants to think aloud. Do not coach unless they are blocked; record each intervention.
+
+| Task | Observe | Completion evidence |
+| --- | --- | --- |
+| Create a fresh analysis and define its boundary | Terminology, assumptions, setup friction | Named boundary with scope and operating context |
+| Add one asset and damage scenario | Whether harm is separated from threat | A defensible impact rating and rationale |
+| Add a threat and attack path | Link clarity and rating-scale interpretation | Correct damage link; explanation of all five feasibility factors |
+| Record a control and treatment decision | Wrong turns, uncertainty about Save | A saved decision with rationale; no mistaken acceptance claim |
+| Review initial and residual risk | Whether blank residual means unassessed | Correct explanation of both columns |
+| ECU software: find a control and its implementation evidence | Ownership, component identity, evidence-link clarity | Participant locates the control and linked test record; distinguishes synthetic evidence from a real test |
+| ECU software: prepare evidence in a disposable pilot analysis | Permission explanation and protected actions | Required project role is understood; evidence has test scope, result and control links |
+| Functional safety: review the linked unrated hazardous event | Separation of cybersecurity impact from safety classification | Participant explains the pending state and justifies severity, exposure and controllability before classification |
+| Cross-team handoff: trace damage, threat, control, test and safety event | Broken links or ownership assumptions | Each role can locate the records it receives and identify the responsible reviewer |
+| Identify report blockers and assign a reviewer | Navigation and ownership clarity | Participant identifies the real outstanding checks |
+| Export a draft in the required format | Format fit, publication status | Opens the exported file and recognizes Draft |
+
+Capture task completion, time, wrong destinations, prompts for help, interpretation errors and a 1–5 ease rating. Record the participant's words, not just a satisfaction score. Proposed acceptance targets to agree before sessions: at least 80% unassisted task completion, no critical misinterpretation of risk/approval, and all participants able to distinguish proposed controls, saved treatment decisions and approval. These are test hypotheses, not established benchmarks.
+
+## Decisions needed from the Tata team
+
+- Actual item/boundary structure, vehicle program and ECU/domain ownership.
+- Approved risk matrix, acceptance threshold, feasibility aggregation and required rationales.
+- Who may prepare, review, approve and accept residual risk; required evidence for each.
+- Supplier handoff formats and traceability identifiers.
+- Permitted AI deployment and data-handling constraints.
+- Target Windows/macOS devices, display sizes, accessibility needs and native file workflow.
+
+Log each finding with observed behavior, expected interpretation, severity and evidence. Resolve critical misunderstandings before a production pilot. Retest the changed tasks with engineers who did not see the first session.

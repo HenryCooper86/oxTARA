@@ -88,6 +88,15 @@ describe("FirstRunChecklist", () => {
 });
 
 describe("GuidedStageBanner", () => {
+  it("can focus treatment without claiming unfinished earlier stages are complete", () => {
+    const markup = renderToStaticMarkup(<GuidedStageBanner journey={secondStageJourney()} focusedStage="treatment" />);
+    expect(markup).toContain("What will you do about it?");
+    expect(markup).toContain("Step 5 of 5");
+    expect(markup).not.toContain("Add at least one asset to the boundary.");
+    expect(markup.match(/guided-stage-complete/g)).toHaveLength(1);
+    expect(markup.match(/aria-current="step"/g)).toHaveLength(1);
+  });
+
   it("shows the active question, professional term, readiness detail, and step number", () => {
     const markup = renderToStaticMarkup(<GuidedStageBanner journey={secondStageJourney()} />);
     expect(markup).toContain("What needs protection?");

@@ -810,9 +810,10 @@ export function InspectorRenameField({ objectId, label, hint, value, onCommit }:
   const revert = () => updateDraft(value);
 
   return (
-    <Field label={label} hint={hint}>
+    <Field label={label} hint={hint} group>
       <div className="row">
         <TextInput
+          aria-label={label}
           value={draft}
           onChange={(event) => updateDraft(event.target.value)}
           onBlur={commit}
@@ -2686,7 +2687,7 @@ function ElementModal({ open, initial, onClose, onSave, allAssets, position }: {
     <Modal open={open} title={initial ? "Edit architecture element" : "Add architecture element"} onClose={onClose} width={720} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!name.trim()}>Save element</Button></>}>
       <div className="grid-2"><Field label="Name"><TextInput autoFocus value={name} onChange={(event) => { setName(event.target.value); if (!initial) setKind(elementKindFor(event.target.value)); }} placeholder="e.g. Central Gateway" /></Field><Field label="Type"><Select value={kind} onChange={(event) => setKind(event.target.value as ElementKind)} options={Object.entries(KIND_LABELS).map(([value, label]) => ({ value, label }))} /></Field></div>
       <Field label="Description"><TextArea value={description} onChange={(event) => setDescription(event.target.value)} /></Field>
-      <Field label="Trust zones" hint="The canvas draws a boundary around elements that share a zone."><TagInput values={boundaries} onChange={setBoundaries} suggestions={BOUNDARY_SUGGESTIONS} placeholder="Add trust zone and press Enter" /></Field>
+      <Field label="Trust zones" group hint="The canvas draws a boundary around elements that share a zone."><TagInput ariaLabel="Add trust zone" values={boundaries} onChange={setBoundaries} suggestions={BOUNDARY_SUGGESTIONS} placeholder="Add trust zone and press Enter" /></Field>
       <Field label="Link to TARA asset"><Select value={assetId} onChange={(event) => setAssetId(event.target.value)} options={[{ value: "", label: "— none —" }, ...allAssets.map((asset) => ({ value: asset.assetId, label: `${asset.assetName} · ${asset.itemName}` }))]} /></Field>
       <div className="modal-section-title">Security properties used by the rule engine</div>
       <div className="security-toggle-grid">

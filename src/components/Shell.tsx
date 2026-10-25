@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useApp, type SaveState, type View } from "../lib/store";
 import { NAV, type NavDescriptor } from "../lib/nav";
 import { projectReadiness, summarizeProject } from "../lib/engine";
+import { treatmentSummary } from "../lib/treatment";
 import { safetySummary } from "../lib/safety";
 import { activeProvider, providerLabel as protocolLabel } from "../lib/providers";
 import { detectPlatform, navTargetForShortcut, runShortcut, shouldSkipForTextEntry, type AppContext } from "../lib/commands";
@@ -390,6 +391,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   // memoize the full items→assets→threats→attackPaths walks exactly as the
   // views do (TARAView.tsx), keyed on the project reference + primitive args.
   const readiness = useMemo(() => (app.current ? projectReadiness(app.current, app.feasibilityMethod) : null), [app.current, app.feasibilityMethod]);
+  const decisions = useMemo(() => app.current ? treatmentSummary(app.current, app.feasibilityMethod) : null, [app.current, app.feasibilityMethod]);
   const summary = useMemo(() => (app.current ? summarizeProject(app.current, app.feasibilityMethod) : null), [app.current, app.feasibilityMethod]);
   const pendingSafety = useMemo(() => (app.current ? safetySummary(app.current).pendingCount : 0), [app.current]);
   const pendingEvidence = useMemo(() => app.current?.aiEvidence?.filter((record) => record.decision.status === "pending").length ?? 0, [app.current?.aiEvidence]);
@@ -487,10 +489,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
               <div className="sidebar-project-name">{app.current.name}</div>
               <div className="progress-track"><span style={{ width: `${readiness.score}%` }} /></div>
               <div className="sidebar-project-foot">
-                {readiness.openTreatmentCount > 0 ? (
-                  <><IconWarning size={12} /> {readiness.openTreatmentCount} treatment gap{readiness.openTreatmentCount === 1 ? "" : "s"}</>
+                {decisions && decisions.required > decisions.decided ? (
+                  <><IconWarning size={12} /> {decisions.required - decisions.decided} decisions needed</>
+                ) : readiness.openTreatmentCount > 0 ? (
+                  <><IconWarning size={12} /> {readiness.openTreatmentCount} control coverage gap{readiness.openTreatmentCount === 1 ? "" : "s"}</>
                 ) : (
-                  <><IconShield size={12} /> Analysis progress</>
+                  <><IconShield size={12} /> Analysis checks completed</>
                 )}
               </div>
             </button>
@@ -569,6 +573,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
             tabIndex={-1}
             className={`view-content ${app.view === "tara" ? "view-content-tara" : ""} ${app.view === "safety" ? "view-content-safety" : ""} ${app.view === "assurance" ? "view-content-assurance" : ""} ${app.view === "architecture" ? "view-content-architecture" : ""}`}
           >
+            {app.current?.trainingExample && app.view !== "dashboard" && (
+              <div className="training-notice" role="note">
+                <b>Training example · v{app.current.trainingExample.version}</b>
+                <span>Synthetic ratings, decisions and evidence. For practice only.</span>
+                <details><summary>Practice steps</summary><p>Follow the gateway asset to its damage, threat and attack path. Read the rating rationales and treatment decision, inspect the linked synthetic test evidence, and review the unrated hazardous event in Functional safety. Then open Reports to resolve the remaining checks and assign a reviewer. Create a new analysis from Home for real vehicle work.</p></details>
+              </div>
+            )}
             {children}
           </main>
         </div>

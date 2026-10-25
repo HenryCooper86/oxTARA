@@ -109,7 +109,7 @@ export function TestEvidenceForm({ project, initialControlIds = [], lockedContro
       </div>
       <Field label="Executed at"><TextInput type="datetime-local" value={draft.executedAt} onChange={(e) => set("executedAt", e.target.value)} /></Field>
       <Field label="Tool or lab"><TextInput value={draft.tool} onChange={(e) => set("tool", e.target.value)} placeholder="pytest 8.3 / supplier lab" /></Field>
-      <Field label="Linked controls">
+      <Field label="Linked controls" group>
         {controls.length ? (
           <div className="col gap-4">
             {controls.map((control) => (
@@ -126,6 +126,7 @@ export function TestEvidenceForm({ project, initialControlIds = [], lockedContro
       <Field label="Artifact URI"><TextInput value={draft.artifactUri} onChange={(e) => set("artifactUri", e.target.value)} placeholder="artifact://ci/run/1842" /></Field>
       <Field label="Artifact hash"><TextInput value={draft.artifactHash} onChange={(e) => set("artifactHash", e.target.value)} placeholder="sha256:…" /></Field>
       <Field label="Notes"><TextArea rows={3} value={draft.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
+      {!canRecordEvidence && <p className="field-hint">Recording evidence requires a project role with permission. Configure roles in Governance.</p>}
       <Button disabled={!evidenceFormCanSeal(draft, canRecordEvidence)} onClick={seal}>Seal evidence record</Button>
     </div>
   );

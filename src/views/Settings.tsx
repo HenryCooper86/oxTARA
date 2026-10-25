@@ -520,6 +520,7 @@ function ProviderEditor({ provider, isNew, onClose, onSave }: {
       </div>
       <Field
         label="API key"
+        group
         hint={isTauri()
           ? (draft.credentialStored ? "A key is protected by your OS credential store. Enter a value only to replace it." : "Saved to your OS credential store, never the settings file.")
           : "Browser preview keeps API keys in memory for this session only."}
@@ -527,6 +528,7 @@ function ProviderEditor({ provider, isNew, onClose, onSave }: {
         <div className="col">
           <TextInput
             type="password"
+            aria-label="API key"
             autoComplete="off"
             value={draft.apiKey}
             placeholder={draft.credentialStored ? "Saved key — enter a replacement" : keyOptional ? "Not required" : "Paste a provider API key later"}
@@ -541,8 +543,8 @@ function ProviderEditor({ provider, isNew, onClose, onSave }: {
           )}
         </div>
       </Field>
-      <Field label="Routing tags" hint="Tags make profiles easy to recognize; advanced tag routing can come later.">
-        <TagInput values={draft.tags} onChange={(tags) => patchDraft({ tags })} suggestions={["local", "private", "cloud", "fast", "reasoning", "automotive"]} />
+      <Field label="Routing tags" group hint="Tags make profiles easy to recognize; advanced tag routing can come later.">
+        <TagInput ariaLabel="Add routing tag" values={draft.tags} onChange={(tags) => patchDraft({ tags })} suggestions={["local", "private", "cloud", "fast", "reasoning", "automotive"]} />
       </Field>
       <Toggle checked={draft.enabled} onChange={(enabled) => patchDraft({ enabled })} label="Enable this provider" />
     </Modal>

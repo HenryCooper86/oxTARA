@@ -150,6 +150,7 @@ export function ReportDocument({
         </div>
         <div className="report-cover-copy">
           <span>{edition.label}</span>
+          {project.trainingExample && <p><strong>TRAINING EXAMPLE v{project.trainingExample.version} — synthetic ratings, decisions and evidence. Not a vehicle assessment.</strong></p>}
           <h1>{project.name}</h1>
           <p>{project.description || "Automotive threat analysis and risk assessment"}</p>
         </div>
@@ -173,8 +174,8 @@ export function ReportDocument({
           <div><span>Reviewed by</span><b>{studio.reviewer || "Pending assignment"}</b><small>{studio.approvalNote || "No approval note recorded"}</small></div>
         </div>
         <div className="report-readiness-strip">
-          <div className="report-readiness-score"><b>{readiness.score}%</b><span>report readiness</span></div>
-          <div className="report-readiness-bar"><i style={{ width: `${readiness.score}%` }} /></div>
+          <div className="report-readiness-score"><b>{readiness.passed}/{readiness.checks.length}</b><span>publication checks passed</span></div>
+          <div className="report-readiness-bar"><i style={{ width: `${readiness.checks.length ? readiness.passed / readiness.checks.length * 100 : 0}%` }} /></div>
           <div className="report-readiness-counts">
             <span>{readiness.passed} passed</span>
             <span>{readiness.warnings} advisory</span>

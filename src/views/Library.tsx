@@ -13,6 +13,7 @@ import { Button, Card, Pill, Select, StridePill, Tabs } from "../components/ui";
 import { IconChevronDown, IconChevronRight, IconPlus, IconSearch, IconShield } from "../components/icons";
 import { SEC_PROP_LABELS, STRIDE_LABELS } from "../lib/engine";
 import type { StrideCat } from "../lib/types";
+import { EngineeringWorkflowGuide } from "../components/EngineeringWorkflowGuide";
 
 function TemplateGrid({ templates, idPrefix, expanded, toggle, onAdd, disabled, disabledTitle }: {
   templates: AssetTemplate[];
@@ -201,8 +202,8 @@ export function Library() {
       <div className="library-titlebar">
         <div>
           <span className="section-kicker">Built-in guidance</span>
-          <h1>Threat library</h1>
-          <p className="muted">Explore automotive threats and controls. Bring a relevant template into your analysis.</p>
+          <h1>Guidance</h1>
+          <p className="muted">Find your engineering workflow, explore threats and controls, and bring relevant templates into your analysis.</p>
         </div>
         {items.length > 0 && (
           <div className="row">
@@ -212,6 +213,8 @@ export function Library() {
           </div>
         )}
       </div>
+
+      <EngineeringWorkflowGuide hasProject={!!project} onNavigate={app.setView} />
 
       <Tabs
         tabs={[

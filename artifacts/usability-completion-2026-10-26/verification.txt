@@ -1,0 +1,46 @@
+Frontend tests
+ ✓ src/components/Assistant.test.tsx (2 tests) 3ms
+ ✓ src/components/ArchitectureElementIcon.test.tsx (31 tests) 2ms
+ ✓ src/components/overlay/OverlayHost.test.tsx (11 tests) 3ms
+
+ Test Files  138 passed (138)
+      Tests  2448 passed (2448)
+   Start at  06:19:19
+   Duration  6.63s (transform 2.95s, setup 0ms, collect 79.91s, tests 3.70s, environment 11ms, prepare 5.95s)
+
+
+Final production build after copy correction
+dist/assets/index-lBnpEdt-.js                    0.13 kB │ gzip:   0.14 kB
+dist/assets/index-C3UiQdVZ.js                    0.19 kB │ gzip:   0.15 kB
+dist/assets/index-DiCdeLL5.js                    1.05 kB │ gzip:   0.49 kB
+dist/assets/index-CXKrljUf.js                    1.25 kB │ gzip:   0.48 kB
+dist/assets/ContinuousAssurance-C1H5KnV0.js     55.48 kB │ gzip:  12.76 kB
+dist/assets/index-LcpzUosm.js                1,307.24 kB │ gzip: 369.57 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 1.52s
+
+Style lint
+npm notice run tara-agent@0.1.0 lint:styles
+npm notice run node scripts/lint-styles.mjs
+Styles OK.
+
+Native library tests
+test advisory_transport_tests::sanitize_cpes_dedupes_and_rejects_non_cpes ... ok
+test storage_tests::sanitize_purls_dedupes_and_rejects_oversized_batches ... ok
+test storage_tests::project_discovery_includes_backup_only_documents ... ok
+test storage_tests::write_binary_file_round_trips_bytes ... ok
+test storage_tests::settings_writes_scrub_plaintext_primary_and_backup_copies ... ok
+test storage_tests::corrupt_primary_is_repaired_from_the_last_valid_backup ... ok
+test storage_tests::writes_rotate_only_valid_primary_data_into_the_backup ... ok
+
+test result: ok. 19 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+
+Independent review: earlier Important print regression fixed; final increment had no Critical/Important findings. Minor ECU instruction corrected to match control-link support.
+Final git diff --check: passed.
+Creation harness uses in-memory persistence and mocked native commands, not actual browser/native project files.
+Browser isolated creation and download checks remain permission-blocked; no retry or bypass.

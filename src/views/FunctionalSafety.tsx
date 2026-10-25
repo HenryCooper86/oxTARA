@@ -352,7 +352,7 @@ export function FunctionalSafety() {
         <div>
           <span className="eyebrow">ISO 26262 concept phase</span>
           <h1>Functional Safety Workbench</h1>
-          <p>Classify hazardous events, approve ASIL decisions and maintain a controlled interface to cybersecurity evidence.</p>
+          <p>Describe hazardous events, justify their safety classification, and link safety goals to cybersecurity evidence. Review the remaining checks before approval.</p>
         </div>
         <div className="safety-title-meta">
           <div><span>Standard</span><b>{state.standardVersion}</b></div>
@@ -364,7 +364,7 @@ export function FunctionalSafety() {
       <div className="safety-toolbar">
         <Tabs
           tabs={[
-            { id: "hara", label: <>HARA <span className="tab-count">{summary.eventCount}</span></> },
+            { id: "hara", label: <>Hazardous events <span className="tab-count">{summary.eventCount}</span></> },
             { id: "goals", label: <>Safety goals <span className="tab-count">{summary.goalCount}</span></> },
             { id: "interface", label: <>TARA interface <span className="tab-count">{summary.linkedCyberDamageCount}</span></> },
           ]}
@@ -473,7 +473,7 @@ export function FunctionalSafety() {
                   <div className="safety-section-title"><span>03</span><div><b>Safety goal and TARA trace</b><small>ASIL events require a safety goal; cybersecurity damage scenarios remain linked evidence, not ASIL inputs.</small></div></div>
                   <div className="safety-trace-grid">
                     <Field label="Safety goal">
-                      <Select disabled={locked} value={selectedEvent.safetyGoalId ?? ""} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.safetyGoalId = e.target.value || undefined; }, "Link safety goal to event")} options={[{ value: "", label: effectiveAsil(selectedEvent) === "QM" ? "No safety goal required for QM" : "Select or create a safety goal" }, ...goals.filter((goal) => goal.itemId === selectedEvent.itemId).map((goal) => ({ value: goal.id, label: `${goal.title} (${ASIL_META[goal.asil].label})` }))]} />
+                      <Select disabled={locked} value={selectedEvent.safetyGoalId ?? ""} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.safetyGoalId = e.target.value || undefined; }, "Link safety goal to event")} options={[{ value: "", label: !selectedRatingsComplete ? "Select HARA ratings before deriving a safety goal" : effectiveAsil(selectedEvent) === "QM" ? "No safety goal required for QM" : "Select or create a safety goal" }, ...goals.filter((goal) => goal.itemId === selectedEvent.itemId).map((goal) => ({ value: goal.id, label: `${goal.title} (${ASIL_META[goal.asil].label})` }))]} />
                     </Field>
                     <div className="safety-trace-action">
                       {!selectedEvent.safetyGoalId && !locked && <Button variant="subtle" size="sm" icon={<IconPlus size={13} />} onClick={() => openGoalDialog(selectedEvent.itemId, undefined, selectedEvent.id)}>Create goal from event</Button>}

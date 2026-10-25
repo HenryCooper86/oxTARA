@@ -193,7 +193,7 @@ export function treatmentDraftDiffers(draft: TreatmentDraft, path: AttackPath): 
     || !sameImpact(draft.residualImpact, recorded.residualImpact);
 }
 
-export function TreatmentPanel({ project }: { project: Project }) {
+export function TreatmentPanel({ project, focusPathId }: { project: Project; focusPathId?: string }) {
   const app = useApp();
   const model = riskModelOf(project);
   const entries = collectTreatmentEntries(project, app.feasibilityMethod);
@@ -203,6 +203,8 @@ export function TreatmentPanel({ project }: { project: Project }) {
   });
 
   useEffect(() => {
+    // Analysis owns navigation when embedding one path; do not consume its selection.
+    if (focusPathId !== undefined) return;
     const hit = app.pendingSelection;
     if (hit?.kind !== "attackPath" || hit.view !== "assurance") return;
     const entry = entries.find((candidate) => candidate.path.id === hit.id
@@ -211,7 +213,7 @@ export function TreatmentPanel({ project }: { project: Project }) {
     app.consumePendingSelection();
     // Navigation consumes a pending hit once; ordinary project edits keep the selection.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [app.pendingSelection]);
+  }, [app.pendingSelection, focusPathId]);
   // Seeded from the module store, so a draft typed before a tab switch is still here.
   const [drafts, setDrafts] = useState<Record<string, TreatmentDraft>>(draftStore);
 
@@ -234,7 +236,7 @@ export function TreatmentPanel({ project }: { project: Project }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entries.map((entry) => entry.path.id).join(","), selectedPathId]);
 
-  const selected = entries.find((entry) => entry.path.id === selectedPathId) ?? null;
+  const selected = entries.find((entry) => entry.path.id === (focusPathId ?? selectedPathId)) ?? null;
 
   const draftFor = (pathId: string): TreatmentDraft | undefined => drafts[draftKey(project.id, pathId)];
   const setDraft = (pathId: string, draft: TreatmentDraft) =>
@@ -252,7 +254,7 @@ export function TreatmentPanel({ project }: { project: Project }) {
 
   return (
     <>
-      <aside className="assurance-nav">
+      {focusPathId === undefined && <aside className="assurance-nav">
         <div className="assurance-panel-head">
           <div><span>Risk treatment</span><b>{entries.length} attack path{entries.length === 1 ? "" : "s"}</b></div>
         </div>
@@ -284,7 +286,7 @@ export function TreatmentPanel({ project }: { project: Project }) {
                     <button
                       type="button"
                       className={`treatment-row ${selectedPathId === entry.path.id ? "active" : ""} ${unsaved ? "has-unsaved-draft" : ""}`}
-                      title={unsaved ? "This path has an edited decision that has not been saved" : undefined}
+                      title={`${entry.path.title}${unsaved ? " — Unsaved edits" : ""}`}
                       onClick={() => setSelectedPathId(entry.path.id)}
                     >
                       <span className="treatment-row-copy">
@@ -308,14 +310,14 @@ export function TreatmentPanel({ project }: { project: Project }) {
             </div>
           )}
         </div>
-      </aside>
+      </aside>}
 
-      <main className="assurance-editor">
+      <section className="assurance-editor" aria-label="Risk treatment editor">
         {!selected ? (
           <EmptyState
             icon={entries.length ? <IconWarning size={24} /> : <IconCheck size={24} />}
-            title={entries.length ? "Select an attack path" : "No attack paths require treatment"}
-            hint={entries.length
+            title={focusPathId !== undefined ? "Review the attack path" : entries.length ? "Select an attack path" : "No attack paths require treatment"}
+            hint={focusPathId !== undefined ? "This path is missing, unassessed, or now within threshold. Return to the assessment before recording a decision." : entries.length
               ? "Choose a path from the list to record its avoid / reduce / share / retain decision."
               : `Every attack path in scope is already within the acceptable risk threshold (risk value ${model.acceptableMax} or below).`}
           />
@@ -329,7 +331,7 @@ export function TreatmentPanel({ project }: { project: Project }) {
             onDiscardDraft={() => discardDraft(selected.path.id)}
           />
         )}
-      </main>
+      </section>
     </>
   );
 }
@@ -420,12 +422,12 @@ function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
           <span className="small"><span className="muted-2">Linked damage scenario:</span> {linkedDamage?.title ?? "— uses asset max impact —"}</span>
           <span className="small"><span className="muted-2">Attack feasibility:</span> {af} · risk {risk}</span>
         </div>
-        <FeasGrid m={path.feasibility} />
+        <FeasGrid m={path.feasibility} fullLabels />
       </section>
 
       <section className="treatment-editor-section">
         <div className="treatment-section-title"><span>02</span><div><b>Treatment decision</b><small>Avoid, reduce, share or retain — with the rationale an auditor will read.</small></div></div>
-        <Field label="Decision">
+        <Field label="Decision" group>
           <SegmentedControl
             aria-label="Risk treatment decision"
             value={option}
@@ -442,7 +444,7 @@ function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
       </section>
 
       <section className="treatment-editor-section">
-        <div className="treatment-section-title"><span>03</span><div><b>Residual risk</b><small>Optional re-rating after treatment. Left blank, residual risk reports the same as initial.</small></div></div>
+        <div className="treatment-section-title"><span>03</span><div><b>Residual risk</b><small>Leave both ratings blank if residual risk has not been assessed. If you rate only feasibility or impact, the other keeps its initial rating. A residual result is recorded when you save the decision with a rationale.</small></div></div>
 
         <div className="treatment-risk-transition">
           <div className="treatment-risk-step"><span>Initial</span><RiskPill value={risk} /></div>
@@ -468,7 +470,7 @@ function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
               so the second place an engineer types them needs the same cue as the first.
               This grid feeds residual risk in the signed report. */}
           <small className="treatment-scale-hint">1 = very low — hard to execute … 5 = very high — easy to execute</small>
-          {residualFeasibility && <FeasGrid m={residualFeasibility} editable onChange={setResidualFeasibility} />}
+          {residualFeasibility && <FeasGrid m={residualFeasibility} fullLabels editable onChange={setResidualFeasibility} />}
         </div>
 
         <div className="treatment-residual-block">

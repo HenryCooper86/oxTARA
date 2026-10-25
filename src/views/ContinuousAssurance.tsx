@@ -342,9 +342,9 @@ export function ContinuousAssurance() {
     <div className="continuous-page">
       <header className="continuous-titlebar">
         <div>
-          <span className="eyebrow">Continuous assurance control room</span>
+          <span className="eyebrow">Implementation and evidence</span>
           <h1>Product Assurance</h1>
-          <p>Track the product BOM, make accountable CVE/VEX decisions, seal evidence, reuse attack knowledge, monitor drift, and connect the assurance ecosystem.</p>
+          <p>Track software and hardware components, review vulnerabilities, and record test evidence. Use Operations for monitoring and integrations.</p>
         </div>
         <div className="continuous-actor">
           <span>Acting as</span>
@@ -386,8 +386,8 @@ export function ContinuousAssurance() {
       <div className="continuous-toolbar">
         <Tabs
           tabs={[
-            { id: "inventory", label: <>BOM <span className="tab-count">{summary.components}</span></> },
-            { id: "vulnerabilities", label: <>CVE / VEX <span className="tab-count">{summary.vulnerabilities}</span></> },
+            { id: "inventory", label: <>Components <span className="tab-count">{summary.components}</span></> },
+            { id: "vulnerabilities", label: <>Vulnerabilities <span className="tab-count">{summary.vulnerabilities}</span></> },
             { id: "evidence", label: <>Test evidence <span className="tab-count">{summary.evidence}</span></> },
             { id: "changes", label: <>Change impact <span className="tab-count">{state.changeImpacts.length}</span></> },
             { id: "operations", label: <>Operations <span className="tab-count">{summary.openFindings}</span></> },

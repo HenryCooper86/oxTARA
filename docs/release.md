@@ -10,7 +10,8 @@ One-time secrets (GitHub → Settings → Secrets and variables → Actions):
 | `APPLE_ID` / `APPLE_PASSWORD` / `APPLE_TEAM_ID` | Notarization (app-specific password). |
 | Windows certificate secrets | Optional; without them Windows builds ship unsigned (SmartScreen warning). |
 
-Cutting a release: bump `version` in `package.json` and `src-tauri/tauri.conf.json`, commit,
+Cutting a release: bump `version` in `package.json`, the root entries in `package-lock.json`,
+`src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and the app entry in `src-tauri/Cargo.lock`, commit,
 then `git tag vX.Y.Z && git push origin vX.Y.Z`. `release.yml` builds both macOS targets and
 Windows, signs/notarizes with the secrets, attaches installers **and** `latest.json` to a
 draft release — publish the draft, and the in-app updater (Settings → Software updates)

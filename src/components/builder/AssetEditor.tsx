@@ -31,15 +31,15 @@ export function NumSelect({ value, max, onChange }: { value: number; max: number
   );
 }
 
-export function FeasGrid({ m, editable, onChange, ariaLabelPrefix }: {
-  m: FeasibilityMetrics; editable?: boolean; onChange?: (m: FeasibilityMetrics) => void; ariaLabelPrefix?: string;
+export function FeasGrid({ m, editable, onChange, ariaLabelPrefix, fullLabels = false }: {
+  m: FeasibilityMetrics; editable?: boolean; onChange?: (m: FeasibilityMetrics) => void; ariaLabelPrefix?: string; fullLabels?: boolean;
 }) {
   return (
     <div className="feas-grid">
       {FEAS_METRIC_LABELS.map((f) => (
         <div className="feas-cell" key={f.key} title={f.hint}>
           <b>{m[f.key]}</b>
-          <span>{f.label.slice(0, 3).toUpperCase()}</span>
+          <span>{fullLabels ? f.label : f.label.slice(0, 3).toUpperCase()}</span>
           {editable && onChange && (
             <select
               className="input select feas-cell-select"
@@ -295,8 +295,8 @@ function PathModal({ open, onClose, initial, damageOptions, onSave }: {
             options={[{ value: "", label: "— use max asset impact —" }, ...damageOptions]} />
         </Field>
       </div>
-      <Field label="Attack feasibility (1 = very low — hard to execute … 5 = very high — easy to execute)">
-        <FeasGrid m={feas} editable onChange={setFeas} />
+      <Field label="Attack feasibility (1 = very low — hard to execute … 5 = very high — easy to execute)" group>
+        <FeasGrid m={feas} editable onChange={setFeas} fullLabels />
       </Field>
       <Field label="Feasibility rationale" hint="Why these five ratings? Reviewers read this."><TextArea value={feasibilityRationale} onChange={(e) => setFeasibilityRationale(e.target.value)} /></Field>
     </Modal>
@@ -339,7 +339,7 @@ function ControlModal({ open, onClose, initial, attackPaths, refOf, onSave }: {
       <Field label="Description"><TextArea value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
       <Field label="Owner"><TextInput value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="Owner" /></Field>
       {attackPaths.length > 0 && (
-        <Field label="Addresses attack paths">
+        <Field label="Addresses attack paths" group>
           <div className="col gap-4">
             {attackPaths.map((p) => (
               <label key={p.id} className="row gap-8">

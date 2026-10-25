@@ -31,6 +31,7 @@ import { ensureCanvasWorkspace, sanitizeCanvasSavedViews } from "./tara-canvas-w
 // Type-only -- search.ts imports `View` from here the same way, so neither
 // side of this pair pulls the other in at runtime (see pendingSelection below).
 import type { SearchHit } from "./search";
+import { populateGatewayTraining } from "./training-example";
 
 export type View = "dashboard" | "tara" | "architecture" | "safety" | "assurance" | "governance" | "continuousAssurance" | "library" | "reports" | "settings";
 
@@ -171,7 +172,7 @@ interface AppCtx {
   current: Project | null;
   openProject: (id: string) => Promise<void>;
   closeProject: () => void;
-  createProject: (data: { name: string; vehicleType: string; description: string }) => Promise<Project | null>;
+  createProject: (data: { name: string; vehicleType: string; description: string; template?: "gateway-training" }) => Promise<Project | null>;
   /** Organisation default applied to newly created analyses; null = ISO default. */
   defaultRiskModel: RiskModel | null;
   setDefaultRiskModel: (model: RiskModel | null) => void;
@@ -1862,12 +1863,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [projectSaves, refreshProjects, clearHistory, applyCurrent]);
 
   const createProject = useCallback(
-    async (data: { name: string; vehicleType: string; description: string }) => {
+    async (data: { name: string; vehicleType: string; description: string; template?: "gateway-training" }) => {
       // Capture the device default NOW: the project owns its aggregation
       // method from its first save, and later default changes never re-rate
       // it. Same eager-ref read as writeProject — createProject can race a
       // same-tick setDefaultFeasibilityMethod.
-      const p = applyDefaultRiskModel(ensureProtectedProjectState(newProject({ name: data.name, vehicleType: data.vehicleType, description: data.description, feasibilityMethod: feasibilityMethodRef.current })), defaultRiskModelRef.current);
+      const blank = newProject({ name: data.name, vehicleType: data.vehicleType, description: data.description, feasibilityMethod: feasibilityMethodRef.current });
+      const p = data.template === "gateway-training"
+        ? populateGatewayTraining(blank)
+        : applyDefaultRiskModel(ensureProtectedProjectState(blank), defaultRiskModelRef.current);
       if (!await persistProject(p)) return null;
       await refreshProjects();
       clearHistory();
