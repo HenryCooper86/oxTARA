@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useApp } from "../../lib/store";
+import { useApp, persistenceErrorMessage } from "../../lib/store";
 import { buildRiskRegister, filterRiskRegister, riskRegisterCsv, riskRegisterXlsx, REGISTER_STATUS_LABELS, type RegisterFilter, type RegisterRiskFilter } from "../../lib/risk-register";
 import { RISK_NAMES } from "../../lib/engine";
 import { slugify } from "../../lib/download";
@@ -54,7 +54,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
         if (!first) app.toast("The workbook has no readable worksheet", "error");
       }
     } catch (error) {
-      app.toast(`Could not read the file: ${error instanceof Error ? error.message : String(error)}`, "error");
+      app.toast(persistenceErrorMessage("Could not read the file", error), "error");
     }
   };
 
@@ -69,7 +69,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
       const written = await saveTextFile(filename, content, "csv", "CSV");
       if (written) app.toast("Risk register exported", "success");
     } catch (error) {
-      app.toast(`Export failed: ${String(error)}`, "error");
+      app.toast(persistenceErrorMessage("Risk register export failed", error), "error");
     } finally {
       exportInFlight.current = false;
       setExporting(false);
@@ -88,7 +88,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
       const written = await saveBinaryFile(filename, bytes, "xlsx", "Excel workbook");
       if (written) app.toast("Risk register exported", "success");
     } catch (error) {
-      app.toast(`Export failed: ${String(error)}`, "error");
+      app.toast(persistenceErrorMessage("Risk register export failed", error), "error");
     } finally {
       exportInFlight.current = false;
       setExporting(false);
@@ -177,7 +177,7 @@ function ReviewDraftPanel({ project, method, onOpen }: {
     try {
       setNarrative(await draftProjectReviewNarrative(app.settings, project, method, `review-${project.id}-${review.findings.length}`));
     } catch (error) {
-      app.toast(`Review draft failed: ${error instanceof Error ? error.message : String(error)}`, "error");
+      app.toast(persistenceErrorMessage("Review draft failed", error), "error");
     } finally {
       setDrafting(false);
     }

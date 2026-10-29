@@ -6,10 +6,12 @@
 // SAME render's prop reproduce the same-tick double-click the stale `exporting` state
 // used to let through — the ref guard in Reports.tsx is what stops the second one.
 import type { ReactElement } from "react";
+import type * as ReactModule from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeProject } from "../lib/__fixtures__/project";
 import { DEFAULT_AI_SETTINGS } from "../lib/providers";
 import type { Project } from "../lib/types";
+import type * as store from "../lib/store";
 
 const harness = vi.hoisted(() => ({
   project: null as Project | null,
@@ -20,9 +22,16 @@ const harness = vi.hoisted(() => ({
   effects: [] as Array<() => void | (() => void)>,
   saveTextFile: vi.fn(async (_filename: string, _content: string, _kind: string, _filter: string) => true),
   saveBinaryFile: vi.fn(async (_filename: string, _bytes: Uint8Array, _kind: string, _filter: string) => true),
+  toasts: [] as string[],
 }));
 
-vi.mock("react", () => ({
+vi.mock("react", async (importOriginal) => {
+  // Keep every real export (createContext and the default included) so the real store
+  // module — loaded by the importOriginal spread in the store mock below — finishes
+  // importing; only the four hook slots this harness drives are overridden.
+  const actual = await importOriginal<typeof ReactModule>();
+  return {
+    ...actual,
   useState: <T,>(initial: T | (() => T)) => {
     const slot = harness.cursor++;
     if (harness.slots.length <= slot) harness.slots.push(typeof initial === "function" ? (initial as () => T)() : initial);
@@ -40,9 +49,13 @@ vi.mock("react", () => ({
   },
   useMemo: <T,>(factory: () => T) => factory(),
   useEffect: (effect: () => void | (() => void)) => { harness.effects.push(effect); },
-}));
+  };
+});
 
-vi.mock("../lib/store", () => ({
+vi.mock("../lib/store", async (importOriginal) => ({
+  // The real module keeps persistenceErrorMessage, so failure-path assertions below
+  // exercise the actual bounded formatter, not a stand-in.
+  ...(await importOriginal<typeof store>()),
   useApp: () => ({
     current: harness.project,
     feasibilityMethod: "max",
@@ -50,7 +63,7 @@ vi.mock("../lib/store", () => ({
     mutateProject: () => {},
     setView: harness.setView,
     setPendingSelection: harness.setPendingSelection,
-    toast: () => {},
+    toast: (message: string) => { harness.toasts.push(message); },
   }),
 }));
 
@@ -97,6 +110,7 @@ const flushExport = () => Promise.resolve().then(() => new Promise((resolve) => 
 beforeEach(() => {
   harness.project = makeProject({ items: [] });
   harness.slots = [];
+  harness.toasts = [];
   harness.cursor = 0;
   harness.saveTextFile.mockClear();
   harness.saveBinaryFile.mockClear();
@@ -160,5 +174,24 @@ describe("Reports export re-entrancy", () => {
     onExport("markdown");
     await flushExport();
     expect(harness.saveTextFile).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Reports bounded export errors", () => {
+  it("toasts the bounded, action-prefixed message when the Word write fails", async () => {
+    harness.saveBinaryFile.mockRejectedValueOnce(new Error("disk full"));
+    exportSelectedProp()("docx");
+    await flushExport();
+    expect(harness.toasts).toEqual(["Word export failed: disk full"]);
+  });
+
+  it("keeps the guard released after a failed Markdown export", async () => {
+    harness.saveTextFile.mockRejectedValueOnce(new Error("permission denied"));
+    exportSelectedProp()("markdown");
+    await flushExport();
+    expect(harness.toasts).toEqual(["Report export failed: permission denied"]);
+    exportSelectedProp()("markdown");
+    await flushExport();
+    expect(harness.saveTextFile).toHaveBeenCalledTimes(2);
   });
 });

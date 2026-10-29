@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useApp } from "../../lib/store";
+import { useApp, persistenceErrorMessage } from "../../lib/store";
 import { CONTROL_STATUSES, CONTROL_STATUS_LABELS, createControlByTitle, deleteControl, mergeControls } from "../../lib/controls";
 import { buildControlsRegister, controlsRegisterCsv, controlsRegisterXlsx, deleteControlConfirmText, filterControlsRegister, threatJumpHit, type ControlsRow } from "../../lib/controls-register";
 import { evidenceForControl, evidenceLabel, evidenceTone } from "../../lib/control-evidence";
@@ -86,7 +86,7 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
       const written = await saveTextFile(filename, content, "csv", "CSV");
       if (written) app.toast("Controls register exported", "success");
     } catch (error) {
-      app.toast(`Export failed: ${String(error)}`, "error");
+      app.toast(persistenceErrorMessage("Controls register export failed", error), "error");
     } finally {
       exportInFlight.current = false;
       setExporting(false);
@@ -105,7 +105,7 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
       const written = await saveBinaryFile(filename, bytes, "xlsx", "Excel workbook");
       if (written) app.toast("Controls register exported", "success");
     } catch (error) {
-      app.toast(`Export failed: ${String(error)}`, "error");
+      app.toast(persistenceErrorMessage("Controls register export failed", error), "error");
     } finally {
       exportInFlight.current = false;
       setExporting(false);

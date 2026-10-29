@@ -33,11 +33,21 @@ All notable changes to oxTARA are documented here. The format follows
 
 ### Added
 
+- Imported projects whose continuous-assurance history is tampered with, unsupported, or
+  malformed are refused at the import boundary; a broken chain in a stored project shows a
+  review warning when it is opened instead of failing silently at the next sealed change.
 - CI now runs cargo clippy and fmt checks, npm audit, and the saved-views DOM harness; Dependabot
   watches npm, cargo, and GitHub Actions.
 - ESLint (typescript-eslint + react-hooks + react-refresh) gates the frontend in CI; the inert
   exhaustive-deps suppressions were each re-verified and 17 latent hook-dependency defects fixed,
   including a stale save-coordinator closure in project deletion.
+- Failure toasts for exports, imports, updates and evidence sealing use bounded, actionable
+  messages instead of raw exception text; Settings → About shows the app version and points to
+  the changelog and pilot guide.
+- The vitest 5 upgrade cleared every known npm audit advisory (dev toolchain only); the audit
+  gate is now blocking in CI.
+- Continuous Operations and Governance views gained behaviour test coverage, including the
+  cross-project guard on live OSV/NVD fetches.
 
 ## [0.2.0] - 2026-10-26
 

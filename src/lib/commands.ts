@@ -10,6 +10,7 @@
 // from `useApp`'s own return type, so this file can never drift from the real
 // shape of the store's context without a type error, and never needs to touch
 // store.tsx to get it (store.tsx already exports `useApp`; that's enough).
+import { persistenceErrorMessage } from "./store";
 import type { useApp, View } from "./store";
 import { newAsset, newAttackPath, newDamage, newThreat, generateReport } from "./engine";
 import { reportStudioState } from "./reporting";
@@ -268,7 +269,7 @@ async function exportProject(app: AppContext, project: Project, kind: "markdown"
     const written = await saveTextFile(filename, content, kind, "Markdown");
     if (written) app.toast("Report exported", "success");
   } catch (error) {
-    app.toast(`Export failed: ${String(error)}`, "error");
+    app.toast(persistenceErrorMessage("Report export failed", error), "error");
   }
 }
 

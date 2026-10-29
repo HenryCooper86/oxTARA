@@ -38,7 +38,7 @@ import {
   reportStudioState,
   type ReportReadinessCheck,
 } from "../lib/reporting";
-import { useApp } from "../lib/store";
+import { persistenceErrorMessage, useApp } from "../lib/store";
 import { collectSearchHits } from "../lib/search";
 import { PRINT_REPORT_EVENT } from "../lib/commands";
 import { slugify } from "../lib/download";
@@ -129,7 +129,7 @@ export function Reports() {
       const written = await saveTextFile(filename, gsnMarkdown(gsn), "markdown", "Markdown");
       if (written) app.toast("Assurance case exported", "success");
     } catch (error) {
-      app.toast(`Export failed: ${String(error)}`, "error");
+      app.toast(persistenceErrorMessage("Assurance case export failed", error), "error");
     } finally {
       setExporting(false);
     }
@@ -231,7 +231,7 @@ export function Reports() {
       const written = await saveTextFile(filename, content, kind, kind === "markdown" ? "Markdown" : "JSON");
       if (written) app.toast(`${kind === "markdown" ? "Report" : "Project package"} exported`, "success");
     } catch (error) {
-      app.toast(`Export failed: ${String(error)}`, "error");
+      app.toast(persistenceErrorMessage(kind === "markdown" ? "Report export failed" : "Project package export failed", error), "error");
     } finally {
       exportInFlight.current = false;
       setExporting(false);
@@ -250,7 +250,7 @@ export function Reports() {
       const written = await saveBinaryFile(filename, bytes, "docx", "Word document");
       if (written) app.toast("Report exported", "success");
     } catch (error) {
-      app.toast(`Export failed: ${String(error)}`, "error");
+      app.toast(persistenceErrorMessage("Word export failed", error), "error");
     } finally {
       exportInFlight.current = false;
       setExporting(false);
@@ -284,7 +284,7 @@ export function Reports() {
       }, "Draft report narrative", project.id);
       app.toast(attached ? "Narrative draft ready for engineer review" : "Narrative draft discarded because the active analysis changed", attached ? "success" : "info");
     } catch (error) {
-      app.toast(`Narrative generation failed: ${String(error)}`, "error");
+      app.toast(persistenceErrorMessage("Narrative generation failed", error), "error");
     } finally {
       setGeneratingNarrative(false);
     }

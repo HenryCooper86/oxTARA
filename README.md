@@ -130,7 +130,7 @@ Documentation: [Changelog](CHANGELOG.md) · [Tata engineer pilot & quick start](
 
 ## Prerequisites
 
-- [Node.js](https://nodejs.org) 20.x (20.19+) or ≥ 22.12 and npm (required by Vite 7)
+- [Node.js](https://nodejs.org) 22.12+ (or 24.x) and npm — required by Vite 7 and the Vitest 5 toolchain
 - [Rust](https://rustup.rs) (stable) with `cargo`
 - Platform build tools: Xcode Command Line Tools (macOS), MSVC Build Tools + WebView2 (Windows),
   WebKitGTK + build essentials (Linux) — see the

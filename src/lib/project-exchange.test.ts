@@ -99,7 +99,7 @@ describe("importProjectFlow", () => {
       importProject: async () => { throw new Error("unsupported schema"); },
     });
     await expect(importProjectFlow(app, { pick: file(project) })).resolves.toBe("failed");
-    expect(toasts).toEqual(["Import failed: unsupported schema"]);
+    expect(toasts).toEqual(["Project import failed: unsupported schema"]);
     expect(imported).toEqual([]);
   });
 });
@@ -123,7 +123,7 @@ describe("export flows", () => {
     await expect(exportProjectFlow(app, project, { save: async () => false })).resolves.toBe(false);
     expect(toasts).toEqual([]);
     await expect(exportProjectFlow(app, project, { save: async () => { throw new Error("disk full"); } })).resolves.toBe(false);
-    expect(toasts).toEqual(["Export failed: Error: disk full"]);
+    expect(toasts).toEqual(["Project export failed: disk full"]);
   });
 
   it("exports by id through loadProject and toasts when the project cannot be read", async () => {

@@ -1,5 +1,6 @@
 // Settings: provider pool, routing, and analysis options
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import { isTauri, useApp } from "../lib/store";
 import { testProvider } from "../lib/ai";
 import { AppearanceControls } from "../components/AppearanceControls";
@@ -68,6 +69,32 @@ function SoftwareUpdatesCard() {
       </div>
       <Button variant="subtle" size="sm" disabled={state.busy} onClick={() => void check()}>{state.busy ? "Checking…" : "Check for updates"}</Button>
     </div>
+  );
+}
+
+function AboutCard() {
+  // The desktop bundle knows its own version; the dev browser has no Tauri runtime to
+  // ask, so it degrades to the same "browser preview" label the save bar already uses.
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    if (!isTauri()) return;
+    let active = true;
+    getVersion().then(
+      (v) => { if (active) setVersion(v); },
+      () => { /* a desktop build that cannot report its version shows the name alone */ },
+    );
+    return () => { active = false; };
+  }, []);
+  const label = version || (isTauri() ? "" : "Browser preview");
+  return (
+    <Card title="About">
+      <div className="small muted text-relaxed">
+        <b>oxTARA{label && ` ${label}`}</b> — AI-assisted automotive cybersecurity Threat Analysis and Risk Assessment per ISO/SAE 21434.
+        The built-in automotive knowledge base remains available when every external provider is disabled or offline.
+        This tool supports cybersecurity analysis and does not constitute a safety or certification assessment.
+        What changed in each release is in the changelog (<code>CHANGELOG.md</code>); the Tata engineer pilot &amp; quick start guide (<code>docs/product/tata-engineer-pilot.md</code>) walks through a first analysis.
+      </div>
+    </Card>
   );
 }
 
@@ -359,13 +386,7 @@ export function Settings() {
         </Button>
       </div>
 
-      <Card title="About">
-        <div className="small muted text-relaxed">
-          <b>oxTARA</b> — AI-assisted automotive cybersecurity Threat Analysis and Risk Assessment per ISO/SAE 21434.
-          The built-in automotive knowledge base remains available when every external provider is disabled or offline.
-          This tool supports cybersecurity analysis and does not constitute a safety or certification assessment.
-        </div>
-      </Card>
+      <AboutCard />
 
       <ProviderEditor
         provider={editing}

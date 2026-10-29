@@ -25,25 +25,41 @@
 //   wrong-typed container or scalar cannot crash Reports/Analysis after import:
 //   functionalSafety scalars, reportStudio (incl. the saved narrative),
 //   architecture (elements/flows/boundaries/template), assurance goals/claims, and
-//   the aiEvidence ledger. Protected governance and continuousAssurance stay
-//   guarded by their own storage-boundary migrations and verification (see
-//   store.tsx's ensureProtectedProjectState, which the import path still runs
-//   after this).
+//   the aiEvidence ledger. Protected governance keeps its own storage-boundary
+//   migration (store.tsx's ensureProtectedProjectState, which the import path
+//   still runs after this). Continuous assurance keeps its migration there too,
+//   but its history is SEALED — every audit entry chains the previous hash and
+//   binds a digest of the whole state — so corruption is detectable in the file
+//   as supplied: the schema gate and the seal are checked here, and a tampered
+//   file is refused, not silently opened.
 import { FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS } from "./engine";
 import { isControlStatus } from "./controls";
 import { isFeasibilityMethod } from "./feasibility-method";
 import { ASIL_META, eventReferencesComplete } from "./safety";
 import { validateRiskModel } from "./risk-model";
-import type { Project } from "./types";
+import {
+  CONTINUOUS_ASSURANCE_SCHEMA_VERSION,
+  verifyContinuousAssuranceHistory,
+  type ContinuousAssuranceVerification,
+} from "./continuous-assurance";
+import type { ContinuousAssuranceState, Project } from "./types";
 
 /** The one object guard for untrusted project JSON; every nested walker below reads through it. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Renders an offending value for an error sentence: strings quoted, anything else String()'d. */
+/** Renders an offending value for an error sentence: strings quoted, anything
+ * else String()'d. Total on untrusted input — a JSON object can shadow
+ * toString with a non-callable and make String() itself throw, and this
+ * formatter must never be the reason validation crashes. */
 export function displayValue(value: unknown): string {
-  return typeof value === "string" ? JSON.stringify(value) : String(value);
+  if (typeof value === "string") return JSON.stringify(value);
+  try {
+    return String(value);
+  } catch {
+    return "[unreadable value]";
+  }
 }
 
 function isStringList(value: unknown): value is string[] {
@@ -708,6 +724,34 @@ function aiEvidenceProblem(evidence: unknown): string | null {
 }
 
 /**
+ * The one protected subsystem whose corruption is detectable in the file as
+ * supplied: the history is sealed (each audit entry chains the previous hash
+ * and binds a digest of the whole state), so no migration is needed to judge
+ * it. Only readability is gated here — this build verifies version 1 and the
+ * current schema — and upgrading a VALID v1 chain stays with
+ * ensureProjectContinuousAssurance, which the import path runs after this.
+ */
+function continuousAssuranceProblem(state: unknown): string | null {
+  if (!isRecord(state)) return "The project's continuous-assurance state must be an object.";
+  const version = state.schemaVersion;
+  if (version !== 1 && version !== CONTINUOUS_ASSURANCE_SCHEMA_VERSION) {
+    return `The project's continuous-assurance schema version ${displayValue(version)} is not supported; this oxTARA reads versions 1 and ${CONTINUOUS_ASSURANCE_SCHEMA_VERSION}.`;
+  }
+  // A hand-truncated state can make the verifier throw instead of answering (it
+  // reads a structurally complete state); either way it is not a readable
+  // history, and this walker never throws on untrusted input.
+  let verification: ContinuousAssuranceVerification;
+  try {
+    verification = verifyContinuousAssuranceHistory(state as unknown as ContinuousAssuranceState);
+  } catch {
+    return "The project's continuous-assurance history is malformed and cannot be verified.";
+  }
+  if (verification.valid) return null;
+  const reason = verification.reason ?? "verification failed";
+  return `The project's continuous-assurance history is invalid: ${reason.charAt(0).toLowerCase() + reason.slice(1)}`;
+}
+
+/**
  * Deep validation of a project candidate at an untrusted boundary: the raw object
  * `project-file.ts`'s `locate` found, or an in-process `Project` (which the signature
  * accepts structurally, for the store's post-migration revalidation). Returns the first
@@ -863,6 +907,10 @@ export function validateImportedProject(candidate: unknown): string | null {
   }
   if (candidate.aiEvidence !== undefined) {
     const problem = aiEvidenceProblem(candidate.aiEvidence);
+    if (problem) return problem;
+  }
+  if (candidate.continuousAssurance !== undefined) {
+    const problem = continuousAssuranceProblem(candidate.continuousAssurance);
     if (problem) return problem;
   }
 

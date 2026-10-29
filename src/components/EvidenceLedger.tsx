@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { useApp } from "../lib/store";
+import { useApp, persistenceErrorMessage } from "../lib/store";
 import { evidenceCounts, evidenceReviewStatus, GEN_KIND_LABELS, updateEvidenceDecision } from "../lib/evidence";
 import { applyGeneratedItems, generationTargetError } from "../lib/generation";
 import { slugify } from "../lib/download";
@@ -48,7 +48,7 @@ export function EvidenceLedger({ project }: { project: Project }) {
       const written = await saveTextFile(filename, content, "json", "JSON");
       if (written) app.toast("AI evidence ledger exported", "success");
     } catch (error) {
-      app.toast(`Export failed: ${String(error)}`, "error");
+      app.toast(persistenceErrorMessage("Evidence ledger export failed", error), "error");
     }
   };
 

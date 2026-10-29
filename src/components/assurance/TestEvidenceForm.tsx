@@ -3,7 +3,7 @@
 // fields, the Linked-controls picker and the seal button behave identically everywhere a
 // user can record evidence -- there is exactly one place this logic can drift.
 import { useState } from "react";
-import { useApp } from "../../lib/store";
+import { useApp, persistenceErrorMessage } from "../../lib/store";
 import { recordTestEvidence, TEST_EVIDENCE_OUTCOME_LABELS, TEST_EVIDENCE_TYPE_LABELS } from "../../lib/continuous-assurance";
 import { governanceMemberCan } from "../../lib/governance";
 import { recordRef } from "../../lib/record-refs";
@@ -95,7 +95,7 @@ export function TestEvidenceForm({ project, initialControlIds = [], lockedContro
       setDraft((current) => evidenceFormReset(current, locked));
       onSealed?.();
     } catch (error) {
-      app.toast(error instanceof Error ? error.message : String(error), "error");
+      app.toast(persistenceErrorMessage("Evidence was not sealed", error), "error");
     }
   };
 

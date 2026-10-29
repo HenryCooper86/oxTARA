@@ -2,6 +2,9 @@
 // decisions (shape check, id conflict, confirm, toast wording) are unit-tested without a DOM.
 import { parseProjectFile, projectPackage, projectPackageFilename } from "./project-file";
 import { pickTextFile, saveTextFile } from "./file-exchange";
+// store.tsx never imports this module (commands.ts is project-exchange's only runtime
+// importer), so reaching back for the shared bounded-error formatter opens no cycle.
+import { persistenceErrorMessage } from "./store";
 import type { AppContext } from "./commands";
 import type { Project } from "./types";
 
@@ -43,7 +46,7 @@ export async function importProjectFlow(app: AppContext, deps: ImportDeps = {}):
     // this far: parseProjectFile rejects them before anything is persisted.) Both
     // callers fire this with `void importProjectFlow(app)`, so an uncaught rejection here
     // would surface as nothing but an unhandled-rejection warning, not a toast.
-    app.toast(`Import failed: ${error instanceof Error ? error.message : String(error)}`, "error");
+    app.toast(persistenceErrorMessage("Project import failed", error), "error");
     return "failed";
   }
   if (!stored) return "failed"; // persistProject already toasted the storage error
@@ -65,7 +68,7 @@ export async function exportProjectFlow(app: AppContext, project: Project, deps:
     if (written) app.toast("Project package exported", "success");
     return written;
   } catch (error) {
-    app.toast(`Export failed: ${String(error)}`, "error");
+    app.toast(persistenceErrorMessage("Project export failed", error), "error");
     return false;
   }
 }

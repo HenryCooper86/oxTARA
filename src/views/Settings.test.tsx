@@ -40,3 +40,25 @@ describe("Settings.tsx source — destructive and async guards", () => {
   });
 });
 
+/** The full body of a top-level function component in Settings.tsx (its closing
+ * brace is the first brace at column zero, so the non-greedy stop is safe). */
+function componentBody(source: string, name: string): string {
+  const match = new RegExp(`function ${name}\\(\\) \\{[\\s\\S]*?\\n\\}`).exec(source);
+  if (!match) throw new Error(`component ${name} not found in Settings.tsx`);
+  return match[0];
+}
+
+describe("Settings.tsx source — About card", () => {
+  it("states the running version behind an isTauri gate and names the changelog and pilot guide", () => {
+    expect(settingsSource).toContain(`import { getVersion } from "@tauri-apps/api/app";`);
+    const body = componentBody(settingsSource, "AboutCard");
+    const guardAt = body.indexOf("if (!isTauri()) return;");
+    const callAt = body.indexOf("getVersion()");
+    expect(guardAt).toBeGreaterThanOrEqual(0);
+    expect(callAt).toBeGreaterThan(guardAt);
+    expect(body).toContain(`version || (isTauri() ? "" : "Browser preview")`);
+    expect(body).toContain("CHANGELOG.md");
+    expect(body).toContain("docs/product/tata-engineer-pilot.md");
+  });
+});
+

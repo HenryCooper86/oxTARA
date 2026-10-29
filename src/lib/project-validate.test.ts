@@ -7,7 +7,9 @@
 import { describe, expect, it } from "vitest";
 import { validateImportedProject } from "./project-validate";
 import { makeProject } from "./__fixtures__/project";
-import type { ArchElement, DataFlow, Project } from "./types";
+import { CONTINUOUS_ASSURANCE_GENESIS_HASH, ensureProjectContinuousAssurance } from "./continuous-assurance";
+import { canonicalJson, sha256 } from "./governance";
+import type { ArchElement, BomComponent, DataFlow, Project } from "./types";
 
 function element(over: Partial<ArchElement> = {}): ArchElement {
   return {
@@ -116,5 +118,99 @@ describe("validateImportedProject architecture record fields", () => {
       boundaries: [{ id: "bnd-1", name: null as unknown as string, x: 0, y: 0, width: 10, height: 10 }],
     });
     expect(validateImportedProject(missingBoundaryName)).toMatch(/Trust boundary bnd-1 is missing a name\./);
+  });
+});
+
+describe("validateImportedProject continuous assurance", () => {
+  const T0 = "2026-08-25T10:00:00.000Z";
+
+  function assured(): Project {
+    return ensureProjectContinuousAssurance(makeProject({ id: "project-1" }), T0, "caudit-genesis");
+  }
+
+  it("accepts a verified current-schema history", () => {
+    expect(validateImportedProject(assured())).toBeNull();
+  });
+
+  it("refuses a state that is not a record", () => {
+    const project = { ...assured(), continuousAssurance: "sealed" } as unknown as Project;
+    expect(validateImportedProject(project)).toMatch(/The project's continuous-assurance state must be an object\./);
+  });
+
+  it("refuses a schema version this oxTARA cannot read", () => {
+    const project = assured();
+    const unreadable = { ...project.continuousAssurance!, schemaVersion: 3 } as unknown as Project["continuousAssurance"];
+    expect(validateImportedProject({ ...project, continuousAssurance: unreadable }))
+      .toMatch(/continuous-assurance schema version 3 is not supported/);
+  });
+
+  it("refuses a tampered audit entry", () => {
+    // The tampering shape follows continuous-assurance.test.ts's integrity cases:
+    // rewrite one field behind the chain's back and the seal must notice.
+    const project = assured();
+    const tampered = structuredClone(project.continuousAssurance!);
+    tampered.auditLog[0].summary = "Altered after sealing";
+    expect(validateImportedProject({ ...project, continuousAssurance: tampered }))
+      .toMatch(/continuous-assurance history is invalid: a continuous-assurance audit entry was modified\./);
+  });
+
+  it("refuses a broken hash chain", () => {
+    const project = assured();
+    const tampered = structuredClone(project.continuousAssurance!);
+    tampered.auditLog[0].previousHash = "f".repeat(64);
+    expect(validateImportedProject({ ...project, continuousAssurance: tampered }))
+      .toMatch(/continuous-assurance history is invalid: the continuous-assurance hash chain is broken\./);
+  });
+
+  it("refuses records rewritten behind the sealed history", () => {
+    const project = assured();
+    const tampered = structuredClone(project.continuousAssurance!);
+    tampered.components.push({ id: "component-extra" } as unknown as BomComponent);
+    expect(validateImportedProject({ ...project, continuousAssurance: tampered }))
+      .toMatch(/continuous-assurance history is invalid: the assurance records no longer match the sealed history\./);
+  });
+
+  it("refuses a malformed state instead of throwing on it", () => {
+    const project = assured();
+    const truncated = { schemaVersion: 2 } as unknown as Project["continuousAssurance"];
+    expect(validateImportedProject({ ...project, continuousAssurance: truncated }))
+      .toMatch(/continuous-assurance history is malformed and cannot be verified\./);
+  });
+
+  it("still accepts a genuine version-1 history, leaving its upgrade to the storage migration", () => {
+    // Hand-minted with governance's own digest primitives, the same way
+    // continuous-assurance.test.ts reseals chains: verification checks the seal
+    // over whatever fields are present, so this minimal v1 shape is exactly
+    // what a pre-Phase-6 producer wrote. The version gate must let it through —
+    // only the v1→v2 migration downstream may upgrade it.
+    const stateHash = sha256(canonicalJson({
+      schemaVersion: 1,
+      components: [],
+      vulnerabilities: [],
+      vexStatements: [],
+      testEvidence: [],
+      changeImpacts: [],
+    }));
+    const unsigned = {
+      id: "caudit-genesis",
+      occurredAt: T0,
+      action: "continuousAssurance.initialized",
+      entityType: "continuousAssurance",
+      entityId: "project-1",
+      summary: "Continuous-assurance controls initialized",
+      sequence: 1,
+      previousHash: CONTINUOUS_ASSURANCE_GENESIS_HASH,
+      stateHash,
+    };
+    const v1 = {
+      schemaVersion: 1,
+      components: [],
+      vulnerabilities: [],
+      vexStatements: [],
+      testEvidence: [],
+      changeImpacts: [],
+      auditLog: [{ ...unsigned, hash: sha256(canonicalJson(unsigned)) }],
+    } as unknown as Project["continuousAssurance"];
+    expect(validateImportedProject({ ...assured(), continuousAssurance: v1 })).toBeNull();
   });
 });

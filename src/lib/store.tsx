@@ -14,7 +14,13 @@ import { DEFAULT_AI_SETTINGS, normalizeAiSettings, settingsWithoutPersistedSecre
 import { applyAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference, type ThemePreference } from "./theme";
 import { assertGovernanceTransition, ensureProjectGovernance } from "./governance";
 import { applyDefaultRiskModel, validateRiskModel } from "./risk-model";
-import { assertContinuousAssuranceTransition, continuousAssuranceStateOf, ensureProjectContinuousAssurance } from "./continuous-assurance";
+import {
+  assertContinuousAssuranceTransition,
+  continuousAssuranceStateOf,
+  ensureProjectContinuousAssurance,
+  verifyContinuousAssuranceHistory,
+  type ContinuousAssuranceVerification,
+} from "./continuous-assurance";
 import { runAssuranceMonitor } from "./continuous-operations";
 import { governanceMemberCan } from "./governance";
 import { dueAssuranceMonitors } from "./monitor-scheduler";
@@ -95,6 +101,32 @@ export function ensureProtectedProjectState(project: Project): Project {
   // every record — including every registry control — to exist first, or it has nothing
   // stable to number).
   return withRecordRefs(resolvePendingControls(ensureProjectControls(ensureProjectContinuousAssurance(ensureProjectGovernance(project)))));
+}
+
+/**
+ * The load-boundary companion to the import boundary's chain refusal: a stored
+ * project whose CURRENT-schema continuous-assurance history fails verification
+ * still opens — the read path is unchanged, and the first protected mutation
+ * already throws — but nothing corrupt may be invisible, so this returns one
+ * bounded sentence naming the reason (notifyStorageWarning de-duplicates it),
+ * or undefined when the history verifies or the project predates the subsystem.
+ * Version-1 files never get here unverified: the v1→v2 migration inside
+ * ensureProtectedProjectState verifies their chain and throws on a broken one.
+ */
+export function continuousAssuranceLoadWarning(project: Project): string | undefined {
+  if (!project.continuousAssurance) return undefined;
+  let verification: ContinuousAssuranceVerification;
+  try {
+    verification = verifyContinuousAssuranceHistory(project.continuousAssurance);
+  } catch {
+    return `Continuous-assurance history in "${project.name}" needs review: it is malformed and cannot be verified.`;
+  }
+  if (verification.valid) return undefined;
+  const reason = verification.reason ?? "verification failed";
+  // The project name is part of the sentence on purpose: notifyStorageWarning
+  // de-duplicates by exact text, so without it the SAME defect in a DIFFERENT
+  // analysis would be silently suppressed as "already shown".
+  return `Continuous-assurance history in "${project.name}" needs review: ${reason.charAt(0).toLowerCase() + reason.slice(1)}`;
 }
 
 const LS_PROJECTS = "tara-agent.projects.v1";
@@ -1916,7 +1948,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } else {
       stored = webStore().load(id);
     }
-    return stored ? withFeasibilityMethod(ensureProtectedProjectState(stored), legacyFeasibilityMethodRef.current) : null;
+    if (!stored) return null;
+    const project = withFeasibilityMethod(ensureProtectedProjectState(stored), legacyFeasibilityMethodRef.current);
+    // A current-schema continuous-assurance chain that fails verification still
+    // opens, but not invisibly: one bounded, de-duplicated warning names the
+    // reason at the boundary where the tampering is first seen.
+    notifyStorageWarning(continuousAssuranceLoadWarning(project));
+    return project;
   }, [notifyStorageWarning]);
 
   const openProject = useCallback(async (id: string) => {

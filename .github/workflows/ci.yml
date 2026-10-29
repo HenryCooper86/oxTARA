@@ -18,19 +18,16 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - run: npm ci
 
-      # Report-only for now: the dev toolchain (vite, vitest and transitives
-      # such as tinypool) carries known high/critical advisories whose fixes
-      # are version bumps in package.json. Keep the audit signal visible on
-      # every run without blocking all PRs until that upgrade lands; runtime
-      # dependencies (@tauri-apps/*, react) are not affected.
+      # Blocking gate: the vitest 5 upgrade cleared the last known advisories
+      # (dev toolchain only; runtime deps were never affected). New high/critical
+      # advisories must fail CI rather than ship silently.
       - name: Audit dependencies
         run: npm audit --audit-level=high
-        continue-on-error: true
 
       - name: Typecheck
         run: npx tsc --noEmit

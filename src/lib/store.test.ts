@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, type Mock } from "vitest";
 import {
   assuranceTabForPendingSelection,
   capturedLegacyMethod,
+  continuousAssuranceLoadWarning,
   createCanvasCommandDispatcher,
   createOverlayMutators,
   createPendingSelectionMutators,
@@ -1750,6 +1751,64 @@ describe("store.tsx deleteProject autosave invariant", () => {
   });
 });
 
+// IMPORTANT 2, the same half-inside-AppProvider situation as the deleteProject
+// pins above: loadProject is a closure over Tauri IPC / webStore and React
+// refs, which this node-environment suite has no DOM to mount. The chain check
+// itself is a pure exported helper (tested directly below); its wiring inside
+// loadProject — on the POST-migration state, through the de-duplicating
+// notifyStorageWarning, before the project is returned — is pinned at source
+// exactly the way the applyCurrent and deleteProject guards above are.
+describe("continuousAssuranceLoadWarning", () => {
+  const T0 = "2026-08-25T10:00:00.000Z";
+
+  function assured(): Project {
+    return ensureProjectContinuousAssurance(makeProject({ id: "project-1" }), T0, "caudit-genesis");
+  }
+
+  it("warns with the verifier's own reason when the opened history was tampered", () => {
+    const project = assured();
+    const tampered = structuredClone(project.continuousAssurance!);
+    tampered.auditLog[0].summary = "Altered after sealing";
+    expect(continuousAssuranceLoadWarning({ ...project, continuousAssurance: tampered }))
+      .toBe('Continuous-assurance history in "Fixture project" needs review: a continuous-assurance audit entry was modified.');
+  });
+
+  it("stays silent for a verifying history, and for projects that predate the subsystem", () => {
+    expect(continuousAssuranceLoadWarning(assured())).toBeUndefined();
+    const bare = makeProject({ id: "project-2" });
+    expect(bare.continuousAssurance).toBeUndefined();
+    expect(continuousAssuranceLoadWarning(bare)).toBeUndefined();
+  });
+
+  it("answers a bounded sentence — never a throw — for a malformed state, so the project still opens", () => {
+    const project = assured();
+    const truncated = { schemaVersion: 2 } as unknown as Project["continuousAssurance"];
+    expect(continuousAssuranceLoadWarning({ ...project, continuousAssurance: truncated }))
+      .toBe('Continuous-assurance history in "Fixture project" needs review: it is malformed and cannot be verified.');
+  });
+
+  it("wires the check into loadProject after the protected-state migration, through the de-duplicating notifier", () => {
+    // store.tsx with comments removed, so this file's own prose cannot satisfy
+    // the pin — same treatment as the applyCurrent guard.
+    const codeOnly = storeSource
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .split("\n")
+      .map((line) => line.split("//")[0])
+      .join("\n");
+    const body = codeOnly.match(
+      /const loadProject = useCallback\(async \(id: string\): Promise<Project \| null> => \{[\s\S]*?\}, \[notifyStorageWarning\]\);/,
+    );
+    expect(body, "could not find loadProject's useCallback body in store.tsx").not.toBeNull();
+    const wiring = body?.[0].indexOf("notifyStorageWarning(continuousAssuranceLoadWarning(project))") ?? -1;
+    expect(wiring).toBeGreaterThanOrEqual(0);
+    // Judged on the POST-migration state: a v1 file the migration verified (or a
+    // pre-subsystem file it initialized) must never warn.
+    expect(wiring).toBeGreaterThan(body![0].indexOf("ensureProtectedProjectState(stored)"));
+    // And it must not gate the open: the project is still returned.
+    expect(wiring).toBeLessThan(body![0].indexOf("return project"));
+  });
+});
+
 // createOverlayMutators is openOverlay/closeOverlay's real logic, extracted the
 // same way createProjectMutators is above -- see the comment on it in store.tsx.
 // `overlayHarness()` stands in for AppProvider's overlayRef/openerRef/setOverlay
@@ -1773,8 +1832,8 @@ function overlayHarness() {
   return { mutators, overlayRef, openerRef, setOverlay, activeElement, getActiveElement, restoreFocus };
 }
 
-function focusable(): Focusable & { focus: ReturnType<typeof vi.fn> } {
-  return { focus: vi.fn() };
+function focusable(): Focusable & { focus: Mock<() => void> } {
+  return { focus: vi.fn<() => void>() };
 }
 
 describe("createOverlayMutators", () => {
