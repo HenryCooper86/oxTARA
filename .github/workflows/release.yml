@@ -1,6 +1,10 @@
 # Signed, notarized release build. Triggered by pushing a v* tag; produces the macOS and
 # Windows installers plus the updater manifest (latest.json) the in-app updater fetches.
 # Required repo secrets are listed in docs/release.md.
+#
+# A tag builds nothing on its own: version-check asserts the tag matches every declared
+# version (docs/release.md's five-file bump), and ci runs the full CI suite on the tagged
+# commit. Only when both pass does the signing matrix run.
 name: Release
 
 on:
@@ -8,7 +12,36 @@ on:
     tags: ["v*"]
 
 jobs:
+  version-check:
+    name: Tag matches declared versions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Assert tag vX.Y.Z equals every declared version
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          fail=0
+          check() {
+            if [ "$2" != "$tag" ]; then
+              echo "::error file=$1::$1 declares $2 but the tag is v$tag — finish the version bump before tagging"
+              fail=1
+            fi
+          }
+          check package.json "$(node -p "require('./package.json').version")"
+          check src-tauri/tauri.conf.json "$(node -p "JSON.parse(require('fs').readFileSync('src-tauri/tauri.conf.json','utf8')).version")"
+          check src-tauri/Cargo.toml "$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' src-tauri/Cargo.toml | head -1)"
+          exit "$fail"
+
+  ci:
+    name: CI on the tagged commit
+    uses: ./.github/workflows/ci-jobs.yml
+
   release:
+    needs: [version-check, ci]
     permissions:
       contents: write
     strategy:
@@ -32,7 +65,7 @@ jobs:
         with:
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - name: Rust cache
-        uses: swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
       - run: npm ci

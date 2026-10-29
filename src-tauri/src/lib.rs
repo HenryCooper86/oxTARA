@@ -1949,3 +1949,223 @@ mod advisory_transport_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod helper_tests {
+    use super::*;
+    use serde_json::json;
+    use tempfile::tempdir;
+
+    #[test]
+    fn openai_endpoint_normalizes_base_urls() {
+        assert_eq!(
+            openai_endpoint("https://api.openai.com"),
+            "https://api.openai.com/v1/chat/completions"
+        );
+        assert_eq!(
+            openai_endpoint("https://api.openai.com/"),
+            "https://api.openai.com/v1/chat/completions"
+        );
+        assert_eq!(
+            openai_endpoint("https://api.openai.com/v1"),
+            "https://api.openai.com/v1/chat/completions"
+        );
+        assert_eq!(
+            openai_endpoint("https://gateway.example.com/v1/chat/completions"),
+            "https://gateway.example.com/v1/chat/completions"
+        );
+        assert_eq!(
+            openai_endpoint("http://localhost:11434/v1"),
+            "http://localhost:11434/v1/chat/completions"
+        );
+    }
+
+    #[test]
+    fn models_endpoint_normalizes_openai_and_anthropic_bases() {
+        assert_eq!(
+            models_endpoint("https://api.openai.com"),
+            "https://api.openai.com/v1/models"
+        );
+        assert_eq!(
+            models_endpoint("https://api.openai.com/v1"),
+            "https://api.openai.com/v1/models"
+        );
+        assert_eq!(
+            models_endpoint("https://api.openai.com/v1/chat/completions"),
+            "https://api.openai.com/v1/models"
+        );
+        assert_eq!(
+            models_endpoint("https://api.anthropic.com/v1/messages"),
+            "https://api.anthropic.com/v1/models"
+        );
+        assert_eq!(
+            models_endpoint("https://example.com/openai/v1"),
+            "https://example.com/openai/v1/models"
+        );
+        assert_eq!(
+            models_endpoint("https://example.com/api/v1/"),
+            "https://example.com/api/v1/models"
+        );
+    }
+
+    #[test]
+    fn anthropic_endpoint_normalizes_base_urls() {
+        assert_eq!(
+            anthropic_endpoint("https://api.anthropic.com"),
+            "https://api.anthropic.com/v1/messages"
+        );
+        assert_eq!(
+            anthropic_endpoint("https://api.anthropic.com/v1"),
+            "https://api.anthropic.com/v1/messages"
+        );
+        assert_eq!(
+            anthropic_endpoint("https://api.anthropic.com/v1/messages"),
+            "https://api.anthropic.com/v1/messages"
+        );
+        assert_eq!(
+            anthropic_endpoint("https://gateway.example.com/v1/messages/"),
+            "https://gateway.example.com/v1/messages"
+        );
+    }
+
+    #[test]
+    fn truncate_limits_characters_without_splitting_utf8() {
+        assert_eq!(truncate("hello", 10), "hello");
+        assert_eq!(truncate("hello world", 5), "hello…");
+        assert_eq!(truncate("héllo wörld", 5), "héllo…");
+        assert_eq!(truncate("abc", 3), "abc");
+        assert_eq!(truncate("abcd", 3), "abc…");
+        assert_eq!(truncate("", 0), "");
+    }
+
+    #[test]
+    fn schema_version_accepts_legacy_and_rejects_unknown_or_mistyped() {
+        // Legacy documents without an explicit version predate the envelope.
+        assert!(validate_schema_version(&json!({"data": {}})).is_ok());
+        assert!(validate_schema_version(&json!({"schemaVersion": STORAGE_SCHEMA_VERSION})).is_ok());
+
+        let future = validate_schema_version(&json!({"schemaVersion": STORAGE_SCHEMA_VERSION + 1}))
+            .unwrap_err();
+        assert!(
+            future.contains(&STORAGE_SCHEMA_VERSION.to_string()),
+            "{future}"
+        );
+
+        // A version that is not an integer is rejected, not treated as legacy.
+        assert!(validate_schema_version(&json!({"schemaVersion": "1"})).is_err());
+    }
+
+    #[test]
+    fn project_data_rejects_malformed_shapes_and_id_mismatches() {
+        let valid = json!({"id": "prj_ok", "name": "Ok", "items": []});
+        assert!(validate_project_data(&valid, None).is_ok());
+        assert!(validate_project_data(&valid, Some("prj_ok")).is_ok());
+
+        assert!(validate_project_data(&json!("not an object"), None).is_err());
+        assert!(validate_project_data(&json!({"name": "x", "items": []}), None).is_err());
+        assert!(validate_project_data(&json!({"id": "", "name": "x", "items": []}), None).is_err());
+        assert!(
+            validate_project_data(&json!({"id": "prj/../x", "name": "x", "items": []}), None)
+                .is_err()
+        );
+        assert!(validate_project_data(&valid, Some("another_id")).is_err());
+        assert!(validate_project_data(&json!({"id": "prj_ok", "items": []}), None).is_err());
+        assert!(validate_project_data(&json!({"id": "prj_ok", "name": "Ok"}), None).is_err());
+    }
+
+    #[test]
+    fn default_settings_provide_an_offline_provider_and_expected_shape() {
+        let defaults = default_settings_value();
+        assert_eq!(defaults["activeProviderId"], "tara-offline");
+        assert_eq!(defaults["routingMode"], "manual");
+        let providers = defaults["providers"].as_array().unwrap();
+        assert_eq!(providers.len(), 1);
+        assert_eq!(providers[0]["id"], "tara-offline");
+        assert_eq!(providers[0]["protocol"], "offline");
+        assert_eq!(providers[0]["enabled"], true);
+        assert!(defaults["temperature"].as_f64().is_some());
+        assert!(defaults.get("systemPrompt").is_some());
+    }
+
+    #[test]
+    fn backup_file_appends_the_backup_suffix() {
+        assert_eq!(
+            backup_file(Path::new("settings.json")),
+            PathBuf::from("settings.json.bak")
+        );
+        assert_eq!(
+            backup_file(Path::new("/a/b/prj.tara.json")),
+            PathBuf::from("/a/b/prj.tara.json.bak")
+        );
+    }
+
+    #[test]
+    fn read_validated_reports_parse_and_validation_failures() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("doc.json");
+        let validate = |document: &serde_json::Value| {
+            if document.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
+                Ok(document.clone())
+            } else {
+                Err("not ok".into())
+            }
+        };
+
+        std::fs::write(&path, serde_json::to_vec(&json!({"ok": true})).unwrap()).unwrap();
+        assert_eq!(
+            read_validated(&path, &validate).unwrap(),
+            json!({"ok": true})
+        );
+
+        std::fs::write(&path, b"{ not json").unwrap();
+        assert!(read_validated(&path, &validate)
+            .unwrap_err()
+            .contains("cannot parse"));
+
+        std::fs::write(&path, serde_json::to_vec(&json!({"ok": false})).unwrap()).unwrap();
+        let error = read_validated(&path, &validate).unwrap_err();
+        assert!(error.contains("is invalid"), "{error}");
+        assert!(error.contains("not ok"), "{error}");
+    }
+
+    #[test]
+    fn settings_backup_needs_scrub_detects_plaintext_and_sanitized_backups() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("settings.json");
+        assert!(!settings_backup_needs_scrub(&path));
+
+        let plaintext = json!({
+            "schemaVersion": STORAGE_SCHEMA_VERSION,
+            "data": { "providers": [{ "id": "c1", "protocol": "openai-compatible", "apiKey": "secret" }] }
+        });
+        std::fs::write(backup_file(&path), serde_json::to_vec(&plaintext).unwrap()).unwrap();
+        assert!(settings_backup_needs_scrub(&path));
+
+        let sanitized = json!({
+            "schemaVersion": STORAGE_SCHEMA_VERSION,
+            "data": { "providers": [{ "id": "c1", "protocol": "openai-compatible", "apiKey": "", "credentialStored": true }] }
+        });
+        std::fs::write(backup_file(&path), serde_json::to_vec(&sanitized).unwrap()).unwrap();
+        assert!(!settings_backup_needs_scrub(&path));
+    }
+
+    #[test]
+    fn atomic_replace_creates_parents_and_persists_bytes() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("nested/deep/file.bin");
+        atomic_replace(&path, b"payload").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"payload");
+    }
+
+    #[test]
+    fn write_and_read_text_file_round_trip() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("report.txt");
+        let content = "hello\nworld";
+        write_text_file(path.to_str().unwrap().to_string(), content.to_string()).unwrap();
+        assert_eq!(
+            read_text_file(path.to_str().unwrap().to_string()).unwrap(),
+            content
+        );
+    }
+}

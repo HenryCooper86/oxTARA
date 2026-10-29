@@ -48,6 +48,8 @@ All notable changes to oxTARA are documented here. The format follows
   gate is now blocking in CI.
 - Continuous Operations and Governance views gained behaviour test coverage, including the
   cross-project guard on live OSV/NVD fetches.
+- A release tag now builds nothing on its own: release.yml first checks the tag against every
+  declared version, then runs the full CI suite on the tagged commit before the signing matrix.
 
 ## [0.2.0] - 2026-10-26
 

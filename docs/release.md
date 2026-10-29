@@ -12,11 +12,16 @@ One-time secrets (GitHub → Settings → Secrets and variables → Actions):
 
 Cutting a release: bump `version` in `package.json`, the root entries in `package-lock.json`,
 `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and the app entry in `src-tauri/Cargo.lock`, commit,
-then `git tag vX.Y.Z && git push origin vX.Y.Z`. `release.yml` builds both macOS targets and
-Windows, signs/notarizes with the secrets, attaches installers **and** `latest.json` to a
-draft release — publish the draft, and the in-app updater (Settings → Software updates)
-starts offering it. Until the first release exists, the card truthfully reports "no update
-available".
+then `git tag vX.Y.Z && git push origin vX.Y.Z`.
+
+A tag builds nothing by itself: `release.yml` first asserts the tag matches every declared
+version (a partial bump fails with the offending file named), then runs the full CI suite
+on the tagged commit — the same reusable jobs `ci.yml` uses. Only when both gates pass does
+the signing matrix run, so a tag on untested or inconsistently versioned code cannot ship.
+The matrix then builds both macOS targets and Windows, signs/notarizes with the secrets, and
+attaches installers **and** `latest.json` to a draft release — publish the draft, and the
+in-app updater (Settings → Software updates) starts offering it. Until the first release
+exists, the card truthfully reports "no update available".
 
 Local verification: `npm run tauri build` produces updater artifacts when
 `createUpdaterArtifacts` is true (already set) and `TAURI_SIGNING_PRIVATE_KEY` is exported.
