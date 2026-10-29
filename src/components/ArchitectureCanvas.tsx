@@ -23,7 +23,7 @@ import {
   type ThreatIndex,
 } from "../lib/canvas-overlays";
 import { obstaclesForFlow, routeAround } from "../lib/canvas-routing";
-import { alignRects, distributeRects, marqueeHits, toggleSelected, type AlignMode, type DistributeAxis } from "../lib/canvas-align";
+import { alignRects, distributeRects, marqueeHits, toggleSelected, type AlignMode } from "../lib/canvas-align";
 import {
   curveMidpoint,
   curvePath,
@@ -33,8 +33,6 @@ import {
 } from "../lib/canvas-labels";
 import {
   materializeRegions,
-  membershipFor,
-  MIN_BOUNDARY_SIZE,
   nestingDepth,
   normalizeRegion,
   resizeRegion,

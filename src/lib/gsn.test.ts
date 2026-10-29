@@ -191,6 +191,6 @@ describe("gsnMarkdown", () => {
     const markdown = gsnMarkdown(buildAssuranceArgument(project, "max"));
     expect(markdown.split("\n")[0]).toBe(`_${GSN_QUALIFIER}_`);
     expect(markdown).toMatch(/^G1 The cybersecurity risks/m);
-    expect(markdown).toMatch(/^  (S1|C1|U1) /m);
+    expect(markdown).toMatch(/^ {2}(S1|C1|U1) /m);
   });
 });

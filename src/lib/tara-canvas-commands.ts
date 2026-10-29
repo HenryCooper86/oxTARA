@@ -722,7 +722,7 @@ export function executeSystemCanvasCommand(
         nextSelection: plan.nextSelection,
         announcement: `${command.refs.length} canvas object${command.refs.length === 1 ? "" : "s"} removed`,
       };
-    case "selection.paste":
+    case "selection.paste": {
       next.architecture ??= { elements: [], flows: [] };
       next.architecture.elements.push(...command.payload.elements);
       next.architecture.flows.push(...command.payload.flows);
@@ -737,6 +737,7 @@ export function executeSystemCanvasCommand(
         nextSelection: plan.nextSelection,
         announcement: `${pastedCount} canvas object${pastedCount === 1 ? "" : "s"} pasted`,
       };
+    }
     case "group.create":
       ensureCanvasWorkspace(next).groups.push({ ...command.group, memberKeys: [...command.group.memberKeys] });
       break;

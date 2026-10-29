@@ -200,8 +200,11 @@ interface AppCtx {
   mutateProject: (mutate: (p: Project) => void, label?: string) => void;
   /** Commits protected governance state without adding it to reversible undo. */
   commitGovernance: (fn: (p: Project) => Project) => void;
-  /** Commits protected assurance records without adding them to reversible undo. */
-  commitContinuousAssurance: (fn: (p: Project) => Project) => void;
+  /** Commits protected assurance records without adding them to reversible undo.
+   * When `expectedProjectId` is supplied and the current project no longer matches
+   * it (an await completed after the user switched analyses), nothing is committed
+   * and false is returned. */
+  commitContinuousAssurance: (fn: (p: Project) => Project, expectedProjectId?: string) => boolean;
   // Returns the label of the change just undone/redone, or undefined when
   // there was nothing to undo/redo -- see createProjectMutators' undo/redo
   // for why (spec §4.2's toast).
@@ -586,9 +589,14 @@ export function commitGovernanceVia(
 export function commitContinuousAssuranceVia(
   ports: Pick<ProjectMutationPorts, "currentRef" | "applyCurrent" | "scheduleSave">,
   fn: (project: Project) => Project,
-): void {
+  expectedProjectId?: string,
+): boolean {
   const previous = ports.currentRef.current;
-  if (!previous) return;
+  if (!previous) return false;
+  // An async producer (OSV/NVD fetch, monitor run) captured a project before its
+  // await; if the user switched analyses meanwhile, committing would seal records
+  // derived from one project's BOM into another, under the originating actor id.
+  if (expectedProjectId !== undefined && previous.id !== expectedProjectId) return false;
   const raw = fn(previous);
   assertContinuousAssuranceTransition(previous, raw);
   if (previous.governance || raw.governance) assertGovernanceTransition(previous, raw);
@@ -601,6 +609,7 @@ export function commitContinuousAssuranceVia(
   const next = withRecordRefs(resolvePendingControls(raw));
   ports.applyCurrent(next);
   ports.scheduleSave(next);
+  return true;
 }
 
 /**
@@ -1156,6 +1165,53 @@ function webStore() {
   };
 }
 
+/** Serializes AiSettings writes so overlapping appearance changes and explicit
+ * saves cannot lose one another. Each queued task computes its document from
+ * the last *completed* write's result rather than from a snapshot taken when it
+ * was queued — without this, a density change queued while a theme write was in
+ * flight merged onto the pre-theme baseline and the theme choice vanished from
+ * disk when the density write landed last. `write` must never reject (the
+ * provider's writer returns null on failure, like persistSettings always did). */
+export function createSettingsWriteQueue(write: (next: AiSettings) => Promise<AiSettings | null>) {
+  let baseline: AiSettings | null = null;
+  let tail: Promise<AiSettings | null> = Promise.resolve(null);
+  // Readiness latch: on desktop the authoritative baseline arrives with the
+  // load_settings IPC. Queued writes await it before computing their document,
+  // so a theme click issued before that load resolves merges onto the real
+  // disk state instead of overwriting stored providers with the placeholder
+  // default + one appearance field.
+  let markReady!: () => void;
+  const ready = new Promise<void>((resolve) => { markReady = resolve; });
+  return {
+    /** Record the authoritative disk state (the initial load). */
+    setBaseline(state: AiSettings): void { baseline = state; },
+    /** Release queued writes. Call after setBaseline, or on load failure to
+     * proceed with the placeholder baseline rather than hang. */
+    markReady(): void { markReady(); },
+    /** Queue a document computed from the freshest completed baseline. */
+    enqueue(mutate: (baseline: AiSettings | null) => AiSettings): Promise<AiSettings | null> {
+      const run = async () => {
+        await ready;
+        const saved = await write(mutate(baseline));
+        if (saved) baseline = saved;
+        return saved;
+      };
+      tail = tail.then(run);
+      return tail;
+    },
+  };
+}
+
+/** Replays edits made before the initial settings load onto the loaded
+ * document. Without this, an edit staged against the placeholder default
+ * keeps memory on a placeholder-based document — and the next explicit Save
+ * writes that whole document, erasing the stored configuration the load just
+ * returned. Later patches win, matching updateSettings' last-write-wins
+ * object semantics. */
+export function rebaseLoadedSettings(normalized: AiSettings, patches: Partial<AiSettings>[]): AiSettings {
+  return patches.reduce<AiSettings>((acc, patch) => ({ ...acc, ...patch }), normalized);
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [view, setView] = useState<View>("dashboard");
   const [projects, setProjects] = useState<ProjectMeta[]>([]);
@@ -1170,14 +1226,53 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   });
   // Mirrors `settings` on every render (same pattern as `currentRef` below) so
   // setTheme/setDensity can read the latest value synchronously without making
-  // saveSettingsNow/persistSettings a dependency that changes on every keystroke.
+  // saveSettingsNow a dependency that changes on every keystroke.
   // `settingsRef` is the in-memory value — including any provider/routing/prompt/
   // API-key edits staged via updateSettings but not yet Saved. `persistedRef` is the
   // last sanitized value actually written to the platform's settings storage; see
-  // persistSettings and setTheme/setDensity below for why the two must stay separate.
+  // the settings write queue and setTheme/setDensity below for why the two must stay separate.
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const persistedRef = useRef(settings);
+  // True once the initial settings source is authoritative: immediately in the
+  // browser (localStorage is read synchronously), and after load_settings
+  // settles on desktop. Edits recorded before then are rebased onto the loaded
+  // document — keeping the placeholder-based one in memory would let the next
+  // explicit Save write it and erase the stored configuration.
+  const settingsLoadedRef = useRef(!isTauri());
+  const preLoadPatchesRef = useRef<Partial<AiSettings>[]>([]);
+  // Serialized settings writer — see createSettingsWriteQueue. One instance for
+  // the provider's lifetime; the write closure is stable.
+  const settingsWrite = useMemo(() => {
+    const queue = createSettingsWriteQueue(async (next) => {
+      if (isTauri()) {
+        try {
+          const stored = await invoke<unknown>("save_settings", { settings: next });
+          const normalized = normalizeAiSettings(stored);
+          persistedRef.current = normalized;
+          return normalized;
+        } catch {
+          return null;
+        }
+      }
+      const sanitized = settingsWithoutPersistedSecrets(next);
+      persistedRef.current = sanitized;
+      return lsSave(LS_SETTINGS, sanitized) ? sanitized : null;
+    });
+    // In the browser the initial `settings` state below already IS the persisted
+    // baseline (loadBrowserSettings read localStorage synchronously), so queued
+    // writes can run immediately. On desktop the latch opens when load_settings
+    // settles in the effect below.
+    if (!isTauri()) {
+      // Deliberately the FIRST-render value only (the localStorage baseline
+      // read synchronously in the useState initializer above): the queue is a
+      // provider-lifetime singleton, so this memo intentionally never re-runs.
+      queue.setBaseline(settings);
+      queue.markReady();
+    }
+    return queue;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const theme = settings.theme ?? DEFAULT_THEME;
   const density = settings.density ?? DEFAULT_DENSITY;
 
@@ -1397,6 +1492,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [toast]);
 
   const refreshSeq = useRef(0);
+  // Same discipline for workspace transitions (open/create/close): see openProject.
+  const openSeq = useRef(0);
   const refreshProjects = useCallback(async () => {
     // Only the newest refresh may publish. Every call captures the fallback at
     // call time and awaits an IPC round-trip, and this round has a trigger that
@@ -1439,19 +1536,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       invoke<StoredLoadResult<unknown>>("load_settings")
         .then((stored) => {
           const normalized = normalizeAiSettings(stored.data);
-          setSettings(normalized);
-          // The initial `settings` state is a placeholder default until this resolves
-          // (see the useState initializer above) — persistedRef must track the real
-          // loaded baseline once it arrives, or the first setTheme/setDensity call
-          // would persist DEFAULT_AI_SETTINGS instead of what's actually on disk.
+          // Rebase edits staged against the placeholder default onto the loaded
+          // document (see rebaseLoadedSettings). settingsRef is mirrored
+          // EAGERLY, before markReady: a Save queued while the load was in
+          // flight runs the moment the latch opens, and must read the rebased
+          // document — not the placeholder it just replaced.
+          const merged = rebaseLoadedSettings(normalized, preLoadPatchesRef.current);
+          preLoadPatchesRef.current = [];
+          settingsLoadedRef.current = true;
+          settingsWrite.setBaseline(normalized);
           persistedRef.current = normalized;
+          settingsRef.current = merged;
+          setSettings(merged);
+          settingsWrite.markReady();
           notifyStorageWarning(stored.warning, stored.recovered);
         })
         .catch((error) => {
           notifyStorageWarning(persistenceErrorMessage("Settings could not be loaded", error));
+          // Unreadable settings must not hang queued writes forever: release
+          // them onto the placeholder baseline, matching pre-queue behaviour.
+          // Placeholder memory is now authoritative (there is nothing to
+          // rebase onto), so stop recording patches.
+          settingsLoadedRef.current = true;
+          preLoadPatchesRef.current = [];
+          settingsWrite.markReady();
         });
     }
-  }, [notifyStorageWarning]);
+  }, [notifyStorageWarning, settingsWrite]);
 
   // Derive the project list once per provider lifetime (mount), plus whenever
   // refreshProjects itself changes identity (its storage-warning notifier).
@@ -1479,27 +1590,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     void refreshProjects();
   }, [refreshProjects]);
 
-  const persistSettings = useCallback(async (next: AiSettings): Promise<AiSettings | null> => {
-    if (isTauri()) {
-      try {
-        const stored = await invoke<unknown>("save_settings", { settings: next });
-        const normalized = normalizeAiSettings(stored);
-        persistedRef.current = normalized;
-        return normalized;
-      } catch {
-        return null;
-      }
-    }
-    const sanitized = settingsWithoutPersistedSecrets(next);
-    persistedRef.current = sanitized;
-    // Report the write failure so saveSettingsNow can toast an error instead
-    // of claiming a save that never happened.
-    return lsSave(LS_SETTINGS, sanitized) ? sanitized : null;
-  }, []);
-
   const saveSettingsNow = useCallback(async () => {
     const submitted = settingsRef.current;
-    const saved = await persistSettings(submitted);
+    // Read settingsRef again inside the queued task: earlier queued writes may
+    // still be in flight, and the freshest staged document must be the one saved.
+    const saved = await settingsWrite.enqueue(() => settingsRef.current);
     if (saved && isTauri() && settingsRef.current === submitted) {
       settingsRef.current = saved;
       setSettings(saved);
@@ -1508,9 +1603,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ? "Settings saved; provider keys are protected by the OS credential store"
       : "Settings saved; browser preview keeps API keys for this session only";
     toast(saved ? successMessage : "Settings could not be saved to the app data directory", saved ? "success" : "error");
-  }, [persistSettings, toast]);
+  }, [settingsWrite, toast]);
 
   const updateSettings = useCallback((s: Partial<AiSettings>) => {
+    if (!settingsLoadedRef.current) preLoadPatchesRef.current.push(s);
     // Eagerly, before setState — see applyCurrent. A same-tick saveSettingsNow
     // (the monitor-scheduling toggle in Settings.tsx does exactly this) reads
     // settingsRef before React re-mirrors it from state; without the eager
@@ -1533,20 +1629,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // baseline instead, so disk only ever gains the appearance change, while memory
   // keeps the staged edit until the user explicitly saves it.
   const setTheme = useCallback((next: ThemePreference) => {
-    const { memory, disk } = mergeAppearance(persistedRef.current, settingsRef.current, "theme", next);
+    if (!settingsLoadedRef.current) preLoadPatchesRef.current.push({ theme: next });
+    const { memory } = mergeAppearance(persistedRef.current, settingsRef.current, "theme", next);
     setSettings(memory);
-    void persistSettings(disk).then((saved) => {
+    // The disk document is computed when the queued task RUNS, from the last
+    // completed write's baseline — a density change queued behind this one
+    // must merge onto the theme-updated disk, not onto the pre-theme snapshot.
+    void settingsWrite.enqueue((baseline) =>
+      mergeAppearance(baseline ?? persistedRef.current, settingsRef.current, "theme", next).disk,
+    ).then((saved) => {
       if (!saved) toast("Theme preference could not be saved", "error");
     });
-  }, [persistSettings, toast]);
+  }, [settingsWrite, toast]);
 
   const setDensity = useCallback((next: DensityPreference) => {
-    const { memory, disk } = mergeAppearance(persistedRef.current, settingsRef.current, "density", next);
+    if (!settingsLoadedRef.current) preLoadPatchesRef.current.push({ density: next });
+    const { memory } = mergeAppearance(persistedRef.current, settingsRef.current, "density", next);
     setSettings(memory);
-    void persistSettings(disk).then((saved) => {
+    void settingsWrite.enqueue((baseline) =>
+      mergeAppearance(baseline ?? persistedRef.current, settingsRef.current, "density", next).disk,
+    ).then((saved) => {
       if (!saved) toast("Density preference could not be saved", "error");
     });
-  }, [persistSettings, toast]);
+  }, [settingsWrite, toast]);
 
   useEffect(() => {
     if (theme !== "system" || typeof window === "undefined") return;
@@ -1755,7 +1860,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const commitContinuousAssurance = useCallback(
-    (fn: (project: Project) => Project) => commitContinuousAssuranceVia({ currentRef, applyCurrent, scheduleSave }, fn),
+    (fn: (project: Project) => Project, expectedProjectId?: string) =>
+      commitContinuousAssuranceVia({ currentRef, applyCurrent, scheduleSave }, fn, expectedProjectId),
     [applyCurrent, scheduleSave],
   );
 
@@ -1797,7 +1903,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // immediately re-persists below) is what the next save keeps — the default
     // it was last rated under, not whatever the future-project default is
     // today. Projects that already store a method pass through untouched.
-    let stored: Project | null = null;
+    let stored: Project | null;
     if (isTauri()) {
       try {
         const result = await invoke<StoredLoadResult<Project>>("load_project", { id });
@@ -1814,6 +1920,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [notifyStorageWarning]);
 
   const openProject = useCallback(async (id: string) => {
+    // Sequence guard, same shape as refreshProjects': two rapid opens each await
+    // IPC round-trips, and the older request resolving last must not reclaim the
+    // workspace from the newer one -- later edits would then land in the wrong
+    // analysis. Every later open/create/close invalidates earlier tokens.
+    const seq = ++openSeq.current;
     // Flush before loading: loadProject reads from disk, and any edit still
     // inside its autosave debounce (or superseded out of the timer) exists
     // only in the coordinator's dirty map until it is written. Without this,
@@ -1826,7 +1937,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       saveTimerProject.current = null;
     }
     await projectSaves.flush();
+    if (seq !== openSeq.current) return;
     const p = await loadProject(id);
+    if (seq !== openSeq.current) return;
     if (!p) return;
     clearHistory();
     applyCurrent(p);
@@ -1853,6 +1966,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const closeProject = useCallback(() => {
+    // Invalidate any open still in flight: it must not re-apply its project
+    // after the user has already left the workspace.
+    ++openSeq.current;
     if (saveTimer.current) { window.clearTimeout(saveTimer.current); saveTimer.current = null; }
     const p = currentRef.current;
     if (p) projectSaves.markDirty(p);
@@ -1864,6 +1980,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const createProject = useCallback(
     async (data: { name: string; vehicleType: string; description: string; template?: "gateway-training" }) => {
+      // Same sequence discipline as openProject: if the user opened or created
+      // another analysis while this first save was in flight, the newer action
+      // wins and this one must not reclaim the workspace.
+      const seq = ++openSeq.current;
       // Capture the device default NOW: the project owns its aggregation
       // method from its first save, and later default changes never re-rate
       // it. Same eager-ref read as writeProject — createProject can race a
@@ -1873,7 +1993,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? populateGatewayTraining(blank)
         : applyDefaultRiskModel(ensureProtectedProjectState(blank), defaultRiskModelRef.current);
       if (!await persistProject(p)) return null;
+      if (seq !== openSeq.current) return null;
       await refreshProjects();
+      if (seq !== openSeq.current) return null;
       clearHistory();
       applyCurrent(p);
       setView("tara");
@@ -1917,6 +2039,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // Belt and braces for that residual case, and for the Tauri path where
       // the invoke below yields before anything else here runs.
       deletedIds.current.add(id);
+      // Wait out any write already past the coordinator's isDeleted check: an
+      // in-flight save whose IPC lands after delete_project would recreate the
+      // deleted file. Flushing also retires queued dirty revisions (the isDeleted
+      // check skips them), so storage is quiescent before the delete runs. A
+      // failed flush must not block deletion -- the file is going away anyway.
+      await projectSaves.flush().catch(() => false);
       if (isTauri()) {
         try {
           await invoke("delete_project", { id });
@@ -1958,7 +2086,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await refreshProjects();
       return true;
     },
-    [refreshProjects, clearHistory, applyCurrent, toast],
+    [projectSaves, refreshProjects, clearHistory, applyCurrent, toast],
   );
 
   const ctx: AppCtx = {

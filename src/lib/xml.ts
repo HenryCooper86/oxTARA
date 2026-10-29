@@ -8,6 +8,7 @@
 // XML and are kept.
 
 /** Characters XML 1.0 does not allow in any position. */
+// eslint-disable-next-line no-control-regex -- the C0/C1 range is exactly what XML 1.0 forbids
 const XML_INVALID = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
 
 /** Escapes XML-special characters and strips XML-1.0-invalid code points. */

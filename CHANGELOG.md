@@ -1,0 +1,69 @@
+# Changelog
+
+All notable changes to oxTARA are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Fixed
+
+- AI evidence generated for one analysis can no longer be recorded into another after a
+  mid-generation project switch (the assistant captures the project id before its await).
+- Live OSV/NVD advisory fetches that complete after a project switch are discarded instead of
+  sealing into the newly-current analysis.
+- Risk-register Excel/CSV import no longer duplicates records when a row matches by reference but
+  its names have drifted; apply now uses the preview's ref-first matching.
+- OSV.dev pagination exhaustion now fails the fetch loudly with a truncation error instead of
+  silently returning the first three pages as a complete result.
+- Re-importing an advisory whose feed omits severity no longer downgrades a known high/critical
+  severity to unknown.
+- Rapid project open/create transitions can no longer end with an older request claiming the
+  workspace (sequence guard).
+- Deleting a project now waits out in-flight autosaves so a completing write cannot recreate the
+  deleted file.
+- Overlapping settings writes (theme/density vs explicit Save) are serialized so neither loses the
+  other; edits made while the initial settings load is still in flight are replayed onto the loaded
+  document instead of being discarded or erasing stored configuration on the next save.
+- Importing an architecture with non-boolean security-profile flags (e.g. the string `"false"`) or
+  duplicate element/flow/boundary ids is now refused.
+
+### Changed
+
+- Heavy views are lazy-loaded, reducing the main bundle size.
+
+### Added
+
+- CI now runs cargo clippy and fmt checks, npm audit, and the saved-views DOM harness; Dependabot
+  watches npm, cargo, and GitHub Actions.
+- ESLint (typescript-eslint + react-hooks + react-refresh) gates the frontend in CI; the inert
+  exhaustive-deps suppressions were each re-verified and 17 latent hook-dependency defects fixed,
+  including a stale save-coordinator closure in project deletion.
+
+## [0.2.0] - 2026-10-26
+
+### Changed
+
+- Guidance explains where each engineering role starts, what it hands off and how the team reviews
+  the result together.
+- Home shows outstanding treatment decisions and threshold status accurately; five guided stages
+  and seven analysis checks are labeled separately.
+- Treatment decisions stay inside Analysis, with clearer feasibility labels and residual-risk
+  explanations.
+- Reports put blocking checks and reviewer tasks first; source checks open the relevant records;
+  the full preview is optional and native printing opens it automatically.
+- A separate, versioned gateway training example includes explained ratings, synthetic test
+  evidence and a linked, unrated safety event; it preserves existing assessments and real-project
+  defaults.
+- Grouped controls have individual accessible names, and segmented choices support keyboard
+  navigation.
+
+### Notes
+
+- Validated with 2,448 frontend tests across 138 files and 19 native library tests (two
+  live-service tests intentionally ignored), plus production build, style checks and an
+  independent code review.
+- Installer packages are updater-signed only; Apple notarization and Windows code-signing are not
+  configured, so operating systems may show trust warnings.
+- Training ratings and evidence are teaching material, not approved policy or real test results.
+  See the [release note](docs/releases/v0.2.0.md) for scope, limitations and verification
+  evidence.

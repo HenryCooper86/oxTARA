@@ -23,14 +23,34 @@ jobs:
 
       - run: npm ci
 
+      # Report-only for now: the dev toolchain (vite, vitest and transitives
+      # such as tinypool) carries known high/critical advisories whose fixes
+      # are version bumps in package.json. Keep the audit signal visible on
+      # every run without blocking all PRs until that upgrade lands; runtime
+      # dependencies (@tauri-apps/*, react) are not affected.
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+        continue-on-error: true
+
       - name: Typecheck
         run: npx tsc --noEmit
+
+      - name: Lint
+        run: npm run lint
 
       - name: Lint styles
         run: npm run lint:styles
 
       - name: Test
         run: npm run test:run
+
+      # Real-Chrome DOM harness (scripts/test-saved-views-dom.mjs): builds its
+      # own bundle, serves it, and drives saved-view / architecture-route /
+      # project-shutdown interactions headlessly. ubuntu-latest ships Chrome
+      # at /usr/bin/google-chrome, one of the harness's built-in candidates
+      # (override via CHROME_BIN).
+      - name: Saved-view DOM harness
+        run: npm run test:saved-views-dom
 
       - name: Build
         run: npm run build
@@ -42,6 +62,8 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
 
       - name: Install Linux WebKit dependencies
         run: |
@@ -53,8 +75,14 @@ jobs:
         with:
           workspaces: src-tauri
 
+      - name: Rustfmt
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+
       - name: Cargo check
-        run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets
+        run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets --locked
 
       - name: Rust regression tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked

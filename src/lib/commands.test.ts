@@ -70,7 +70,7 @@ function stubApp(overrides: Partial<AppContext> = {}): AppContext {
       app.current = clone;
     },
     commitGovernance: () => {},
-    commitContinuousAssurance: () => {},
+    commitContinuousAssurance: () => true,
     undo: () => undefined,
     redo: () => undefined,
     canUndo: false,

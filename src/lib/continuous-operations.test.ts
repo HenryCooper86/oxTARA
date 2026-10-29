@@ -177,6 +177,44 @@ describe("BOM and advisory imports", () => {
     expect(project.continuousAssurance?.importRecords[project.continuousAssurance.importRecords.length - 1]).toMatchObject({ recordsAdded: 1, warnings: [] });
   });
 
+  it("preserves a known severity when a re-imported feed carries none", () => {
+    let project = importAdvisoryDocument(withBom(), {
+      format: "osv",
+      sourceName: "OSV.dev",
+      document: JSON.stringify({
+        id: "GHSA-example",
+        aliases: ["CVE-2026-12345"],
+        summary: "TLS parser memory corruption",
+        database_specific: { severity: "HIGH", cvss_score: 8.1 },
+        affected: [{ package: { name: "OpenSSL", purl: "pkg:generic/openssl" } }],
+      }),
+    }, "owner", T2, "import-osv", "caudit-osv");
+    // Re-import the same CVE from a feed carrying neither a severity band nor a
+    // score (both parsers normalize that to "unknown"): the record is rewritten,
+    // so the previously established band must survive the rewrite rather than
+    // silently dropping the CVE out of the high/critical exposure views.
+    project = importAdvisoryDocument(project, {
+      format: "osv",
+      sourceName: "OSV.dev (re-import)",
+      document: JSON.stringify({
+        id: "GHSA-example",
+        aliases: ["CVE-2026-12345"],
+        summary: "TLS parser memory corruption (revised)",
+        affected: [{ package: { name: "OpenSSL", purl: "pkg:generic/openssl" } }],
+      }),
+    }, "owner", T3, "import-osv-2", "caudit-osv-2");
+    expect(project.continuousAssurance?.vulnerabilities[0]).toMatchObject({
+      cveId: "CVE-2026-12345",
+      summary: "TLS parser memory corruption (revised)",
+      severity: "high",
+      cvssScore: 8.1,
+    });
+    // The rewrite must actually have gone through the update branch — otherwise
+    // a skipped update would mask the severity regression.
+    expect(project.continuousAssurance?.importRecords[project.continuousAssurance.importRecords.length - 1])
+      .toMatchObject({ recordsAdded: 0, recordsUpdated: 1 });
+  });
+
   it("correlates generic advisory JSON to the BOM by component name", () => {
     const project = importAdvisoryDocument(withBom(), {
       format: "genericAdvisory",

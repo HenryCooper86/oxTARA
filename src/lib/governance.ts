@@ -94,7 +94,7 @@ export function sha256(message: string): string {
   const bitLength = ascii.length * 8;
 
   let hash = cachedInitialHash?.slice() ?? [];
-  let constants = cachedRoundConstants?.slice() ?? [];
+  const constants = cachedRoundConstants?.slice() ?? [];
   if (hash.length === 0 || constants.length === 0) {
     const isComposite: Record<number, boolean> = {};
     let candidate = 2;

@@ -89,7 +89,7 @@ export function Library() {
   const effectiveTarget = items.find((item) => item.id === targetItem)?.id || items[0]?.id || "";
 
   const toggle = (name: string) => {
-    setExpanded((s) => { const n = new Set(s); n.has(name) ? n.delete(name) : n.add(name); return n; });
+    setExpanded((s) => { const n = new Set(s); if (n.has(name)) n.delete(name); else n.add(name); return n; });
   };
 
   const filtered = ASSET_TEMPLATES.filter((t) =>

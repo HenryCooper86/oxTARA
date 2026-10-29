@@ -45,6 +45,10 @@ function AsilPill({ asil }: { asil: Asil }) {
   return <Pill tone={asilTone(asil)}>{ASIL_META[asil].label}</Pill>;
 }
 
+/** Stable empty fallback so the reconcile effect's `events` dep keeps its
+ *  identity while no project is open, instead of tripping every render. */
+const EMPTY_HAZARDOUS_EVENTS: HazardousEvent[] = [];
+
 function decisionLabel(event: HazardousEvent): string {
   if (event.classification.decision.status === "accepted") return "Accepted";
   if (event.classification.decision.status === "rejected") return "Rejected";
@@ -78,7 +82,7 @@ export function FunctionalSafety() {
   const [damageLinkDraft, setDamageLinkDraft] = useState("");
 
   const state = project ? functionalSafetyState(project) : null;
-  const events = state?.hazardousEvents ?? [];
+  const events = state?.hazardousEvents ?? EMPTY_HAZARDOUS_EVENTS;
   const selectedEvent = events.find((event) => event.id === selectedEventId) ?? null;
   const selectedRatingsComplete = selectedEvent ? classificationRatingsComplete(selectedEvent.classification) : false;
   const readiness = useMemo(() => project ? safetyReadiness(project) : null, [project]);

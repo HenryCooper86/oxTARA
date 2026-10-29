@@ -1,22 +1,33 @@
 // App root: provider + shell + view routing
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { AppProvider, useApp, type View } from "./lib/store";
 import { Shell } from "./components/Shell";
 import { ToastHost } from "./components/ui";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { OverlayHost, OVERLAY_TITLES } from "./components/overlay/OverlayHost";
 import { Dashboard } from "./views/Dashboard";
-import { Architecture } from "./views/Architecture";
-import { TARAView } from "./views/TARAView";
-import { Library } from "./views/Library";
-import { Reports } from "./views/Reports";
-import { Settings } from "./views/Settings";
-import { FunctionalSafety } from "./views/FunctionalSafety";
-import { Assurance } from "./views/Assurance";
-import { Governance } from "./views/Governance";
 
+// Only Dashboard stays eager -- it is the first-paint view every session lands
+// on. Each other routed view streams in on demand, keeping its code out of the
+// initial bundle. Every lazy import resolves the view's *named* module export.
+const Architecture = lazy(() => import("./views/Architecture")
+  .then((module) => ({ default: module.Architecture })));
+const TARAView = lazy(() => import("./views/TARAView")
+  .then((module) => ({ default: module.TARAView })));
+const FunctionalSafety = lazy(() => import("./views/FunctionalSafety")
+  .then((module) => ({ default: module.FunctionalSafety })));
+const Assurance = lazy(() => import("./views/Assurance")
+  .then((module) => ({ default: module.Assurance })));
+const Governance = lazy(() => import("./views/Governance")
+  .then((module) => ({ default: module.Governance })));
 const ContinuousAssurance = lazy(() => import("./views/ContinuousAssurance")
   .then((module) => ({ default: module.ContinuousAssurance })));
+const Library = lazy(() => import("./views/Library")
+  .then((module) => ({ default: module.Library })));
+const Reports = lazy(() => import("./views/Reports")
+  .then((module) => ({ default: module.Reports })));
+const Settings = lazy(() => import("./views/Settings")
+  .then((module) => ({ default: module.Settings })));
 
 // Labels shown by the routed-view ErrorBoundary's fallback -- kept separate from Shell's
 // topbar titles because they name the failed *region* for a recovery message, not a page.
@@ -33,6 +44,18 @@ const VIEW_LABEL: Record<View, string> = {
   settings: "Workspace settings",
 };
 
+/** Suspense for a lazily-imported routed view. Must sit *inside* the routed
+ *  ErrorBoundary below: a failed chunk import throws during the suspended
+ *  render, and the boundary's VIEW_LABEL fallback is what turns that into a
+ *  recovery message instead of a blank screen. */
+function LazyView({ children }: { children: ReactNode }) {
+  return (
+    <Suspense fallback={<div className="view-loading" role="status">Loading view…</div>}>
+      {children}
+    </Suspense>
+  );
+}
+
 function Router() {
   const app = useApp();
   return (
@@ -41,19 +64,15 @@ function Router() {
           boundary does not keep showing the fallback after the user navigates away. */}
       <ErrorBoundary key={app.view} fallbackLabel={VIEW_LABEL[app.view]}>
         {app.view === "dashboard" && <Dashboard />}
-        {app.view === "tara" && <TARAView />}
-        {app.view === "architecture" && <Architecture />}
-        {app.view === "safety" && <FunctionalSafety />}
-        {app.view === "assurance" && <Assurance />}
-        {app.view === "governance" && <Governance />}
-        {app.view === "continuousAssurance" && (
-          <Suspense fallback={<div className="view-loading" role="status">Loading product assurance…</div>}>
-            <ContinuousAssurance />
-          </Suspense>
-        )}
-        {app.view === "library" && <Library />}
-        {app.view === "reports" && <Reports />}
-        {app.view === "settings" && <Settings />}
+        {app.view === "tara" && <LazyView><TARAView /></LazyView>}
+        {app.view === "architecture" && <LazyView><Architecture /></LazyView>}
+        {app.view === "safety" && <LazyView><FunctionalSafety /></LazyView>}
+        {app.view === "assurance" && <LazyView><Assurance /></LazyView>}
+        {app.view === "governance" && <LazyView><Governance /></LazyView>}
+        {app.view === "continuousAssurance" && <LazyView><ContinuousAssurance /></LazyView>}
+        {app.view === "library" && <LazyView><Library /></LazyView>}
+        {app.view === "reports" && <LazyView><Reports /></LazyView>}
+        {app.view === "settings" && <LazyView><Settings /></LazyView>}
       </ErrorBoundary>
     </Shell>
   );

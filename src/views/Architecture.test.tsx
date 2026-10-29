@@ -1228,7 +1228,7 @@ describe("TARA Canvas route composition", () => {
 
   it("exposes labeled keyboard boundary resizing and dispatches one typed replacement", () => {
     const app = routeApp(routeFixture());
-    vi.mocked(app.executeCanvasCommand).mockImplementation((command) => ({
+    vi.mocked(app.executeCanvasCommand).mockImplementation(() => ({
       status: "applied",
       project: routeFixture(),
       label: "Edit trust boundary",

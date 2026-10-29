@@ -60,7 +60,6 @@ import type {
   CanvasLayerVisibility,
   Project,
   StrideCat,
-  TrustBoundaryRegion,
 } from "../lib/types";
 import {
   Button,
@@ -1416,6 +1415,10 @@ export function canvasDeferredModelRevision(project: Project | null): string {
   });
 }
 
+/** Stable empty fallback: keeps effectiveCollapsedGroupIds referentially stable
+ *  when no override and no stored workspace exist, so memos keyed on it hold. */
+const EMPTY_COLLAPSED_GROUPS: string[] = [];
+
 export function Architecture() {
   return <ArchitectureRoute app={useApp()} />;
 }
@@ -1509,6 +1512,11 @@ export function ArchitectureRoute({ app, composition }: {
     composition?.onSearchOpen?.();
   };
   const canvasPlatform = useMemo(() => detectPlatform(), []);
+  // Keyed on the exact project fields canvasDeferredModelRevision reads
+  // transitively (architecture + the four canvasWorkspace fields), not on
+  // `project`: every edit replaces the project object, and this revision key
+  // must not churn with it.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const canvasModelRevision = useMemo(() => canvasDeferredModelRevision(project), [
     project?.architecture,
     project?.canvasWorkspace?.collapsedGroupIds,
@@ -1569,20 +1577,22 @@ export function ArchitectureRoute({ app, composition }: {
     cancelDeferredCanvasFrameNavigation();
   }, [cancelDeferredCanvasFrameNavigation, canvasModelRevision, navigationController, project?.id]);
 
+  const projectId = project?.id ?? null;
   useEffect(() => {
-    if (!project) return;
-    setCanvasPreferences(systemCanvasPreferences(project.id));
+    if (projectId === null) return;
+    setCanvasPreferences(systemCanvasPreferences(projectId));
     setCollapsedGroupOverride(null);
     setCanvasSearchOpen(false);
-  }, [project?.id]);
+  }, [projectId]);
 
   useEffect(() => {
-    if (!project || typeof window === "undefined") return;
+    if (projectId === null || typeof window === "undefined") return;
+    const id = projectId;
     const timer = window.setTimeout(() => {
-      saveCanvasPreferences(window.localStorage, project.id, canvasPreferences);
+      saveCanvasPreferences(window.localStorage, id, canvasPreferences);
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [project?.id, canvasPreferences]);
+  }, [projectId, canvasPreferences]);
 
   useEffect(() => {
     if (!placement || typeof document === "undefined") return;
@@ -1639,7 +1649,7 @@ export function ArchitectureRoute({ app, composition }: {
   const generated = useMemo(() => generateThreatsFromArchitecture(architecture), [architecture]);
   const messages = useMemo(() => validateArchitecture(architecture), [architecture]);
   const canvasWorkspace = useMemo(() => project ? readCanvasWorkspace(project) : undefined, [project]);
-  const effectiveCollapsedGroupIds = collapsedGroupOverride ?? canvasWorkspace?.collapsedGroupIds ?? [];
+  const effectiveCollapsedGroupIds = collapsedGroupOverride ?? canvasWorkspace?.collapsedGroupIds ?? EMPTY_COLLAPSED_GROUPS;
   const presentationProject = useMemo(() => project && canvasWorkspace ? {
     ...project,
     canvasWorkspace: { ...canvasWorkspace, collapsedGroupIds: [...effectiveCollapsedGroupIds] },

@@ -61,7 +61,6 @@ import {
   ShieldWarningIcon,
   SidebarSimpleIcon,
   SparkleIcon,
-  SquaresFourIcon,
   SteeringWheelIcon,
   SunIcon,
   TreeIcon,

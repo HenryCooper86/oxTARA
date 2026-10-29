@@ -1,5 +1,5 @@
 import { clampScale, IDENTITY, type Viewport } from "./canvas-viewport";
-import type { CanvasLayerVisibility, CanvasObjectKind, CanvasObjectRef, CanvasVisualGroup, TaraCanvasLens } from "./types";
+import type { CanvasLayerVisibility, CanvasObjectRef, CanvasVisualGroup, TaraCanvasLens } from "./types";
 
 export type { CanvasObjectKind, CanvasObjectRef, TaraCanvasLens } from "./types";
 

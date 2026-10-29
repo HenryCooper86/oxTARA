@@ -2,15 +2,15 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useApp, type AssetRecordKind, type AssetRecordSelection } from "../../lib/store";
 import {
-  FEAS_METRIC_LABELS, HARA_LEVEL_LABELS, IMPACT_CATEGORY_LABELS, RISK_LABELS, THREAT_STATUS_LABELS, attackFeasibility,
-  attackPathRisk, assessmentGap, validImpact, assetMaxImpact, asilOf, damageAsil, hasRationale, impactValue, isSafetyRelevant, newAttackPath, newDamage, newThreat,
+  FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, RISK_LABELS, THREAT_STATUS_LABELS, attackFeasibility,
+  attackPathRisk, assessmentGap, validImpact, assetMaxImpact, asilOf, damageAsil, hasRationale, impactValue, isSafetyRelevant,
   threatAsil, threatRisk, uid,
 } from "../../lib/engine";
 import { riskModelOf } from "../../lib/risk-model";
 import { controlEvidenceSummary, evidenceLabel, evidenceTone } from "../../lib/control-evidence";
-import type { Asset, Asil, AttackPath, Control, ControlStatus, DamageScenario, FeasibilityMetrics, HaraRating, ImpactRating, Project, RiskValue, SafetyGoal, SecProp, StrideCat, ThreatScenario, ThreatStatus } from "../../lib/types";
+import type { Asset, Asil, AttackPath, Control, ControlStatus, DamageScenario, FeasibilityMetrics, HaraRating, ImpactRating, Project, RiskValue, SafetyGoal, StrideCat, ThreatScenario, ThreatStatus } from "../../lib/types";
 import { Button, Card, Field, IconBtn, Modal, Pill, RecordRef, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
-import { IconChevronDown, IconChevronRight, IconEdit, IconPlus, IconTrash, IconWarning } from "../icons";
+import { IconChevronDown, IconChevronRight, IconEdit, IconPlus, IconTrash } from "../icons";
 import { SEC_PROP_LABELS } from "../../lib/engine";
 import { recordRef } from "../../lib/record-refs";
 import {
@@ -18,7 +18,6 @@ import {
   type ResolvedControl,
 } from "../../lib/controls";
 
-const SEC_PROPS: SecProp[] = ["confidentiality", "integrity", "availability", "authenticity", "authorization", "nonRepudiation"];
 const STRIDE: StrideCat[] = ["spoofing", "tampering", "repudiation", "informationDisclosure", "denialOfService", "elevationOfPrivilege"];
 
 // Exported so other TARA-adjacent editors (e.g. assurance/TreatmentPanel's residual
@@ -501,11 +500,12 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
 }) {
   const app = useApp();
   const refOf = (id: string) => recordRef(app.current, id);
-  const model = useMemo(() => riskModelOf(app.current), [app.current]);
+  const project = app.current;
+  const model = useMemo(() => riskModelOf(project), [project]);
   // Which threats link each registry control -- read once per project change (not once per
   // threat row) so "shared · N threats" on every row of every threat card is one lookup, not
   // one full-project walk per control per render.
-  const usage = useMemo(() => (app.current ? controlUsage(app.current) : new Map()), [app.current]);
+  const usage = useMemo(() => (project ? controlUsage(project) : new Map()), [project]);
   const [open, setOpen] = useState<string | null>(null); // null | "damage" | "threat" | "path" | "control"
   const [editingDamage, setEditingDamage] = useState<DamageScenario | null>(null);
   const [editingThreat, setEditingThreat] = useState<ThreatScenario | null>(null);
@@ -627,7 +627,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
 
   const toggleThreat = (id: string) => {
     const willExpand = !expandedThreats.has(id);
-    setExpandedThreats((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+    setExpandedThreats((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
     const next = threatToggleSelection(assetRecordSelection, id, willExpand);
     if (next === assetRecordSelection) return;
     // Recorded before handing it up so the reveal effect above -- which fires

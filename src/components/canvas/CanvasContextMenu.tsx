@@ -159,11 +159,18 @@ export function CanvasContextMenu({
     updatePosition();
     window.addEventListener("resize", updatePosition);
     return () => window.removeEventListener("resize", updatePosition);
+    // `point` is a plain {x, y} and containCanvasMenuPoint reads only those
+    // two fields; keying on the coordinates avoids re-running the measurement
+    // whenever the caller recreates the point object.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, point.x, point.y]);
 
   useEffect(() => {
     if (!open) return;
     return () => {
+      // Reading the ref at cleanup time is the point: focus returns to
+      // whatever element is current when the menu closes, not when it opened.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
       const target = restoreFocusRef?.current ?? capturedFocusRef.current;
       capturedFocusRef.current = null;
       target?.focus();

@@ -51,12 +51,15 @@ export function Dashboard() {
   const [setupDraft, setSetupDraft] = useState<AnalysisSetupDraft>(EMPTY_ANALYSIS_SETUP_DRAFT);
   const [selectedSetupExampleId, setSelectedSetupExampleId] = useState<AnalysisSetupExampleId | null>(null);
 
+  // `app` is a fresh object every AppProvider render (store.tsx); key the
+  // merge on its stable fields instead of the ctx reference.
+  const { current: currentProject, projects: storedProjects, feasibilityMethod } = app;
   const projects = useMemo(() => {
-    const currentMeta = app.current ? projectMeta(app.current, app.feasibilityMethod) : null;
-    const merged = app.projects.map((project) => currentMeta?.id === project.id ? currentMeta : project);
+    const currentMeta = currentProject ? projectMeta(currentProject, feasibilityMethod) : null;
+    const merged = storedProjects.map((project) => currentMeta?.id === project.id ? currentMeta : project);
     if (currentMeta && !merged.some((project) => project.id === currentMeta.id)) merged.unshift(currentMeta);
     return merged;
-  }, [app.current, app.projects, app.feasibilityMethod]);
+  }, [currentProject, storedProjects, feasibilityMethod]);
 
   const totals = useMemo(() => projects.reduce((sum, project) => ({
     items: sum.items + n(project.itemCount),

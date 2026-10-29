@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { useApp } from "../../lib/store";
 import { ASIL_ORDER, newAsset, uid } from "../../lib/engine";
 import type { Asset, Asil, Item, SafetyGoal } from "../../lib/types";
-import { Button, Card, Field, IconBtn, Modal, Pill, RecordRef, Select, TagInput, TextArea, TextInput } from "../ui";
+import { Button, Card, Field, IconBtn, Modal, Pill, RecordRef, Select, TextArea, TextInput } from "../ui";
 import { IconCar, IconEdit, IconPlus, IconTrash } from "../icons";
 import { SEC_PROP_LABELS } from "../../lib/engine";
 import { recordRef } from "../../lib/record-refs";

@@ -174,7 +174,6 @@ export function ContinuousAssurance() {
   const governance = project?.governance;
   const summary = useMemo(() => state ? continuousAssuranceSummary(state) : null, [state]);
   const componentNames = useMemo(() => new Map(state?.components.map((component) => [component.id, `${component.name} ${component.version}`]) ?? []), [state?.components]);
-  const vulnerabilityNames = useMemo(() => new Map(state?.vulnerabilities.map((vulnerability) => [vulnerability.id, vulnerability.cveId]) ?? []), [state?.vulnerabilities]);
   const memberNames = useMemo(() => new Map(governance?.members.map((member) => [member.id, member.name]) ?? []), [governance?.members]);
   const componentCveCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -223,6 +222,11 @@ export function ContinuousAssurance() {
       setTab("operations");
       setSearchTarget(`integration-${hit.id}`);
     }
+    // `app` is the store ctx, a fresh object every AppProvider render
+    // (store.tsx); `consumePendingSelection` reads a ref internally, and the
+    // vex lookup runs once per consumed hit, which was minted from live
+    // state -- see GoalsPanel.tsx's counterpart for the full sequence.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [app.pendingSelection]);
 
   useEffect(() => {

@@ -176,7 +176,7 @@ export function SidebarNav({
   useEffect(() => {
     const activeIndex = visibleItems.findIndex((item) => item.id === activeView);
     if (activeIndex !== -1) setRovingIndex(activeIndex);
-  }, [items, activeView, effectiveAdvancedExpanded]);
+  }, [visibleItems, activeView]);
   // If the item currently holding the roving stop has since become disabled
   // (its project closed while focus was elsewhere), fall back to the first
   // enabled item for render purposes -- a disabled button can never
@@ -386,16 +386,19 @@ export function Shell({ children }: { children: React.ReactNode }) {
     }
   }, [advancedExpanded]);
 
-  const hasProject = !!app.current;
+  // `app` itself is a fresh object every AppProvider render (store.tsx), so
+  // the memo keys below destructure it once and key on the stable fields.
+  const { current: project, feasibilityMethod } = app;
+  const hasProject = !!project;
   // Shell subscribes to the whole store, so every keystroke re-renders it —
   // memoize the full items→assets→threats→attackPaths walks exactly as the
   // views do (TARAView.tsx), keyed on the project reference + primitive args.
-  const readiness = useMemo(() => (app.current ? projectReadiness(app.current, app.feasibilityMethod) : null), [app.current, app.feasibilityMethod]);
-  const decisions = useMemo(() => app.current ? treatmentSummary(app.current, app.feasibilityMethod) : null, [app.current, app.feasibilityMethod]);
-  const summary = useMemo(() => (app.current ? summarizeProject(app.current, app.feasibilityMethod) : null), [app.current, app.feasibilityMethod]);
-  const pendingSafety = useMemo(() => (app.current ? safetySummary(app.current).pendingCount : 0), [app.current]);
-  const pendingEvidence = useMemo(() => app.current?.aiEvidence?.filter((record) => record.decision.status === "pending").length ?? 0, [app.current?.aiEvidence]);
-  const pendingAssurance = useMemo(() => app.current?.continuousAssurance?.monitorFindings?.filter((finding) => finding.status !== "resolved").length ?? 0, [app.current?.continuousAssurance?.monitorFindings]);
+  const readiness = useMemo(() => (project ? projectReadiness(project, feasibilityMethod) : null), [project, feasibilityMethod]);
+  const decisions = useMemo(() => project ? treatmentSummary(project, feasibilityMethod) : null, [project, feasibilityMethod]);
+  const summary = useMemo(() => (project ? summarizeProject(project, feasibilityMethod) : null), [project, feasibilityMethod]);
+  const pendingSafety = useMemo(() => (project ? safetySummary(project).pendingCount : 0), [project]);
+  const pendingEvidence = useMemo(() => project?.aiEvidence?.filter((record) => record.decision.status === "pending").length ?? 0, [project?.aiEvidence]);
+  const pendingAssurance = useMemo(() => project?.continuousAssurance?.monitorFindings?.filter((finding) => finding.status !== "resolved").length ?? 0, [project?.continuousAssurance?.monitorFindings]);
   const priorityRisks = (summary?.riskCounts[5] ?? 0) + (summary?.riskCounts[4] ?? 0);
   const selectedProvider = activeProvider(app.settings);
   const providerStatusLabel = selectedProvider.protocol === "offline"

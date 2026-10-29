@@ -12,6 +12,7 @@
     "test:run": "vitest run",
     "test:saved-views-dom": "node scripts/test-saved-views-dom.mjs",
     "test:coverage": "vitest run --coverage",
+    "lint": "eslint .",
     "lint:styles": "node scripts/lint-styles.mjs"
   },
   "dependencies": {
@@ -25,12 +26,17 @@
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@tauri-apps/cli": "^2",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^4.6.0",
     "@vitest/coverage-v8": "^3.2.7",
+    "eslint": "^10.13.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.7",
     "typescript": "~5.8.3",
+    "typescript-eslint": "^8.72.1",
     "vite": "^7.0.4",
     "vitest": "^3.2.7"
   }

@@ -4,18 +4,22 @@
 threats in automotive applications, following the **ISO/SAE 21434** Threat Analysis and Risk
 Assessment methodology.
 
-Built with [Tauri v2](https://v2.tauri.app), React + TypeScript, and Rust. It runs on **Windows,
-macOS and Linux** and ships with a multi-provider AI assistant supporting OpenAI-compatible APIs,
+Built with [Tauri v2](https://v2.tauri.app), React + TypeScript, and Rust. It targets **Windows,
+macOS and Linux** — released installers currently cover macOS and Windows, with Linux built from
+source — and it ships with a multi-provider AI assistant supporting OpenAI-compatible APIs,
 Anthropic, Gemini, local [Ollama](https://ollama.com), and a curated built-in automotive threat
 knowledge base — so it works fully offline too.
+
+Documentation: [Changelog](CHANGELOG.md) · [Tata engineer pilot & quick start](docs/product/tata-engineer-pilot.md) · [Release process](docs/release.md)
 
 ---
 
 ## Features
 
-- **Risk command center & Analysis Pulse** — every project surfaces its analysis-readiness score,
-  priority risks, treatment gaps and next best action, so engineers can resume work without hunting
-  through forms. Portfolio-level counts make the overall risk posture visible at a glance.
+- **Risk command center & analysis checks** — every project surfaces its analysis-readiness score
+  (share of analysis checks completed), priority risks, treatment gaps and next best action, so
+  engineers can resume work without hunting through forms. Portfolio-level counts make the overall
+  risk posture visible at a glance.
 - **Guided reference TARA** — create a realistic zonal-gateway analysis in one click, complete with a
   populated item, automotive asset, damage and threat scenarios, attack paths, mitigations and a
   multi-boundary vehicle architecture. It doubles as an interactive product tour.
@@ -167,6 +171,9 @@ against the public key embedded at build time. Releases are cut by pushing a `v*
 [docs/release.md](docs/release.md) for the one-time secrets (updater key, Apple signing and
 notarization, optional Windows certificate).
 
+Release builds currently produce the macOS (aarch64 + x86_64) and Windows installers plus the
+updater manifest; Linux builds are made from source.
+
 ## Configuring model providers
 
 Open **Settings → Model providers**. oxTARA starts with its built-in intelligence selected, so no API
@@ -193,23 +200,62 @@ src/
   lib/
     types.ts        domain model
     engine.ts       ISO/SAE 21434 risk engine + report generator
+    risk-model.ts   project risk policy: the 5×5 matrix and acceptance threshold
+    feasibility-method.ts  per-project feasibility aggregation (average/max) + migration
+    risk-labels.ts  display text for the five risk values
+    readiness-policy.ts   what makes a threat count as treated
     catalog.ts      built-in automotive threat library + offline fallback
+    platform-catalog.ts   curated vendor platform packs (assets/threats per ECU platform)
+    guided-next-task.ts   next best action for the guided journey
+    training-example.ts   the versioned gateway training example
+    store.tsx       app state (Tauri persistence + web fallback)
+    project-autosave.ts   debounced autosave with in-flight write tracking
+    project-file.ts       exported-file shape, parsing and version migration
+    project-validate.ts   deep structural validation at the import boundary
+    project-exchange.ts   project import/export flows (injectable dialogs)
+    file-exchange.ts      file dialogs — the one module that knows whether a file is written
+                         via Tauri or the browser
+    record-refs.ts  human-readable record references (IT-001, AS-001, TS-001, …)
+    search.ts       project-wide search (⌘F)
+    uid.ts/json.ts  record ids + narrowing helpers for unknown JSON
     ai.ts           AI streaming client + structured generation
-    evidence.ts     AI evidence records, fingerprints and review-state drift detection
+    providers.ts    named provider pool: presets, manual/priority routing
     generation.ts   structured-result insertion shared by the copilot and evidence ledger
+    evidence.ts     AI evidence records, fingerprints and review-state drift detection
     safety.ts       HARA/ASIL rules, migration, readiness and cross-domain traceability
+    assurance.ts    ISO/SAE 21434 cybersecurity goals (clause 9.4) and claims (clause 9.5)
+    gsn.ts          the derived GSN assurance argument
+    governance.ts   enterprise governance: members, roles, review status, audit chain
+    treatment.ts    risk-treatment decisions and residual risk
+    controls.ts     the controls registry (shared control records)
+    controls-register.ts  project-wide controls register (one row per control)
+    control-library.ts    device-local library of recurring controls
+    control-evidence.ts   per-control test evidence from sealed assurance records
+    risk-register.ts      register rows: statuses, filters, rationale/coverage flags
+    register-import.ts    register-import semantics: header mapping, preview/plan, apply
+    continuous-assurance.ts   BOM, vulnerability and advisory model (sealed, hash-chained)
+    continuous-operations.ts  operations tab model: monitors, attack knowledge, imports
+    osv-fetch.ts    live OSV.dev advisory fetch + merge into the sealed import path
+    nvd-fetch.ts    live NVD advisory fetch
+    monitor-scheduler.ts  which cadence monitors are due (pure)
+    annex-mapping.ts      derived UN R155 Annex 5 threat/control mapping
+    standards-coverage.ts derived work-product coverage matrix (advisory, all report formats)
+    project-review.ts     whole-project review draft: findings + AI/built-in summary
+    review-exchange.ts    review-by-file return leg: verify a response, adopt decisions only
+    assessment-changes.ts records added/changed/removed since a sealed baseline
+    assessment-diff.ts    exact before/after field diffs
     reporting.ts    report editions, completeness gates, claims, fingerprints + AI narrative drafting
     report-docx.ts the Word (.docx) renderer of the report (same sections as the Markdown one)
-    zip.ts/xlsx.ts/docx.ts  zero-dependency OOXML writers (stored-ZIP container + XML parts)
+    zip.ts/xlsx.ts/docx.ts/xml.ts  zero-dependency OOXML writers (stored-ZIP container + XML parts)
     inflate.ts/zip-reader.ts/xlsx-reader.ts/csv.ts  zero-dependency readers for register import
-    register-import.ts      register-import semantics: header mapping, preview/plan, apply
-    standards-coverage.ts  derived work-product coverage matrix (advisory, all report formats)
-    osv-fetch.ts           live OSV.dev advisory fetch + merge into the sealed import path
-    monitor-scheduler.ts   which cadence monitors are due (pure)
-    project-review.ts      whole-project review draft: findings + AI/built-in summary
-    dfd.ts          versioned automotive threat-rule pack and model validation
     markdown.tsx    minimal markdown renderer
-    store.tsx       app state (Tauri persistence + web fallback)
+    dfd.ts          versioned automotive threat-rule pack and model validation
+    architecture-threats.ts  STRIDE candidates materialized/refreshed into the TARA
+    architecture-drafts.ts   asset drafts staged from the architecture diagram
+    canvas-overlays.ts/canvas-boundaries.ts/canvas-viewport.ts/canvas-geometry.ts/tara-canvas-workspace.ts  TARA canvas model: overlays, boundary geometry, pan/zoom math, persisted workspace state
+    tara-canvas-impact.ts     what a canvas edit or removal would break
+    updater.ts      manual update check + public-key package verification
+    download.ts     browser-download fallback for export/print
     *.test.ts       Vitest unit tests for the modules above
   components/
     Shell.tsx       sidebar + topbar
@@ -217,19 +263,44 @@ src/
     ArchitectureCanvas.tsx  interactive DFD canvas + threat-path highlighting
     EvidenceLedger.tsx  provider provenance, assurance gaps and engineer decisions
     ReportDocument.tsx  professional, print-ready evidence-backed report renderer
-    builder/        item & asset editors
-    ui.tsx, icons.tsx
-  views/
-    Architecture.tsx  Design/Analyze architecture workbench
-    FunctionalSafety.tsx  HARA, ASIL review, safety goals and TARA interface
-    Reports.tsx      report production, review, approval, print and export workspace
-    Dashboard.tsx, TARAView.tsx, Library.tsx, Settings.tsx
+    ErrorBoundary.tsx   contains a render error to the subtree that threw
+    AnalysisSetupForm.tsx  new-analysis setup form + dialog (Home)
+    EngineeringWorkflowGuide.tsx  role/handoff workflow guide
+    AppearanceControls.tsx  theme and density selection
+    ReportReadinessPanel.tsx / ReportExportDialog.tsx  report readiness checks + export dialog
+    RiskModelEditor.tsx     Risk matrix tab: heatmap + risk-model editor
+    ReadinessPolicyEditor.tsx  Risk matrix tab: treatment-coverage policy card
+    ArchitectureElementIcon.tsx / ArchitectureFigure.tsx  element icons + static report figure
+    icons.tsx       icon set
+    builder/        item & asset editors, guided journey, risk/controls registers,
+                    register-import dialog, review-response panel, assessment changes
+    ui/             shared UI primitives (button, card, modal, tabs, table, tooltip, …);
+                    index.ts re-exports what the former single ui.tsx held
+    overlay/        OverlayHost: global search, command palette, shortcut sheet
+    canvas/         TaraCanvasWorkspace — rail, command bar, minimap, status bar, saved views,
+                    search dialog, context menu, object picker, paste/impact previews
+    assurance/      assurance-case panels: goals, claims, treatment, test-evidence form
+  views/            routed views (all lazy-loaded except Dashboard)
+    Dashboard.tsx   command center: portfolio + per-project readiness
+    TARAView.tsx    TARA workspace
+    Architecture.tsx  architecture & data flows
+    FunctionalSafety.tsx  functional safety & HARA
+    Assurance.tsx   cybersecurity assurance case
+    Governance.tsx  enterprise governance
+    ContinuousAssurance.tsx  continuous product assurance (operations tab: ContinuousOperations.tsx)
+    Library.tsx     threat intelligence library
+    Reports.tsx     evidence & reports
+    Settings.tsx    workspace settings
   styles/
-    tokens.css       design tokens (color, type, space, radius, elevation, motion)
+    tokens.css      design tokens (color, type, space, radius, elevation, motion)
+    base.css, layout.css, primitives.css, views.css, report.css, overlay.css,
+    responsive.css, tara-canvas.css  component/page styles built on the tokens
 src-tauri/src/lib.rs   Rust backend (storage, settings, AI streaming, provider test)
 brand/                 mark, lockups and app-icon source; regeneration instructions
 scripts/                lint-styles.mjs — design-token discipline gate, run via npm run lint:styles
-.github/workflows/      CI: typecheck, lint styles, test, build (frontend) + cargo check/test (rust)
+.github/workflows/      ci.yml — typecheck, lint styles, test, build (frontend) + cargo check/test
+                        (rust); release.yml — signed macOS (aarch64 + x86_64) and Windows
+                        installers plus the updater manifest
 ```
 
 ## Methodology notes

@@ -6,6 +6,8 @@ import {
   createOverlayMutators,
   createPendingSelectionMutators,
   createProjectMutators,
+  createSettingsWriteQueue,
+  rebaseLoadedSettings,
   commitCanvasSavedViewsVia,
   commitContinuousAssuranceVia,
   commitGovernanceVia,
@@ -22,7 +24,6 @@ import {
   type ImportProjectPorts,
   type OverlayId,
   type OverlayMutationPorts,
-  type PendingSelectionPorts,
   type ProjectMutationPorts,
   type SaveState,
   deriveProjectMetas,
@@ -148,6 +149,119 @@ describe("mergeAppearance", () => {
     const { memory, disk } = mergeAppearance(persisted, persisted, "theme", "dark");
     expect(disk).toEqual(memory);
     expect(disk.theme).toBe("dark");
+  });
+});
+
+describe("createSettingsWriteQueue", () => {
+  it("serializes overlapping writes so the later document merges onto the freshest completed baseline", async () => {
+    // The lost-update this queue exists to prevent: a density write queued while
+    // a theme write is in flight used to compute its disk document from the
+    // pre-theme baseline, and when it landed last the theme choice vanished.
+    const written: Array<string | undefined> = [];
+    let releaseFirst!: () => void;
+    const firstWrite = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    let blockNextWrite = true;
+    const queue = createSettingsWriteQueue(async (next) => {
+      if (blockNextWrite) await firstWrite;
+      written.push(next.theme);
+      return next;
+    });
+    queue.markReady();
+
+    const themeWrite = queue.enqueue((b) => ({ ...(b ?? DEFAULT_AI_SETTINGS), theme: "dark" }));
+    const densityWrite = queue.enqueue((b) => ({ ...(b ?? DEFAULT_AI_SETTINGS), density: "compact" }));
+    expect(written).toEqual([]); // second task queued behind the in-flight first
+
+    releaseFirst();
+    blockNextWrite = false;
+    await Promise.all([themeWrite, densityWrite]);
+    // The density document carries the theme choice forward: it was computed
+    // from the theme write's completed result, not the pre-theme baseline.
+    expect(written).toEqual(["dark", "dark"]);
+  });
+
+  it("adopts the authoritative disk state for the next queued write", async () => {
+    const queue = createSettingsWriteQueue(async (next) => next);
+    queue.setBaseline({ ...DEFAULT_AI_SETTINGS, theme: "light" });
+    queue.markReady();
+    const saved = await queue.enqueue((b) => ({ ...(b ?? DEFAULT_AI_SETTINGS), density: "compact" }));
+    expect(saved?.theme).toBe("light");
+    expect(saved?.density).toBe("compact");
+  });
+
+  it("keeps the last successful baseline when a write fails", async () => {
+    let fail = false;
+    const queue = createSettingsWriteQueue(async (next) => (fail ? null : next));
+    queue.setBaseline({ ...DEFAULT_AI_SETTINGS, theme: "light" });
+    queue.markReady();
+    fail = true;
+    await queue.enqueue((b) => ({ ...(b ?? DEFAULT_AI_SETTINGS), theme: "dark" }));
+    fail = false;
+    const saved = await queue.enqueue((b) => ({ ...(b ?? DEFAULT_AI_SETTINGS), density: "compact" }));
+    // The failed dark write never became the baseline the next write merges onto.
+    expect(saved?.theme).toBe("light");
+  });
+
+  it("holds writes queued before the initial load until the real baseline arrives", async () => {
+    // The destructive pre-load write: a theme click issued before load_settings
+    // resolves used to persist the placeholder default plus one appearance
+    // field, wiping the stored providers. The latch makes it wait for disk.
+    const written: Array<{ systemPrompt?: string; theme?: string }> = [];
+    const queue = createSettingsWriteQueue(async (next) => {
+      written.push(next);
+      return next;
+    });
+    const pending = queue.enqueue((b) => ({ ...(b ?? DEFAULT_AI_SETTINGS), theme: "dark" }));
+    // Not ready: the write must not have computed a document from the null
+    // baseline (the placeholder default).
+    await Promise.resolve();
+    expect(written).toEqual([]);
+
+    queue.setBaseline({ ...DEFAULT_AI_SETTINGS, systemPrompt: "KEEP ME" });
+    queue.markReady();
+    await pending;
+    // The theme change landed on the loaded settings, not on the placeholder.
+    expect(written[0]).toMatchObject({ systemPrompt: "KEEP ME", theme: "dark" });
+  });
+});
+
+describe("rebaseLoadedSettings", () => {
+  it("replays a provider edit staged before the load onto the loaded document, preserving stored fields", () => {
+    // The advisory scenario: without the rebase, memory stayed on the
+    // placeholder-based document and the next explicit Save wrote it over the
+    // stored provider configuration.
+    const loaded = { ...DEFAULT_AI_SETTINGS, systemPrompt: "KEEP ME", theme: "dark" as const };
+    const merged = rebaseLoadedSettings(loaded, [{ monitorScheduling: false }, { theme: "light" as const }]);
+    expect(merged.systemPrompt).toBe("KEEP ME");
+    expect(merged.monitorScheduling).toBe(false);
+    // Later patches win, matching updateSettings semantics.
+    expect(merged.theme).toBe("light");
+  });
+
+  it("returns the loaded document unchanged when nothing was staged", () => {
+    const loaded = { ...DEFAULT_AI_SETTINGS, systemPrompt: "KEEP ME" };
+    expect(rebaseLoadedSettings(loaded, [])).toBe(loaded);
+  });
+});
+
+describe("settings load rebasing wiring", () => {
+  // Provider-internals pins in this file's established source-level style:
+  // the load path must rebase pre-load edits onto the loaded document and
+  // mirror it into settingsRef EAGERLY — before the write latch opens — so a
+  // Save queued during the load writes the rebased document, not the
+  // placeholder it replaced.
+  it("rebases patches and mirrors settingsRef before releasing queued writes", () => {
+    expect(storeSource).toMatch(/const merged = rebaseLoadedSettings\(normalized, preLoadPatchesRef\.current\);/);
+    const mirrored = storeSource.indexOf("settingsRef.current = merged;");
+    const released = storeSource.indexOf("settingsWrite.markReady();");
+    expect(mirrored).toBeGreaterThan(-1);
+    expect(released).toBeGreaterThan(mirrored);
+  });
+
+  it("records updateSettings and appearance edits made before the load", () => {
+    expect(storeSource).toMatch(/preLoadPatchesRef\.current\.push\(s\);/);
+    expect(storeSource).toMatch(/preLoadPatchesRef\.current\.push\(\{ theme: next \}\);/);
+    expect(storeSource).toMatch(/preLoadPatchesRef\.current\.push\(\{ density: next \}\);/);
   });
 });
 
@@ -568,6 +682,43 @@ describe("createProjectMutators", () => {
     expect(h.currentRef.current?.continuousAssurance?.components).toHaveLength(1);
     expect(h.historyRef.current.size()).toBe(0);
     expect(h.scheduleSave).toHaveBeenCalledTimes(1);
+  });
+
+  // An async producer (OSV/NVD fetch) captured a project id before its await;
+  // after a project switch the commit must be refused rather than sealed into
+  // the wrong analysis under the originating actor id.
+  it("refuses a continuous-assurance commit targeted at another analysis", () => {
+    const h = harness();
+    let project = ensureProjectGovernance(newProject(), "2026-08-25T10:00:00.000Z", "audit-genesis");
+    project = addGovernanceMember(project, { name: "Ava", role: "owner" }, undefined, "2026-08-25T10:00:01.000Z", "owner", "audit-owner");
+    h.currentRef.current = ensureProjectContinuousAssurance(project, "2026-08-25T10:00:02.000Z", "caudit-genesis");
+    const before = h.currentRef.current;
+    // newProject always generates its own id (uid("prj")); read the real one back.
+    const projectId = before.id;
+
+    const refused = commitContinuousAssuranceVia(h, (current) => addBomComponent(
+      current,
+      { name: "Gateway firmware", version: "1.0.0", type: "firmware" },
+      "owner",
+      "2026-08-25T10:00:03.000Z",
+      "component-x",
+      "caudit-component-x",
+    ), "another-project");
+
+    expect(refused).toBe(false);
+    expect(h.currentRef.current).toBe(before);
+    expect(h.scheduleSave).not.toHaveBeenCalled();
+
+    const committed = commitContinuousAssuranceVia(h, (current) => addBomComponent(
+      current,
+      { name: "Gateway firmware", version: "1.0.0", type: "firmware" },
+      "owner",
+      "2026-08-25T10:00:04.000Z",
+      "component-1",
+      "caudit-component",
+    ), projectId);
+    expect(committed).toBe(true);
+    expect(h.currentRef.current?.continuousAssurance?.components).toHaveLength(1);
   });
 
   // A control an ordinary analytical edit creates gets its reference through

@@ -8,7 +8,7 @@ import type {
 import { OFFLINE_PROVIDER, activeProvider, providerCandidates } from "./providers";
 import { isRecord } from "./json";
 import {
-  draftAsset, draftDamage, draftThreats, offlineAnswer, suggestAssetDrafts,
+  draftAsset, offlineAnswer, suggestAssetDrafts,
   suggestAttackPaths, suggestDamage, suggestFeasibility, suggestMitigations, suggestThreats,
 } from "./catalog";
 

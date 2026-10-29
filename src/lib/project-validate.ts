@@ -496,18 +496,37 @@ function reportStudioProblem(studio: unknown): string | null {
   return null;
 }
 
+/** Security-profile flag names the rule pack consumes as booleans. A wrong-typed
+ * value is truthy and would assert a protection the record does not have. */
+const ELEMENT_SECURITY_FLAGS = ["outOfScope", "safetyCritical", "authenticated", "authorization", "secureBoot", "encryptedAtRest", "auditLogging"] as const;
+const FLOW_SECURITY_FLAGS = ["sourceAuthenticated", "destinationAuthenticated", "confidentialityProtected", "integrityProtected", "replayProtected", "rateLimited", "auditLogged"] as const;
+
+function securityFlagProblem(what: string, security: Record<string, unknown>, flags: readonly string[]): string | null {
+  for (const flag of flags) {
+    const value = security[flag];
+    if (value === undefined) continue;
+    if (typeof value !== "boolean") return `${what} has a non-boolean ${flag} flag (${displayValue(value)}).`;
+  }
+  return null;
+}
+
 /** Minimum structure for the DFD model the canvas and Reports iterate: every element
- *  and flow must be a record with the fields those loops read. Deeper invariants
- *  (geometry, flow endpoints resolving) stay with the canvas modules that own them. */
+ * and flow must be a record with the fields those loops read. Deeper invariants
+ * (geometry, flow endpoints resolving) stay with the canvas modules that own them. */
 function architectureProblem(architecture: unknown): string | null {
   if (!isRecord(architecture)) return "The architecture must be an object.";
   const elements = architecture.elements;
   if (!Array.isArray(elements)) return "The architecture has no elements list.";
+  const elementIds = new Set<string>();
+  const flowIds = new Set<string>();
+  const boundaryIds = new Set<string>();
   const flows = architecture.flows;
   if (!Array.isArray(flows)) return "The architecture has no data flow list.";
   for (const [index, element] of elements.entries()) {
     if (!isRecord(element)) return `Architecture element ${index + 1} is not a record.`;
     if (typeof element.id !== "string" || element.id.trim() === "") return `Architecture element ${index + 1} has no id.`;
+    if (elementIds.has(element.id)) return `Architecture element id ${element.id} is used more than once.`;
+    elementIds.add(element.id);
     if (typeof element.name !== "string") return `Architecture element ${element.id} is missing a name.`;
     if (!(ELEMENT_KINDS as readonly string[]).includes(element.kind as string)) {
       return `Architecture element ${element.id} has an unknown kind ${displayValue(element.kind)}.`;
@@ -522,13 +541,23 @@ function architectureProblem(architecture: unknown): string | null {
         return `Architecture element ${element.id} has a malformed position.`;
       }
     }
-    if (element.security !== undefined && !isRecord(element.security)) {
-      return `Architecture element ${element.id} has a malformed security profile.`;
+    if (element.security !== undefined) {
+      if (!isRecord(element.security)) return `Architecture element ${element.id} has a malformed security profile.`;
+      // Threat generation reads these flags as booleans; a wrong-typed value
+      // (the string "false" from a hand-edited file) is truthy and would
+      // silently assert a protection the element does not have.
+      const flag = securityFlagProblem(`Architecture element ${element.id}`, element.security, ELEMENT_SECURITY_FLAGS);
+      if (flag) return flag;
+      if (element.security.outOfScopeReason !== undefined && typeof element.security.outOfScopeReason !== "string") {
+        return `Architecture element ${element.id} has a non-string out-of-scope reason.`;
+      }
     }
   }
   for (const [index, flow] of flows.entries()) {
     if (!isRecord(flow)) return `Data flow ${index + 1} is not a record.`;
     if (typeof flow.id !== "string" || flow.id.trim() === "") return `Data flow ${index + 1} has no id.`;
+    if (flowIds.has(flow.id)) return `Data flow id ${flow.id} is used more than once.`;
+    flowIds.add(flow.id);
     if (typeof flow.name !== "string") return `Data flow ${flow.id} is missing a name.`;
     if (typeof flow.sourceId !== "string" || flow.sourceId.trim() === "") return `Data flow ${flow.id} has no source element.`;
     if (typeof flow.targetId !== "string" || flow.targetId.trim() === "") return `Data flow ${flow.id} has no target element.`;
@@ -536,7 +565,11 @@ function architectureProblem(architecture: unknown): string | null {
     if (typeof flow.description !== "string") return `Data flow ${flow.id} is missing a description.`;
     if (typeof flow.crossesBoundary !== "boolean") return `Data flow ${flow.id} has no boundary-crossing flag.`;
     if (typeof flow.authenticated !== "boolean") return `Data flow ${flow.id} has no authentication flag.`;
-    if (flow.security !== undefined && !isRecord(flow.security)) return `Data flow ${flow.id} has a malformed security profile.`;
+    if (flow.security !== undefined) {
+      if (!isRecord(flow.security)) return `Data flow ${flow.id} has a malformed security profile.`;
+      const flag = securityFlagProblem(`Data flow ${flow.id}`, flow.security, FLOW_SECURITY_FLAGS);
+      if (flag) return flag;
+    }
   }
   const boundaries = architecture.boundaries;
   if (boundaries !== undefined) {
@@ -544,6 +577,8 @@ function architectureProblem(architecture: unknown): string | null {
     for (const [index, boundary] of boundaries.entries()) {
       if (!isRecord(boundary)) return `Trust boundary ${index + 1} is not a record.`;
       if (typeof boundary.id !== "string" || boundary.id.trim() === "") return `Trust boundary ${index + 1} has no id.`;
+      if (boundaryIds.has(boundary.id)) return `Trust boundary id ${boundary.id} is used more than once.`;
+      boundaryIds.add(boundary.id);
       if (typeof boundary.name !== "string") return `Trust boundary ${boundary.id} is missing a name.`;
       for (const key of ["x", "y", "width", "height"] as const) {
         if (typeof boundary[key] !== "number") return `Trust boundary ${boundary.id} has a malformed ${key}.`;

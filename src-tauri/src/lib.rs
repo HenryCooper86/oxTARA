@@ -5,6 +5,7 @@
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use std::future::Future;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -165,8 +166,8 @@ fn atomic_replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .parent()
         .ok_or_else(|| "target path has no parent directory".to_string())?;
     std::fs::create_dir_all(parent).map_err(|e| format!("cannot create target directory: {e}"))?;
-    let mut temp = NamedTempFile::new_in(parent)
-        .map_err(|e| format!("cannot create temporary file: {e}"))?;
+    let mut temp =
+        NamedTempFile::new_in(parent).map_err(|e| format!("cannot create temporary file: {e}"))?;
     temp.write_all(bytes)
         .map_err(|e| format!("cannot write temporary file: {e}"))?;
     temp.as_file()
@@ -1302,64 +1303,82 @@ async fn fetch_osv_advisories(purls: Vec<String>) -> Result<Vec<OsvFetchResult>,
         .map_err(|e| e.to_string())?;
     let mut results = Vec::with_capacity(purls.len());
     for purl in purls {
-        // Follow `page_token` (OSV paginates long package histories) up to three pages,
-        // merging every page's vulns into one body so the TS contract stays one-result-per-purl.
-        let mut vulns: Vec<serde_json::Value> = Vec::new();
-        let mut page_token: Option<String> = None;
-        let mut error: Option<String> = None;
-        for _page in 0..OSV_MAX_PAGES {
-            let mut payload = serde_json::json!({ "package": { "purl": &purl } });
-            if let Some(token) = &page_token {
-                payload["page_token"] = serde_json::json!(token);
-            }
+        let client = &client;
+        let result = osv_fetch_one(purl, |payload| async move {
             let response = client.post(OSV_QUERY_URL).json(&payload).send().await;
             match response {
                 Ok(resp) if resp.status().is_success() => match resp.text().await {
-                    Ok(body) => match serde_json::from_str::<serde_json::Value>(&body) {
-                        Ok(value) => {
-                            if let Some(page_vulns) = value.get("vulns").and_then(|v| v.as_array()) {
-                                vulns.extend(page_vulns.iter().cloned());
-                            }
-                            page_token = value
-                                .get("next_page_token")
-                                .and_then(|v| v.as_str())
-                                .map(|s| s.to_string());
-                            if page_token.is_none() {
-                                break;
-                            }
-                        }
-                        Err(e) => {
-                            error = Some(format!("cannot parse OSV response: {e}"));
-                            break;
-                        }
-                    },
-                    Err(e) => {
-                        error = Some(format!("cannot read body: {e}"));
-                        break;
-                    }
+                    Ok(body) => serde_json::from_str::<serde_json::Value>(&body)
+                        .map_err(|e| format!("cannot parse OSV response: {e}")),
+                    Err(e) => Err(format!("cannot read body: {e}")),
                 },
-                Ok(resp) => {
-                    error = Some(format!("OSV returned {}", resp.status()));
-                    break;
-                }
-                Err(e) => {
-                    error = Some(format!("cannot reach OSV: {e}"));
-                    break;
-                }
+                Ok(resp) => Err(format!("OSV returned {}", resp.status())),
+                Err(e) => Err(format!("cannot reach OSV: {e}")),
             }
-        }
-        let result = match error {
-            Some(error) => OsvFetchResult { purl, ok: false, body: None, error: Some(error) },
-            None => OsvFetchResult {
-                purl,
-                ok: true,
-                body: Some(osv_pages_to_document(&vulns)),
-                error: None,
-            },
-        };
+        })
+        .await;
         results.push(result);
     }
     Ok(results)
+}
+
+/// Fetches one purl's advisories by pulling query pages through `fetch_page` (a POST to
+/// OSV_QUERY_URL in production), merging every page's vulns into one body so the TS
+/// contract stays one-result-per-purl. OSV paginates long package histories with
+/// `next_page_token`; a token still pending after OSV_MAX_PAGES pages means the history
+/// is incomplete — that is refused with an error naming the cap, never returned as a
+/// successful, silently truncated fetch.
+async fn osv_fetch_one<F, Fut>(purl: String, mut fetch_page: F) -> OsvFetchResult
+where
+    F: FnMut(serde_json::Value) -> Fut,
+    Fut: Future<Output = Result<serde_json::Value, String>>,
+{
+    let mut vulns: Vec<serde_json::Value> = Vec::new();
+    let mut page_token: Option<String> = None;
+    for _page in 0..OSV_MAX_PAGES {
+        let mut payload = serde_json::json!({ "package": { "purl": &purl } });
+        if let Some(token) = &page_token {
+            payload["page_token"] = serde_json::json!(token);
+        }
+        let page = match fetch_page(payload).await {
+            Ok(page) => page,
+            Err(error) => {
+                return OsvFetchResult {
+                    purl,
+                    ok: false,
+                    body: None,
+                    error: Some(error),
+                }
+            }
+        };
+        if let Some(page_vulns) = page.get("vulns").and_then(|v| v.as_array()) {
+            vulns.extend(page_vulns.iter().cloned());
+        }
+        page_token = page
+            .get("next_page_token")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
+        if page_token.is_none() {
+            break;
+        }
+    }
+    if page_token.is_some() {
+        return OsvFetchResult {
+            purl,
+            ok: false,
+            body: None,
+            error: Some(format!(
+                "OSV pagination limit reached ({OSV_MAX_PAGES} pages); the package history \
+                 is incomplete — narrow the query or raise OSV_MAX_PAGES"
+            )),
+        };
+    }
+    OsvFetchResult {
+        purl,
+        ok: true,
+        body: Some(osv_pages_to_document(&vulns)),
+        error: None,
+    }
 }
 
 /// One OSV query-response document per purl: `{"vulns":[…]}` — the shape the TS merge expects.
@@ -1419,20 +1438,41 @@ async fn fetch_nvd_advisories(cpes: Vec<String>) -> Result<Vec<NvdFetchResult>, 
         if index > 0 {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         }
-        let url = format!("{NVD_CVES_URL}?cpeName={}&resultsPerPage=50", urlencode(&cpe));
+        let url = format!(
+            "{NVD_CVES_URL}?cpeName={}&resultsPerPage=50",
+            urlencode(&cpe)
+        );
         let response = client.get(&url).send().await;
         let result = match response {
             Ok(resp) if resp.status().is_success() => match resp.text().await {
-                Ok(body) => NvdFetchResult { cpe, ok: true, body: Some(body), error: None },
-                Err(e) => NvdFetchResult { cpe, ok: false, body: None, error: Some(format!("cannot read body: {e}")) },
+                Ok(body) => NvdFetchResult {
+                    cpe,
+                    ok: true,
+                    body: Some(body),
+                    error: None,
+                },
+                Err(e) => NvdFetchResult {
+                    cpe,
+                    ok: false,
+                    body: None,
+                    error: Some(format!("cannot read body: {e}")),
+                },
             },
             Ok(resp) => NvdFetchResult {
                 cpe,
                 ok: false,
                 body: None,
-                error: Some(format!("NVD returned {} (rate limits apply without an API key)", resp.status())),
+                error: Some(format!(
+                    "NVD returned {} (rate limits apply without an API key)",
+                    resp.status()
+                )),
             },
-            Err(e) => NvdFetchResult { cpe, ok: false, body: None, error: Some(format!("cannot reach NVD: {e}")) },
+            Err(e) => NvdFetchResult {
+                cpe,
+                ok: false,
+                body: None,
+                error: Some(format!("cannot reach NVD: {e}")),
+            },
         };
         results.push(result);
     }
@@ -1444,7 +1484,9 @@ fn urlencode(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
         match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(byte as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
+            }
             _ => out.push_str(&format!("%{byte:02X}")),
         }
     }
@@ -1463,11 +1505,17 @@ pub fn run() {
             // Cocoa's predefined Quit terminates without a window-close event. Keep
             // the native menu, but route Cmd-Q through the frontend save handler.
             if let Some(tauri::menu::MenuItemKind::Submenu(application)) = menu.items()?.first() {
-                if let Some(tauri::menu::MenuItemKind::Predefined(quit)) = application.items()?.last() {
+                if let Some(tauri::menu::MenuItemKind::Predefined(quit)) =
+                    application.items()?.last()
+                {
                     let title = quit.text()?;
                     application.remove(quit)?;
                     application.append(&tauri::menu::MenuItem::with_id(
-                        app, "quit-after-saving", title, true, Some("CmdOrCtrl+Q"),
+                        app,
+                        "quit-after-saving",
+                        title,
+                        true,
+                        Some("CmdOrCtrl+Q"),
                     )?)?;
                 }
             }
@@ -1728,7 +1776,12 @@ mod storage_tests {
     #[test]
     fn sanitize_purls_dedupes_and_rejects_oversized_batches() {
         assert_eq!(
-            sanitize_purls(vec![" pkg:a/b@1 ".into(), "pkg:a/b@1".into(), "pkg:c/d@2".into()]).unwrap(),
+            sanitize_purls(vec![
+                " pkg:a/b@1 ".into(),
+                "pkg:a/b@1".into(),
+                "pkg:c/d@2".into()
+            ])
+            .unwrap(),
             vec!["pkg:a/b@1".to_string(), "pkg:c/d@2".to_string()]
         );
         assert!(sanitize_purls(vec!["https://example.com".into()]).is_err());
@@ -1756,34 +1809,124 @@ mod advisory_transport_tests {
     #[tokio::test]
     #[ignore = "requires the live OSV service; run explicitly for transport verification"]
     async fn live_osv_transport_returns_advisories() {
-        let results = fetch_osv_advisories(vec!["pkg:npm/lodash@4.17.20".into()]).await.unwrap();
+        let results = fetch_osv_advisories(vec!["pkg:npm/lodash@4.17.20".into()])
+            .await
+            .unwrap();
         assert_eq!(results.len(), 1);
         assert!(results[0].ok, "{:?}", results[0].error);
-        let body: serde_json::Value = serde_json::from_str(results[0].body.as_ref().unwrap()).unwrap();
+        let body: serde_json::Value =
+            serde_json::from_str(results[0].body.as_ref().unwrap()).unwrap();
         assert!(!body["vulns"].as_array().unwrap().is_empty());
-        println!("OSV live transport: {} advisories", body["vulns"].as_array().unwrap().len());
+        println!(
+            "OSV live transport: {} advisories",
+            body["vulns"].as_array().unwrap().len()
+        );
     }
 
     #[tokio::test]
     #[ignore = "requires the live NVD service; run explicitly for transport verification"]
     async fn live_nvd_transport_returns_advisories() {
-        let results = fetch_nvd_advisories(vec![
-            "cpe:2.3:a:apache:log4j:2.14.1:*:*:*:*:*:*:*".into(),
-        ]).await.unwrap();
+        let results =
+            fetch_nvd_advisories(vec!["cpe:2.3:a:apache:log4j:2.14.1:*:*:*:*:*:*:*".into()])
+                .await
+                .unwrap();
         assert_eq!(results.len(), 1);
         assert!(results[0].ok, "{:?}", results[0].error);
-        let body: serde_json::Value = serde_json::from_str(results[0].body.as_ref().unwrap()).unwrap();
+        let body: serde_json::Value =
+            serde_json::from_str(results[0].body.as_ref().unwrap()).unwrap();
         assert!(!body["vulnerabilities"].as_array().unwrap().is_empty());
-        println!("NVD live transport: {} advisories", body["vulnerabilities"].as_array().unwrap().len());
+        println!(
+            "NVD live transport: {} advisories",
+            body["vulnerabilities"].as_array().unwrap().len()
+        );
     }
 
     #[test]
     fn osv_pages_merge_into_one_document_per_purl() {
-        let vulns = vec![serde_json::json!({"id": "GHSA-1"}), serde_json::json!({"id": "GHSA-2"})];
+        let vulns = vec![
+            serde_json::json!({"id": "GHSA-1"}),
+            serde_json::json!({"id": "GHSA-2"}),
+        ];
         let document = osv_pages_to_document(&vulns);
         let parsed: serde_json::Value = serde_json::from_str(&document).unwrap();
         assert_eq!(parsed["vulns"].as_array().unwrap().len(), 2);
         assert!(osv_pages_to_document(&[]).contains("\"vulns\":[]"));
+    }
+
+    #[tokio::test]
+    async fn osv_pagination_cap_fails_instead_of_truncating_silently() {
+        // An endpoint that always answers with another page token never lets the page
+        // loop finish: hitting the cap must surface as ok:false with the truncation
+        // error, not a successful body holding only the first pages of vulns.
+        let requests = std::cell::Cell::new(0usize);
+        let result = osv_fetch_one("pkg:npm/ever-paginating@1.0.0".into(), |payload| {
+            assert!(payload["package"]["purl"]
+                .as_str()
+                .unwrap()
+                .starts_with("pkg:npm/"));
+            let follow_up = requests.get() > 0;
+            requests.set(requests.get() + 1);
+            assert_eq!(
+                payload["page_token"].as_str(),
+                if follow_up { Some("keep-going") } else { None }
+            );
+            async move {
+                Ok::<serde_json::Value, String>(serde_json::json!(
+                    { "vulns": [{ "id": "GHSA-endless" }], "next_page_token": "keep-going" }
+                ))
+            }
+        })
+        .await;
+        assert_eq!(
+            requests.get(),
+            OSV_MAX_PAGES,
+            "the page loop must stop at the cap"
+        );
+        assert!(!result.ok);
+        assert!(result.body.is_none());
+        let error = result.error.as_deref().unwrap();
+        assert!(
+            error.contains("OSV pagination limit reached (3 pages)"),
+            "{error}"
+        );
+        assert!(
+            error.contains("the package history is incomplete"),
+            "{error}"
+        );
+    }
+
+    #[tokio::test]
+    async fn osv_pages_follow_the_token_until_it_runs_out() {
+        // Token on the first page only: both pages merge into one document and the
+        // fetch succeeds — the cap only fires while a token is still pending.
+        let remaining = std::cell::Cell::new(2usize);
+        let result = osv_fetch_one("pkg:npm/paged@2.0.0".into(), |payload| {
+            let first = remaining.get() == 2;
+            remaining.set(remaining.get() - 1);
+            assert_eq!(
+                payload["page_token"].as_str(),
+                if first { None } else { Some("page-2") }
+            );
+            let page = if first {
+                serde_json::json!(
+                    { "vulns": [{ "id": "GHSA-1" }], "next_page_token": "page-2" }
+                )
+            } else {
+                serde_json::json!({ "vulns": [{ "id": "GHSA-2" }, { "id": "GHSA-3" }] })
+            };
+            async move { Ok::<serde_json::Value, String>(page) }
+        })
+        .await;
+        assert!(result.ok, "{:?}", result.error);
+        let body: serde_json::Value =
+            serde_json::from_str(result.body.as_deref().unwrap()).unwrap();
+        let ids: Vec<&str> = body["vulns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, vec!["GHSA-1", "GHSA-2", "GHSA-3"]);
     }
 
     #[test]

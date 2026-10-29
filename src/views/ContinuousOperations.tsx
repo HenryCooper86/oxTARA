@@ -43,7 +43,7 @@ import { fetchOsvAdvisories, osvEligibleComponents } from "../lib/osv-fetch";
 import { fetchNvdAdvisories, nvdEligibleComponents } from "../lib/nvd-fetch";
 import { governanceMemberCan } from "../lib/governance";
 import { Button, Field, Pill, Select, Tabs, TextArea, TextInput } from "../components/ui";
-import { IconBadgeCheck, IconBrain, IconDownload, IconFlow, IconPlus, IconRefresh, IconWarning } from "../components/icons";
+import { IconBadgeCheck, IconBrain, IconDownload, IconFlow, IconRefresh, IconWarning } from "../components/icons";
 
 type OperationsTab = "knowledge" | "imports" | "monitoring" | "integrations";
 
@@ -133,16 +133,18 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
     return counts;
   }, [state.knowledgeApplications]);
   const integrationNames = useMemo(() => new Map(state.integrations.map((integration) => [integration.id, integration.name])), [state.integrations]);
+  const monitorRuns = state.monitorRuns;
   const latestRuns = useMemo(() => {
-    const runs = new Map<string, typeof state.monitorRuns[number]>();
-    for (const run of state.monitorRuns) runs.set(run.monitorId, run);
+    const runs = new Map<string, typeof monitorRuns[number]>();
+    for (const run of monitorRuns) runs.set(run.monitorId, run);
     return runs;
-  }, [state.monitorRuns]);
+  }, [monitorRuns]);
+  const integrationSyncs = state.integrationSyncs;
   const latestSyncs = useMemo(() => {
-    const syncs = new Map<string, typeof state.integrationSyncs[number]>();
-    for (const sync of state.integrationSyncs) syncs.set(sync.integrationId, sync);
+    const syncs = new Map<string, typeof integrationSyncs[number]>();
+    for (const sync of integrationSyncs) syncs.set(sync.integrationId, sync);
     return syncs;
-  }, [state.integrationSyncs]);
+  }, [integrationSyncs]);
   const threatOptions = useMemo(() => project.items.flatMap((item) => item.assets.flatMap((asset) => asset.threatScenarios.map((threat) => ({
     value: threat.id,
     label: `${item.name} › ${asset.name} › ${threat.title}`,
@@ -164,9 +166,12 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
     return () => window.cancelAnimationFrame(frame);
   }, [searchTarget, tab]);
 
-  function commit(change: (current: Project) => Project, success: string): boolean {
+  function commit(change: (current: Project) => Project, success: string, expectedProjectId?: string): boolean {
     try {
-      app.commitContinuousAssurance(change);
+      // A false return means the analysis changed under an async producer (the
+      // OSV/NVD fetches below) between its await and this commit — nothing was
+      // sealed, so this is a cancellation, not a success and not an error.
+      if (!app.commitContinuousAssurance(change, expectedProjectId)) return false;
       app.toast(success, "success");
       return true;
     } catch (error) {
@@ -227,6 +232,10 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
 
   async function fetchNvd() {
     if (nvdFetching) return;
+    // The fetch below awaits the network; capture the analysis it was launched
+    // against so the commit can refuse to seal into a different project if the
+    // user switches while the request is in flight.
+    const expectedProjectId = project.id;
     setNvdFetching(true);
     try {
       const merged = await fetchNvdAdvisories(nvdComponents);
@@ -234,7 +243,7 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
         format: "genericAdvisory",
         sourceName: "NVD (live)",
         document: merged.document,
-      }, activeId), "NVD advisories fetched and sealed");
+      }, activeId), "NVD advisories fetched and sealed", expectedProjectId);
       setNvdFailed(!committed);
       if (committed) {
         app.toast(`NVD fetch sealed — ${merged.advisories} advisories across ${merged.fetchedCpes} component${merged.fetchedCpes === 1 ? "" : "s"}${merged.failedCpes.length ? `, ${merged.failedCpes.length} CPE${merged.failedCpes.length === 1 ? "" : "s"} failed (rate limits apply without an API key)` : ""}`, "success");
@@ -249,6 +258,9 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
 
   async function fetchOsv() {
     if (osvFetching) return;
+    // Same guard as fetchNvd: the await can span a project switch, and sealing
+    // this analysis's advisories into another project would cross analyses.
+    const expectedProjectId = project.id;
     setOsvFetching(true);
     try {
       const merged = await fetchOsvAdvisories(osvComponents);
@@ -256,7 +268,7 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
         format: "osv",
         sourceName: "OSV.dev (live)",
         document: merged.document,
-      }, activeId), "OSV advisories fetched and sealed");
+      }, activeId), "OSV advisories fetched and sealed", expectedProjectId);
       setOsvFailed(!committed);
       if (committed) {
         app.toast(`OSV fetch sealed — ${merged.advisories} advisories across ${merged.fetchedPurls} component${merged.fetchedPurls === 1 ? "" : "s"}${merged.failedPurls.length ? `, ${merged.failedPurls.length} purl${merged.failedPurls.length === 1 ? "" : "s"} failed` : ""}`, "success");

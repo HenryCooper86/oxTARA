@@ -143,4 +143,58 @@ describe("applyRegisterImport", () => {
     expect(project.items[0].assets).toHaveLength(1);
     expect(project.items[0].assets[0].threatScenarios).toHaveLength(2);
   });
+
+  it("applies a ref-matched row to its referenced records even when names have drifted", () => {
+    const project = populatedProject();
+    const path = project.items[0].assets[0].threatScenarios[0].attackPaths[0];
+    const parsed = parseRegisterGrid(gridOf([
+      ["Item", "Asset", "Threat", "Attack path", "Record ref"],
+      ["Renamed item", "Renamed asset", "Renamed threat", "Renamed path", project.recordRefs!.byId[path.id]],
+    ]));
+    const plan = planRegisterImport(project, parsed.rows);
+    expect(plan.rows[0].matchedKind).toBe("path");
+    expect(plan.rows[0].creates).toEqual([]);
+    applyRegisterImport(project, parsed.rows);
+    // The row landed on the referenced records — no duplicate chain under the drifted names.
+    expect(project.items).toHaveLength(1);
+    expect(project.items[0].assets).toHaveLength(1);
+    expect(project.items[0].assets[0].threatScenarios).toHaveLength(1);
+    expect(project.items[0].assets[0].threatScenarios[0].attackPaths).toHaveLength(1);
+  });
+
+  it("appends a threat-ref-matched row's new path to the referenced threat, not a duplicate", () => {
+    const project = withRecordRefs(makeProject({ items: [makeItem({ name: "Central compute", assets: [makeAsset({ name: "Gateway ECU", threatScenarios: [makeThreat({ title: "Firmware tamper" })] })] })] }));
+    const threat = project.items[0].assets[0].threatScenarios[0];
+    const parsed = parseRegisterGrid(gridOf([
+      ["Item", "Asset", "Threat", "Attack path", "Threat ref"],
+      ["Renamed item", "Renamed asset", "Renamed threat", "Brand new path", project.recordRefs!.byId[threat.id]],
+    ]));
+    const plan = planRegisterImport(project, parsed.rows);
+    expect(plan.rows[0].creates).toEqual(["path"]);
+    applyRegisterImport(project, parsed.rows);
+    expect(project.items).toHaveLength(1);
+    expect(project.items[0].assets).toHaveLength(1);
+    const applied = project.items[0].assets[0].threatScenarios[0];
+    expect(applied.title).toBe("Firmware tamper");
+    expect(applied.attackPaths.map((path) => path.title)).toEqual(["Brand new path"]);
+  });
+
+  it("a threat-ref row on a threat that already has paths still adds a genuinely new path", () => {
+    // chainsOf emits one chain per existing path, so the threatRef lookup used
+    // to return an arbitrary path-carrying chain; the row's new path was then
+    // treated as already imported and silently dropped by plan and apply alike.
+    const project = withRecordRefs(makeProject({ items: [makeItem({ name: "Central compute", assets: [makeAsset({ name: "Gateway ECU", threatScenarios: [makeThreat({ title: "Firmware tamper", attackPaths: [makeAttackPath({ title: "Spoof CAN frames" })] })] })] })] }));
+    const threat = project.items[0].assets[0].threatScenarios[0];
+    const parsed = parseRegisterGrid(gridOf([
+      ["Item", "Asset", "Threat", "Attack path", "Threat ref"],
+      ["Central compute", "Gateway ECU", "Firmware tamper", "Brand new path", project.recordRefs!.byId[threat.id]],
+    ]));
+    const plan = planRegisterImport(project, parsed.rows);
+    expect(plan.rows[0].matchedKind).toBeNull();
+    expect(plan.rows[0].creates).toEqual(["path"]);
+    applyRegisterImport(project, parsed.rows);
+    expect(project.items).toHaveLength(1);
+    expect(project.items[0].assets[0].threatScenarios).toHaveLength(1);
+    expect(threat.attackPaths.map((path) => path.title)).toEqual(["Spoof CAN frames", "Brand new path"]);
+  });
 });

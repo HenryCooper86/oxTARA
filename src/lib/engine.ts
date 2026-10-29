@@ -1,7 +1,7 @@
 // oxTARA — ISO/SAE 21434 flavoured assessment engine
 import type {
   AttackPath, AttackVector, Asset, Asil, CybersecurityClaimStatus, DamageScenario, FeasibilityMethod, FeasibilityMetrics,
-  HaraRating, ImpactRating, Item, Project, ProjectMeta, ProjectReadiness, ProjectSummary, ReadinessStep, RiskModel, RiskValue,
+  ImpactRating, Item, Project, ProjectMeta, ProjectReadiness, ProjectSummary, ReadinessStep, RiskModel, RiskValue,
   SecProp, StrideCat, ThreatScenario,
 } from "./types";
 import { evidenceReviewStatus, GEN_KIND_LABELS } from "./evidence";
@@ -271,7 +271,7 @@ export function summarizeProject(p: Project, method: FeasibilityMethod): Project
   const model = riskModelOf(p);
   const riskCounts: { [k: number]: number } = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   const worst: { threatTitle: string; assetName: string; risk: RiskValue }[] = [];
-  let assetCount = 0, threatCount = 0, attackPathCount = 0, controlCount = 0, implementedControlCount = 0, unassessedThreatCount = 0;
+  let assetCount = 0, threatCount = 0, attackPathCount = 0, unassessedThreatCount = 0;
   let safetyGoalCount = 0, safetyRelevantThreatCount = 0;
   for (const item of p.items) {
     safetyGoalCount += item.safetyGoals?.length ?? 0;
@@ -293,8 +293,8 @@ export function summarizeProject(p: Project, method: FeasibilityMethod): Project
   worst.sort((a, b) => b.risk - a.risk);
   // A required TypeScript field is not a runtime guarantee for JSON loaded from disk or an
   // older in-memory object, so every registry read stays defensive with `?? []`.
-  controlCount = (p.controls ?? []).length;
-  implementedControlCount = (p.controls ?? []).filter(isImplemented).length;
+  const controlCount = (p.controls ?? []).length;
+  const implementedControlCount = (p.controls ?? []).filter(isImplemented).length;
   return {
     itemCount: p.items.length,
     assetCount,

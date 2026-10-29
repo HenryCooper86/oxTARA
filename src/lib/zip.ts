@@ -55,6 +55,7 @@ export function zipSync(entries: ZipEntry[]): Uint8Array {
     // Enforced, not just documented: every caller today passes fixed OOXML part names
     // (pure ASCII). The duplicate guard above must run on the same bytes the archive
     // stores, so names are encoded verbatim below — never xmlEscape'd.
+    // eslint-disable-next-line no-control-regex -- NUL is the first byte of the checked ASCII range
     if (!/^[\x00-\x7F]*$/.test(entry.name)) throw new Error(`non-ASCII zip entry name: ${entry.name}`);
   }
   const encoder = new TextEncoder();

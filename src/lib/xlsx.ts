@@ -73,7 +73,7 @@ export function columnLetter(index: number): string {
 
 /** Excel sheet names are capped at 31 characters and forbid `[]:*?/\`. */
 function sheetName(name: string): string {
-  return (name.replace(/[\[\]:*?/\\]/g, " ").trim() || "Sheet1").slice(0, 31);
+  return (name.replace(/[[\]:*?/\\]/g, " ").trim() || "Sheet1").slice(0, 31);
 }
 
 function columnWidth(column: XlsxColumn, columnIndex: number, rows: XlsxCell[][]): number {

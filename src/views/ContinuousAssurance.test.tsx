@@ -21,7 +21,6 @@ import viewSource from "./ContinuousAssurance.tsx?raw";
 import {
   ContinuousAssurance,
   EMPTY_COMPONENT_DRAFT,
-  EMPTY_VULNERABILITY_DRAFT,
   applyComponentDraft,
   applyVulnerabilityDraft,
   componentToDraft,

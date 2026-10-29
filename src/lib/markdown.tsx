@@ -24,6 +24,7 @@ export function safeLinkHref(href: string): string | undefined {
   // scheme, so " javascript:" and "java\tscript:" both navigate; matching the raw string
   // would let either through. Write the range as an escape, never as a literal control
   // byte -- a raw NUL here turns this very file into binary and breaks grep on it.
+  // eslint-disable-next-line no-control-regex -- stripping C0 controls here is the point
   const cleaned = href.replace(/[\u0000-\u0020]/g, "");
   // The href is validated after stripping characters browsers ignore inside a scheme, so it must
   // also be REJECTED if stripping changed anything -- otherwise we would validate one string and

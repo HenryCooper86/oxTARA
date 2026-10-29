@@ -241,11 +241,6 @@
 .analysis-pulse-stats { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
 .analysis-pulse-stats > span { font-size: var(--text-2xs-size); color: var(--text-tertiary); }
 
-/* risk matrix heatmap */
-.matrix { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; max-width: 340px; }
-.matrix-cell { aspect-ratio: 1; border-radius: var(--radius-md); display: grid; place-items: center; font-weight: 700; font-size: var(--text-md-size); border: 1px solid var(--border-subtle); }
-.matrix-label { display: flex; justify-content: space-between; font-size: var(--text-2xs-size); color: var(--text-tertiary); padding: 4px 2px 0; }
-
 /* ---------- assistant ---------- */
 .assistant { display: flex; flex-direction: column; height: 100%; background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); overflow: hidden; }
 .assistant-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border-subtle); }

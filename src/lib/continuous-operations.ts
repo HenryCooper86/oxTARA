@@ -1,5 +1,4 @@
 import type {
-  AssuranceFindingSeverity,
   AssuranceFindingStatus,
   AssuranceImportFormat,
   AssuranceImportRecord,
@@ -13,12 +12,10 @@ import type {
   AttackKnowledgeKind,
   AttackKnowledgeRevision,
   AttackKnowledgeSource,
-  AttackKnowledgeStatus,
   BomComponent,
   BomComponentType,
   ContinuousAssuranceState,
   EcosystemIntegration,
-  EcosystemIntegrationDirection,
   EcosystemIntegrationKind,
   EcosystemIntegrationStatus,
   IntegrationSyncReceipt,
@@ -302,7 +299,7 @@ export function importBomDocument(
   if (candidates.length !== rawCount) warnings.push(`${rawCount - candidates.length} record(s) were skipped because name or version was missing.`);
   let added = 0;
   let updated = 0;
-  let components = [...state.components];
+  const components = [...state.components];
   for (const candidate of candidates) {
     const existingIndex = components.findIndex((component) =>
       (!!candidate.purl && component.purl === candidate.purl)
@@ -530,7 +527,7 @@ export function importAdvisoryDocument(
   if (feed.advisories.length !== feed.recordsRead) warnings.push(`${feed.recordsRead - feed.advisories.length} record(s) were skipped because no valid CVE id was present.`);
   let added = 0;
   let updated = 0;
-  let vulnerabilities = [...state.vulnerabilities];
+  const vulnerabilities = [...state.vulnerabilities];
   for (const advisory of feed.advisories) {
     const componentIds = state.components.filter((component) =>
       (!!component.purl && advisory.purls.includes(component.purl))
@@ -548,7 +545,10 @@ export function importAdvisoryDocument(
         ...current,
         summary: advisory.summary,
         source: sourceName,
-        severity: advisory.severity,
+        // "unknown" from the parsers means the feed carried no band (nor a score
+        // to derive one from), not that the CVE got safer — preserve the band the
+        // record already carries, mirroring the cvssScore fallback below.
+        severity: advisory.severity === "unknown" ? current.severity : advisory.severity,
         cvssScore: advisory.cvssScore ?? current.cvssScore,
         componentIds: uniqueAssuranceValues([...current.componentIds, ...componentIds]),
         referenceUrls: uniqueAssuranceValues([...current.referenceUrls, ...advisory.references]),

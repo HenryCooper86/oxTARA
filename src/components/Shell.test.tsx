@@ -455,8 +455,10 @@ describe("Shell.tsx source — global keydown listener", () => {
   // active item without moving the stop -- Tab into the sidebar after ⌘3
   // landed on Command center while Architecture was on screen.
   it("keeps that stop following the active workspace when the view changes from elsewhere", () => {
+    // `visibleItems` is the memo over [items, effectiveAdvancedExpanded], so
+    // keying the effect on it covers the same re-sync triggers as before.
     expect(shellSource).toMatch(
-      /useEffect\(\(\) => \{[\s\S]*?setRovingIndex\(activeIndex\);[\s\S]*?\}, \[items, activeView, effectiveAdvancedExpanded\]\);/,
+      /useEffect\(\(\) => \{[\s\S]*?setRovingIndex\(activeIndex\);[\s\S]*?\}, \[visibleItems, activeView\]\);/,
     );
   });
 

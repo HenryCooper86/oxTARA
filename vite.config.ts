@@ -6,6 +6,29 @@ const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(async () => ({
+
+  build: {
+    rollupOptions: {
+      output: {
+        // The entry statically pulls in react/react-dom, the @tauri-apps
+        // bridge and (via components/icons.tsx's barrel) the phosphor icon
+        // set -- after App.tsx's per-view lazy() split, those groups are what
+        // keep the entry chunk over Vite's 500 kB warning. Naming them here
+        // carves them into their own chunks; everything else is deliberately
+        // left to Rollup's automatic chunking, so code only a lazy view uses
+        // stays out of the initial load instead of being dragged into an
+        // eager vendor chunk.
+        manualChunks(id: string) {
+          if (id.includes("node_modules/@tauri-apps/")) return "tauri";
+          if (id.includes("node_modules/@phosphor-icons/")) return "icons";
+          if (id.includes("node_modules/react-dom/") || id.includes("node_modules/react/")) {
+            return "react";
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   plugins: [react()],
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`

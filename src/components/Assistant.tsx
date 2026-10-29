@@ -72,6 +72,12 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
     scrollDown();
     const signalId = uid("sig") + (seq.current++);
     const startedAt = performance.now();
+    // Capture the analysis the generation is FOR before any await: reading it
+    // after the await would attach evidence built from one project's context to
+    // whichever project is current when the response lands. mutateProject's
+    // identity guard below then discards the result on a mid-generation switch,
+    // the same policy as report-narrative generation.
+    const projectId = app.current?.id;
     try {
       const generationContext = {
         kind,
@@ -86,7 +92,6 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
         stride: ctx.stride,
       };
       const res = await generateStructured(app.settings, generationContext, signalId);
-      const projectId = app.current?.id;
       const evidence = projectId ? createAiEvidenceRecord({
         projectId,
         actionLabel: label,
