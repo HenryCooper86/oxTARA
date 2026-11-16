@@ -1,9 +1,10 @@
 # oxTARA brand assets
 
-The current product identity uses a gold shield with a spear integrated into its
-center. The spear doubles as the shield's central spine, keeping the mark legible at
-small application-icon and navigation sizes. The earlier bull and shield/T artwork
-remain below as brand-history source material.
+The current product identity is a gold shield with a sight at its centre: a ring,
+four ticks and a centre dot, drawn as a thin line so it matches the oxfuzz and
+oxAudit marks. It stays legible at application-icon and navigation sizes. The earlier
+shield-and-spear, bull and shield/T artwork remain below as brand-history source
+material.
 
 ## Legacy shield/T mark
 
@@ -33,7 +34,9 @@ An angular shield carrying two horns and a `T`, both cut as negative space, draw
 | `oxtara-lockup-full.svg` | Mark + wordmark + descriptor. Report cover and splash. |
 | `oxtara-icon-1024.svg` | The app-icon artwork: glyph on a rounded-rect field. |
 | `oxtara-icon-1024.png` | Generated from the SVG. The app-icon master — see below. |
-| `oxtara-shield-spear-icon-1024-v1.png` | Current 1024px shield-and-spear app-icon master. |
+| `oxtara-shield-sight-icon-1024-v1.svg` | Current app-icon artwork: the shield-sight glyph on a charcoal rounded-square field. |
+| `oxtara-shield-sight-icon-1024-v1.png` | Rendered from the SVG at 1024px. The app-icon master — see below. |
+| `oxtara-shield-spear-icon-1024-v1.png` | Previous shield-and-spear app-icon master, retained for brand history. |
 | `oxtara-shield-spear-lockup-v1-light.png` | Shield-and-spear lockup with a dark wordmark for light surfaces. |
 | `oxtara-shield-spear-lockup-v1-dark.png` | Shield-and-spear lockup with a light wordmark for dark surfaces. |
 | `oxtara-shield-spear-lockup-v1-gold.png` | Shield-and-spear lockup with the approved gold wordmark. |
@@ -48,11 +51,11 @@ directly in a browser with no inherited color they render solid black — that i
 expected, not a defect. Use `oxtara-mark-color.svg` to see the brand gradient
 standalone.
 
-`oxtara-shield-spear-icon-1024-v1.png` is the current master used to generate the
-platform icon set in `src-tauri/icons/` (see Regenerating the app icons, below). It was
-created with OpenAI ImageGen from the selected "Sentinel Spine" direction: a centered
-gold spear integrated into a gold shield on a charcoal rounded-square field, without
-text.
+`oxtara-shield-sight-icon-1024-v1.png` is the current master used to generate the
+platform icon set in `src-tauri/icons/` (see Regenerating the app icons, below). It is
+rendered from `oxtara-shield-sight-icon-1024-v1.svg` at 1024px with a transparent
+background outside the rounded field. `oxtara-mark.svg`, `oxtara-mark-color.svg`, both
+lockups and `public/favicon.svg` carry the same glyph.
 
 The in-app `IconOxTaraMark` component in `src/components/icons.tsx` loads
 `public/icon-192.png`; regenerating the web icons therefore updates the mark used in
@@ -61,20 +64,16 @@ report-cover assets.
 
 ## Colors
 
-The rendered metal ranges from deep bronze (`#6D4E1F`) through mid gold
-(`#CE9637`) to pale highlights (`#F8EB97`). The app-icon field is a near-black
-centered around `#0E0E10`.
-
-The existing lockup wordmarks and application accents continue to use the product
-gold (`--accent: #c8b560` in `src/styles/tokens.css`) so the new dimensional mark sits
-inside the established oxTARA palette.
+The mark is flat product gold (`#C8B560`, the same `--accent: #c8b560` used in
+`src/styles/tokens.css`) on a near-black field (`#141414`). The monochrome mark and
+lockups use `currentColor`.
 
 ## Regenerating the app icons
 
-Generate the platform set directly from the approved 1024px shield-and-spear master:
+Generate the platform set directly from the 1024px shield-sight master:
 
 ```bash
-npx tauri icon brand/oxtara-shield-spear-icon-1024-v1.png
+npx tauri icon brand/oxtara-shield-sight-icon-1024-v1.png
 ```
 
 This writes `src-tauri/icons/`. Record which tool you used in the commit message so
@@ -87,13 +86,13 @@ from the set `tauri icon` just generated rather than built separately, so the tw
 in sync:
 
 ```bash
-sips -z 180 180 brand/oxtara-shield-spear-icon-1024-v1.png --out public/apple-touch-icon.png
-sips -z 192 192 brand/oxtara-shield-spear-icon-1024-v1.png --out public/icon-192.png
-sips -z 512 512 brand/oxtara-shield-spear-icon-1024-v1.png --out public/icon-512.png
+sips -z 180 180 brand/oxtara-shield-sight-icon-1024-v1.png --out public/apple-touch-icon.png
+sips -z 192 192 brand/oxtara-shield-sight-icon-1024-v1.png --out public/icon-192.png
+sips -z 512 512 brand/oxtara-shield-sight-icon-1024-v1.png --out public/icon-512.png
 cp src-tauri/icons/icon.ico public/favicon.ico
 ```
 
 (On Linux, substitute
-`magick brand/oxtara-shield-spear-icon-1024-v1.png -resize NxN public/<name>.png` for
+`magick brand/oxtara-shield-sight-icon-1024-v1.png -resize NxN public/<name>.png` for
 each `sips` call.) `index.html` uses `icon-192.png` as the primary browser icon;
 `favicon.ico` remains the compatibility fallback.

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none" role="img" aria-labelledby="title description">
+  <title id="title">oxTARA app icon</title>
+  <desc id="description">A gold shield with a sight at its centre, on a charcoal rounded-square field.</desc>
+  <rect width="1024" height="1024" rx="228" fill="#141414" />
+  <g transform="translate(96 96) scale(13)" fill="none" stroke="#C8B560" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M32 8l20 7v16c0 12-9 20-20 25-11-5-20-13-20-25V15z"/><circle cx="32" cy="30" r="8"/><path d="M32 16v5M32 39v5M18 30h5M41 30h5"/>
+    <circle cx="32" cy="30" r="1.6" fill="#C8B560"/>
+  </g>
+</svg>

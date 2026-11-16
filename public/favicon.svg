@@ -1,13 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
-  <defs>
-    <linearGradient id="oxtara-mark" x1="4" y1="3" x2="20" y2="21.5" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#DBC87A" />
-      <stop offset="1" stop-color="#A18A3C" />
-    </linearGradient>
-  </defs>
-  <path
-    fill="url(#oxtara-mark)"
-    fill-rule="evenodd"
-    d="M4 3h16v9.5L12 21.5 4 12.5V3ZM6.2 4.4C7.2 5 8.4 6.2 9.2 7.8L10.8 6.8C9.4 5.6 8 4.8 6.2 4.4ZM17.8 4.4C16.8 5 15.6 6.2 14.8 7.8L13.2 6.8C14.6 5.6 16 4.8 17.8 4.4ZM7.8 9.2H16.2V11.4H13.3V16.3L12 17.6L10.7 16.3V11.4H7.8Z"
-  />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-labelledby="title description">
+  <title id="title">oxTARA</title>
+  <desc id="description">A gold shield with a sight at its centre.</desc>
+  <rect width="64" height="64" rx="14" fill="#141414" />
+  <g transform="translate(6.4 6.4) scale(0.8)" fill="none" stroke="#C8B560" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M32 8l20 7v16c0 12-9 20-20 25-11-5-20-13-20-25V15z"/><circle cx="32" cy="30" r="8"/><path d="M32 16v5M32 39v5M18 30h5M41 30h5"/>
+    <circle cx="32" cy="30" r="1.6" fill="#C8B560"/>
+  </g>
 </svg>
