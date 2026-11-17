@@ -1,5 +1,6 @@
 // Theme and density selection. Both persist immediately through AiSettings —
 // see setTheme/setDensity in ../lib/store.tsx.
+import { nextTheme, type ThemePreference } from "../lib/theme";
 import { useApp } from "../lib/store";
 import { SegmentedControl } from "./ui";
 import { IconMoon, IconSun, IconSystemTheme } from "./icons";
@@ -10,26 +11,19 @@ const THEME_OPTIONS = [
   { value: "system" as const, label: "System" },
 ];
 
-const THEME_ICON_OPTIONS = [
-  {
-    value: "light" as const,
-    label: <IconSun size={16} weight="bold" aria-hidden="true" />,
-    ariaLabel: "Light theme",
-    title: "Light theme",
-  },
-  {
-    value: "dark" as const,
-    label: <IconMoon size={16} weight="bold" aria-hidden="true" />,
-    ariaLabel: "Dark theme",
-    title: "Dark theme",
-  },
-  {
-    value: "system" as const,
-    label: <IconSystemTheme size={16} weight="bold" aria-hidden="true" />,
-    ariaLabel: "Use system theme",
-    title: "Use system theme",
-  },
-];
+const THEME_ICONS = { light: IconSun, dark: IconMoon, system: IconSystemTheme };
+const THEME_LABELS = { light: "Light", dark: "Dark", system: "System" };
+
+export function ThemeButton({ theme, onChange }: { theme: ThemePreference; onChange: (theme: ThemePreference) => void }) {
+  const next = nextTheme(theme);
+  const Icon = THEME_ICONS[theme];
+  const description = `${THEME_LABELS[theme]} theme. Switch to ${next} theme`;
+  return (
+    <button type="button" className="icon-btn theme-cycle" title={description} aria-label={description} onClick={() => onChange(next)}>
+      <Icon size={16} aria-hidden="true" />
+    </button>
+  );
+}
 
 const DENSITY_OPTIONS = [
   { value: "comfortable" as const, label: "Comfortable" },
@@ -49,13 +43,12 @@ export function AppearanceControls({ compact = false }: { compact?: boolean }) {
       aria-label="Theme"
       value={app.theme}
       onChange={app.setTheme}
-      options={compact ? THEME_ICON_OPTIONS : THEME_OPTIONS}
-      className={compact ? "theme-segmented" : ""}
+      options={THEME_OPTIONS}
     />
   );
 
   if (compact) {
-    return <div className="appearance-controls appearance-controls-compact">{themeControl}</div>;
+    return <div className="appearance-controls appearance-controls-compact"><ThemeButton theme={app.theme} onChange={app.setTheme} /></div>;
   }
 
   return (

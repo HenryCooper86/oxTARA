@@ -1,6 +1,38 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { applyAppearance, resolveTheme } from "./theme";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { applyAppearance, resolveTheme, nextTheme, readCachedAppearance, cacheAppearance } from "./theme";
 import { DEFAULT_AI_SETTINGS, normalizeAiSettings } from "./providers";
+
+describe("appearance startup cache", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("cycles in the same order as the sibling workbenches", () => {
+    expect([nextTheme("dark"), nextTheme("light"), nextTheme("system")]).toEqual(["light", "system", "dark"]);
+  });
+
+  it("caches only appearance and ignores extra stored fields", () => {
+    const data = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => data.set(key, value) });
+    cacheAppearance("light", "compact");
+    expect([...data.values()].map((value) => JSON.parse(value))).toEqual([{ theme: "light", density: "compact" }]);
+    data.set("oxtara.appearance.v1", JSON.stringify({ theme: "dark", density: "compact", apiKey: "not-an-appearance-field" }));
+    expect(readCachedAppearance()).toEqual({ theme: "dark", density: "compact" });
+  });
+
+  it("falls back to legacy appearance when the dedicated cache is absent or corrupt", () => {
+    for (const cached of [null, "broken-json", "null"]) {
+      vi.stubGlobal("localStorage", { getItem: (key: string) => key === "oxtara.appearance.v1" ? cached : JSON.stringify({ theme: "light", density: "compact" }) });
+      expect(readCachedAppearance()).toEqual({ theme: "light", density: "compact" });
+    }
+  });
+
+  it("uses safe defaults when storage is unavailable or preferences are invalid", () => {
+    vi.stubGlobal("localStorage", { getItem: () => JSON.stringify({ theme: "invalid", density: "wide" }) });
+    expect(readCachedAppearance()).toEqual({ theme: "system", density: "comfortable" });
+    vi.stubGlobal("localStorage", { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } });
+    expect(readCachedAppearance()).toEqual({ theme: "system", density: "comfortable" });
+    expect(() => cacheAppearance("dark", "compact")).not.toThrow();
+  });
+});
 
 describe("resolveTheme", () => {
   it("returns dark for an explicit dark preference regardless of the OS", () => {

@@ -12,9 +12,15 @@
       // Runs before first paint. It also removes API keys written to WebView
       // localStorage by older desktop builds before any application bundle runs.
       (() => {
+        const readObject = (key) => {
+          try {
+            const value = JSON.parse(localStorage.getItem(key) || "null");
+            return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+          } catch { return null; }
+        };
+        const storageKey = "tara-agent.settings.v1";
+        const settings = readObject(storageKey) || {};
         try {
-          const storageKey = "tara-agent.settings.v1";
-          const settings = JSON.parse(localStorage.getItem(storageKey) || "{}");
           let changed = false;
           if (Array.isArray(settings.providers)) {
             settings.providers = settings.providers.map((provider) => {
@@ -29,13 +35,17 @@
             changed = true;
           }
           if (changed) localStorage.setItem(storageKey, JSON.stringify(settings));
-          if (settings.theme === "dark" || settings.theme === "light") {
-            document.documentElement.setAttribute("data-theme", settings.theme);
-          }
-          if (settings.density === "compact") {
-            document.documentElement.setAttribute("data-density", "compact");
-          }
-        } catch (e) { /* first run, or storage unavailable */ }
+        } catch { /* Credential cleanup may be blocked by browser storage policy. */ }
+        const appearance = readObject("oxtara.appearance.v1") || settings;
+        if (appearance.theme === "dark" || appearance.theme === "light") {
+          document.documentElement.setAttribute("data-theme", appearance.theme);
+        }
+        if (appearance.density === "compact") {
+          document.documentElement.setAttribute("data-density", "compact");
+        }
+        const light = appearance.theme === "light" ||
+          (appearance.theme !== "dark" && window.matchMedia?.("(prefers-color-scheme: light)").matches === true);
+        document.querySelector('meta[name="theme-color"]')?.setAttribute("content", light ? "#ffffff" : "#0f0f0f");
       })();
     </script>
   </head>

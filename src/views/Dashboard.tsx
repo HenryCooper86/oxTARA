@@ -10,7 +10,7 @@ import {
   type AnalysisSetupExampleId,
 } from "../lib/guided-experience";
 import { AnalysisSetupDialog } from "../components/AnalysisSetupForm";
-import { Button, Card, Pill, StatCard } from "../components/ui";
+import { Button, Pill, StatCard } from "../components/ui";
 import {
   IconChevronRight, IconDownload, IconFile, IconFlow, IconLibrary, IconPlus, IconShield,
   IconSparkle, IconTrash, IconWarning,
@@ -118,10 +118,9 @@ export function Dashboard() {
     <div className="dashboard-page">
       <header className="workspace-heading">
         <div>
-          <span className="section-kicker">Your workspace</span>
-          <h1>{projects.length ? "Analysis overview" : "Good decisions start with a clear picture."}</h1>
+          <h1>{projects.length ? "Analysis overview" : "Start your first analysis"}</h1>
           <p>{projects.length
-            ? "Track your assessments, review open risks, and keep the evidence moving."
+            ? "Review open risks and continue your assessments."
             : "A focused workspace for understanding and managing automotive cyber risk."}</p>
         </div>
         <div className="row gap-8">
@@ -131,6 +130,16 @@ export function Dashboard() {
           </Button>
         </div>
       </header>
+
+      {(totals.priority > 0 || totals.treatment > 0) && (
+        <section className="portfolio-attention" aria-label="Needs attention">
+          <IconWarning size={18} aria-hidden="true" />
+          <div><h2>Needs attention</h2><p>{[
+            totals.priority > 0 ? `${totals.priority} high or critical risk${totals.priority === 1 ? "" : "s"}` : "",
+            totals.treatment > 0 ? `${totals.treatment} treatment decision${totals.treatment === 1 ? "" : "s"} remaining` : "",
+          ].filter(Boolean).join(" · ")}. Review the next actions below.</p></div>
+        </section>
+      )}
 
       {projects.length > 0 && (
         <section className="portfolio-stats" aria-label="Portfolio overview">
@@ -144,7 +153,6 @@ export function Dashboard() {
 
       <div className="section-heading">
         <div>
-          <span className="section-kicker">{projects.length ? "Analysis portfolio" : "From scope to evidence"}</span>
           <h2>{projects.length ? "Your analyses" : "A clear path through your first assessment"}</h2>
         </div>
         {projects.length > 0 && <span className="small muted">{projects.length} {projects.length === 1 ? "analysis" : "analyses"}</span>}
@@ -168,53 +176,48 @@ export function Dashboard() {
           <div className="workspace-start-note"><IconShield size={15} /><span>Saved locally. Built-in guidance is available without an API key.</span></div>
         </section>
       ) : (
-        <div className="project-grid">
+        <ul className="project-list" aria-label="Your analyses">
           {projects.map((project) => {
             const status = projectStatus(project);
-            const readiness = n(project.readinessScore);
+            const readiness = project.readinessScore;
             return (
-              <Card key={project.id} className="project-card" onClick={() => app.openProject(project.id)} actionLabel={`Open ${project.name}`}>
-                <div className="project-card-top">
-                  <Pill tone={status.tone}>{status.tone === "danger" || status.tone === "warn" ? <IconWarning size={11} /> : <IconShield size={11} />}{status.label}</Pill>
-                  <div className="row gap-4">
-                    <button className="icon-btn" title="Export project" aria-label={`Export ${project.name}`} onClick={(event) => { event.stopPropagation(); void exportProjectByIdFlow(app, project.id); }}>
-                      <IconDownload size={15} />
-                    </button>
-                    <button className="icon-btn icon-btn-danger" title="Delete project" aria-label={`Delete ${project.name}`} onClick={(event) => { event.stopPropagation(); void remove(project.id, project.name); }}>
-                      <IconTrash size={15} />
-                    </button>
+              <li key={project.id} className="project-row" aria-labelledby={`project-${project.id}`}>
+                <div className="project-identity">
+                  <h3 id={`project-${project.id}`} className="project-title">
+                    <button type="button" className="project-open" aria-label={`Open ${project.name}`} onClick={() => void app.openProject(project.id)}>{project.name}<IconChevronRight size={14} aria-hidden="true" /></button>
+                  </h3>
+                  <p className="project-subtitle">{project.vehicleType || project.description || "Automotive cybersecurity analysis"}</p>
+                  <div className="project-metrics">
+                    <span><b>{n(project.itemCount)}</b> boundaries</span>
+                    <span><b>{n(project.assetCount)}</b> assets</span>
+                    <span><b>{n(project.threatCount)}</b> threats</span>
+                    <span><b>{n(project.attackPathCount)}</b> paths</span>
                   </div>
                 </div>
-                <h3 className="project-title">{project.name}</h3>
-                <div className="project-subtitle">{project.vehicleType || project.description || "Automotive cybersecurity analysis"}</div>
-
-                <div className="readiness-row">
-                  <span>Analysis checks completed</span><b>{readiness}%</b>
+                <div className="project-readiness">
+                  <div className="readiness-row"><span>Checks completed</span><b>{readiness === undefined ? "Not calculated" : `${readiness}%`}</b></div>
+                  {readiness !== undefined && <div className="progress-track project-progress" role="progressbar" aria-label={`${project.name} analysis checks completed`} aria-valuenow={readiness} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${readiness}%` }} /></div>}
                 </div>
-                <div className="progress-track project-progress" role="progressbar" aria-label={`${project.name} analysis checks completed`} aria-valuenow={readiness} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${readiness}%` }} /></div>
-
-                <div className="project-metrics">
-                  <div><b>{n(project.itemCount)}</b><span>Boundaries</span></div>
-                  <div><b>{n(project.assetCount)}</b><span>Assets</span></div>
-                  <div><b>{n(project.threatCount)}</b><span>Threats</span></div>
-                  <div><b>{n(project.attackPathCount)}</b><span>Paths</span></div>
+                <div className="project-next">
+                  <Pill tone={status.tone}>{status.tone === "danger" || status.tone === "warn" ? <IconWarning size={11} /> : <IconShield size={11} />}{status.label}</Pill>
+                  <p className="next-action">{project.nextAction || "Open the analysis to find the next task."}</p>
                 </div>
-
-                <div className="next-action">
-                  <span><small>Next action</small>{project.nextAction || "Open the analysis to find the next task."}</span>
-                  <IconChevronRight size={16} />
+                <div className="project-row-actions">
+                  <span className="project-updated">Updated {timeAgo(project.updatedAt)}</span>
+                  <div className="row gap-4">
+                    <button type="button" className="icon-btn" title="Export project" aria-label={`Export ${project.name}`} onClick={() => void exportProjectByIdFlow(app, project.id)}><IconDownload size={15} /></button>
+                    <button type="button" className="icon-btn icon-btn-danger" title="Delete project" aria-label={`Delete ${project.name}`} onClick={() => void remove(project.id, project.name)}><IconTrash size={15} /></button>
+                  </div>
                 </div>
-                <div className="project-updated">Updated {timeAgo(project.updatedAt)}</div>
-              </Card>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
 
       <section className="workspace-reference" aria-labelledby="reference-heading">
         <span className="workspace-reference-icon"><IconSparkle size={24} /></span>
         <div className="workspace-reference-copy">
-          <span className="section-kicker">Learn by exploring</span>
           <h2 id="reference-heading">Learn with a gateway example.</h2>
           <p>Create a separate training analysis with explained ratings, a treatment decision and synthetic test evidence. Existing analyses stay as they are.</p>
         </div>

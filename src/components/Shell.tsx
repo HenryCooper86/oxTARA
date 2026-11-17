@@ -8,11 +8,14 @@ import { safetySummary } from "../lib/safety";
 import { activeProvider, providerLabel as protocolLabel } from "../lib/providers";
 import { detectPlatform, navTargetForShortcut, runShortcut, shouldSkipForTextEntry, type AppContext } from "../lib/commands";
 import { matchShortcut, type Platform, type ShortcutId } from "../lib/shortcuts";
+import { version } from "../../package.json";
+import type { DensityPreference } from "../lib/theme";
+import { WorkbenchTools } from "./WorkbenchTools";
 import { AppearanceControls } from "./AppearanceControls";
 import {
   IconAnalysis, IconArrowLeft, IconAssurance, IconBrain, IconCanvas, IconChevronDown,
   IconChevronRight, IconGovernance, IconGuidance, IconHome, IconOxTaraMark,
-  IconProductAssurance, IconReports, IconSafety, IconSearch, IconSettings, IconShield, IconSidebar,
+  IconProductAssurance, IconReports, IconSafety, IconSettings, IconShield, IconSidebar,
   IconSparkle, IconWarning, type IconProps,
 } from "./icons";
 
@@ -61,9 +64,9 @@ export function navIconId(view: View): NavIconId {
   return NAV_ICON_ID[view];
 }
 
-function NavIcon({ view, active }: { view: View; active: boolean }) {
+function NavIcon({ view }: { view: View }) {
   const Icon = NAV_ICON_COMPONENT[navIconId(view)];
-  return <Icon size={21} weight={active ? "fill" : "regular"} aria-hidden="true" />;
+  return <Icon size={18} weight="regular" aria-hidden="true" />;
 }
 
 const SIDEBAR_COLLAPSED_KEY = "oxtara.sidebar-collapsed";
@@ -211,7 +214,7 @@ export function SidebarNav({
         tabIndex={index === effectiveRovingIndex ? 0 : -1}
         title={disabled ? "Open a project to use this workspace" : collapsed ? item.label : undefined}
       >
-        <span className="nav-item-icon"><NavIcon view={item.id} active={activeView === item.id} /></span>
+        <span className="nav-item-icon"><NavIcon view={item.id} /></span>
         <span className={collapsed ? "sr-only" : "nav-item-label"}>{item.label}</span>
         {item.id === "reports" && priorityRisks + pendingEvidence > 0 && (
           <span
@@ -241,22 +244,25 @@ export function SidebarNav({
 
   return (
     <nav className="nav" aria-label="Workspace navigation">
-      {primaryItems.map(renderDestination)}
-      <button
-        type="button"
-        className="nav-disclosure"
-        aria-expanded={effectiveAdvancedExpanded}
-        aria-controls="advanced-workspaces"
-        onClick={onToggleAdvanced}
-        title={collapsed ? "Advanced" : undefined}
-      >
-        <span className="nav-item-icon">
-          {effectiveAdvancedExpanded ? <IconChevronDown size={18} /> : <IconChevronRight size={18} />}
-        </span>
-        <span className={collapsed ? "sr-only" : "nav-item-label"}>Advanced</span>
-      </button>
-      <div id="advanced-workspaces" className="nav-advanced" hidden={!effectiveAdvancedExpanded}>
-        {advancedItems.map(renderDestination)}
+      <div className="nav-workspaces">
+        {!collapsed && <div className="nav-section-label">Workspace</div>}
+        {primaryItems.map(renderDestination)}
+        <button
+          type="button"
+          className="nav-disclosure"
+          aria-expanded={effectiveAdvancedExpanded}
+          aria-controls="advanced-workspaces"
+          onClick={onToggleAdvanced}
+          title={collapsed ? "Advanced" : undefined}
+        >
+          <span className="nav-item-icon">
+            {effectiveAdvancedExpanded ? <IconChevronDown size={18} /> : <IconChevronRight size={18} />}
+          </span>
+          <span className={collapsed ? "sr-only" : "nav-item-label"}>Advanced</span>
+        </button>
+        <div id="advanced-workspaces" className="nav-advanced" hidden={!effectiveAdvancedExpanded}>
+          {advancedItems.map(renderDestination)}
+        </div>
       </div>
       <div className="nav-utility">
         {utilityItems.map(renderDestination)}
@@ -266,7 +272,7 @@ export function SidebarNav({
 }
 
 // Screen-reader-only companion to the visible save-status pill in Shell()'s
-// topbar: a live region only announces *changes* to content already in the
+// status bar: a live region only announces *changes* to content already in the
 // DOM (Spec §4.5's most common way to silently do nothing), so this mounts
 // unconditionally and empty, and only its text content ever changes -- the
 // visible pill below it keeps its own original, unrelated conditional
@@ -287,6 +293,32 @@ export function SaveIndicator({ saveState }: { saveState: SaveState }) {
       <span className="sr-only" aria-live="assertive" aria-atomic="true">{errorText}</span>
       {visibleText && <span className={`save-ind ${saveState === "error" ? "save-error" : ""}`}>{visibleText}</span>}
     </>
+  );
+}
+
+export function WorkspaceStatusBar({ saveState, providerLabel, density, onToggleDensity, onOpenSettings }: {
+  saveState: SaveState;
+  providerLabel: string;
+  density: DensityPreference;
+  onToggleDensity: () => void;
+  onOpenSettings: () => void;
+}) {
+  const densityLabel = density === "compact" ? "Compact" : "Comfortable";
+  const densityAction = `Switch to ${density === "compact" ? "comfortable" : "compact"} density`;
+  return (
+    <footer className="workspace-statusbar" aria-label="Workspace status">
+      <div className="workspace-save-status">
+        <SaveIndicator saveState={saveState} />
+        {saveState === "idle" && <span>Local workspace</span>}
+      </div>
+      <button type="button" className="workspace-status-action workspace-status-density" title={densityAction}
+        aria-label={`${densityLabel} density. ${densityAction}`} onClick={onToggleDensity}>{densityLabel}</button>
+      <button type="button" className="workspace-status-action workspace-status-provider" title={`${providerLabel} · Open provider settings`}
+        aria-label={`${providerLabel}. Open provider settings`} onClick={onOpenSettings}>
+        <IconBrain size={14} aria-hidden="true" /><span>{providerLabel}</span>
+      </button>
+      <span className="workspace-status-product">oxTARA v{version}</span>
+    </footer>
   );
 }
 
@@ -461,27 +493,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
         >
           <div className="sidebar-header">
             <div className="brand" title={sidebarCollapsed ? "oxTARA — Security workbench" : undefined}>
-              <div className="brand-logo"><IconOxTaraMark size={36} /></div>
+              <div className="brand-logo"><IconOxTaraMark size={24} /></div>
               <div className="brand-copy">
                 <div className="brand-name">oxTARA</div>
-                <div className="brand-sub">Security workbench</div>
               </div>
             </div>
           </div>
-
-          <SidebarNav
-            items={NAV}
-            activeView={app.view}
-            hasProject={hasProject}
-            onSelect={app.setView}
-            priorityRisks={priorityRisks}
-            pendingEvidence={pendingEvidence}
-            pendingSafety={pendingSafety}
-            pendingAssurance={pendingAssurance}
-            advancedExpanded={advancedExpanded}
-            onToggleAdvanced={toggleAdvanced}
-            collapsed={sidebarCollapsed}
-          />
 
           {!sidebarCollapsed && app.current && readiness && (
             <button className="sidebar-project" onClick={() => app.setView("tara")}>
@@ -503,14 +520,19 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </button>
           )}
 
-          <div className="sidebar-foot">
-            <div className="provider-status" title={sidebarCollapsed ? providerStatusLabel : undefined}>
-              <span className="status-dot" />
-              <IconBrain size={16} weight="duotone" />
-              {!sidebarCollapsed && <span>{providerStatusLabel}</span>}
-            </div>
-            {!sidebarCollapsed && <div className="local-note">Local-first · ISO/SAE 21434 · ISO 26262</div>}
-          </div>
+          <SidebarNav
+            items={NAV}
+            activeView={app.view}
+            hasProject={hasProject}
+            onSelect={app.setView}
+            priorityRisks={priorityRisks}
+            pendingEvidence={pendingEvidence}
+            pendingSafety={pendingSafety}
+            pendingAssurance={pendingAssurance}
+            advancedExpanded={advancedExpanded}
+            onToggleAdvanced={toggleAdvanced}
+            collapsed={sidebarCollapsed}
+          />
         </aside>
 
         <div className="main">
@@ -549,18 +571,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
               {app.current && app.view !== "dashboard" && <span className="topbar-project">{app.current.name}</span>}
             </div>
             <div className="topbar-spacer" />
-            <button
-              type="button"
-              className="workspace-command"
-              aria-label="Search commands"
-              aria-haspopup="dialog"
-              title="Search commands"
-              onClick={() => app.openOverlay("palette")}
-            >
-              <IconSearch size={15} /><span>Search commands</span><kbd>{detectPlatform() === "mac" ? "⌘ K" : "Ctrl K"}</kbd>
-            </button>
+            <WorkbenchTools hasProject={!!app.current} platform={detectPlatform()} onOpen={app.openOverlay} />
             <AppearanceControls compact />
-            <SaveIndicator saveState={app.saveState} />
+            {app.saveState === "error" && <span className="header-save-error"><IconWarning size={15} />Save failed</span>}
             {app.view === "tara" && (
               <button
                 className={`btn btn-sm ${app.assistantOpen ? "btn-accent" : "btn-subtle"}`}
@@ -585,6 +598,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
             )}
             {children}
           </main>
+          <WorkspaceStatusBar saveState={app.saveState} providerLabel={providerStatusLabel} density={app.density}
+            onToggleDensity={() => app.setDensity(app.density === "compact" ? "comfortable" : "compact")}
+            onOpenSettings={() => app.setView("settings")} />
         </div>
       </div>
     </>

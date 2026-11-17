@@ -97,19 +97,6 @@ export function GuidedStageBanner({ journey, nextTask, onContinue, focusedStage 
   const reviewing = !focusedStage && nextTask?.kind === "reports";
   return (
     <section className="guided-stage-banner" aria-labelledby="guided-stage-heading">
-      <div className="guided-stage-copy">
-        <div className="guided-stage-meta">
-          <span>{reviewing ? "Core steps recorded" : `Step ${activeIndex + 1} of ${journey.stages.length}`}</span>
-          <span>{reviewing ? "Report review" : activeStage.professionalTerm}</span>
-        </div>
-        <h2 id="guided-stage-heading">{reviewing ? "Review your analysis" : activeStage.question}</h2>
-        <p>{focusedStage === "treatment" ? "Record or review the decision below, then return to your assessment. Recording a decision does not mean the residual risk is accepted." : nextTask?.detail ?? activeStage.detail}</p>
-        {nextTask && onContinue && (
-          <Button variant="primary" size="sm" className="mt-10" onClick={onContinue}>
-            {reviewing ? "Review report" : nextTask.kind === "treatment" ? "Record treatment decision" : "Continue analysis"}
-          </Button>
-        )}
-      </div>
       <div className="guided-stage-list" role="list" aria-label="Analysis stages">
         {journey.stages.map((stage) => {
           const status = focusedStage ? stage.id === focusedStage ? "current" : stage.complete ? "complete" : "upcoming" : stage.status;
@@ -125,6 +112,19 @@ export function GuidedStageBanner({ journey, nextTask, onContinue, focusedStage 
           </div>
           );
         })}
+      </div>
+      <div className="guided-stage-copy">
+        <div className="guided-stage-meta">
+          <span>{reviewing ? "Core steps recorded" : `Step ${activeIndex + 1} of ${journey.stages.length}`}</span>
+          <span>{reviewing ? "Report review" : activeStage.professionalTerm}</span>
+        </div>
+        <h2 id="guided-stage-heading">{reviewing ? "Review your analysis" : activeStage.question}</h2>
+        <p>{focusedStage === "treatment" ? "Record or review the decision below, then return to your assessment. Recording a decision does not mean the residual risk is accepted." : nextTask?.detail ?? activeStage.detail}</p>
+        {nextTask && onContinue && (
+          <Button variant="primary" size="sm" onClick={onContinue}>
+            {reviewing ? "Review report" : nextTask.kind === "treatment" ? "Record treatment decision" : "Continue analysis"}
+          </Button>
+        )}
       </div>
     </section>
   );

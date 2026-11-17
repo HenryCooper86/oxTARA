@@ -6,8 +6,8 @@ body {
   background: var(--surface-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: var(--text-base-size);
-  line-height: var(--text-base-line);
+  font-size: var(--text-sm-size);
+  line-height: var(--text-sm-line);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
 }

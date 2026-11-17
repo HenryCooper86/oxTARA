@@ -16,13 +16,42 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppProvider, type View } from "../lib/store";
 import { NAV } from "../lib/nav";
-import { dispatchShellShortcut, navIconId, Shell, SidebarNav, SaveIndicator, nextNavIndex } from "./Shell";
+import { dispatchShellShortcut, navIconId, Shell, SidebarNav, SaveIndicator, nextNavIndex, WorkspaceStatusBar } from "./Shell";
 import type { AppContext } from "../lib/commands";
 // The literal text of Shell.tsx, for the source-level keydown-listener guard
 // below -- Vite's `?raw` suffix imports a module's file content as a plain
 // string (typed via vite/client, referenced from src/vite-env.d.ts). Same
 // technique as store.test.ts's "applyCurrent invariant" describe block.
 import shellSource from "./Shell.tsx?raw";
+
+describe("Workspace status bar", () => {
+  it("makes density and provider settings directly actionable", () => {
+    const onToggleDensity = vi.fn();
+    const onOpenSettings = vi.fn();
+    const footer = WorkspaceStatusBar({ saveState: "idle", providerLabel: "Local provider", density: "compact", onToggleDensity, onOpenSettings });
+    const [, densityButton, providerButton] = footer.props.children;
+    expect(densityButton.props["aria-label"]).toContain("Switch to comfortable density");
+    densityButton.props.onClick();
+    providerButton.props.onClick();
+    expect(onToggleDensity).toHaveBeenCalledOnce();
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+  });
+
+  it("keeps save failures visible with one assertive announcement and the provider label", () => {
+    const html = renderToStaticMarkup(<WorkspaceStatusBar saveState="error" providerLabel="AI not configured" density="comfortable" onToggleDensity={() => {}} onOpenSettings={() => {}} />);
+    expect(html).toContain('aria-label="Workspace status"');
+    expect(html).toContain('class="save-ind save-error"');
+    expect(html).toContain("Save failed");
+    expect(html.match(/aria-live="assertive"/g)).toHaveLength(1);
+    expect(html).toContain("AI not configured");
+  });
+
+  it("mounts the shared status footer after the workspace", () => {
+    const html = renderShell();
+    expect(html.indexOf('aria-label="Workspace status"')).toBeGreaterThan(html.indexOf("</main>"));
+    expect(html.match(/aria-live="assertive"/g)).toHaveLength(1);
+  });
+});
 
 function renderShell() {
   return renderToStaticMarkup(
@@ -102,11 +131,9 @@ describe("Shell (rendered inside AppProvider)", () => {
     expect(toggle).toBeGreaterThan(sidebarEnd);
   });
 
-  it("renders the compact topbar theme switch as labelled icon buttons", () => {
+  it("renders the compact topbar theme cycle with its current and next mode", () => {
     const markup = renderShell();
-    expect(markup).toContain('aria-label="Light theme"');
-    expect(markup).toContain('aria-label="Dark theme"');
-    expect(markup).toContain('aria-label="Use system theme"');
+    expect(markup).toContain('aria-label="System theme. Switch to dark theme"');
     expect(markup).not.toContain('>Light</button>');
     expect(markup).not.toContain('>Dark</button>');
     expect(markup).not.toContain('>System</button>');

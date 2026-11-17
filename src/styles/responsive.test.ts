@@ -19,8 +19,9 @@ describe("compact TARA workspace", () => {
     expect(compactRules).toMatch(/\.tara-center\s*\{[^}]*overflow:\s*visible/);
   });
 
-  it("removes secondary topbar content that crowds the compact workspace", () => {
-    expect(compactRules).toMatch(/\.topbar-project,\s*\.save-ind,\s*\.topbar\s*>\s*\.btn\s*\{[^}]*display:\s*none/);
+  it("removes secondary topbar content without hiding save status in the footer", () => {
+    expect(compactRules).toMatch(/\.topbar-project,\s*\.topbar\s*>\s*\.btn\s*\{[^}]*display:\s*none/);
+    expect(compactRules).not.toMatch(/\.save-ind[^}]*display:\s*none/);
     expect(compactRules).toMatch(/\.topbar-heading\s*\{[^}]*flex:\s*1/);
   });
 });

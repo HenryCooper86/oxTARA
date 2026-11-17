@@ -39,6 +39,8 @@ import {
   HardDriveIcon,
   HouseIcon,
   KeyIcon,
+  KeyboardIcon,
+  CommandIcon,
   ListIcon,
   LockKeyIcon,
   MagnifyingGlassIcon,
@@ -95,6 +97,8 @@ export const IconWarning = WarningIcon;
 export const IconCopy = CopyIcon;
 export const IconFile = FileTextIcon;
 export const IconSearch = MagnifyingGlassIcon;
+export const IconKeyboard = KeyboardIcon;
+export const IconCommand = CommandIcon;
 export const IconZoomIn = MagnifyingGlassPlusIcon;
 export const IconZoomOut = MagnifyingGlassMinusIcon;
 export const IconFit = ArrowsOutSimpleIcon;

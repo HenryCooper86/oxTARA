@@ -38,6 +38,32 @@ describe("Dashboard file exchange controls", () => {
   });
 });
 
+describe("Project portfolio", () => {
+  it("presents named project list entries with independent open, export and delete actions", () => {
+    const html = renderToStaticMarkup(<Dashboard />);
+    expect(html).toContain('<ul class="project-list" aria-label="Your analyses">');
+    expect(html).toContain('aria-labelledby="project-prj-1"');
+    expect(html).toContain('aria-label="Open Gateway TARA"');
+    expect(html).toContain('aria-label="Export Gateway TARA"');
+    expect(html).toContain('aria-label="Delete Gateway TARA"');
+  });
+
+  it("does not present missing readiness metadata as measured zero progress", () => {
+    const html = renderToStaticMarkup(<Dashboard />);
+    expect(html).toContain("Not calculated");
+    expect(html).not.toContain('aria-valuenow="0"');
+  });
+
+  it("surfaces pending decisions above the portfolio without claiming risk acceptance", () => {
+    holder.projects = [projectMeta(coveredProject(), "max")];
+    const html = renderToStaticMarkup(<Dashboard />);
+    expect(html).toContain('aria-label="Needs attention"');
+    expect(html).toContain("6 treatment decisions remaining");
+    expect(html.indexOf('aria-label="Needs attention"')).toBeLessThan(html.indexOf('aria-label="Your analyses"'));
+    expect(html).not.toContain("Within threshold");
+  });
+});
+
 function coveredProject() {
   return makeProject({
     controls: [makeControl({ id: "control", status: "proposed" })],

@@ -11,7 +11,7 @@ import { feasibilityMethodOf, isFeasibilityMethod, withFeasibilityMethod } from 
 import { validateImportedProject } from "./project-validate";
 import { createHistory, type History } from "./history";
 import { DEFAULT_AI_SETTINGS, normalizeAiSettings, settingsWithoutPersistedSecrets } from "./providers";
-import { applyAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference, type ThemePreference } from "./theme";
+import { applyAppearance, readCachedAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference, type ThemePreference } from "./theme";
 import { assertGovernanceTransition, ensureProjectGovernance } from "./governance";
 import { applyDefaultRiskModel, validateRiskModel } from "./risk-model";
 import {
@@ -1254,7 +1254,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // after a successful Tauri save. Scrub that legacy sibling copy even when
     // the native settings file is now the authoritative source.
     const browserSettings = loadBrowserSettings();
-    return isTauri() ? DEFAULT_AI_SETTINGS : browserSettings;
+    return isTauri() ? { ...DEFAULT_AI_SETTINGS, ...readCachedAppearance() } : browserSettings;
   });
   // Mirrors `settings` on every render (same pattern as `currentRef` below) so
   // setTheme/setDensity can read the latest value synchronously without making

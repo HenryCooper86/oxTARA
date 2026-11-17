@@ -35,14 +35,17 @@
 }
 
 :root {
+  color-scheme: dark;
   /* ---- surface ---- */
   --surface-canvas: #0f0f0f;
-  --surface-sunken: #0a0a0a;
+  --surface-sunken: #141414;
   --surface-raised: #141414;
   --surface-overlay: #1c1c1c;
   --surface-inset: #080808;
   --overlay-backdrop: rgba(0, 0, 0, 0.7);
-  --surface-chrome: rgba(15, 15, 15, 0.94);
+  --surface-chrome: #0f0f0f;
+  --surface-hover: rgba(255, 255, 255, 0.045);
+  --surface-active: rgba(255, 255, 255, 0.06);
 
   /* ---- border ---- */
   --border-subtle: rgba(255, 255, 255, 0.06);
@@ -59,6 +62,7 @@
 
   /* ---- accent: the only interactive hue ---- */
   --accent: #c8b560;
+  --accent-action: #c8b560;
   --accent-hover: #d4c26e;
   --accent-active: #b09f4f;
   --accent-subtle: rgba(200, 181, 96, 0.1);
@@ -349,13 +353,16 @@
 
 /* Light theme — explicit toggle */
 :root[data-theme="light"] {
-  --surface-canvas: #faf9f7;
-  --surface-sunken: #f0efec;
-  --surface-raised: #ffffff;
+  color-scheme: light;
+  --surface-canvas: #ffffff;
+  --surface-sunken: #f5f4f1;
+  --surface-raised: #f5f4f1;
   --surface-overlay: #ffffff;
   --surface-inset: #f5f4f1;
   --overlay-backdrop: rgba(0, 0, 0, 0.5);
-  --surface-chrome: rgba(240, 239, 236, 0.94);
+  --surface-chrome: #ffffff;
+  --surface-hover: rgba(0, 0, 0, 0.04);
+  --surface-active: rgba(0, 0, 0, 0.06);
 
   --border-subtle: rgba(0, 0, 0, 0.08);
   --border-default: rgba(0, 0, 0, 0.13);
@@ -372,6 +379,7 @@
   --text-hero-line: 1.12;
 
   --accent: #9a7c2a;
+  --accent-action: #8a6f24;
   --accent-hover: #7e6420;
   --accent-active: #6a5419;
   --accent-subtle: rgba(154, 124, 42, 0.09);
@@ -450,13 +458,16 @@
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    --surface-canvas: #faf9f7;
-    --surface-sunken: #f0efec;
-    --surface-raised: #ffffff;
+    color-scheme: light;
+    --surface-canvas: #ffffff;
+    --surface-sunken: #f5f4f1;
+    --surface-raised: #f5f4f1;
     --surface-overlay: #ffffff;
     --surface-inset: #f5f4f1;
     --overlay-backdrop: rgba(0, 0, 0, 0.5);
-    --surface-chrome: rgba(240, 239, 236, 0.94);
+    --surface-chrome: #ffffff;
+    --surface-hover: rgba(0, 0, 0, 0.04);
+    --surface-active: rgba(0, 0, 0, 0.06);
 
     --border-subtle: rgba(0, 0, 0, 0.08);
     --border-default: rgba(0, 0, 0, 0.13);
@@ -473,6 +484,7 @@
     --text-hero-line: 1.12;
 
     --accent: #9a7c2a;
+    --accent-action: #8a6f24;
     --accent-hover: #7e6420;
     --accent-active: #6a5419;
     --accent-subtle: rgba(154, 124, 42, 0.09);

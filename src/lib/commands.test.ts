@@ -268,18 +268,13 @@ describe("baseCommands", () => {
     expect(openedId).toBe("p1");
   });
 
-  it("cycles theme light -> dark -> system -> light, and running it a fourth time returns to the start", () => {
-    const app = stubApp({ theme: "light" });
-    const commands = baseCommands(app);
-    const toggle = findCommand(commands, "pref:theme");
-    toggle.run();
-    expect(app.theme).toBe("dark");
-    toggle.run();
-    expect(app.theme).toBe("system");
-    toggle.run();
-    expect(app.theme).toBe("light");
-    toggle.run();
-    expect(app.theme).toBe("dark");
+  it("cycles theme dark -> light -> system -> dark using the header's order", () => {
+    const app = stubApp({ theme: "dark" });
+    const toggle = findCommand(baseCommands(app), "pref:theme");
+    for (const expected of ["light", "system", "dark", "light"]) {
+      toggle.run();
+      expect(app.theme).toBe(expected);
+    }
   });
 
   it("toggles density between comfortable and compact", () => {

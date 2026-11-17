@@ -20,7 +20,7 @@ import { exportProjectFlow, importProjectFlow } from "./project-exchange";
 import { NAV, type NavDescriptor } from "./nav";
 import { isNativeUndoTarget, isShortcutEditingTarget, type Platform, type ShortcutId } from "./shortcuts";
 import type { Project } from "./types";
-import type { ThemePreference } from "./theme";
+import { nextTheme } from "./theme";
 
 export type AppContext = ReturnType<typeof useApp>;
 
@@ -273,8 +273,6 @@ async function exportProject(app: AppContext, project: Project, kind: "markdown"
   }
 }
 
-const THEME_CYCLE: readonly ThemePreference[] = ["light", "dark", "system"];
-
 /**
  * `report:print` dispatches this on `window` instead of calling
  * `window.print()` itself. `.report-print-root` (report.css's print stylesheet
@@ -418,8 +416,7 @@ export function baseCommands(app: AppContext): Command[] {
     label: "Toggle theme",
     group: "Preferences",
     run: () => {
-      const next = THEME_CYCLE[(THEME_CYCLE.indexOf(app.theme) + 1) % THEME_CYCLE.length];
-      app.setTheme(next);
+      app.setTheme(nextTheme(app.theme));
     },
   });
 
