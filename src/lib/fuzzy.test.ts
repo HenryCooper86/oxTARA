@@ -2,6 +2,34 @@ import { describe, expect, it } from "vitest";
 import { fuzzyRank, fuzzyScore } from "./fuzzy";
 
 describe("fuzzyScore", () => {
+  it("matches an independent exhaustive alignment scorer, including repeated and Unicode characters", () => {
+    function exhaustive(query: string, target: string): number {
+      const q = query.toLowerCase(), t = target.toLowerCase();
+      if (!q.length) return 0;
+      function walk(qi: number, after: number, score: number): number {
+        if (qi === q.length) return score;
+        let best = 0;
+        for (let ti = after + 1; ti < t.length; ti++) {
+          if (t[ti] !== q[qi]) continue;
+          const bonus = 1 + (ti === 0 ? 6 : 0) + (ti > 0 && /[\s\p{P}]/u.test(t[ti - 1]) ? 3 : 0) + (qi > 0 && ti === after + 1 ? 8 : 0);
+          best = Math.max(best, walk(qi + 1, ti, score + bonus));
+        }
+        return best;
+      }
+      return walk(0, -1, 0);
+    }
+    const words = ["", "a", "b", " ", "-", "é", "İ", "🛡"];
+    const targets = [...words, ...words.flatMap(a => words.map(b => a + b)), "xbxy", "Gateway—Firmware", "aba ba", "éÉ-İa", "🛡 a 🛡"];
+    const queries = [...words, "ab", "aa", "xy", "gf", "éé", "🛡a", "aaab"];
+    for (const target of targets) for (const query of queries) {
+      expect(fuzzyScore(query, target), `${JSON.stringify(query)} against ${JSON.stringify(target)}`).toBe(exhaustive(query, target));
+    }
+    for (const query of queries.filter(Boolean)) {
+      const expected = targets.map((target, index) => ({ target, index, score: exhaustive(query, target) }))
+        .filter(entry => entry.score > 0).sort((a, b) => b.score - a.score || a.index - b.index).map(entry => entry.target);
+      expect(fuzzyRank(query, targets, target => target)).toEqual(expected);
+    }
+  });
   it("returns 0 when the query is not a subsequence of the target", () => {
     expect(fuzzyScore("zzz", "Assurance case")).toBe(0);
   });

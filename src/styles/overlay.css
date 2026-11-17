@@ -47,6 +47,7 @@
 
 .cmdpal-list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2); }
 .cmdpal-empty { padding: var(--space-6) var(--space-4); color: var(--text-secondary); font-size: var(--text-sm-size); text-align: center; }
+.cmdpal-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2); border-top: 1px solid var(--border-default); color: var(--text-secondary); font-size: var(--text-xs-size); }
 
 .cmdpal-group + .cmdpal-group { margin-top: var(--space-2); }
 .cmdpal-group-label {
@@ -89,7 +90,7 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: var(--text-xs-size); color: var(--text-tertiary);
 }
-.gsearch-option.active .gsearch-option-context { color: inherit; opacity: .75; }
+.gsearch-option.active .gsearch-option-context { color: inherit; }
 
 /* ---------- shortcut sheet (Task 7) ----------
    The `?` / palette "Keyboard shortcuts" / Settings body -- a static

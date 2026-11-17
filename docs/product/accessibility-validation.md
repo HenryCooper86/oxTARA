@@ -6,7 +6,7 @@ This is a scoped automated regression baseline, not a WCAG conformance statement
 
 Run `npm run test:accessibility`. The harness builds the real application components and styles, serves them on a temporary loopback origin, and launches headless Chrome with a disposable browser profile. It creates only synthetic project data. The pinned `axe-core` development dependency runs WCAG 2.0/2.1 A and AA rules. [Rule tags and API](https://github.com/dequelabs/axe-core/blob/develop/doc/API.md).
 
-There are 22 scans: eleven states in both dark and light themes. They cover empty Home, empty Trash, command palette, keyboard shortcuts, Settings, empty Reports, the training assessment, draft Reports, expanded report checks, populated portfolio, and populated Trash. Trash checks also assert focus enters the dialog and returns to the opener when closed. The existing DOM suite separately exercises modal traps, guided actions, practice progress, and project recovery interactions.
+There are 24 scans: twelve states in both dark and light themes. They cover empty Home, empty Trash, command palette, keyboard shortcuts, Settings, empty Reports, the training assessment, draft Reports, expanded report checks, populated portfolio, populated Trash, and paginated global search. Trash checks also assert focus enters the dialog and returns to the opener when closed. The existing DOM suite separately exercises modal traps, guided actions, practice progress, and project recovery interactions.
 
 Animations and transitions are disabled in this scan so contrast is measured after a theme change has settled. This does not test motion accessibility. The default test window is 1366 × 900; the artifact records the actual browser viewport. It is not a 200% zoom/reflow or native WebView test.
 
@@ -21,8 +21,9 @@ The runner fails on reported violations and saves all violations **and incomplet
 | Report inspection names replaced their visible explanation | Visible text could not consistently be used as a voice-control command | Derive names from the visible button content; show Assign/Edit reviewer directly |
 | Trash deletion name reversed the visible words | “Delete permanently” did not match “Permanently delete …” | Preserve the visible phrase before the project name |
 | Trash content had a label without a semantic role | The label was not reliably supported | Identify the content as a named region |
+| Selected search context text used reduced opacity | Light-theme contrast measured 3.51:1 | Preserve the selected foreground color at full opacity |
 
-The browser scan reproduced the contrast and naming failures before the fixes. The final local run reports zero violations across 22 scans. Twelve contrast nodes remain **incomplete**, six unique nodes repeated across themes: three on Settings and three in the training assessment. The scanner cannot determine their background because they are overlapped or clipped. These are unresolved manual-review items, not confirmed passes or confirmed defects.
+The browser scan reproduced the contrast and naming failures before the fixes. The latest local run reports zero violations across 24 scans. Forty-four contrast nodes remain **incomplete**, repeated across themes: three on Settings, three in the training assessment, and sixteen background nodes obscured by the search overlay per theme. The scanner cannot determine their background because they are overlapped or clipped. These are unresolved manual-review items, not confirmed passes or confirmed defects.
 
 Independent review found no material production-code issues. It noted that a loading/error state could be mislabeled as populated Trash by the harness. That is treated as a required coverage fix: scans now wait for loading to finish, reject errors/warnings, and assert the expected empty or synthetic project content. Expanded report sections must also exist before scanning. A deliberately missing fixture made the runner fail, verifying the state assertion; the real fixture then passed. The final guard change was not independently re-reviewed.
 
@@ -34,7 +35,7 @@ Record OS, app commit, assistive technology/version, viewport/zoom, theme, task,
 
 - Keyboard-only creation, editing, risk inspection, report export, Trash restore, and every opened dialog: order, visible focus, Escape, traps and return focus.
 - VoiceOver on macOS and NVDA on Windows: labels, relationships, status/error announcements, dynamic practice steps and the analysis canvas alternatives.
-- 200% text/zoom and narrow layouts: no lost controls, obscured errors or inaccessible scrolling. Inspect the six incomplete contrast nodes after scrolling each fully into view.
+- 200% text/zoom and narrow layouts: no lost controls, obscured errors or inaccessible scrolling. Inspect incomplete contrast nodes after scrolling them into view and closing overlays that obscure background content.
 - System theme changes, reduced motion and high-contrast preferences in supported native WebViews.
 - Real beginner sessions using the [engineer pilot](tata-engineer-pilot.md), including unassisted completion and interpretation of risk versus approval.
 

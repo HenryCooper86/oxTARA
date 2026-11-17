@@ -41,7 +41,7 @@
 // field doubles as both; GlobalSearch's `kind` is the key, and
 // `SEARCH_KIND_LABELS[kind]` the label). Nothing in this file knows what a
 // `Command` or a `SearchHit` actually is.
-import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { IconSearch } from "../icons";
 
 export interface ListboxGroup<T> { key: string; label: string; items: T[] }
@@ -274,14 +274,26 @@ export function OverlayListbox<T>({
   idOf, groupOf, isDisabled = NEVER_DISABLED, onSelect, onClose, renderOption, optionClassName,
 }: OverlayListboxProps<T>) {
   const [rawActiveId, setRawActiveId] = useState<string | null>(null);
+  const [pageRequest, setPageRequest] = useState<{ items: T[]; page: number } | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const pageSize = 200;
 
   const groups = useMemo(() => groupItems(items, groupOf), [items, groupOf]);
+  const ordered = useMemo(() => groups.flatMap((group) => group.items), [groups]);
   const navigable = useMemo(
-    () => groups.flatMap((group) => group.items).filter((item) => !isDisabled(item)),
-    [groups, isDisabled],
+    () => ordered.filter((item) => !isDisabled(item)),
+    [ordered, isDisabled],
   );
 
-  const activeId = resolveActiveId(navigable, rawActiveId, idOf);
+  const resolvedId = resolveActiveId(navigable, rawActiveId, idOf);
+  const selectedIndex = Math.max(0, ordered.findIndex((item) => idOf(item) === resolvedId));
+  const pageCount = Math.max(1, Math.ceil(ordered.length / pageSize));
+  const page = pageRequest?.items === items ? Math.min(pageRequest.page, pageCount - 1) : Math.floor(selectedIndex / pageSize);
+  const pageStart = page * pageSize;
+  const pageItems = ordered.slice(pageStart, pageStart + pageSize);
+  const visibleGroups = groupItems(pageItems, groupOf);
+  const activeId = resolveActiveId(pageItems.filter((item) => !isDisabled(item)), resolvedId, idOf);
+  const rangeLabel = `${pageStart + 1}–${Math.min(pageStart + pageSize, ordered.length)} of ${ordered.length}`;
 
   useEffect(() => {
     if (!activeId || typeof document === "undefined") return;
@@ -291,8 +303,25 @@ export function OverlayListbox<T>({
   const select = (item: T) => selectItem(item, onSelect, onClose, isDisabled);
 
   const moveActive = (delta: 1 | -1) => {
-    const next = nextActiveId(navigable, activeId, delta, idOf);
+    let next = nextActiveId(navigable, activeId, delta, idOf);
+    if (!activeId && navigable.length) {
+      // A manually selected page may contain only disabled options. Continue
+      // beyond that page, rather than treating a missing selection as index 0.
+      const candidate = delta === 1
+        ? ordered.slice(pageStart + pageSize).find((item) => !isDisabled(item)) ?? navigable[0]
+        : ordered.slice(0, pageStart).reverse().find((item) => !isDisabled(item)) ?? navigable[navigable.length - 1];
+      next = idOf(candidate);
+    }
+    setPageRequest(null);
     if (next) setRawActiveId(next);
+  };
+
+  const showPage = (next: number) => {
+    const selectedPage = Math.max(0, Math.min(next, pageCount - 1));
+    const first = ordered.slice(selectedPage * pageSize, (selectedPage + 1) * pageSize).find((item) => !isDisabled(item));
+    setPageRequest({ items, page: selectedPage });
+    setRawActiveId(first ? idOf(first) : null);
+    inputRef.current?.focus();
   };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -311,6 +340,7 @@ export function OverlayListbox<T>({
       <div className="cmdpal-input-row">
         <IconSearch size={16} className="cmdpal-input-icon" />
         <input
+          ref={inputRef}
           className="cmdpal-input"
           type="text"
           role="combobox"
@@ -327,8 +357,8 @@ export function OverlayListbox<T>({
           spellCheck={false}
         />
       </div>
-      <div className="cmdpal-list" id={listboxId} role="listbox" aria-label={listboxLabel}>
-        {groups.map((group) => (
+      <div className="cmdpal-list" id={listboxId} role="listbox" aria-label={pageCount > 1 ? `${listboxLabel}, page ${page + 1} of ${pageCount}` : listboxLabel}>
+        {visibleGroups.map((group) => (
           // role="group" + aria-label: WAI-ARIA 1.2 requires listbox's
           // owned elements to be option, or group-containing-option -- a
           // roleless div here breaks that, and means the category name is
@@ -362,6 +392,11 @@ export function OverlayListbox<T>({
           </div>
         ))}
       </div>
+      {pageCount > 1 && <div className="cmdpal-pagination" role="group" aria-label="Result pages">
+        <button type="button" className="btn btn-subtle btn-sm" disabled={page === 0} onClick={() => showPage(page - 1)}>Previous results</button>
+        <span>{rangeLabel}</span>
+        <button type="button" className="btn btn-subtle btn-sm" disabled={page === pageCount - 1} onClick={() => showPage(page + 1)}>Next results</button>
+      </div>}
       {/* role="status" (== aria-live="polite"): announces the result count
           changing without the message needing focus -- and, being a sibling
           of the listbox rather than a child, it doesn't smuggle a third role
@@ -380,7 +415,7 @@ export function OverlayListbox<T>({
 
           The visible box below stays conditional so layout is unchanged, and
           carries aria-hidden so its text isn't announced a second time. */}
-      <div className="sr-only" role="status" aria-atomic="true">{listboxStatus(items.length, emptyMessage)}</div>
+      <div className="sr-only" role="status" aria-atomic="true">{listboxStatus(items.length, emptyMessage)}{pageCount > 1 ? `, showing ${rangeLabel}` : ""}</div>
       {groups.length === 0 && <div className="cmdpal-empty" aria-hidden="true">{emptyMessage}</div>}
     </div>
   );

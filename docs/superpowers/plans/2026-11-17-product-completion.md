@@ -36,12 +36,18 @@ Assumptions: retain local/offline assessments, do not auto-delete archives, do n
   Actions run 44034060543 could not start because of account billing/spending restrictions;
   the account owner has said they will restore Actions availability.
 - Increment 3: automated accessibility baseline implemented. A disposable browser
-  profile runs 22 real-component/stylesheet scans across light and dark themes, and
+  profile runs 24 real-component/stylesheet scans across light and dark themes, and
   records both violations and incomplete review items. Caption styles overriding
   status pills and visible/accessibility-name mismatches were reproduced and fixed.
   Manual contrast review, full keyboard/screen-reader/enlarged-text checks and real
   beginner observations remain pending; automated checks do not establish acceptance.
-- Increment 4: representative large-project benchmarks and measured fixes remain pending.
+- Increment 4: deterministic 100/1,000/5,000-threat benchmarks and regression gates
+  implemented. Measured search bottlenecks addressed through equivalent fuzzy scoring
+  and 200-option result pages, with keyboard/focus/disabled-result regression checks.
+  Local core context-query median at 5,000 threats fell from 139.7 to 34.5 ms.
+  See docs/product/performance-validation.md for workload, hardware, measurements and
+  scope. Native startup/filesystem, lower-spec hardware and real-project acceptance
+  remain pending; browser/localStorage measurements do not satisfy those checks.
 - Increment 5: user selected GitHub sign-in. Build authenticated GitHub identity with
   server-side authorization; keep local/offline assessments available. Deployment and
   OAuth application registration remain necessary for real integration evidence.

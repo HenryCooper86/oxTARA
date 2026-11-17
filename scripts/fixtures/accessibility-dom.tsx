@@ -9,6 +9,7 @@ import { Dashboard } from "../../src/views/Dashboard";
 import { TARAView } from "../../src/views/TARAView";
 import { Settings } from "../../src/views/Settings";
 import { Reports } from "../../src/views/Reports";
+import { performanceProject } from "./performance";
 import "../../src/styles.css";
 
 async function run() {
@@ -93,6 +94,14 @@ async function run() {
     flushSync(() => { app.setTheme(theme); app.setView("dashboard"); });
     await settle();
     await scanTrash("populated-trash-dialog", fixture.name);
+  }
+  if (!await app!.importProject(performanceProject(100))) throw new Error("Could not create paginated search fixture");
+  for (const theme of ["dark", "light"] as const) {
+    flushSync(() => { app.setTheme(theme); app.openOverlay("search"); });
+    await scan("paginated-search");
+    if (!document.querySelector('.cmdpal-pagination')) throw new Error("Search pagination missing");
+    flushSync(() => app.closeOverlay());
+    await settle();
   }
   const result = { axeVersion: axe.version, viewport: { width: innerWidth, height: innerHeight }, results };
   flushSync(() => root.unmount());

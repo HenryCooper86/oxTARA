@@ -8,35 +8,53 @@ const WORD_BOUNDARY = /[\s\p{P}]/u;
  * are consecutive, at index 0, or right after a space/punctuation.
  */
 export function fuzzyScore(query: string, target: string): number {
-  if (query.length === 0) return 0;
+  return scorerFor(query)(target);
+}
+
+/** Query preparation and scratch arrays are shared by one ranking pass, never
+ * cached across calls or retained with project data. */
+function scorerFor(query: string): (target: string) => number {
   const q = query.toLowerCase();
-  const t = target.toLowerCase();
   const n = q.length;
-  // best[i]: best score of matching the first i query characters, at any
-  // position scanned so far. atPrev[i]: that same score, but only for an
-  // alignment whose i-th character landed at the position just scanned
-  // (ti - 1). Kept apart from `best` so a match that isn't the best
-  // *overall* yet, but sits right where a consecutive-run bonus can fire
-  // next, doesn't get discarded before it gets the chance to.
-  const best: number[] = new Array(n + 1).fill(-1);
-  best[0] = 0;
-  let atPrev: number[] = new Array(n + 1).fill(-1);
-  for (let ti = 0; ti < t.length; ti++) {
-    const atHere: number[] = new Array(n + 1).fill(-1);
-    for (let qi = n - 1; qi >= 0; qi--) {
-      if (t[ti] !== q[qi]) continue;
-      const adjacent = qi > 0 && atPrev[qi] >= 0 ? atPrev[qi] + 8 : -1;
-      const base = Math.max(best[qi], adjacent);
-      if (base < 0) continue;
-      let candidate = base + 1;
-      if (ti === 0) candidate += 6; // prefix match
-      if (ti > 0 && WORD_BOUNDARY.test(t[ti - 1])) candidate += 3; // word-boundary match
-      atHere[qi + 1] = candidate;
-      best[qi + 1] = Math.max(best[qi + 1], candidate);
-    }
-    atPrev = atHere;
+  if (!n) return () => 0;
+  const positions = new Map<string, number[]>();
+  for (let qi = 0; qi < n; qi++) {
+    const matching = positions.get(q[qi]) ?? [];
+    matching.push(qi);
+    positions.set(q[qi], matching);
   }
-  return best[n] > 0 ? best[n] : 0;
+  const best: number[] = new Array(n + 1);
+  const endingScore: number[] = new Array(n + 1);
+  const endingAt: number[] = new Array(n + 1);
+  return (target) => {
+    const t = target.toLowerCase();
+    // Reject non-matches with a cheap subsequence walk before scoring.
+    let matched = 0;
+    for (let ti = 0; ti < t.length && matched < n; ti++) {
+      if (t[ti] === q[matched]) matched++;
+    }
+    if (matched !== n) return 0;
+    best.fill(-1); endingScore.fill(-1); endingAt.fill(-1);
+    best[0] = 0;
+    for (let ti = 0; ti < t.length; ti++) {
+      const matching = positions.get(t[ti]);
+      if (!matching) continue;
+      const bonus = 1 + (ti === 0 ? 6 : 0) + (ti > 0 && WORD_BOUNDARY.test(t[ti - 1]) ? 3 : 0);
+      // Descending query positions ensure one target character cannot satisfy
+      // two successive positions of a repeated-character query.
+      for (let index = matching.length - 1; index >= 0; index--) {
+        const qi = matching[index];
+        const adjacent = qi > 0 && endingScore[qi] >= 0 && endingAt[qi] === ti - 1 ? endingScore[qi] + 8 : -1;
+        const base = Math.max(best[qi], adjacent);
+        if (base < 0) continue;
+        const candidate = base + bonus;
+        endingScore[qi + 1] = candidate;
+        endingAt[qi + 1] = ti;
+        best[qi + 1] = Math.max(best[qi + 1], candidate);
+      }
+    }
+    return best[n] > 0 ? best[n] : 0;
+  };
 }
 
 /**
@@ -47,8 +65,9 @@ export function fuzzyScore(query: string, target: string): number {
  */
 export function fuzzyRank<T>(query: string, items: T[], key: (item: T) => string): T[] {
   if (query.length === 0) return [...items];
+  const score = scorerFor(query);
   return items
-    .map((item, index) => ({ item, index, score: fuzzyScore(query, key(item)) }))
+    .map((item, index) => ({ item, index, score: score(key(item)) }))
     .filter((entry) => entry.score > 0)
     .sort((a, b) => b.score - a.score || a.index - b.index)
     .map((entry) => entry.item);

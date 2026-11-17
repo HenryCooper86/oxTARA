@@ -331,13 +331,10 @@ export function collectSearchHits(project: Project): SearchHit[] {
  *
  * Composed from two separate `fuzzyRank` calls rather than hand-rolling
  * `fuzzyScore` comparisons directly, for two reasons: it reuses fuzzyRank's
- * own filter+sort+stable-tie-break behavior instead of re-deriving it, and
- * it inherits fuzzyRank's documented empty-query contract ("returns every
- * item unchanged and in order") for free — for `query === ""`,
- * `parseRecordRefQuery` returns `null` so tier 0 is empty, tier 1 already
- * *is* every hit in traversal order, and tier 2 contributes nothing (every
- * hit is already in tier 1's `seen` set), so no separate empty-query branch
- * is needed here either, the same way CommandPalette.tsx never needs one.
+ * own filter+sort+stable-tie-break behavior. Empty queries return a fresh
+ * copy in traversal order without scoring either tier. Matches already in
+ * an earlier tier are removed before context scoring, preserving relative
+ * order and avoiding work whose result would otherwise be discarded.
  *
  * Demoting context-only matches (rather than matching label+context at
  * equal weight) matters specifically for search, where `context` is
@@ -354,6 +351,7 @@ export function collectSearchHits(project: Project): SearchHit[] {
  * word appears complete in the asset's own label.
  */
 export function rankSearchHits(hits: SearchHit[], query: string): SearchHit[] {
+  if (query.length === 0) return [...hits];
   const refQuery = parseRecordRefQuery(query);
   const byRef = refQuery
     ? hits.filter((hit) => hit.ref !== undefined && recordRefMatches(hit.ref, refQuery))
@@ -363,7 +361,10 @@ export function rankSearchHits(hits: SearchHit[], query: string): SearchHit[] {
   const rest = hits.filter((hit) => !seen.has(hit));
   const byLabel = fuzzyRank(query, rest, (hit) => hit.label);
   for (const hit of byLabel) seen.add(hit);
-  const byContext = fuzzyRank(query, rest, (hit) => `${hit.label} ${hit.context}`).filter((hit) => !seen.has(hit));
+  // Label matches already have their final tier. Do not score their longer
+  // context strings only to discard them afterwards. Filtering first keeps
+  // the relative order used to break ties among the remaining hits.
+  const byContext = fuzzyRank(query, rest.filter((hit) => !seen.has(hit)), (hit) => `${hit.label} ${hit.context}`);
   return [...byRef, ...byLabel, ...byContext];
 }
 

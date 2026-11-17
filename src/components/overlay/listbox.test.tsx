@@ -549,3 +549,14 @@ describe("listbox.tsx source — interactive wiring", () => {
     );
   });
 });
+
+describe("large result sets", () => {
+  it("renders a bounded page while reporting the complete result count", () => {
+    const items = Array.from({ length: 501 }, (_, n) => thing({ id: String(n), label: `Result ${n}` }));
+    const markup = renderListbox(items);
+    expect(markup.match(/role="option"/g)).toHaveLength(200);
+    expect(markup).toContain("501 results");
+    expect(markup).toContain("Next results");
+    expect(markup).toContain("1–200 of 501");
+  });
+});
