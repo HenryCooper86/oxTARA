@@ -190,10 +190,10 @@ export async function checkOnboarding() {
       await namedClick(`Move ${practiceName} to Trash`, host);
       await namedClick("Open Trash", host);
       window.confirm = () => false;
-      await namedClick(`Permanently delete ${practiceName}`);
+      await namedClick(`Delete permanently: ${practiceName}`);
       check(document.querySelector('[role="dialog"]')?.textContent?.includes(practiceName), "Cancelled permanent deletion removed the archive");
       window.confirm = () => true;
-      await namedClick(`Permanently delete ${practiceName}`);
+      await namedClick(`Delete permanently: ${practiceName}`);
       check(document.querySelector('[role="dialog"]')?.textContent?.includes("Trash is empty"), "Permanent deletion did not remove the recovery copy");
       check(await latest!.loadProject(practiceId) === null, "Permanent deletion recreated an active project");
       await click("Close Trash", document.querySelector('[role="dialog"]')!);

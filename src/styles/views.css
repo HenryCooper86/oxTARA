@@ -253,7 +253,7 @@
 .analysis-pulse-head b { color: var(--accent-text); font-size: var(--text-sm-size); }
 .analysis-pulse-next { color: var(--text-secondary); font-size: var(--text-2xs-size); line-height: 1.4; margin-top: 9px; }
 .analysis-pulse-stats { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
-.analysis-pulse-stats > span { font-size: var(--text-2xs-size); color: var(--text-tertiary); }
+.analysis-pulse-stats > span:not(.pill) { font-size: var(--text-2xs-size); color: var(--text-tertiary); }
 
 /* ---------- assistant ---------- */
 .assistant { display: flex; flex-direction: column; height: 100%; background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); overflow: hidden; }

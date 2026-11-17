@@ -15,6 +15,7 @@ describe("Workbench tools", () => {
     expect(tools.props.children[1].props.disabled).toBe(true);
     const html = renderToStaticMarkup(tools);
     expect(html).toContain('aria-keyshortcuts="Control+k"');
+    expect(html).toContain('aria-label="Search commands Ctrl K"');
     expect(html).toContain('aria-label="Search this project"');
     expect(html).toContain('aria-label="Keyboard shortcuts"');
   });

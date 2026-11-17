@@ -14,6 +14,7 @@
     "test": "vitest",
     "test:run": "vitest run",
     "test:saved-views-dom": "node scripts/test-saved-views-dom.mjs",
+    "test:accessibility": "node scripts/test-accessibility-dom.mjs",
     "test:coverage": "vitest run --coverage",
     "lint": "eslint .",
     "lint:styles": "node scripts/lint-styles.mjs"
@@ -35,6 +36,7 @@
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^4.6.0",
     "@vitest/coverage-v8": "^5.0.5",
+    "axe-core": "4.14.1",
     "eslint": "^10.13.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.7",

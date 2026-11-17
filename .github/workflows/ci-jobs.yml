@@ -49,6 +49,17 @@ jobs:
       - name: Saved-view DOM harness
         run: npm run test:saved-views-dom
 
+      - name: Accessibility regression checks
+        run: npm run test:accessibility
+
+      - name: Upload accessibility results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: accessibility-results
+          path: artifacts/accessibility/
+          if-no-files-found: warn
+
       - name: Build
         run: npm run build
 

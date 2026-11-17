@@ -30,15 +30,15 @@
 .report-studio-inspector { border-left: 1px solid var(--border-subtle); }
 .report-studio-panel-head { min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border-subtle); }
 .report-studio-panel-head > div { min-width: 0; display: flex; flex-direction: column; }
-.report-studio-panel-head span { color: var(--text-tertiary); font-size: var(--text-print-xs-size); text-transform: uppercase; letter-spacing: .55px; }
+.report-studio-panel-head span:not(.pill) { color: var(--text-tertiary); font-size: var(--text-print-xs-size); text-transform: uppercase; letter-spacing: .55px; }
 .report-studio-panel-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-2xs-size); }
 .report-studio-panel-head .pill { padding: 1px 7px; font-size: var(--text-print-sm-size); }
 .report-edition-select { display: flex; flex-direction: column; gap: 5px; margin: 10px; padding: 10px; background: var(--surface-canvas); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
-.report-edition-select > span, .report-sidebar-section > span { color: var(--text-tertiary); font-size: var(--text-print-xs-size); text-transform: uppercase; letter-spacing: .55px; }
+.report-edition-select > span, .report-sidebar-section > span:not(.pill) { color: var(--text-tertiary); font-size: var(--text-print-xs-size); text-transform: uppercase; letter-spacing: .55px; }
 .report-edition-select .select { padding: 7px 8px; color: var(--text-primary); background: var(--surface-raised); border: 1px solid var(--border-default); border-radius: var(--radius-md); font-size: var(--text-print-base-size); }
 .report-edition-select small { color: var(--text-tertiary); font-size: var(--text-print-sm-size); line-height: 1.4; }
 .report-sidebar-section { display: flex; flex-direction: column; gap: 3px; padding: 3px 8px 10px; }
-.report-sidebar-section > span { padding: 5px 4px; }
+.report-sidebar-section > span:not(.pill) { padding: 5px 4px; }
 .report-sidebar-section > button { width: 100%; min-width: 0; display: grid; grid-template-columns: 42px minmax(0,1fr); align-items: start; gap: 5px; padding: 7px 6px; text-align: left; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); }
 .report-sidebar-section > button:hover { color: var(--text-primary); background: var(--surface-overlay); }
 .report-sidebar-section > button.active { color: var(--accent); background: var(--accent-subtle); border-color: var(--accent-border); }

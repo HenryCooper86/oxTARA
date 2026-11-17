@@ -12,6 +12,8 @@ dist
 dist-ssr
 dist-desktop-tests
 artifacts/desktop-tests/
+artifacts/accessibility/
+.tara-accessibility-*/
 coverage
 *.local
 

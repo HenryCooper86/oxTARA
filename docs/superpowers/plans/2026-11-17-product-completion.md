@@ -29,13 +29,18 @@ Assumptions: retain local/offline assessments, do not auto-delete archives, do n
   Final checks: 148 frontend files / 2,581 tests; 50 Rust tests passed with 2 existing live-service
   tests ignored; production build/typecheck, DOM harness, Rust formatting and strict Clippy passed.
   Desktop packaging/power-loss and multi-process validation belong to Increment 2.
-- Increment 2: isolated desktop runtime harness and macOS/Windows CI matrix in progress.
+- Increment 2: isolated desktop runtime harness and macOS/Windows CI matrix implemented.
   Normal builds exclude instrumentation; test builds use a separate identity, checked
   temporary storage and disabled credential access. Actual platform runtime results,
   native picker/close behavior and release-installer acceptance remain pending.
   Actions run 44034060543 could not start because of account billing/spending restrictions;
   the account owner has said they will restore Actions availability.
-- Increment 3: beginner/accessibility acceptance remains pending.
+- Increment 3: automated accessibility baseline implemented. A disposable browser
+  profile runs 22 real-component/stylesheet scans across light and dark themes, and
+  records both violations and incomplete review items. Caption styles overriding
+  status pills and visible/accessibility-name mismatches were reproduced and fixed.
+  Manual contrast review, full keyboard/screen-reader/enlarged-text checks and real
+  beginner observations remain pending; automated checks do not establish acceptance.
 - Increment 4: representative large-project benchmarks and measured fixes remain pending.
 - Increment 5: user selected GitHub sign-in. Build authenticated GitHub identity with
   server-side authorization; keep local/offline assessments available. Deployment and
@@ -55,3 +60,7 @@ Assumptions: retain local/offline assessments, do not auto-delete archives, do n
   full frontend suite 149 files / 2,583 tests passed. No other material findings were reported.
   Native picker, installer/signing, assistive technology, power-loss and authentication
   integration were outside this harness review and remain separate acceptance requirements.
+- Accessibility review: the reviewer graded missing fixture/readiness assertions as Minor;
+  regraded as required because a passing loading screen would invalidate claimed coverage.
+  Added state/content assertions, verified the harness fails with a deliberately missing
+  project, then restored the real fixture. No other findings were reported.

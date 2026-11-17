@@ -50,7 +50,8 @@ describe("Reports review workflow", () => {
     const markup = renderToStaticMarkup(<Reports />);
     for (const check of reportReadiness(holder.project!, "max").checks.filter((entry) => entry.state === "blocking")) {
       expect(markup).toContain(check.detail);
-      expect(markup).toContain(`aria-label="${check.id === "review-assignment" ? "Assign reviewer" : `Inspect ${check.label}`}"`);
+      expect(markup).toContain(`<b>${check.id === "review-assignment" ? "Assign reviewer" : check.label}</b>`);
+      expect(markup).not.toContain(`aria-label="Inspect ${check.label}"`);
     }
   });
 

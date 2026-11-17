@@ -39,7 +39,7 @@ export function ProjectTrash({ onClose }: { onClose: () => void }) {
   };
 
   return <Modal open title="Trash" width={720} onClose={() => { if (!busy) onClose(); }} footer={<Button onClick={onClose} disabled={!!busy}>Close Trash</Button>}>
-    <div ref={contentRef} tabIndex={-1} className="project-trash" aria-label="Deleted projects" aria-busy={loading || !!busy}>
+    <div ref={contentRef} tabIndex={-1} className="project-trash" role="region" aria-label="Deleted projects" aria-busy={loading || !!busy}>
       <p>Projects stay here until you delete them permanently. Restore keeps their original identity, ratings, evidence and history. An existing project with the same identity will not be overwritten.</p>
       <Button variant="subtle" size="sm" onClick={() => void reload()} disabled={loading || !!busy}>Refresh Trash</Button>
       <p role="status" aria-live="polite">{loading ? "Loading deleted projects…" : notice}</p>
@@ -51,7 +51,7 @@ export function ProjectTrash({ onClose }: { onClose: () => void }) {
           <div><h3>{entry.name || "Untitled analysis"}</h3><p className="small muted">Moved to Trash {new Date(entry.deletedAt).toLocaleString()}</p></div>
           <div className="row gap-8">
             <Button variant="subtle" size="sm" disabled={!!busy || loading} ariaLabel={`Restore ${entry.name}`} onClick={() => void act(entry, false)}>Restore</Button>
-            <Button variant="ghost" size="sm" disabled={!!busy || loading} ariaLabel={`Permanently delete ${entry.name}`} onClick={() => void act(entry, true)}>Delete permanently</Button>
+            <Button variant="ghost" size="sm" disabled={!!busy || loading} ariaLabel={`Delete permanently: ${entry.name}`} onClick={() => void act(entry, true)}>Delete permanently</Button>
           </div>
         </li>)}
       </ul>

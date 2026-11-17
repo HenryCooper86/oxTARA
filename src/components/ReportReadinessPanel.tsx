@@ -11,11 +11,10 @@ export function ReportReadinessPanel({ readiness, onInspect }: {
       type="button"
       key={check.id}
       className={`report-readiness-check report-check-${check.state}`}
-      aria-label={check.id === "review-assignment" ? (check.state === "passed" ? "Edit reviewer" : "Assign reviewer") : `Inspect ${check.label}`}
       onClick={() => onInspect(check)}
     >
-      {check.state === "passed" ? <IconCheck size={13} /> : check.state === "warning" ? <IconWarning size={13} /> : <IconX size={13} />}
-      <span><b>{check.label}</b><small>{check.detail}</small></span>
+      {check.state === "passed" ? <IconCheck size={13} aria-hidden="true" /> : check.state === "warning" ? <IconWarning size={13} aria-hidden="true" /> : <IconX size={13} aria-hidden="true" />}
+      <span><b>{check.id === "review-assignment" ? (check.state === "passed" ? "Edit reviewer" : "Assign reviewer") : check.label}</b><small>{check.detail}</small></span>
     </button>
   );
   return (

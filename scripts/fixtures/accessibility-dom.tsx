@@ -1,0 +1,102 @@
+import React, { useLayoutEffect } from "react";
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
+import axe from "axe-core";
+import { AppProvider, useApp } from "../../src/lib/store";
+import { Shell } from "../../src/components/Shell";
+import { OverlayHost } from "../../src/components/overlay/OverlayHost";
+import { Dashboard } from "../../src/views/Dashboard";
+import { TARAView } from "../../src/views/TARAView";
+import { Settings } from "../../src/views/Settings";
+import { Reports } from "../../src/views/Reports";
+import "../../src/styles.css";
+
+async function run() {
+  // Audit settled theme colors, not transient interpolated colors between two
+  // themes. Motion and transition accessibility need their own manual checks.
+  const settledStyles = document.createElement("style");
+  settledStyles.textContent = "*, *::before, *::after { animation: none !important; transition: none !important; }";
+  document.head.append(settledStyles);
+  let app: ReturnType<typeof useApp>;
+  function Probe() {
+    const value = useApp();
+    useLayoutEffect(() => { app = value; });
+    return <><Shell>{value.view === "dashboard" ? <Dashboard /> : value.view === "settings" ? <Settings /> : value.view === "reports" ? <Reports /> : <TARAView />}</Shell><OverlayHost /></>;
+  }
+  const root = createRoot(document.getElementById("root")!);
+  const settle = () => new Promise<void>(resolve => setTimeout(resolve, 50));
+  const results: object[] = [];
+  flushSync(() => root.render(<AppProvider><Probe /></AppProvider>));
+  await settle();
+  await document.fonts.ready;
+  async function scan(screen: string) {
+    await settle();
+    const result = await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } });
+    const summarize = (items: typeof result.violations) => items.map(item => ({ id: item.id, impact: item.impact, help: item.help, helpUrl: item.helpUrl, nodes: item.nodes.map(node => ({ target: node.target, html: node.html, failureSummary: node.failureSummary })) }));
+    results.push({ screen, theme: app.theme, violations: summarize(result.violations), incomplete: summarize(result.incomplete) });
+  }
+  async function scanTrash(screen: string, expectedName?: string) {
+    const trash = document.querySelector<HTMLButtonElement>('button[aria-label="Open Trash"]');
+    if (!trash) throw new Error("Trash opener missing");
+    trash.focus();
+    flushSync(() => trash.click());
+    const deadline = performance.now() + 3000;
+    while (document.querySelector('.project-trash')?.getAttribute("aria-busy") !== "false") {
+      if (performance.now() >= deadline) throw new Error("Trash did not finish loading");
+      await settle();
+    }
+    const contents = document.querySelector('.project-trash')!;
+    if (contents.querySelector('[role="alert"]')) throw new Error("Trash contains a storage error or warning");
+    if (expectedName) {
+      if (!Array.from(contents.querySelectorAll("h3")).some(heading => heading.textContent === expectedName)) throw new Error(`Trash fixture missing: ${expectedName}`);
+    } else if (!contents.textContent?.includes("Trash is empty.")) throw new Error("Expected empty Trash");
+    await scan(screen);
+    const dialog = document.querySelector('[role="dialog"]');
+    if (!dialog?.contains(document.activeElement)) throw new Error("Trash did not receive keyboard focus");
+    const close = Array.from(dialog?.querySelectorAll<HTMLButtonElement>('button') ?? []).find(button => button.textContent === 'Close Trash');
+    if (!close) throw new Error("Trash close action missing");
+    flushSync(() => close.click());
+    await settle();
+    if (document.activeElement !== trash) throw new Error("Trash did not restore keyboard focus");
+  }
+  for (const theme of ["dark", "light"] as const) {
+    flushSync(() => { app.setTheme(theme); app.setView("dashboard"); });
+    await scan("empty-home");
+    await scanTrash("empty-trash-dialog");
+    for (const overlay of ["palette", "shortcuts"] as const) {
+      flushSync(() => app.openOverlay(overlay));
+      await scan(overlay);
+      flushSync(() => app.closeOverlay());
+      await settle();
+    }
+    flushSync(() => app.setView("settings"));
+    await scan("settings");
+    flushSync(() => app.setView("reports"));
+    await scan("empty-reports");
+  }
+  const fixture = await app!.createProject({ name: "Accessibility practice", vehicleType: "Passenger car", description: "Synthetic assessment", template: "gateway-training" });
+  if (!fixture) throw new Error("Could not create synthetic assessment");
+  for (const theme of ["dark", "light"] as const) {
+    flushSync(() => { app.setTheme(theme); app.setView("tara"); });
+    await scan("training-assessment");
+    flushSync(() => app.setView("reports"));
+    await scan("draft-reports");
+    const sections = document.querySelectorAll<HTMLDetailsElement>(".report-review-notes, .report-passed-checks");
+    if (!sections.length) throw new Error("Expandable report checks missing");
+    for (const section of sections) section.open = true;
+    await scan("expanded-report-checks");
+    flushSync(() => app.setView("dashboard"));
+    await scan("portfolio");
+  }
+  if (!await app!.deleteProject(fixture.id)) throw new Error("Could not create synthetic Trash fixture");
+  for (const theme of ["dark", "light"] as const) {
+    flushSync(() => { app.setTheme(theme); app.setView("dashboard"); });
+    await settle();
+    await scanTrash("populated-trash-dialog", fixture.name);
+  }
+  const result = { axeVersion: axe.version, viewport: { width: innerWidth, height: innerHeight }, results };
+  flushSync(() => root.unmount());
+  document.getElementById("result")!.textContent = JSON.stringify(result);
+}
+
+void run().catch(error => { document.getElementById("result")!.textContent = JSON.stringify({ error: String(error?.stack ?? error) }); });
