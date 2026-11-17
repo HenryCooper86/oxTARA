@@ -39,6 +39,16 @@ async function tabTo(target: Element | undefined | null) {
 }
 async function activate(target: Element | undefined | null) { await tabTo(target); await key("Enter"); }
 async function type(target: Element | undefined | null, text: string) { await tabTo(target); await send("/__text", { text }); }
+async function replaceText(target: Element | undefined | null, text: string) {
+  assert(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement, "Expected an editable text field");
+  await tabTo(target); await key("a", /Mac/.test(navigator.platform) ? 4 : 2);
+  assert(target.selectionStart === 0 && target.selectionEnd === target.value.length, "Select-all keyboard command did not select the full value");
+  await send("/__text", { text });
+  assert(target.value === text, "Browser text input did not replace the selected value");
+}
+function field(name: string, scope: ParentNode = document) {
+  return Array.from(scope.querySelectorAll("label.field")).find(label => label.querySelector(".field-label")?.textContent === name)?.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input, textarea, select");
+}
 async function navigate(name: string) {
   const nav = document.querySelector('[aria-label="Workspace navigation"]'); assert(nav, "Workspace navigation missing");
   await tabTo(nav.querySelector('.nav-item[tabindex="0"]'));
@@ -157,6 +167,77 @@ async function run() {
   assert(document.activeElement?.id === "main-content", "Reopening the assessment did not focus its workspace");
   assert(stored()[0].id === projectId && JSON.stringify(stored()[0]) === beforeTrash, "Reopening changed restored content");
   checks.push("reopen-assessment");
+
+  await navigate("Home");
+  await activate(button("Create training example"));
+  await waitFor(() => document.querySelector('.training-practice h2')?.textContent?.startsWith("Practice 1 of 6"), "Training walkthrough did not start");
+  const training = () => stored().find(project => project.trainingExample)!;
+  const trainingPath = () => training().items[0].assets[0].threatScenarios[0].attackPaths[0];
+  assert(training() && stored().length === 2, "Training must be a separate persisted assessment");
+  await activate(button("Open boundary"));
+  assert(document.querySelector('[aria-label="Analysis editor"]')?.textContent?.includes("Gateway diagnostic boundary"), "Practice boundary is missing");
+  await activate(button("I've reviewed this · Next"));
+  await activate(button("Open asset"));
+  assert(document.querySelector(".asset-title")?.textContent?.includes("Central gateway routing policy"), "Practice asset is missing");
+  await activate(button("I've reviewed this · Next"));
+  await activate(button("Open damage scenario"));
+  const damageId = training().items[0].assets[0].damageScenarios[0].id;
+  const damageRow = document.getElementById(`asset-record-damage-${damageId}`);
+  assert(damageRow?.classList.contains("is-selected") && damageRow.textContent?.includes("teaching assumptions"), "Practice did not select the damage and its rationale");
+  checks.push("practice-records");
+
+  await activate(button("I've reviewed this · Next"));
+  await activate(button("Open attack path"));
+  const pathRow = document.getElementById(`asset-record-attackPath-${trainingPath().id}`);
+  assert(pathRow && pathRow.classList.contains("is-selected") && pathRow.textContent?.includes("AF 3 · risk 3"), "Training attack path or initial risk is missing");
+  const elapsed = pathRow.querySelector<HTMLSelectElement>('select[aria-label^="Elapsed time"]');
+  await tabTo(elapsed); await key("5"); await key("Tab");
+  trace.push(`Feasibility select after keyboard: ${elapsed?.value}`);
+  await waitFor(() => trainingPath().feasibility.elapsedTime === 5, "Keyboard feasibility change did not persist");
+  assert(elapsed?.value === "5" && pathRow.textContent?.includes("AF 5 · risk 5"), "Risk did not reflect the changed feasibility rating");
+  checks.push("feasibility-rating");
+
+  await activate(button("I've reviewed this · Next"));
+  await activate(button("Open treatment decision"));
+  await waitFor(() => document.querySelector(".treatment-editor-scroll"), "Practice did not open treatment");
+  const originalDecision = JSON.stringify(trainingPath().treatment);
+  await replaceText(field("Rationale"), " ");
+  assert(button("Save decision")?.disabled, "Whitespace-only treatment rationale can be saved");
+  const rationale = "Synthetic keyboard review: share gateway validation with the platform team; verify residual assumptions before release.";
+  await replaceText(field("Rationale"), rationale);
+  await replaceText(field("Decided by"), "Keyboard practice reviewer (synthetic)");
+  const decision = document.querySelector('[role="radiogroup"][aria-label="Risk treatment decision"]')!;
+  await tabTo(decision.querySelector('[aria-checked="true"]')); await key("ArrowRight");
+  assert(decision.querySelector('[aria-checked="true"]')?.textContent === "Share", "Treatment radio arrow did not change the draft");
+  assert(document.querySelector(".treatment-editor-heading")?.textContent?.includes("Unsaved changes") && JSON.stringify(trainingPath().treatment) === originalDecision, "Treatment draft was recorded before Save");
+  await navigate("Home"); await navigate("Analysis");
+  await activate(button("Open treatment decision"));
+  await waitFor(() => field("Rationale")?.value === rationale, "Treatment draft was lost across navigation");
+  assert(JSON.stringify(trainingPath().treatment) === originalDecision, "Navigating saved an unrecorded treatment draft");
+  checks.push("treatment-draft");
+  await activate(button("Save decision"));
+  await waitFor(() => trainingPath().treatment?.rationale === rationale && trainingPath().treatment?.option === "share", "Treatment decision was not persisted");
+  assert(trainingPath().treatment?.decidedBy === "Keyboard practice reviewer (synthetic)" && !document.querySelector(".treatment-editor-heading")?.textContent?.includes("Unsaved changes"), "Treatment save left stale draft state");
+  checks.push("treatment-save");
+
+  const beforeFinish = JSON.stringify(training());
+  await activate(button("I've reviewed this · Next"));
+  await activate(button("Open report checks"));
+  await waitFor(() => document.querySelector(".report-studio-sidebar"), "Practice did not open report checks");
+  assert(document.querySelector(".report-studio-panel-head")?.textContent?.includes("Draft"), "Practice report must remain Draft");
+  await activate(button("Finish practice"));
+  assert(document.querySelector(".practice-copy")?.textContent?.includes("Practice finished") && document.querySelector(".practice-copy")?.textContent?.includes("does not approve"), "Practice completion did not explain its scope");
+  assert(document.activeElement === button("Restart practice"), "Completing practice did not recover focus to Restart");
+  assert(JSON.stringify(training()) === beforeFinish && (training().reportStudio?.status ?? "draft") === "draft", "Completing practice changed or approved the assessment");
+  assert(JSON.stringify(stored().find(project => project.id === projectId)) === beforeTrash, "Training changed the user's separate assessment");
+  checks.push("practice-complete");
+  await key("Enter");
+  assert(document.querySelector('.training-practice h2')?.textContent?.startsWith("Practice 1 of 6") && document.activeElement === button("Open boundary"), "Restart did not focus the first practice action");
+  await activate(button("I've reviewed this · Next"));
+  await activate(button("Previous step"));
+  assert(document.querySelector('.training-practice h2')?.textContent?.startsWith("Practice 1 of 6") && document.activeElement === button("Open boundary"), "Returning to the first practice step lost focus");
+  assert(JSON.stringify(training()) === beforeFinish, "Revisiting practice changed the assessment");
+  checks.push("practice-focus-recovery");
   root.unmount();
   return { checks, trace, projectId, downloads: [report.name, backup.name], trustedEvents, untrustedEvents, trustedInputs, untrustedInputs };
 }

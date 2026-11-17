@@ -40,7 +40,7 @@ try {
   const resultPromise = new Promise((resolve, reject) => { resolveResult = resolve; rejectResult = reject; });
   // Attach a handler immediately so early process failures are not unhandled.
   resultPromise.catch(() => {});
-  const keys = { Tab: 9, Enter: 13, Escape: 27, " ": 32, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
+  const keys = { Tab: 9, Enter: 13, Escape: 27, " ": 32, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, a: 65, "5": 53 };
   server = createServer(async (req, res) => {
     try {
       if (journey && req.method === "GET" && req.url === "/__downloads") {
@@ -66,8 +66,10 @@ try {
           expectedDialog = body; res.end("ok"); return;
         }
         if (!Object.hasOwn(keys, body.key) || ![0, 1, 2, 4, 8].includes(body.modifiers ?? 0)) throw new Error("Unsupported test key");
-        const params = { key: body.key, code: body.key === " " ? "Space" : body.key, windowsVirtualKeyCode: keys[body.key], modifiers: body.modifiers ?? 0 };
-        await call("Input.dispatchKeyEvent", { type: "keyDown", ...params, ...(body.key === " " ? { text: " " } : body.key === "Enter" ? { text: "\r" } : {}) });
+        const params = { key: body.key, code: body.key === " " ? "Space" : body.key === "a" ? "KeyA" : body.key === "5" ? "Digit5" : body.key, windowsVirtualKeyCode: keys[body.key], modifiers: body.modifiers ?? 0 };
+        // Chromium requires an explicit editing command for some platform
+        // shortcuts (notably Command+A); keep it attached to the key event.
+        await call("Input.dispatchKeyEvent", { type: "keyDown", ...params, ...(body.key === "a" && [2, 4].includes(params.modifiers) ? { commands: ["selectAll"] } : {}), ...(body.key === " " ? { text: " " } : body.key === "Enter" ? { text: "\r" } : body.key === "5" ? { text: "5" } : {}) });
         await call("Input.dispatchKeyEvent", { type: "keyUp", ...params });
         res.end("ok"); return;
       }
@@ -124,7 +126,7 @@ try {
   await writeFile(path.join(repo, journey ? "artifacts/keyboard/journey.json" : "artifacts/keyboard/results.json"), JSON.stringify({ ...result, ...(journey ? { dialogs } : {}) }, null, 2));
   if (result.error) throw new Error(result.error);
   if (journey) {
-    const expected = ["setup-dialog", "create-assessment", "define-boundary", "edit-boundary", "add-asset", "markdown-export", "package-export", "cancel-trash", "restore-trash", "reopen-assessment"];
+    const expected = ["setup-dialog", "create-assessment", "define-boundary", "edit-boundary", "add-asset", "markdown-export", "package-export", "cancel-trash", "restore-trash", "reopen-assessment", "practice-records", "feasibility-rating", "treatment-draft", "treatment-save", "practice-complete", "practice-focus-recovery"];
     if (!result.trustedEvents || !result.trustedInputs || result.untrustedEvents || result.untrustedInputs || expectedDialog || dialogs.length !== 2 || dialogs[0].accepted || !dialogs[1].accepted || JSON.stringify(result.checks) !== JSON.stringify(expected)) throw new Error("Keyboard journey coverage incomplete");
     console.log(`Keyboard journey passed ${expected.length} checkpoints; ${result.trustedEvents} trusted key events and ${result.trustedInputs} trusted text inputs. Browser confirmations were handled separately through the protocol.`);
   } else {

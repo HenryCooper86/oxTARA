@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Project } from "../lib/types";
 import { advancePractice, hasUnsavedPractice, readPracticeTargets, savePracticeTargets, readPracticeProgress, savePracticeProgress, trainingSteps, type PracticeProgress, type PracticeStep } from "../lib/training-walkthrough";
 import { Button } from "./ui";
@@ -9,6 +9,17 @@ export function TrainingWalkthrough({ project, onOpen }: { project: Project; onO
   const [progress, setProgress] = useState(() => readPracticeProgress(project.id, version));
   const [stored, setStored] = useState<boolean | null>(() => hasUnsavedPractice(project.id, version) ? false : null);
   const [targets] = useState(() => readPracticeTargets(project));
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const previousActionRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const previous = previousActionRef.current;
+    previousActionRef.current = null;
+    // Finish, Restart and the final Previous step can remove their own button.
+    // Preserve surviving controls and any focus assigned elsewhere.
+    if (previous && !previous.isConnected && document.activeElement === document.body) {
+      actionsRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    }
+  }, [progress]);
   useEffect(() => {
     // Retry both on remount and edits. A successful target write alone must not
     // hide an unsaved progress update (or vice versa).
@@ -19,6 +30,7 @@ export function TrainingWalkthrough({ project, onOpen }: { project: Project; onO
   const steps = trainingSteps(project, targets);
   const step = steps[progress.step];
   const update = (next: PracticeProgress) => {
+    previousActionRef.current = document.activeElement instanceof HTMLElement && actionsRef.current?.contains(document.activeElement) ? document.activeElement : null;
     setProgress(next);
     const progressSaved = savePracticeProgress(project.id, version, next);
     setStored(savePracticeTargets(project, targets, true) && progressSaved);
@@ -37,7 +49,7 @@ export function TrainingWalkthrough({ project, onOpen }: { project: Project; onO
             <h2>{step ? `Practice ${progress.step + 1} of ${steps.length}: ${step.title}` : "Practice finished"}</h2>
             <p>{step?.instruction ?? "You have reached the end of the walkthrough. Revisit any step or start your own assessment from Home. Practice progress does not approve this analysis."}</p>
           </div>
-          <div className="practice-actions">
+          <div className="practice-actions" ref={actionsRef}>
             {step ? <>
               <Button variant="primary" size="sm" disabled={unavailable} onClick={() => onOpen(step)}>{step.action}</Button>
               <Button variant="subtle" size="sm" onClick={() => update(advancePractice(progress))}>{unavailable ? "Skip missing record" : progress.step === steps.length - 1 ? "Finish practice" : "I've reviewed this · Next"}</Button>

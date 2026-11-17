@@ -59,7 +59,10 @@ Assumptions: retain local/offline assessments, do not auto-delete archives, do n
   while retaining focus on surviving sidebar buttons. Ten checkpoints pass with 144
   trusted key events and eight trusted text inputs.
   Browser confirm dialogs are handled separately through the protocol, not counted as
-  native or keyboard confirmation evidence; risk/treatment and human acceptance remain.
+  native or keyboard confirmation evidence. A follow-up extends this to risk rating,
+  treatment drafts/saving and practice completion (16 checkpoints, 570 trusted keys,
+  12 trusted inputs). It reproduces/fixes focus loss when Finish/Restart/Previous
+  removes a practice button. Other dialog/error paths and human/native acceptance remain.
 - Increment 4: deterministic 100/1,000/5,000-threat benchmarks and regression gates
   implemented. Measured search bottlenecks addressed through equivalent fuzzy scoring
   and 200-option result pages, with keyboard/focus/disabled-result regression checks.

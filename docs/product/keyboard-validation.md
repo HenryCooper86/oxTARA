@@ -35,7 +35,7 @@ The vertical rail supports manual activation, wraparound and Home/End. Its colla
 
 ## Beginner workflow and dialog recovery
 
-`npm run test:keyboard:journey` runs the actual App, including its lazy routes, forms, dialogs, storage and browser export code, in a fresh disposable Chrome profile. It reaches ten required checkpoints in order:
+`npm run test:keyboard:journey` runs the actual App, including its lazy routes, forms, dialogs, storage and browser export code, in a fresh disposable Chrome profile. It reaches sixteen required checkpoints in order:
 
 1. Open the setup dialog, traverse its Tab cycle, use Shift+Tab and Escape, and recover opener focus.
 2. Enter assessment name/context and create the assessment.
@@ -47,15 +47,29 @@ The vertical rail supports manual activation, wraparound and Home/End. Its colla
 8. Cancel moving the assessment to Trash and retain its data and button focus.
 9. Move it to Trash, restore it, and compare the complete stored project with its pre-deletion content.
 10. Reopen the restored assessment and verify its identity/content again.
+11. Create a separate training example and follow its linked boundary, asset and damage scenario, including the teaching rationale.
+12. Open the attack path, change elapsed-time feasibility from 3 to 5 with numeric keyboard selection, and verify persisted ratings and the displayed change from AF 3 / risk 3 to AF 5 / risk 5.
+13. Reject whitespace-only treatment rationale, edit the decision/rationale/decider, and navigate away/back while preserving the unsaved draft and unchanged recorded decision.
+14. Save the decision explicitly and verify the new recorded fields and cleared unsaved indicator.
+15. Finish practice and prove the assessment remains Draft, practice progression leaves project content unchanged, and the separate user assessment is untouched.
+16. Restart practice and return to its first step with Previous, preserving focus on a usable action.
 
-The fixture uses only trusted browser key events and [Input.insertText](https://chromedevtools.github.io/devtools-protocol/tot/Input/) for in-page interactions. It never calls application mutation ports, element click/focus methods, or form setters. DOM and localStorage reads provide assertions. Text insertion exercises browser input events but does not simulate a physical keyboard layout or IME composition. Each reached control must be fully visible in the viewport. The run records 144 trusted keydown events, eight trusted input events, and zero untrusted events.
+The fixture uses only trusted browser key events and [Input.insertText](https://chromedevtools.github.io/devtools-protocol/tot/Input/) for in-page interactions. It never calls application mutation ports, element click/focus methods, or form setters. DOM and localStorage reads provide assertions. Text insertion exercises browser input events but does not simulate a physical keyboard layout or IME composition. Each reached control must be fully visible in the viewport. The expanded run records 570 trusted keydown events, twelve trusted input events, and zero untrusted events.
 
 The two browser confirmation dialogs are a separate boundary: the runner checks their exact messages and supplies cancel/accept through [Page.handleJavaScriptDialog](https://chromedevtools.github.io/devtools-protocol/tot/Page/). These are explicitly not keyboard or native-dialog acceptance. Downloads use the browser's real download path under the owned temporary profile; the test reads the completed Markdown and JSON files. No download, confirmation or storage mock replaces application behavior.
 
+Modified-A key events carry Chromium's documented `selectAll` editing command; the fixture checks the actual selection range before inserting text and the exact field value afterward. This avoids mistaking incomplete selection in the protocol driver for an application validation failure. Native select controls are exercised through numeric typeahead. End/arrow popup interaction did not change selection in the local headless transport and is not claimed as validated native popup behavior. [Chromium input protocol](https://github.com/ChromeDevTools/devtools-protocol/blob/master/json/browser_protocol.json).
+
 The initial journey failed when creating an assessment removed the dialog opener and left focus on the page body. Modal now remembers the opener's focusable ancestor elements and, only if normal restoration leaves focus on body, tries the closest connected visible region. It skips inert and aria-hidden ancestors, preserves focus already assigned to a replacement editor, and respects disabled restoration. The real journey verifies exact destinations: the main workspace after project creation and the Analysis editor after boundary/asset creation. Editing an existing boundary still returns to its surviving Edit button. A tightened final assertion also reproduced lost focus when reopening the restored assessment from Home. Shell now remembers the last focused element and recovers to main on a view change only when that element was removed and focus is on body; sidebar buttons and newly assigned focus remain intact. The journey asserts main focus after reopening and unchanged sidebar focus after navigation.
 
-The separate DOM harness runs under React StrictMode and tests removed openers, hidden ancestors, newly autofocused replacement editors and disabled fallback, alongside the existing close/Escape/backdrop/unmount checks. The 2,603-test suite and production build/typecheck pass. Independent review found no actionable issue and inspected the ten-checkpoint artifact. CI runs both keyboard commands and uploads `artifacts/keyboard/journey.json` with the focus trace, download filenames, event counts and separately recorded confirmations.
+The separate DOM harness runs under React StrictMode and tests removed openers, hidden ancestors, newly autofocused replacement editors and disabled fallback, alongside the existing close/Escape/backdrop/unmount checks. The 2,603-test suite and production build/typecheck pass. Independent review found no actionable issue and inspected the original ten-checkpoint artifact. CI runs both keyboard commands and uploads `artifacts/keyboard/journey.json` with the focus trace, download filenames, event counts and separately recorded confirmations.
+
+## Risk, treatment and practice follow-up
+
+The extended run covers the actual training risk editor and treatment panel. Required rationale validation, native radio-key selection, unsaved draft retention across view changes, explicit persistence, and the distinction between local practice and approval are checked against both the UI and stored project data. It uses the fictional example's documented default matrix; this is a software regression check, not validation of real vehicle ratings.
+
+A final focus assertion failed when Finish removed its own button. TrainingWalkthrough now captures the focused practice action before a progress change and recovers to the first enabled action only when that button was removed and focus fell to body. It leaves surviving buttons and newly assigned focus alone. Trusted events verify Finish → Restart, Restart → Open boundary, and Previous → Open boundary at the first step. Independent review found no actionable issue and inspected all sixteen checkpoints. The full 2,603-test suite, build/typecheck, lint (zero errors; 178 warnings), style checks, ten-group keyboard test, existing interaction suite and 30 accessibility scans pass.
 
 ## Remaining scope
 
-The browser journey covers a blank-assessment creation/edit/export/recovery path. Risk rating and treatment, every dialog and error path, complete keyboard focus appearance, native WebKit/WebView2 behavior and dialogs, actual VoiceOver/NVDA sessions, and real beginner observations remain acceptance work. No installed native application was launched for these browser checks.
+The browser journey covers blank-assessment creation/edit/export/recovery and the training risk/treatment/practice path. Other dialogs and error paths, complete keyboard focus appearance, native WebKit/WebView2 behavior and dialogs, actual VoiceOver/NVDA sessions, and real beginner observations remain acceptance work. No installed native application was launched for these browser checks.
