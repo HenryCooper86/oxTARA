@@ -65,7 +65,7 @@ try {
     console.log(`Captured ${preview} at ${result.viewport.width} CSS pixels. This preview is not a completed accessibility or reflow check. Evidence: ${artifactPath}`);
   } else {
     if (result.preview) throw new Error("Unexpected partial preview in full check");
-    const screens = ["empty-home", "empty-trash-dialog", "palette", "shortcuts", "settings", "empty-reports", "training-assessment", "draft-reports", "expanded-report-checks", "portfolio", "populated-trash-dialog", "paginated-search"];
+    const screens = ["empty-home", "empty-trash-dialog", "palette", "shortcuts", "settings", "empty-reports", "training-assessment", "draft-reports", "expanded-report-checks", "canvas-design", "canvas-analyze", "canvas-collapsed-tools", "portfolio", "populated-trash-dialog", "paginated-search"];
     if (result.results.length !== screens.length * 2 || screens.some(screen => ["light", "dark"].some(theme => result.results.filter(scan => scan.screen === screen && scan.theme === theme).length !== 1))) throw new Error("Full accessibility check did not cover every required screen/theme pair");
     if (reflow) {
       if (result.viewport.width !== width) throw new Error(`Requested ${width} CSS pixels but browser used ${result.viewport.width}`);

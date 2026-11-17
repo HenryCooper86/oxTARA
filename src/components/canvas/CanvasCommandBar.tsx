@@ -84,7 +84,7 @@ export function CanvasCommandBar({
       </div>
 
       <div className="tara-canvas-commandbar-control-row">
-        <button type="button" className="tara-canvas-search" aria-label="Search or jump in TARA Canvas" onClick={onSearch}>
+        <button type="button" className="tara-canvas-search" title="Search or jump in TARA Canvas" onClick={onSearch}>
           <IconSearch size={15} />
           <span>Search or jump…</span>
           <kbd>⌘F</kbd>
@@ -107,7 +107,7 @@ export function CanvasCommandBar({
           ) : null}
           <button type="button" aria-label="Undo" title="Undo" disabled={!canUndo} onClick={onUndo}><ArrowCounterClockwiseIcon size={16} /></button>
           <button type="button" aria-label="Redo" title="Redo" disabled={!canRedo} onClick={onRedo}><ArrowClockwiseIcon size={16} /></button>
-          <button type="button" className="tara-canvas-validation" aria-label={`${validationCount} canvas validation messages`} title="Canvas validation">
+          <button type="button" className="tara-canvas-validation" aria-label={validationCount ? `Validation ${validationCount}: canvas validation messages` : "Model valid: no canvas validation messages"} title="Canvas validation">
             <IconShield size={16} /> <span>{validationCount ? `Validation ${validationCount}` : "Model valid"}</span>
           </button>
           {actions}

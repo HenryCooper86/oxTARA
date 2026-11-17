@@ -10,6 +10,7 @@ import { Dashboard } from "../../src/views/Dashboard";
 import { TARAView } from "../../src/views/TARAView";
 import { Settings } from "../../src/views/Settings";
 import { Reports } from "../../src/views/Reports";
+import { Architecture } from "../../src/views/Architecture";
 import { performanceProject } from "./performance";
 import "../../src/styles.css";
 
@@ -23,7 +24,7 @@ async function run() {
   function Probe() {
     const value = useApp();
     useLayoutEffect(() => { app = value; });
-    return <><Shell>{value.view === "dashboard" ? <Dashboard /> : value.view === "settings" ? <Settings /> : value.view === "reports" ? <Reports /> : <TARAView />}</Shell><OverlayHost /></>;
+    return <><Shell>{value.view === "dashboard" ? <Dashboard /> : value.view === "settings" ? <Settings /> : value.view === "reports" ? <Reports /> : value.view === "architecture" ? <Architecture /> : <TARAView />}</Shell><OverlayHost /></>;
   }
   const root = createRoot(document.getElementById("root")!);
   const settle = () => new Promise<void>(resolve => setTimeout(resolve, 50));
@@ -53,10 +54,14 @@ async function run() {
       previous?.focus({ preventScroll: true }); main.scrollTop = scrollTop; main.scrollLeft = scrollLeft;
     }
     const result = await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } });
+    const canvasContrast = screen.startsWith("canvas-") ? ["passes", "violations", "incomplete"].flatMap(status =>
+      result[status as "passes" | "violations" | "incomplete"].filter(rule => rule.id === "color-contrast").flatMap(rule => rule.nodes).filter(node =>
+        node.target.length === 1 && typeof node.target[0] === "string" && document.querySelector(node.target[0])?.matches(".architecture-zoom-level, .risk-high"))
+        .map(node => ({ status, target: node.target, checks: node.any.map(check => ({ id: check.id, data: check.data })) }))) : [];
     const summarize = (items: typeof result.violations) => items.map(item => ({ id: item.id, impact: item.impact, help: item.help, helpUrl: item.helpUrl, nodes: item.nodes.map(node => ({ target: node.target, html: node.html, failureSummary: node.failureSummary })) }));
     const layout = [document.documentElement, document.querySelector<HTMLElement>("#main-content")!, document.querySelector<HTMLElement>(".topbar")!].map(element => ({ element: element.id || element.tagName.toLowerCase(), width: element.clientWidth, scrollWidth: element.scrollWidth }));
     const wide = Array.from(document.querySelectorAll<HTMLElement>("#main-content *, .topbar *")).filter(element => element.checkVisibility() && element.getBoundingClientRect().right > document.querySelector<HTMLElement>("#main-content")!.getBoundingClientRect().right + 1).map(element => ({ tag: element.tagName, className: element.className, width: element.getBoundingClientRect().width, right: element.getBoundingClientRect().right, text: element.textContent?.slice(0, 90) })).slice(0, 20);
-    results.push({ screen, theme: app.theme, layout, wide, focusChecks, violations: summarize(result.violations), incomplete: summarize(result.incomplete) });
+    results.push({ screen, theme: app.theme, layout, wide, focusChecks, canvasContrast, violations: summarize(result.violations), incomplete: summarize(result.incomplete) });
     await contrast.review(screen, app.theme, result);
     if (new URL(location.href).searchParams.get("preview") === `${screen}:${app.theme}`) {
       if (screen === "training-assessment") document.querySelector(".asset-card-grid")?.scrollIntoView({ block: "center" });
@@ -116,6 +121,29 @@ async function run() {
     if (!sections.length) throw new Error("Expandable report checks missing");
     for (const section of sections) section.open = true;
     await scan("expanded-report-checks");
+    flushSync(() => app.setView("architecture"));
+    await settle();
+    if (!app!.current?.architecture?.elements.length) throw new Error("Canvas model fixture must contain real elements");
+    const canvasTab = (label: string) => {
+      const tab = document.querySelector<HTMLButtonElement>(`[role="tab"][aria-label="${label}"]`);
+      if (!tab || tab.disabled) throw new Error(`Missing available Canvas tab: ${label}`);
+      return tab;
+    };
+    flushSync(() => canvasTab("Add objects").click());
+    const design = document.querySelector<HTMLButtonElement>('[role="tab"][data-tab-key="design"]');
+    const analyze = document.querySelector<HTMLButtonElement>('[role="tab"][data-tab-key="analyze"]');
+    if (!design || !analyze) throw new Error("Canvas mode tabs missing");
+    flushSync(() => design.click());
+    if (!document.querySelector('.tara-canvas-system-content') || design.getAttribute("aria-selected") !== "true") throw new Error("Canvas Design fixture missing");
+    await scan("canvas-design");
+    flushSync(() => analyze.click());
+    if (!document.querySelector('.tara-canvas-analysis-content') || analyze.getAttribute("aria-selected") !== "true") throw new Error("Canvas Analyze fixture missing");
+    await scan("canvas-analyze");
+    const collapse = document.querySelector<HTMLButtonElement>('button[aria-label="Collapse canvas tools"]');
+    if (!collapse) throw new Error("Open Canvas tools fixture missing");
+    flushSync(() => collapse.click());
+    if (!document.querySelector<HTMLElement>('.tara-canvas-rail-panel')?.hidden || collapse.getAttribute("aria-expanded") !== "false") throw new Error("Collapsed Canvas tools fixture missing");
+    await scan("canvas-collapsed-tools");
     flushSync(() => app.setView("dashboard"));
     await scan("portfolio");
   }

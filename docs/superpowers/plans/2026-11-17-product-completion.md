@@ -48,6 +48,10 @@ Assumptions: retain local/offline assessments, do not auto-delete archives, do n
   tab/panel links and tested keyboard navigation (82 trusted browser key events).
   The three Canvas tab groups are now aligned as well; the extended browser fixture
   covers all ten groups and rail collapse/reopen with 113 trusted key events.
+  Added Canvas Design/Analyze/collapsed-tools scans reproduce and fix zoom-readout
+  and high-risk badge contrast plus three naming mismatches. The expanded baseline
+  passes 30 screen/theme scans and 60 narrow-layout scans; 80 contrast targets
+  remain unresolved after targeted review (38 original card targets plus 42 Canvas targets).
 - Increment 4: deterministic 100/1,000/5,000-threat benchmarks and regression gates
   implemented. Measured search bottlenecks addressed through equivalent fuzzy scoring
   and 200-option result pages, with keyboard/focus/disabled-result regression checks.

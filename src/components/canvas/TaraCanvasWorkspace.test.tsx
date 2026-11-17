@@ -90,7 +90,7 @@ describe("Analyst Command Deck components", () => {
     expect(markup).toContain('role="tab"');
     expect(markup).toContain('aria-selected="true"');
     expect(markup).toContain('aria-disabled="true"');
-    expect(markup).toContain('aria-label="Search or jump in TARA Canvas"');
+    expect(markup).toContain('title="Search or jump in TARA Canvas"');
     expect(markup).toContain('aria-label="Undo"');
     expect(markup).toContain('aria-label="Redo"');
     expect(markup).toContain('aria-label="Enter canvas focus mode"');
@@ -198,7 +198,7 @@ describe("Analyst Command Deck components", () => {
         Saved view panel
       </CanvasRail>,
     );
-    const controlAt = markup.indexOf('aria-label="Saved canvas views"');
+    const controlAt = markup.indexOf('aria-label="Saved views in canvas"');
     const control = markup.slice(controlAt, markup.indexOf("</button>", controlAt));
     expect(controlAt).toBeGreaterThan(-1);
     expect(control).not.toContain('aria-disabled="true"');

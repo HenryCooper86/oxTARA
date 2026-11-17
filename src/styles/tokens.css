@@ -395,7 +395,7 @@
   --risk-medium-fg: #a35a06;
   --risk-medium-bg: rgba(163, 90, 6, 0.09);
   --risk-medium-border: rgba(163, 90, 6, 0.3);
-  --risk-high-fg: #bf4508;
+  --risk-high-fg: #a83b06;
   --risk-high-bg: rgba(191, 69, 8, 0.09);
   --risk-high-border: rgba(191, 69, 8, 0.3);
   --risk-critical-fg: #c02026;
@@ -500,7 +500,7 @@
     --risk-medium-fg: #a35a06;
     --risk-medium-bg: rgba(163, 90, 6, 0.09);
     --risk-medium-border: rgba(163, 90, 6, 0.3);
-    --risk-high-fg: #bf4508;
+    --risk-high-fg: #a83b06;
     --risk-high-bg: rgba(191, 69, 8, 0.09);
     --risk-high-border: rgba(191, 69, 8, 0.3);
     --risk-critical-fg: #c02026;

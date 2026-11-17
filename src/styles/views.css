@@ -598,7 +598,7 @@
 /* Viewport controls sit outside the transformed layer, so they keep a constant
    size and corner however far the diagram is zoomed or panned. */
 .architecture-viewport-controls { position: absolute; right: 10px; bottom: 10px; z-index: 6; display: flex; align-items: center; gap: 2px; padding: 3px; background: var(--surface-chrome); border: 1px solid var(--border-default); border-radius: var(--radius-md); box-shadow: var(--elev-1); }
-.architecture-viewport-controls button { display: grid; place-items: center; width: 26px; height: 26px; color: var(--text-secondary); border: 1px solid transparent; border-radius: var(--radius-sm); transition: background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard); }
+.architecture-viewport-controls button { display: grid; place-items: center; width: 26px; height: 26px; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm); transition: background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard); }
 .architecture-viewport-controls button:hover:not(:disabled) { background: var(--surface-raised); color: var(--text-primary); }
 .architecture-viewport-controls button:disabled { opacity: .4; cursor: default; }
 .architecture-zoom-level { width: auto !important; min-width: 44px; padding: 0 6px; font-size: var(--text-2xs-size); font-weight: 600; font-variant-numeric: tabular-nums; }

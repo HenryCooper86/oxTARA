@@ -38,7 +38,7 @@ const RAIL_TABS: readonly { id: CanvasRailTab; label: string; ariaLabel: string;
   { id: "add", label: "Add", ariaLabel: "Add objects", icon: <IconPlus size={17} /> },
   { id: "outline", label: "Outline", ariaLabel: "Model outline", icon: <IconMenu size={17} /> },
   { id: "layers", label: "Layers", ariaLabel: "Canvas layers", icon: <IconLayout size={17} /> },
-  { id: "savedViews", label: "Saved views", ariaLabel: "Saved canvas views", icon: <IconFile size={17} /> },
+  { id: "savedViews", label: "Saved views", ariaLabel: "Saved views in canvas", icon: <IconFile size={17} /> },
 ];
 
 export interface CanvasRailProps {

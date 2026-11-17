@@ -6,7 +6,7 @@ This is a scoped automated regression baseline, not a WCAG conformance statement
 
 Run `npm run test:accessibility`. The harness builds the real application components and styles, serves them on a temporary loopback origin, and launches headless Chrome with a disposable browser profile. It creates only synthetic project data. The pinned `axe-core` development dependency runs WCAG 2.0/2.1 A and AA rules. [Rule tags and API](https://github.com/dequelabs/axe-core/blob/develop/doc/API.md).
 
-There are 24 scans: twelve states in both dark and light themes. They cover empty Home, empty Trash, command palette, keyboard shortcuts, Settings, empty Reports, the training assessment, draft Reports, expanded report checks, populated portfolio, populated Trash, and paginated global search. Trash checks also assert focus enters the dialog and returns to the opener when closed. The existing DOM suite separately exercises modal traps, guided actions, practice progress, and project recovery interactions.
+There are 30 scans: fifteen states in both dark and light themes. They cover empty Home, empty Trash, command palette, keyboard shortcuts, Settings, empty Reports, the training assessment, draft Reports, expanded report checks, Canvas Design, Canvas Analyze, Canvas with collapsed tools, populated portfolio, populated Trash, and paginated global search. Trash checks also assert focus enters the dialog and returns to the opener when closed. The existing DOM suite separately exercises modal traps, guided actions, practice progress, and project recovery interactions.
 
 Animations and transitions are disabled in this scan so contrast is measured after a theme change has settled. This does not test motion accessibility. The default test window is 1366 × 900; the artifact records the actual browser viewport. It is not a 200% zoom/reflow or native WebView test.
 
@@ -23,7 +23,7 @@ The runner fails on reported violations and saves all violations **and incomplet
 | Trash content had a label without a semantic role | The label was not reliably supported | Identify the content as a named region |
 | Selected search context text used reduced opacity | Light-theme contrast measured 3.51:1 | Preserve the selected foreground color at full opacity |
 
-The browser scan reproduced the contrast and naming failures before the fixes. The original baseline reported zero violations and 44 incomplete contrast nodes across 24 scans. The current application, including Team approvals Settings, reports 42 incomplete nodes in this same suite. A follow-up now scrolls each actual target into view and rescans it; modal-obscured background is deferred until the dialog closes. All original violations and incomplete results remain in the artifact, with separate `contrastReviews` recording outcome, target, measured colors/ratio, geometry and phase.
+The browser scan reproduced the contrast and naming failures before the fixes. The original baseline reported zero violations and 44 incomplete contrast nodes across 24 scans. Before adding Canvas, the application with Team approvals Settings reported 42 incomplete nodes in that same twelve-state suite. A follow-up now scrolls each actual target into view and rescans it; modal-obscured background is deferred until the dialog closes. All original violations and incomplete results remain in the artifact, with separate `contrastReviews` recording outcome, target, measured colors/ratio, geometry and phase.
 
 Four clipped Settings targets now have measured passing contrast. Thirty-eight card-content targets remain unresolved after scrolling and closing dialogs: six in the training assessment and 32 from search-background cards. Their stretched transparent primary-action buttons still cause axe to report overlap. These are not counted as passes, and the harness does not remove or restyle the buttons to obtain a result. Manual inspection remains required.
 
@@ -37,9 +37,9 @@ Local follow-up regression checks also passed: 153 frontend files / 2,601 tests,
 
 ## Narrow-workspace follow-up
 
-`npm run test:reflow` runs the same 24 screen/theme pairs at requested widths of 540 and 1080 CSS pixels (48 scans). The runner asserts the measured width matches the request, rejects horizontal overflow of the document, main workspace or top bar, and saves separate `reflow-540x900.json` / `reflow-1080x900.json` artifacts. The 900 in filenames is the requested Chrome window height; the measured viewport is recorded inside each file. This is a narrow-layout check, not proof of native 200% zoom or 320 CSS pixel WCAG reflow acceptance.
+`npm run test:reflow` runs the same 30 screen/theme pairs at requested widths of 540 and 1080 CSS pixels (60 scans). The runner asserts the measured width matches the request, rejects horizontal overflow of the document, main workspace or top bar, and saves separate `reflow-540x900.json` / `reflow-1080x900.json` artifacts. The 900 in filenames is the requested Chrome window height; the measured viewport is recorded inside each file. This is a narrow-layout check, not proof of native 200% zoom or 320 CSS pixel WCAG reflow acceptance.
 
-The first 540-pixel run reproduced Reports extending 89 pixels beyond its main workspace and analysis cards extending 104 pixels. Report tabs now wrap at narrow widths. Asset cards use available editor width, wrap long names and retain their separate delete control. All 48 reflow scans now pass, as does the 1366-pixel baseline. Programmatic focus checks confirm the five Report tabs and the training asset-delete control stay horizontally inside the workspace; this does not replace trusted Tab-key or assistive-technology interaction testing. The full 2,601-test suite, build/typecheck, lint and style checks also pass.
+The first 540-pixel run reproduced Reports extending 89 pixels beyond its main workspace and analysis cards extending 104 pixels. Report tabs now wrap at narrow widths. Asset cards use available editor width, wrap long names and retain their separate delete control. That follow-up passed all 48 original reflow scans and the 1366-pixel baseline. Programmatic focus checks confirm the five Report tabs and the training asset-delete control stay horizontally inside the workspace; this does not replace trusted Tab-key or assistive-technology interaction testing. The full 2,601-test suite, build/typecheck, lint and style checks also pass.
 
 Narrow light Reports and dark asset-card screenshots were visually inspected. All report modes and the asset name/delete control remain visible. To capture a particular state without running the whole suite:
 
@@ -51,6 +51,20 @@ node scripts/test-accessibility-dom.mjs --width=540 --height=900 --preview=train
 Preview captures have their own artifact and explicit output; they are not test-suite passes and cannot be combined with `--check-reflow`. Independent review found the old preview path could report success after one scan. That behavior was reproduced, then rejected by the new argument guard. Full checks additionally require every named screen/theme pair exactly once. These fixes have not received a separate independent re-review.
 
 The shared section-tab gap is now implemented and tested across seven groups: manual activation, roving focus, named tab/panel links and disabled/removal recovery. See [keyboard validation](keyboard-validation.md) for the trusted-browser-event evidence. The three Canvas groups now use the same navigation hook, including vertical rail keys, linked panels, and collapse/reopen focus checks. No complete application-wide keyboard acceptance is claimed.
+
+## Canvas coverage follow-up
+
+The expanded fixture uses the actual Architecture route with the populated training model. It asserts model elements exist, verifies the selected Design/Analyze tab and its content, and checks that collapsing tools hides the panel. The runner requires all fifteen named states in both themes. These are programmatic state setup checks; trusted keyboard interaction is covered separately by `test:keyboard`.
+
+The first expanded run failed with eleven rule/screen violations across the six new Canvas scans. The fixes are:
+
+- Zoom buttons explicitly use a transparent background over the themed control bar instead of the browser-default gray button fill. The dark zoom readout improves from 2.17:1 to 7.83:1; light measures 7.16:1.
+- Light and system-light high-risk foreground changes from `#bf4508` to `#a83b06`. The Canvas high-risk badge improves from 4.13:1 to 5.11:1; dark remains 6.56:1.
+- Search derives its accessible name from its visible text and shortcut, with Canvas context in its title. Validation and Saved views names preserve their visible phrases.
+
+The artifact stores `canvasContrast` with axe classification, target and measured check data for the zoom readout and high-risk badge. All 30 normal scans and 60 narrow-layout scans pass with zero reported violations. The expanded normal scan retains 96 incomplete contrast nodes; follow-up leaves 80 unresolved (the original 38 card targets plus 42 Canvas targets). None are counted as measured passes. The increased count reflects additional coverage, not a claim that manual inspection is complete.
+
+The 2,603-test frontend suite, production build/typecheck, lint (zero errors; 178 warnings), style lint and ten-group trusted keyboard check pass. Independent review found no actionable issue and checked the recorded Canvas evidence. Light Analyze and dark Design screenshots were visually inspected; preview captures remain separate from full-suite results. Native WebViews, actual screen readers, dynamic system-theme switching and real beginner sessions still need acceptance evidence.
 
 ## Acceptance still required
 
