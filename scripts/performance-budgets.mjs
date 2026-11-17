@@ -25,18 +25,61 @@ export function assertCoreBudget(report) {
   }
 }
 
-export function assertBrowserBudget(report) {
+export const BROWSER_SAMPLING = { warmupRuns: 1, measuredRuns: 20 };
+
+function summarize(values) {
+  assert.ok(values.length > 0 && values.every(value => Number.isFinite(value) && value >= 0), "Raw timing samples must be finite nonnegative numbers");
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return {
+    samples: sorted.length,
+    medianMs: sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2,
+    p95Ms: sorted[Math.ceil(sorted.length * 0.95) - 1],
+    maxMs: sorted[sorted.length - 1],
+  };
+}
+
+export function summarizeBrowserReport(report) {
+  assert.deepEqual(report.sampling, BROWSER_SAMPLING, "Browser sampling requires one warm-up and twenty measured runs");
   assert.deepEqual(report.provider.map(row => row.threats), [100, 1000], "Both browser persistence workloads must run");
   assert.deepEqual(report.search.map(row => row.threats), [100, 1000, 5000], "All search workloads must run");
-  for (const row of report.provider) {
-    for (const operation of ["mountMs", "importAndRenderMs", "saveMs", "reopenMs"]) bounded(row[operation], 1500, `${row.threats} / ${operation}`);
-    assert.equal(row.editMs.length, 5, "Five edits must be measured");
-    row.editMs.forEach(value => bounded(value, 500, `${row.threats} / edit`));
-  }
-  for (const row of report.search) {
-    bounded(row.openMs, 500, `${row.threats} / search open`);
-    bounded(row.queryMs, 500, `${row.threats} / search query`);
-    assert.ok(row.initialOptions > 0 && row.initialOptions <= 200, "Initial DOM option count must be bounded");
-    assert.ok(row.matchedOptions > 0 && row.matchedOptions <= 200, "Filtered DOM option count must be bounded");
+  const rows = (source, operations, provider) => source.map(row => {
+    assert.equal(row.trials?.length, BROWSER_SAMPLING.measuredRuns, "Each workload needs twenty measured trials");
+    for (const trial of row.trials) {
+      if (provider) assert.ok(Array.isArray(trial.editMs) && trial.editMs.length === 5, "Five edits must be measured in an array in every trial");
+      else for (const key of ["initialOptions", "matchedOptions"]) {
+        assert.ok(Number.isInteger(trial[key]) && trial[key] > 0 && trial[key] <= 200, `${key}: DOM option count must be bounded in every trial`);
+      }
+    }
+    const measurements = Object.fromEntries(operations.map(operation => {
+      const values = [];
+      for (const trial of row.trials) {
+        const samples = operation === "editMs" ? trial.editMs : [trial[operation]];
+        for (const value of samples) {
+          assert.ok(Number.isFinite(value) && value >= 0, `${operation}: Each timing must be a finite nonnegative number`);
+          values.push(value);
+        }
+      }
+      return [operation, summarize(values)];
+    }));
+    return { ...row, measurements };
+  });
+  return {
+    ...report,
+    provider: rows(report.provider, ["mountMs", "importAndRenderMs", "editMs", "saveMs", "reopenMs"], true),
+    search: rows(report.search, ["openMs", "queryMs"], false),
+  };
+}
+
+export function assertBrowserBudget(report) {
+  const calculated = summarizeBrowserReport(report);
+  for (const group of ["provider", "search"]) {
+    calculated[group].forEach((row, index) => {
+      assert.deepEqual(report[group][index].measurements, row.measurements, "Reported summary must match raw trials");
+      for (const [operation, measurement] of Object.entries(row.measurements)) {
+        const ceiling = group === "search" || operation === "editMs" ? 500 : 1500;
+        bounded(measurement.p95Ms, ceiling, `${row.threats} / ${operation} p95`);
+      }
+    });
   }
 }

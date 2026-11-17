@@ -70,6 +70,12 @@ Assumptions: retain local/offline assessments, do not auto-delete archives, do n
   See docs/product/performance-validation.md for workload, hardware, measurements and
   scope. Native startup/filesystem, lower-spec hardware and real-project acceptance
   remain pending; browser/localStorage measurements do not satisfy those checks.
+  Browser workloads now discard one warm-up and collect 20 trials each, preserving raw
+  timings and median/p95/maximum summaries. Each persistence trial verifies its own latest
+  edit after save/reopen; each search trial verifies paging/focus/far-record selection.
+  Regression gates check p95 and reject incomplete trials or summaries inconsistent with
+  raw timings. Local repeated browser measurements pass; these are warm-runtime synthetic
+  samples, not cold launch, lower-spec hardware or real-project acceptance.
 - Increment 5: user selected GitHub sign-in. Build authenticated GitHub identity with
   server-side authorization; keep local/offline assessments available. Deployment and
   OAuth application registration remain necessary for real integration evidence.

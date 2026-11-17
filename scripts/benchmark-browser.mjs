@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { build } from "vite";
-import { assertBrowserBudget } from "./performance-budgets.mjs";
+import { BROWSER_SAMPLING, assertBrowserBudget, summarizeBrowserReport } from "./performance-budgets.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 let chrome;
@@ -21,11 +21,11 @@ const profile = await mkdtemp(path.join(os.tmpdir(), "oxtara-performance-"));
 const resultPath = `/results-${randomUUID()}`;
 let server, child, timeout;
 try {
-  await writeFile(path.join(temporary, "index.html"), `<!doctype html><html lang="en"><head><title>oxTARA performance fixture</title></head><body data-result-path="${resultPath}"><div id="root"></div><script type="module" src="/harness.tsx"></script></body></html>`);
+  await writeFile(path.join(temporary, "index.html"), `<!doctype html><html lang="en"><head><title>oxTARA performance fixture</title></head><body data-result-path="${resultPath}" data-warmup-runs="${BROWSER_SAMPLING.warmupRuns}" data-measured-runs="${BROWSER_SAMPLING.measuredRuns}"><div id="root"></div><script type="module" src="/harness.tsx"></script></body></html>`);
   await writeFile(path.join(temporary, "harness.tsx"), `import ${JSON.stringify(path.join(repo, "scripts/fixtures/performance-dom.tsx"))};`);
   await build({ root: temporary, configFile: false, plugins: [react()], publicDir: path.join(repo, "public"), logLevel: "error", build: { outDir: path.join(temporary, "dist"), emptyOutDir: true } });
   const result = await new Promise((resolve, reject) => {
-    timeout = setTimeout(() => reject(new Error("Browser performance fixture timed out")), 90_000);
+    timeout = setTimeout(() => reject(new Error("Browser performance fixture timed out")), 180_000);
     server = createServer(async (req, res) => {
       try {
         if (req.method === "POST" && req.url === resultPath) {
@@ -53,10 +53,16 @@ try {
     });
   });
   if (result.error) throw new Error(result.error);
-  const report = { at: new Date().toISOString(), platform: process.platform, release: os.release(), arch: process.arch, cpu: os.cpus()[0]?.model, memoryGiB: Math.round(os.totalmem() / 2 ** 30), ...result };
+  const report = summarizeBrowserReport({ at: new Date().toISOString(), platform: process.platform, release: os.release(), arch: process.arch, cpu: os.cpus()[0]?.model, logicalCpus: os.cpus().length, memoryGiB: Math.round(os.totalmem() / 2 ** 30), ...result });
   await mkdir(path.join(repo, "artifacts/performance"), { recursive: true });
   await writeFile(path.join(repo, "artifacts/performance/browser.json"), JSON.stringify(report, null, 2));
-  console.log(JSON.stringify(report, null, 2));
+  console.log(`Browser: one warm-up and ${BROWSER_SAMPLING.measuredRuns} measured trials per workload (raw trials in artifacts/performance/browser.json)`);
+  for (const group of ["provider", "search"]) for (const row of report[group]) {
+    console.log(`${row.threats} threats / ${group}`);
+    for (const [operation, value] of Object.entries(row.measurements)) {
+      console.log(`  ${operation}: median ${value.medianMs.toFixed(1)}ms; p95 ${value.p95Ms.toFixed(1)}ms; max ${value.maxMs.toFixed(1)}ms (${value.samples} samples)`);
+    }
+  }
   if (process.argv.includes("--check")) assertBrowserBudget(report);
 } finally {
   clearTimeout(timeout);
