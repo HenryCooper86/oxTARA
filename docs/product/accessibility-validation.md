@@ -35,6 +35,23 @@ Independent review found no material production-code issues. It noted that a loa
 
 Local follow-up regression checks also passed: 153 frontend files / 2,601 tests, 24 accessibility scans and four desktop approval scans, production build/typecheck, style lint and whitespace checks. ESLint reports zero errors and 178 existing warnings. The earlier baseline dependency audit passed its high-severity gate with nine moderate development-tool advisories; dependencies are unchanged in this contrast follow-up. Platform runtime and hosted CI results are tracked separately from these local checks.
 
+## Narrow-workspace follow-up
+
+`npm run test:reflow` runs the same 24 screen/theme pairs at requested widths of 540 and 1080 CSS pixels (48 scans). The runner asserts the measured width matches the request, rejects horizontal overflow of the document, main workspace or top bar, and saves separate `reflow-540x900.json` / `reflow-1080x900.json` artifacts. The 900 in filenames is the requested Chrome window height; the measured viewport is recorded inside each file. This is a narrow-layout check, not proof of native 200% zoom or 320 CSS pixel WCAG reflow acceptance.
+
+The first 540-pixel run reproduced Reports extending 89 pixels beyond its main workspace and analysis cards extending 104 pixels. Report tabs now wrap at narrow widths. Asset cards use available editor width, wrap long names and retain their separate delete control. All 48 reflow scans now pass, as does the 1366-pixel baseline. Programmatic focus checks confirm the five Report tabs and the training asset-delete control stay horizontally inside the workspace; this does not replace trusted Tab-key or assistive-technology interaction testing. The full 2,601-test suite, build/typecheck, lint and style checks also pass.
+
+Narrow light Reports and dark asset-card screenshots were visually inspected. All report modes and the asset name/delete control remain visible. To capture a particular state without running the whole suite:
+
+```sh
+node scripts/test-accessibility-dom.mjs --width=540 --height=900 --preview=draft-reports:light
+node scripts/test-accessibility-dom.mjs --width=540 --height=900 --preview=training-assessment:dark
+```
+
+Preview captures have their own artifact and explicit output; they are not test-suite passes and cannot be combined with `--check-reflow`. Independent review found the old preview path could report success after one scan. That behavior was reproduced, then rejected by the new argument guard. Full checks additionally require every named screen/theme pair exactly once. These fixes have not received a separate independent re-review.
+
+A distinct keyboard gap was identified in `src/components/ui/tabs.tsx`: the shared `tablist` declares tab roles but has no roving focus or arrow-key handler. Its correction and tab/panel labeling are the next increment, following the [W3C tabs pattern](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/). No complete keyboard acceptance is claimed here.
+
 ## Acceptance still required
 
 Record OS, app commit, assistive technology/version, viewport/zoom, theme, task, observed behavior, and evidence for each session:

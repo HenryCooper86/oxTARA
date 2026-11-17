@@ -35,10 +35,34 @@ async function run() {
   await verifyContrastGuard();
   async function scan(screen: string) {
     await settle();
+    const focusChecks: { label: string; visible: boolean }[] = [];
+    if (screen === "draft-reports" || screen === "training-assessment") {
+      const main = document.querySelector<HTMLElement>("#main-content")!;
+      const selector = screen === "draft-reports" ? ".report-studio-toolbar [role=tab]" : ".asset-card-heading > button";
+      const controls = Array.from(document.querySelectorAll<HTMLButtonElement>(selector));
+      if (screen === "draft-reports" ? controls.length !== 5 : controls.length === 0) throw new Error(`Expected focus targets missing in ${screen}`);
+      const previous = document.activeElement as HTMLElement | null;
+      const scrollTop = main.scrollTop, scrollLeft = main.scrollLeft;
+      for (const control of controls) {
+        main.scrollLeft = 0;
+        control.focus();
+        const bounds = control.getBoundingClientRect(), workspace = main.getBoundingClientRect();
+        focusChecks.push({ label: control.getAttribute("aria-label") ?? control.textContent ?? "", visible: document.activeElement === control && main.scrollLeft === 0 && bounds.left >= workspace.left - 1 && bounds.right <= workspace.right + 1 });
+      }
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      previous?.focus({ preventScroll: true }); main.scrollTop = scrollTop; main.scrollLeft = scrollLeft;
+    }
     const result = await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } });
     const summarize = (items: typeof result.violations) => items.map(item => ({ id: item.id, impact: item.impact, help: item.help, helpUrl: item.helpUrl, nodes: item.nodes.map(node => ({ target: node.target, html: node.html, failureSummary: node.failureSummary })) }));
-    results.push({ screen, theme: app.theme, violations: summarize(result.violations), incomplete: summarize(result.incomplete) });
+    const layout = [document.documentElement, document.querySelector<HTMLElement>("#main-content")!, document.querySelector<HTMLElement>(".topbar")!].map(element => ({ element: element.id || element.tagName.toLowerCase(), width: element.clientWidth, scrollWidth: element.scrollWidth }));
+    const wide = Array.from(document.querySelectorAll<HTMLElement>("#main-content *, .topbar *")).filter(element => element.checkVisibility() && element.getBoundingClientRect().right > document.querySelector<HTMLElement>("#main-content")!.getBoundingClientRect().right + 1).map(element => ({ tag: element.tagName, className: element.className, width: element.getBoundingClientRect().width, right: element.getBoundingClientRect().right, text: element.textContent?.slice(0, 90) })).slice(0, 20);
+    results.push({ screen, theme: app.theme, layout, wide, focusChecks, violations: summarize(result.violations), incomplete: summarize(result.incomplete) });
     await contrast.review(screen, app.theme, result);
+    if (new URL(location.href).searchParams.get("preview") === `${screen}:${app.theme}`) {
+      if (screen === "training-assessment") document.querySelector(".asset-card-grid")?.scrollIntoView({ block: "center" });
+      document.getElementById("result")!.textContent = JSON.stringify({ preview: true, viewport: { width: innerWidth, height: innerHeight }, results });
+      await new Promise(() => {});
+    }
   }
   async function scanTrash(screen: string, expectedName?: string) {
     const trash = document.querySelector<HTMLButtonElement>('button[aria-label="Open Trash"]');

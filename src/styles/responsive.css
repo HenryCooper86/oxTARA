@@ -297,3 +297,8 @@
   .training-practice { margin-inline: var(--space-3); }
   .practice-copy { flex-basis: 100%; }
 }
+
+
+@media (max-width: 900px) {
+  .report-studio-toolbar .tabs { flex-wrap: wrap; }
+}

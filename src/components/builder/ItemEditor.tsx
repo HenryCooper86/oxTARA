@@ -114,11 +114,11 @@ export function ItemEditor({ item, onSelectAsset, guidedRequest, onGuidedRequest
           <Button variant="primary" icon={<IconPlus size={14} />} onClick={() => setShowAddAsset(true)}>Add asset</Button>
         </Card>
       ) : (
-        <div className="grid-2">
+        <div className="grid-2 asset-card-grid">
           {item.assets.map((a) => (
             <Card key={a.id} onClick={() => onSelectAsset(a.id)} actionLabel={`Select asset ${a.name}`}>
-              <div className="row justify-between">
-                <div className="row gap-8">
+              <div className="row justify-between asset-card-heading">
+                <div className="row gap-8 asset-card-identity">
                   {/* previously an inline style setting color to var(--accent) on an Icon*
                       wrapper, which icons.tsx documents as a dead prop (Icon never forwards
                       inline styles) — this className is the first time the accent tint

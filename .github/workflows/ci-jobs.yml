@@ -80,6 +80,9 @@ jobs:
       - name: Accessibility regression checks
         run: npm run test:accessibility
 
+      - name: Narrow-workspace reflow checks
+        run: npm run test:reflow
+
       - name: Core performance budgets
         run: npm run benchmark:core
 

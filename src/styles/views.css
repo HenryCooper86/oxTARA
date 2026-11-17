@@ -1526,3 +1526,11 @@
 .team-approval-receipt summary { cursor: pointer; }
 .team-approval-note { white-space: pre-wrap; }
 .team-approval-steps { padding-left: 24px; }
+
+
+/* Cards follow available editor width, including narrow or magnified workspaces. */
+.asset-card-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+.asset-card-heading { align-items: flex-start; }
+.asset-card-heading > .icon-btn { flex: 0 0 auto; }
+.asset-card-identity { min-width: 0; flex: 1; flex-wrap: wrap; }
+.asset-card-identity b { min-width: 0; flex: 1 1 160px; overflow-wrap: anywhere; }

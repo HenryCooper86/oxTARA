@@ -26,7 +26,8 @@
     "test:coverage": "vitest run --coverage",
     "lint": "eslint .",
     "lint:styles": "node scripts/lint-styles.mjs",
-    "test:team-approval": "node scripts/test-team-approval-dom.mjs"
+    "test:team-approval": "node scripts/test-team-approval-dom.mjs",
+    "test:reflow": "node scripts/test-accessibility-dom.mjs --width=540 --height=900 --check-reflow && node scripts/test-accessibility-dom.mjs --width=1080 --height=900 --check-reflow"
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",
