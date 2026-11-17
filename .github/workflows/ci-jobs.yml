@@ -41,6 +41,9 @@ jobs:
       - name: Desktop client unit tests
         run: npm run test:desktop-client
 
+      - name: Team sign-in boundary tests
+        run: npm run test:team-auth
+
       # Real-Chrome DOM harness (scripts/test-saved-views-dom.mjs): builds its
       # own bundle, serves it, and drives saved-view / architecture-route /
       # project-shutdown interactions headlessly. ubuntu-latest ships Chrome

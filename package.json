@@ -18,6 +18,8 @@
     "benchmark:core": "node scripts/benchmark-projects.mjs --check",
     "benchmark:browser": "node scripts/benchmark-browser.mjs --check",
     "test:performance-harness": "node --test scripts/performance-budgets.test.mjs",
+    "test:team-auth": "node --test services/team-review/*.test.mjs",
+    "team-review": "node services/team-review/main.mjs",
     "test:coverage": "vitest run --coverage",
     "lint": "eslint .",
     "lint:styles": "node scripts/lint-styles.mjs"

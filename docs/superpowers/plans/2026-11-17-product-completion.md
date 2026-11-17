@@ -51,6 +51,10 @@ Assumptions: retain local/offline assessments, do not auto-delete archives, do n
 - Increment 5: user selected GitHub sign-in. Build authenticated GitHub identity with
   server-side authorization; keep local/offline assessments available. Deployment and
   OAuth application registration remain necessary for real integration evidence.
+  The separate sign-in/session service foundation is implemented and independently
+  reviewed: 12 real-HTTP/SQLite tests pass, with fake upstream GitHub transport.
+  Shared snapshot review, signed receipts and desktop integration are the next steps;
+  this foundation does not enable authenticated approval decisions yet.
 
 ## Implementation decisions
 
