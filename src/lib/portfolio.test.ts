@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { newProject, projectMeta } from "./engine";
+import { populateGatewayTraining } from "./training-example";
+import type { ProjectMeta } from "./types";
+import { filterPortfolio, portfolioSummary, countLabel, projectStatus } from "./portfolio";
+
+const complete = (overrides: Partial<ProjectMeta> = {}): ProjectMeta => ({
+  id: "real", name: "Gateway", description: "Diagnostic routing", vehicleType: "Passenger car",
+  updatedAt: "2026-11-17", itemCount: 1, assetCount: 2, threatCount: 3, attackPathCount: 4,
+  highRiskCount: 0, criticalRiskCount: 0, pendingDecisionCount: 0,
+  unassessedThreatCount: 0, aboveThresholdPathCount: 0, ...overrides,
+});
+
+describe("Portfolio clarity", () => {
+  it("carries the training marker and excludes synthetic risks from assessment totals", () => {
+    const training = projectMeta(populateGatewayTraining(newProject({ name: "Example" })), "max");
+    expect(training.trainingExample).toEqual({ id: "gateway", version: 1 });
+    const result = portfolioSummary([complete(), training]);
+    expect(result.assessments).toBe(1);
+    expect(result.training).toBe(1);
+    expect(countLabel(result.priority)).toBe("0");
+    expect(countLabel(result.assets)).toBe("2");
+    expect(portfolioSummary([training]).assessments).toBe(0);
+    expect(countLabel(portfolioSummary([]).priority)).toBe("0");
+  });
+
+  it("distinguishes unavailable counts, known subtotals and actual zeros", () => {
+    const unknown = complete({ assetCount: undefined, criticalRiskCount: undefined });
+    const summary = portfolioSummary([unknown]);
+    expect(countLabel(summary.assets)).toBe("Not calculated");
+    expect(countLabel(summary.priority)).toBe("At least 0");
+    expect(countLabel(portfolioSummary([complete(), unknown]).assets)).toBe("At least 2");
+    expect(countLabel(portfolioSummary([complete()]).priority)).toBe("0");
+    expect(summary.incomplete).toBe(1);
+    expect(projectStatus(unknown).label).toBe("Open to review");
+    expect(projectStatus(complete({ threatCount: undefined })).label).toBe("Open to review");
+    for (const invalid of [NaN, Infinity, -1, 1.5]) {
+      expect(countLabel(portfolioSummary([complete({ assetCount: invalid })]).assets)).toBe("Not calculated");
+    }
+  });
+
+  it("includes unassessed work and unknown summaries in attention without including practice", () => {
+    const unassessed = complete({ id: "unassessed", unassessedThreatCount: 2 });
+    const unknown = complete({ id: "unknown", pendingDecisionCount: undefined });
+    const practice = complete({ id: "practice", highRiskCount: 9, trainingExample: { id: "gateway", version: 1 } });
+    const all = [complete(), unassessed, unknown, practice];
+    expect(countLabel(portfolioSummary(all).unassessed)).toBe("2");
+    expect(filterPortfolio(all, "", "attention").map(p => p.id)).toEqual(["unassessed", "unknown"]);
+    expect(projectStatus(complete()).label).toBe("Within threshold");
+  });
+
+  it("combines case-insensitive search and type filters without mutating or reordering records", () => {
+    const training = complete({ id: "practice", trainingExample: { id: "gateway", version: 1 } });
+    const all = [complete(), training];
+    const before = structuredClone(all);
+    expect(filterPortfolio(all, "  DIAGNOSTIC ", "assessments").map(p => p.id)).toEqual(["real"]);
+    expect(filterPortfolio(all, "passenger", "training").map(p => p.id)).toEqual(["practice"]);
+    expect(filterPortfolio(all, "gateway", "all")).toHaveLength(2);
+    expect(filterPortfolio(all, "missing", "all")).toEqual([]);
+    expect(all).toEqual(before);
+  });
+});

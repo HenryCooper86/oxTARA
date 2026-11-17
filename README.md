@@ -19,7 +19,8 @@ Documentation: [Changelog](CHANGELOG.md) · [Tata engineer pilot & quick start](
 - **Risk command center & analysis checks** — every project surfaces its analysis-readiness score
   (share of analysis checks completed), priority risks, treatment gaps and next best action, so
   engineers can resume work without hunting through forms. Portfolio-level counts make the overall
-  risk posture visible at a glance.
+  risk posture visible at a glance. Home search and attention filters help find unfinished work;
+  portfolio totals exclude labeled training examples and distinguish missing counts from zero.
 - **Guided reference TARA** — create a realistic zonal-gateway analysis in one click, complete with a
   populated item, automotive asset, damage and threat scenarios, attack paths, mitigations and a
   multi-boundary vehicle architecture. It doubles as an interactive product tour.

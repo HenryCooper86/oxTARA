@@ -485,6 +485,7 @@ export function projectMeta(p: Project, method: FeasibilityMethod): ProjectMeta 
     itemCount: p.items.length,
     description: p.description,
     vehicleType: p.vehicleType,
+    ...(p.trainingExample ? { trainingExample: { ...p.trainingExample } } : {}),
     assetCount: summary.assetCount,
     threatCount: summary.threatCount,
     attackPathCount: summary.attackPathCount,

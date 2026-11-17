@@ -1,21 +1,27 @@
 import { useEffect, useState } from "react";
 import type { Project } from "../lib/types";
-import { advancePractice, readPracticeTargets, savePracticeTargets, readPracticeProgress, savePracticeProgress, trainingSteps, type PracticeProgress, type PracticeStep } from "../lib/training-walkthrough";
+import { advancePractice, hasUnsavedPractice, readPracticeTargets, savePracticeTargets, readPracticeProgress, savePracticeProgress, trainingSteps, type PracticeProgress, type PracticeStep } from "../lib/training-walkthrough";
 import { Button } from "./ui";
 
 /** Shell keys this component by project and example version so progress cannot leak across projects. */
 export function TrainingWalkthrough({ project, onOpen }: { project: Project; onOpen: (step: PracticeStep) => void }) {
   const version = project.trainingExample?.version ?? 1;
   const [progress, setProgress] = useState(() => readPracticeProgress(project.id, version));
-  const [stored, setStored] = useState(true);
+  const [stored, setStored] = useState<boolean | null>(() => hasUnsavedPractice(project.id, version) ? false : null);
   const [targets] = useState(() => readPracticeTargets(project));
-  useEffect(() => { setStored(savePracticeTargets(project, targets)); }, [project, targets]);
+  useEffect(() => {
+    // Retry both on remount and edits. A successful target write alone must not
+    // hide an unsaved progress update (or vice versa).
+    const progressSaved = savePracticeProgress(project.id, version, progress, true);
+    const targetsSaved = savePracticeTargets(project, targets, true);
+    setStored(progressSaved && targetsSaved);
+  }, [project, version, progress, targets]);
   const steps = trainingSteps(project, targets);
   const step = steps[progress.step];
   const update = (next: PracticeProgress) => {
     setProgress(next);
     const progressSaved = savePracticeProgress(project.id, version, next);
-    setStored(savePracticeTargets(project, targets) && progressSaved);
+    setStored(savePracticeTargets(project, targets, true) && progressSaved);
   };
   const unavailable = step?.view === "tara" && !step.target;
   return (
@@ -39,7 +45,7 @@ export function TrainingWalkthrough({ project, onOpen }: { project: Project; onO
             {progress.step > 0 && <Button variant="ghost" size="sm" onClick={() => update({ step: progress.step - 1, paused: false })}>Previous step</Button>}
           </div>
           {unavailable && <p className="practice-note" role="status">This example record was removed. Skip this step or create a fresh training example from Home.</p>}
-          <span className="practice-note">{stored ? "Practice progress is saved on this device, separately from assessment checks." : "Device storage is unavailable. Practice progress will last for this session only."}</span>
+          <span className="practice-note">{stored === null ? "Saving practice progress…" : stored ? "Practice progress is saved on this device, separately from assessment checks." : "Device storage is unavailable. Practice progress will last for this session only."}</span>
         </div>
       )}
     </section>

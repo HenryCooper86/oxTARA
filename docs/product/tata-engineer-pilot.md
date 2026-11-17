@@ -4,7 +4,7 @@ This guide describes the current workflow. It does not establish Tata acceptance
 
 ## First analysis
 
-1. On Home, choose **Create training example**. It creates a separate, versioned gateway analysis with synthetic ratings, decisions and evidence. Expand **Practice steps** to see the exercise. Existing saved references are not upgraded or overwritten.
+1. On an empty Home, choose **Learn with an example**; otherwise choose **Create training example**. It creates a separate, versioned gateway analysis with synthetic ratings, decisions and evidence. Follow the six guided practice steps; pause or resume as needed. Training examples are labeled and excluded from Home's assessment totals. Existing saved references are not upgraded or overwritten.
 2. Follow the gateway asset to its damage scenario, threat and attack path. Read the impact and feasibility rationales. The example uses the built-in risk matrix and maximum feasibility method. Its test evidence is fabricated teaching material and is labeled accordingly.
 3. Open the risk register. Compare initial risk, recorded treatment and residual risk. A proposed control, a recorded decision and an accepted risk are different facts.
 4. Open **Guidance → Find your engineering workflow**. Follow the entry point for cybersecurity/TARA, ECU software or functional safety. For software work, inspect the synthetic test record in Product assurance. For safety work, inspect the linked hazardous event: it intentionally has no severity, exposure or controllability ratings and no accepted classification. Supply and justify those decisions as a practice exercise; do not infer an ASIL from the cybersecurity rating.

@@ -11,6 +11,44 @@ export interface PracticeStep {
 
 export interface PracticeTargets { item: string | null; asset: string | null; damage: string | null; threat: string | null; path: string | null }
 
+/** Keep last-known values across remounts, but still observe successful device reads. */
+function practiceCache<T extends object>() {
+  const entries = new Map<string, { value?: T; pending: boolean; readFailed: boolean }>();
+  return {
+    read(storageKey: string, fallback: () => T, valid: (value: unknown) => value is T): T {
+      const previous = entries.get(storageKey);
+      if (previous?.pending && previous.value) return { ...previous.value };
+      let raw: string | null;
+      try { raw = localStorage.getItem(storageKey); }
+      catch {
+        entries.set(storageKey, { ...previous, pending: false, readFailed: true });
+        return previous?.value ? { ...previous.value } : fallback();
+      }
+      let parsed: unknown;
+      try { parsed = JSON.parse(raw ?? "null"); } catch { parsed = null; }
+      const value = valid(parsed) ? parsed : fallback();
+      entries.set(storageKey, { value: { ...value }, pending: false, readFailed: false });
+      return { ...value };
+    },
+    save(storageKey: string, value: T, retryOnly: boolean): boolean {
+      const previous = entries.get(storageKey);
+      // A cold failed read tells us nothing about the existing value. Mounting
+      // must not overwrite it with a default, even if writes happen to work.
+      if (retryOnly && previous?.readFailed && !previous.value) return false;
+      const entry = { value: { ...value }, pending: true, readFailed: false };
+      entries.set(storageKey, entry);
+      try { localStorage.setItem(storageKey, JSON.stringify(value)); entry.pending = false; return true; }
+      catch { return false; }
+    },
+    needsStorage(storageKey: string): boolean {
+      const entry = entries.get(storageKey);
+      return !!entry && (entry.pending || entry.readFailed);
+    },
+  };
+}
+const targetsCache = practiceCache<PracticeTargets>();
+const progressCache = practiceCache<PracticeProgress>();
+
 /** Bootstrap older examples conservatively; ambiguous or renamed records are unavailable. */
 export function discoverPracticeTargets(project: Project): PracticeTargets {
   const unique = <T,>(records: T[], matches: (record: T) => boolean): T | undefined => {
@@ -27,15 +65,14 @@ export function discoverPracticeTargets(project: Project): PracticeTargets {
 
 const targetsKey = (project: Project) => `${key(project.id, project.trainingExample?.version ?? 1)}:targets`;
 export function readPracticeTargets(project: Project): PracticeTargets {
-  try {
-    const value = JSON.parse(localStorage.getItem(targetsKey(project)) ?? "null");
-    if (value && ["item", "asset", "damage", "threat", "path"].every(k => value[k] === null || typeof value[k] === "string")) return value;
-  } catch { /* Recover using recognizable example records, never arbitrary first records. */ }
-  return discoverPracticeTargets(project);
+  return targetsCache.read(targetsKey(project), () => discoverPracticeTargets(project), (value): value is PracticeTargets => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    const record = value as Record<string, unknown>;
+    return ["item", "asset", "damage", "threat", "path"].every(k => record[k] === null || typeof record[k] === "string");
+  });
 }
-export function savePracticeTargets(project: Project, targets: PracticeTargets): boolean {
-  try { localStorage.setItem(targetsKey(project), JSON.stringify(targets)); return true; }
-  catch { return false; }
+export function savePracticeTargets(project: Project, targets: PracticeTargets, retryOnly = false): boolean {
+  return targetsCache.save(targetsKey(project), targets, retryOnly);
 }
 
 /** Navigation only: stable IDs are validated within their original ancestry. */
@@ -65,19 +102,21 @@ export interface PracticeProgress { step: number; paused: boolean }
 const fresh = (): PracticeProgress => ({ step: 0, paused: false });
 const key = (projectId: string, version: number) => `oxtara.practice.v1:${encodeURIComponent(projectId)}:${version}`;
 
-export function readPracticeProgress(projectId: string, version: number): PracticeProgress {
-  try {
-    const value = JSON.parse(localStorage.getItem(key(projectId, version)) ?? "null");
-    if (value && Number.isInteger(value.step) && value.step >= 0 && value.step <= 6 && typeof value.paused === "boolean") {
-      return { step: value.step, paused: value.paused };
-    }
-  } catch { /* Practice still works when local storage is unavailable. */ }
-  return fresh();
+export function hasUnsavedPractice(projectId: string, version: number): boolean {
+  const storageKey = key(projectId, version);
+  return progressCache.needsStorage(storageKey) || targetsCache.needsStorage(`${storageKey}:targets`);
 }
 
-export function savePracticeProgress(projectId: string, version: number, progress: PracticeProgress): boolean {
-  try { localStorage.setItem(key(projectId, version), JSON.stringify(progress)); return true; }
-  catch { return false; }
+export function readPracticeProgress(projectId: string, version: number): PracticeProgress {
+  return progressCache.read(key(projectId, version), fresh, (value): value is PracticeProgress => {
+    if (!value || typeof value !== "object") return false;
+    const record = value as Record<string, unknown>;
+    return typeof record.step === "number" && Number.isInteger(record.step) && record.step >= 0 && record.step <= 6 && typeof record.paused === "boolean";
+  });
+}
+
+export function savePracticeProgress(projectId: string, version: number, progress: PracticeProgress, retryOnly = false): boolean {
+  return progressCache.save(key(projectId, version), progress, retryOnly);
 }
 
 export function advancePractice(progress: PracticeProgress): PracticeProgress {

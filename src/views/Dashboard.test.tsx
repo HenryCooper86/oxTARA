@@ -52,6 +52,17 @@ describe("Project portfolio", () => {
     const html = renderToStaticMarkup(<Dashboard />);
     expect(html).toContain("Not calculated");
     expect(html).not.toContain('aria-valuenow="0"');
+    expect(html).toContain("Some counts are not calculated");
+    expect(html).toContain('aria-label="Search analyses"');
+    expect(html).toContain('aria-label="Show analyses"');
+  });
+
+  it("labels training rows and explains that portfolio totals exclude them", () => {
+    holder.projects = [{ ...projectMeta(coveredProject(), "max"), trainingExample: { id: "gateway", version: 1 } }];
+    const html = renderToStaticMarkup(<Dashboard />);
+    expect(html).toContain("Training example · Synthetic data");
+    expect(html).toContain("Training examples are excluded from these totals");
+    expect(html).not.toContain('aria-label="Needs attention"');
   });
 
   it("surfaces pending decisions above the portfolio without claiming risk acceptance", () => {

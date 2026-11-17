@@ -1,5 +1,5 @@
 // Project command center: portfolio risk, readiness and fast starts
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { useApp } from "../lib/store";
 import { discoverPracticeTargets, savePracticeTargets } from "../lib/training-walkthrough";
 import { projectMeta } from "../lib/engine";
@@ -11,13 +11,13 @@ import {
   type AnalysisSetupExampleId,
 } from "../lib/guided-experience";
 import { AnalysisSetupDialog } from "../components/AnalysisSetupForm";
-import { Button, Pill, StatCard } from "../components/ui";
+import { Button, Pill, StatCard, TextInput, Select } from "../components/ui";
 import {
   IconChevronRight, IconDownload, IconFile, IconFlow, IconLibrary, IconPlus, IconShield,
   IconSparkle, IconTrash, IconWarning,
 } from "../components/icons";
 import { exportProjectByIdFlow, importProjectFlow } from "../lib/project-exchange";
-import type { ProjectMeta } from "../lib/types";
+import { countLabel, filterPortfolio, portfolioSummary, projectCountLabel, projectStatus, type PortfolioFilter } from "../lib/portfolio";
 
 function timeAgo(iso: string): string {
   if (!iso) return "—";
@@ -32,25 +32,15 @@ function timeAgo(iso: string): string {
   return `${Math.floor(h / 24)}d ago`;
 }
 
-const n = (value?: number) => value ?? 0;
-
-function projectStatus(project: ProjectMeta): { label: string; tone: "default" | "accent" | "success" | "warn" | "danger" } {
-  if (n(project.criticalRiskCount) > 0) return { label: `${project.criticalRiskCount} critical`, tone: "danger" };
-  if (n(project.highRiskCount) > 0) return { label: `${project.highRiskCount} high risk`, tone: "warn" };
-  if (n(project.unassessedThreatCount) > 0) return { label: `${project.unassessedThreatCount} need assessment`, tone: "warn" };
-  if (n(project.threatCount) === 0) return { label: "Scoping", tone: "accent" };
-  if (n(project.pendingDecisionCount) > 0) return { label: `${project.pendingDecisionCount} decision${project.pendingDecisionCount === 1 ? "" : "s"} needed`, tone: "warn" };
-  if (n(project.aboveThresholdPathCount) > 0) return { label: `${project.aboveThresholdPathCount} above threshold`, tone: "warn" };
-  if (project.aboveThresholdPathCount === undefined || project.unassessedThreatCount === undefined) return { label: "Open to review", tone: "default" };
-  return { label: "Within threshold", tone: "success" };
-}
-
 export function Dashboard() {
   const app = useApp();
   const [showNew, setShowNew] = useState(false);
   const [creatingSample, setCreatingSample] = useState(false);
   const [setupDraft, setSetupDraft] = useState<AnalysisSetupDraft>(EMPTY_ANALYSIS_SETUP_DRAFT);
   const [selectedSetupExampleId, setSelectedSetupExampleId] = useState<AnalysisSetupExampleId | null>(null);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<PortfolioFilter>("all");
+  const filtersRef = useRef<HTMLDivElement>(null);
 
   // `app` is a fresh object every AppProvider render (store.tsx); key the
   // merge on its stable fields instead of the ctx reference.
@@ -62,13 +52,13 @@ export function Dashboard() {
     return merged;
   }, [currentProject, storedProjects, feasibilityMethod]);
 
-  const totals = useMemo(() => projects.reduce((sum, project) => ({
-    items: sum.items + n(project.itemCount),
-    assets: sum.assets + n(project.assetCount),
-    threats: sum.threats + n(project.threatCount),
-    priority: sum.priority + n(project.highRiskCount) + n(project.criticalRiskCount),
-    treatment: sum.treatment + n(project.pendingDecisionCount),
-  }), { items: 0, assets: 0, threats: 0, priority: 0, treatment: 0 }), [projects]);
+  const totals = useMemo(() => portfolioSummary(projects), [projects]);
+  const visibleProjects = useMemo(() => filterPortfolio(projects, query, filter), [projects, query, filter]);
+  const resetFilters = () => {
+    setQuery(""); setFilter("all");
+    // Reset buttons disappear when cleared; keep keyboard users in the search.
+    filtersRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+  };
 
   const create = async () => {
     if (!setupDraft.name.trim()) return;
@@ -152,32 +142,47 @@ export function Dashboard() {
         </section>
       )}
 
-      {(totals.priority > 0 || totals.treatment > 0) && (
+      {(totals.priority.value > 0 || totals.treatment.value > 0 || totals.unassessed.value > 0 || totals.incomplete > 0) && (
         <section className="portfolio-attention" aria-label="Needs attention">
           <IconWarning size={18} aria-hidden="true" />
           <div><h2>Needs attention</h2><p>{[
-            totals.priority > 0 ? `${totals.priority} high or critical risk${totals.priority === 1 ? "" : "s"}` : "",
-            totals.treatment > 0 ? `${totals.treatment} treatment decision${totals.treatment === 1 ? "" : "s"} remaining` : "",
+            totals.priority.value > 0 ? `${countLabel(totals.priority)} high or critical risk${totals.priority.value === 1 ? "" : "s"}` : "",
+            totals.treatment.value > 0 ? `${countLabel(totals.treatment)} treatment decision${totals.treatment.value === 1 ? "" : "s"} remaining` : "",
+            totals.unassessed.value > 0 ? `${countLabel(totals.unassessed)} threat${totals.unassessed.value === 1 ? "" : "s"} need assessment` : "",
+            totals.incomplete > 0 ? `${totals.incomplete} ${totals.incomplete === 1 ? "analysis has" : "analyses have"} incomplete summaries` : "",
           ].filter(Boolean).join(" · ")}. Review the next actions below.</p></div>
         </section>
       )}
 
       {projects.length > 0 && (
         <section className="portfolio-stats" aria-label="Portfolio overview">
-          <StatCard label="Active analyses" value={projects.length} tone="accent" />
-          <StatCard label="Assets in scope" value={totals.assets} />
-          <StatCard label="Threat scenarios" value={totals.threats} />
-          <StatCard label="High + critical risks" value={totals.priority} tone={totals.priority ? "danger" : "default"} />
-          <StatCard label="Decisions needed" value={totals.treatment} tone={totals.treatment ? "warn" : "default"} />
+          <StatCard label="Assessments" value={totals.assessments} tone="accent" />
+          <StatCard label="Assets in scope" value={countLabel(totals.assets)} />
+          <StatCard label="Threat scenarios" value={countLabel(totals.threats)} />
+          <StatCard label="High + critical risks" value={countLabel(totals.priority)} tone={totals.priority.value ? "danger" : "default"} />
+          <StatCard label="Decisions needed" value={countLabel(totals.treatment)} tone={totals.treatment.value ? "warn" : "default"} />
         </section>
       )}
+      {projects.length > 0 && <p className="small muted portfolio-scope">
+        All assessments, regardless of list filters. Training examples are excluded from these totals.
+        {totals.incomplete > 0 && " Some counts are not calculated; ‘At least’ shows only the known subtotal. Open the affected analysis to review it."}
+      </p>}
 
       <div className="section-heading">
         <div>
           <h2>{projects.length ? "Your analyses" : "A clear path through your first assessment"}</h2>
         </div>
-        {projects.length > 0 && <span className="small muted">{projects.length} {projects.length === 1 ? "analysis" : "analyses"}</span>}
+        {projects.length > 0 && <span className="small muted" role="status">{visibleProjects.length} of {projects.length} shown</span>}
       </div>
+
+      {projects.length > 0 && <div ref={filtersRef} className="portfolio-filters" role="search" aria-label="Find an analysis">
+        <label>Search analyses<TextInput type="search" aria-label="Search analyses" placeholder="Name, vehicle or context…" value={query} onChange={event => setQuery(event.target.value)} /></label>
+        <label>Show<Select aria-label="Show analyses" value={filter} onChange={event => setFilter(event.target.value as PortfolioFilter)} options={[
+          { value: "all", label: "All analyses" }, { value: "assessments", label: "Assessments" },
+          { value: "attention", label: "Needs attention" }, { value: "training", label: "Training examples" },
+        ]} /></label>
+        {(query || filter !== "all") && <Button variant="ghost" size="sm" onClick={resetFilters}>Clear filters</Button>}
+      </div>}
 
       {projects.length === 0 ? (
         <section className="getting-started" aria-label="Getting started">
@@ -196,9 +201,11 @@ export function Dashboard() {
           </ol>
           <div className="workspace-start-note"><IconShield size={15} /><span>Saved locally. Built-in guidance is available without an API key.</span></div>
         </section>
+      ) : visibleProjects.length === 0 ? (
+        <div className="portfolio-empty"><h3>No matching analyses</h3><p>Try a different name or show all analyses.</p><Button variant="subtle" onClick={resetFilters}>Show all analyses</Button></div>
       ) : (
         <ul className="project-list" aria-label="Your analyses">
-          {projects.map((project) => {
+          {visibleProjects.map((project) => {
             const status = projectStatus(project);
             const readiness = project.readinessScore;
             return (
@@ -207,12 +214,13 @@ export function Dashboard() {
                   <h3 id={`project-${project.id}`} className="project-title">
                     <button type="button" className="project-open" aria-label={`Open ${project.name}`} onClick={() => void app.openProject(project.id)}>{project.name}<IconChevronRight size={14} aria-hidden="true" /></button>
                   </h3>
+                  {project.trainingExample && <Pill tone="accent">Training example · Synthetic data</Pill>}
                   <p className="project-subtitle">{project.vehicleType || project.description || "Automotive cybersecurity analysis"}</p>
                   <div className="project-metrics">
-                    <span><b>{n(project.itemCount)}</b> boundaries</span>
-                    <span><b>{n(project.assetCount)}</b> assets</span>
-                    <span><b>{n(project.threatCount)}</b> threats</span>
-                    <span><b>{n(project.attackPathCount)}</b> paths</span>
+                    <span>Boundaries: <b>{projectCountLabel(project.itemCount)}</b></span>
+                    <span>Assets: <b>{projectCountLabel(project.assetCount)}</b></span>
+                    <span>Threats: <b>{projectCountLabel(project.threatCount)}</b></span>
+                    <span>Paths: <b>{projectCountLabel(project.attackPathCount)}</b></span>
                   </div>
                 </div>
                 <div className="project-readiness">

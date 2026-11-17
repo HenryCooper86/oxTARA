@@ -30,7 +30,7 @@ vi.mock("react", async (original) => {
   };
 });
 import { AppProvider, type useApp } from "./store";
-import { newProject } from "./engine";
+import { newAsset, newItem, newProject } from "./engine";
 import { verifyContinuousAssuranceHistory } from "./continuous-assurance";
 import { DEFAULT_RISK_MODEL } from "./risk-model";
 
@@ -96,5 +96,40 @@ describe.each(["browser store", "native command boundary"])("Project creation: %
     expect(await render().createProject({ name: "Practice", description: "", vehicleType: "", template: "gateway-training" })).toBeNull();
     expect(render()).toMatchObject({ saveState: "error", current: { id: previous!.id } });
     expect(render().toasts.some((toast) => toast.msg.includes("could not be saved"))).toBe(true);
+  });
+
+  it.each(["create", "open"])("refreshes saved portfolio counts before a rapid %s transition", async (transition) => {
+    const other = await render().createProject({ name: "Other", vehicleType: "", description: "" });
+    const edited = await render().createProject({ name: "Edited", vehicleType: "", description: "" });
+    render().mutateProject(p => { p.items = [newItem({ assets: [newAsset({ name: "Unsaved asset" })] })]; });
+    if (transition === "create") await render().createProject({ name: "Next", vehicleType: "", description: "" });
+    else await render().openProject(other!.id);
+    // No debounce time has elapsed. Home must not show the pre-edit zero count.
+    expect(render().projects.find(p => p.id === edited!.id)?.assetCount).toBe(1);
+    expect((await render().loadProject(edited!.id))?.items[0].assets[0].name).toBe("Unsaved asset");
+  });
+
+  it.each(["create", "open"])("keeps unsaved work open when its save fails during %s", async (transition) => {
+    const other = await render().createProject({ name: "Other", vehicleType: "", description: "" });
+    const edited = await render().createProject({ name: "Edited", vehicleType: "", description: "" });
+    render().mutateProject(p => { p.description = "Still unsaved"; });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    if (backend === "browser store") {
+      const originalSet = localStorage.setItem.bind(localStorage);
+      vi.spyOn(localStorage, "setItem").mockImplementation((key, value) => {
+        if (key === "tara-agent.projects.v1" && JSON.parse(value).some((p: Project) => p.id === edited!.id && p.description === "Still unsaved")) throw Error("Storage unavailable");
+        originalSet(key, value);
+      });
+    } else {
+      const originalInvoke = harness.invoke.getMockImplementation()!;
+      harness.invoke.mockImplementation(async (command, args) => {
+        if (command === "save_project" && args.id === edited!.id) throw Error("Storage unavailable");
+        return originalInvoke(command, args);
+      });
+    }
+    if (transition === "create") expect(await render().createProject({ name: "Next", vehicleType: "", description: "" })).toBeNull();
+    else await render().openProject(other!.id);
+    expect(render().current).toMatchObject({ id: edited!.id, description: "Still unsaved" });
+    expect(render().saveState).toBe("error");
   });
 });

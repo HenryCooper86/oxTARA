@@ -1974,7 +1974,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       saveTimer.current = null;
       saveTimerProject.current = null;
     }
-    await projectSaves.flush();
+    if (!await projectSaves.flush()) return;
+    if (seq !== openSeq.current) return;
+    // The next Home visit must include edits just flushed from other projects,
+    // not the metadata captured before their autosave debounce completed.
+    await refreshProjects();
     if (seq !== openSeq.current) return;
     const p = await loadProject(id);
     if (seq !== openSeq.current) return;
@@ -1985,7 +1989,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // is opened, instead of waiting for an unrelated analytical edit.
     void persistProject(p);
     setView("tara");
-  }, [loadProject, clearHistory, applyCurrent, persistProject, projectSaves]);
+  }, [loadProject, clearHistory, applyCurrent, persistProject, projectSaves, refreshProjects]);
 
   const importProject = useCallback(
     (incoming: Project): Promise<Project | null> =>
@@ -2030,6 +2034,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const p = data.template === "gateway-training"
         ? populateGatewayTraining(blank)
         : applyDefaultRiskModel(ensureProtectedProjectState(blank), defaultRiskModelRef.current);
+      // Save the analysis being left before creating its replacement workspace.
+      // Keep it open on failure, and do not publish stale portfolio counts.
+      if (saveTimer.current) {
+        window.clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+        saveTimerProject.current = null;
+      }
+      if (!await projectSaves.flush()) return null;
+      if (seq !== openSeq.current) return null;
       if (!await persistProject(p)) return null;
       if (seq !== openSeq.current) return null;
       await refreshProjects();
@@ -2039,7 +2052,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setView("tara");
       return p;
     },
-    [persistProject, refreshProjects, clearHistory, applyCurrent],
+    [persistProject, refreshProjects, clearHistory, applyCurrent, projectSaves],
   );
 
   const deleteProject = useCallback(

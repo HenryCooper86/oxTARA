@@ -5,6 +5,7 @@ import { AppProvider, useApp } from "../../src/lib/store";
 import { newAsset, newAttackPath, newDamage, newItem, newThreat } from "../../src/lib/engine";
 import { TARAView } from "../../src/views/TARAView";
 import { Shell } from "../../src/components/Shell";
+import { Dashboard } from "../../src/views/Dashboard";
 
 /** Runs inside the existing isolated browser harness, never the user's app storage. */
 export async function checkOnboarding() {
@@ -14,7 +15,7 @@ export async function checkOnboarding() {
   function Probe() {
     const app = useApp();
     useLayoutEffect(() => { latest = app; });
-    return <Shell>{app.view === "tara" ? <TARAView /> : <div>Other workspace</div>}</Shell>;
+    return <Shell>{app.view === "tara" ? <TARAView /> : app.view === "dashboard" ? <Dashboard /> : <div>Other workspace</div>}</Shell>;
   }
   const root = createRoot(host);
   const settle = () => new Promise<void>(resolve => setTimeout(resolve, 10));
@@ -24,6 +25,14 @@ export async function checkOnboarding() {
     if (!button || button.disabled) throw new Error(`Missing enabled action: ${label}`);
     button.focus();
     flushSync(() => button.click());
+    await settle();
+  };
+  const change = async (label: string, value: string) => {
+    const input = host.querySelector<HTMLInputElement | HTMLSelectElement>(`[aria-label="${label}"]`)!;
+    check(input, `Missing input: ${label}`);
+    const prototype = input.tagName === "SELECT" ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(input, value);
+    flushSync(() => input.dispatchEvent(new Event(input.tagName === "SELECT" ? "change" : "input", { bubbles: true })));
     await settle();
   };
   const guidedModal = async (action: string, title: string) => {
@@ -77,6 +86,7 @@ export async function checkOnboarding() {
     await latest!.createProject({ name: "Practice test", vehicleType: "", description: "", template: "gateway-training" });
     await settle();
     const practiceId = latest!.current!.id;
+    const practiceName = latest!.current!.name;
     const practiceBefore = JSON.stringify(latest!.current);
     await click("Open boundary");
     await click("I've reviewed this · Next");
@@ -99,12 +109,55 @@ export async function checkOnboarding() {
     check(JSON.stringify(latest!.current) === practiceBefore, "Practice changed assessment records");
     await latest!.createProject({ name: "Real work", vehicleType: "", description: "" });
     await settle();
+    const realId = latest!.current!.id;
     check(!host.querySelector('.training-practice'), "Practice leaked into an ordinary project");
     await latest!.openProject(practiceId);
     await settle();
     check(host.textContent?.includes("Practice finished"), "Practice lost progress when reopened");
     await click("Restart practice");
     check(host.textContent?.includes("Practice 1 of 6"), "Practice did not restart");
+
+    const originalSetItem = Storage.prototype.setItem;
+    let blockTargets = false;
+    try {
+      Storage.prototype.setItem = function(key, value) {
+        if (key.startsWith("oxtara.practice.v1:") && (blockTargets || !key.endsWith(":targets"))) throw Error("Practice storage unavailable");
+        originalSetItem.call(this, key, value);
+      };
+      await click("I've reviewed this · Next");
+      check(host.textContent?.includes("Device storage is unavailable"), "Successful target save hid failed progress write");
+      blockTargets = true;
+      localStorage.removeItem(`oxtara.practice.v1:${encodeURIComponent(practiceId)}:1:targets`);
+      flushSync(() => latest.mutateProject(p => { p.items[0].assets[0].name = "Renamed practice asset"; }));
+      await settle();
+      const beforeNavigation = JSON.stringify(latest!.current);
+      await latest!.openProject(realId); await settle();
+      check(!host.querySelector('.training-practice'), "Failed practice state leaked into another project");
+      await latest!.openProject(practiceId); await settle();
+      check(host.textContent?.includes("Practice 2 of 6"), "Failed practice write was lost across projects");
+      check(host.textContent?.includes("Device storage is unavailable"), `Practice failure notice disappeared after remount: ${host.querySelector('.training-practice')?.textContent}`);
+      await click("Open asset");
+      check(JSON.stringify(latest!.current) === beforeNavigation, "Recovered practice navigation changed assessment data");
+    } finally { Storage.prototype.setItem = originalSetItem; }
+    await click("I've reviewed this · Next");
+    check(!host.textContent?.includes("Device storage is unavailable"), "Practice did not recover after storage became available");
+    check(JSON.parse(localStorage.getItem(`oxtara.practice.v1:${encodeURIComponent(practiceId)}:1`)!).step === 2, "Recovered practice was not persisted");
+
+    flushSync(() => latest.setView("dashboard")); await settle();
+    const totalsBeforeFilters = host.querySelector('.portfolio-stats')?.textContent;
+    await change("Search analyses", practiceName.toUpperCase());
+    check(host.querySelectorAll('.project-row').length === 1, `Home search did not narrow the list: ${host.querySelector('.dashboard-page')?.textContent}`);
+    check(host.querySelector('.project-row')?.textContent?.includes("Training example · Synthetic data"), "Practice row is not labeled");
+    await change("Show analyses", "assessments");
+    check(host.textContent?.includes("No matching analyses"), "Combined Home filters did not show an empty state");
+    check(!host.querySelector('.project-row'), "Filtered project remained actionable");
+    await click("Show all analyses");
+    check(host.querySelectorAll('.project-row').length > 1, "Reset did not restore project list");
+    check(document.activeElement?.getAttribute("aria-label") === "Search analyses", "Resetting Home filters lost keyboard focus");
+    await change("Show analyses", "attention");
+    check(!host.querySelector(`[aria-labelledby="project-${practiceId}"]`), "Attention filter includes synthetic risk");
+    check(host.querySelector('.project-list')?.textContent?.includes("Beginner checks"), "Attention filter omitted untreated risk");
+    check(host.querySelector('.portfolio-stats')?.textContent === totalsBeforeFilters, "List filters changed portfolio totals");
     return true;
   } finally {
     flushSync(() => root.unmount());

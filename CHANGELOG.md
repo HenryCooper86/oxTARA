@@ -7,6 +7,13 @@ All notable changes to oxTARA are documented here. The format follows
 
 ### Fixed
 
+- Portfolio totals exclude synthetic training examples and distinguish unavailable counts from
+  measured zero. Unassessed threats and incomplete summaries are visible in Home's attention list.
+- Practice progress and stable record links survive project switches when device storage fails;
+  the session fallback is saved when storage becomes available again.
+- Rapid project switches refresh portfolio counts after saving pending edits. Opening or creating
+  another analysis keeps the current work open if its pending save fails.
+
 - AI evidence generated for one analysis can no longer be recorded into another after a
   mid-generation project switch (the assistant captures the project id before its await).
 - Live OSV/NVD advisory fetches that complete after a project switch are discarded instead of
@@ -32,6 +39,9 @@ All notable changes to oxTARA are documented here. The format follows
 - Heavy views are lazy-loaded, reducing the main bundle size.
 
 ### Added
+
+- Home search by analysis name, vehicle or context, with assessment, training and attention filters.
+- Typed browser interaction fixtures now participate in the normal TypeScript and CI build checks.
 
 - Imported projects whose continuous-assurance history is tampered with, unsupported, or
   malformed are refused at the import boundary; a broken chain in a stored project shows a

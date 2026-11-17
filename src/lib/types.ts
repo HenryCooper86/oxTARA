@@ -988,6 +988,8 @@ export interface ProjectMeta {
   itemCount: number;
   description: string;
   vehicleType?: string;
+  /** Synthetic practice analyses stay visible but do not contribute to portfolio totals. */
+  trainingExample?: Project["trainingExample"];
   assetCount?: number;
   threatCount?: number;
   attackPathCount?: number;
