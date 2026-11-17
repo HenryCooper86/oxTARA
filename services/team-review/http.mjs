@@ -26,7 +26,7 @@ async function readJson(req) {
   catch { throw Object.assign(new Error("Invalid JSON content"), { status: 400 }); }
 }
 
-export function createHandler({ config, store, reviews, now = Date.now, identify = githubIdentity }) {
+export function createHandler({ config, store, reviews, portal, now = Date.now, identify = githubIdentity }) {
   const prefix = config.secureCookies ? "__Host-" : "";
   const sessionName = `${prefix}oxtara-session`, bindingName = `${prefix}oxtara-login`;
   const cookie = (name, value, seconds) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${config.secureCookies ? "; Secure" : ""}`;
@@ -47,14 +47,21 @@ export function createHandler({ config, store, reviews, now = Date.now, identify
     try {
       if (req.headers.host !== new URL(config.origin).host || !req.url?.startsWith("/") || req.url.startsWith("//")) return send(res, 400, { error: "Invalid request origin" });
       const url = new URL(req.url, config.origin);
+      if (req.method === "GET" && portal?.has(url.pathname)) {
+        const asset = portal.get(url.pathname);
+        res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+        res.writeHead(200, { "Content-Type": asset.type }); res.end(asset.body); return;
+      }
       if (req.method === "GET" && url.pathname === "/auth/start") {
+        const reviewId = url.searchParams.get("review");
+        if (reviewId !== null && !/^[a-f0-9-]{36}$/.test(reviewId)) return send(res, 400, { error: "Invalid review link" });
         const time = now(), address = req.socket.remoteAddress;
         for (const [ip, value] of attempts) if (value.until <= time) attempts.delete(ip);
         const attempt = attempts.get(address) ?? { count: 0, until: time + 60000 };
         if (attempts.size >= 4096 || attempt.count >= 30) return send(res, 429, { error: "Too many sign-in attempts; try again later" });
         attempt.count++; attempts.set(address, attempt);
         const state = random(), binding = random(), verifier = random();
-        store.addAttempt(state, binding, verifier, time + 600000, time);
+        store.addAttempt(state, binding, verifier, time + 600000, time, reviewId);
         const target = new URL("https://github.com/login/oauth/authorize");
         target.search = new URLSearchParams({ client_id: config.clientId, redirect_uri: `${config.origin}/auth/callback`, scope: "", state, code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", allow_signup: "false" }).toString();
         res.writeHead(302, { Location: target.href, "Set-Cookie": cookie(bindingName, binding, 600) }); res.end(); return;
@@ -74,7 +81,7 @@ export function createHandler({ config, store, reviews, now = Date.now, identify
         store.addSession(token, identity, csrf, time + 8 * 60 * 60 * 1000, time);
         const previous = readCookie(req, sessionName);
         if (previous) store.removeSession(previous);
-        res.writeHead(303, { Location: "/", "Set-Cookie": [cookie(bindingName, "", 0), cookie(sessionName, token, 28800)] }); res.end(); return;
+        res.writeHead(303, { Location: attempt.reviewId ? `/?review=${encodeURIComponent(attempt.reviewId)}` : "/", "Set-Cookie": [cookie(bindingName, "", 0), cookie(sessionName, token, 28800)] }); res.end(); return;
       }
       if (req.method === "GET" && url.pathname === "/api/session") {
         const session = authenticated(req);
@@ -84,11 +91,11 @@ export function createHandler({ config, store, reviews, now = Date.now, identify
         const session = authenticated(req);
         if (!session) return send(res, 401, { error: "Sign in with GitHub" });
         if (req.method === "POST" && (req.headers.origin !== config.origin || !equal(req.headers["x-csrf-token"], session.csrfToken))) return send(res, 403, { error: "Request could not be verified" });
-        if (req.method === "GET" && url.pathname === "/api/members") return send(res, 200, Array.from(config.members, ([id, roles]) => ({ id, roles })));
+        if (req.method === "GET" && url.pathname === "/api/members") return send(res, 200, Array.from(config.members, ([id, roles]) => ({ id, roles, login: store.knownLogin(id) })));
         if (req.method === "GET" && url.pathname === "/api/signing-key") return send(res, 200, { issuer: config.origin, algorithm: "Ed25519", publicKey: reviews.publicKey.export({ type: "spki", format: "pem" }) });
         if (url.pathname === "/api/reviews") {
           if (req.method === "GET") return send(res, 200, reviews.list(session.identity));
-          if (req.method === "POST") return send(res, 201, reviews.create(session.identity, await readJson(req)));
+          if (req.method === "POST") return send(res, 201, reviews.create(session.identity, await readJson(req), req.headers["idempotency-key"]));
         }
         const match = /^\/api\/reviews\/([a-f0-9-]{36})(?:\/(snapshot|decisions|receipt))?$/.exec(url.pathname);
         if (match) {

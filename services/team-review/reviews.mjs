@@ -16,6 +16,7 @@ export class ReviewStore {
     this.publicKey = createPublicKey(this.privateKey);
     db.exec(`CREATE TABLE IF NOT EXISTS team_reviews (id TEXT PRIMARY KEY, requester TEXT NOT NULL, reviewer TEXT NOT NULL, approver TEXT NOT NULL, snapshot TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS team_review_events (review_id TEXT NOT NULL REFERENCES team_reviews(id), revision INTEGER NOT NULL, envelope TEXT NOT NULL, PRIMARY KEY (review_id, revision));
+      CREATE TABLE IF NOT EXISTS team_review_submissions (requester TEXT NOT NULL, request_key TEXT NOT NULL, review_id TEXT NOT NULL REFERENCES team_reviews(id), PRIMARY KEY (requester, request_key));
       CREATE INDEX IF NOT EXISTS review_requester ON team_reviews(requester);
       CREATE INDEX IF NOT EXISTS review_reviewer ON team_reviews(reviewer);
       CREATE INDEX IF NOT EXISTS review_approver ON team_reviews(approver);`);
@@ -59,7 +60,7 @@ export class ReviewStore {
     requireValue(row && digest(row.snapshot) === record.digest, 409, "Review snapshot integrity verification failed");
     return { text: row.snapshot, digest: record.digest };
   }
-  create(actor, input) {
+  create(actor, input, requestKey) {
     requireValue(this.hasRole(actor.id, "submitter"), 403, "Account has no submission permission");
     requireValue(knownFields(input, ["title", "snapshot", "reviewerId", "approverId"]), 400, "Unknown submission fields");
     requireValue(typeof input.title === "string" && input.title.trim().length > 0 && input.title.length <= 200, 400, "Review title is required (up to 200 characters)");
@@ -68,11 +69,21 @@ export class ReviewStore {
     let snapshot;
     try { snapshot = parseReviewSnapshot(input.snapshot); } catch (error) { throw new ReviewError(400, `Invalid review snapshot: ${error.message}`); }
     requireValue(snapshot.projectId.length <= 200 && snapshot.name.length <= 500, 400, "Project ID or name is too long for team review");
+    requireValue(requestKey === undefined || (typeof requestKey === "string" && /^[a-f0-9-]{36}$/.test(requestKey)), 400, "Invalid submission key");
     return this.transaction(() => {
+      if (requestKey) {
+        const prior = this.db.prepare("SELECT review_id FROM team_review_submissions WHERE requester = ? AND request_key = ?").get(actor.id, requestKey);
+        if (prior) {
+          const record = this.get(actor, prior.review_id);
+          requireValue(record.title === input.title.trim() && record.digest === snapshot.digest && record.reviewerId === input.reviewerId && record.approverId === input.approverId, 409, "Submission key was already used for different content");
+          return record;
+        }
+      }
       requireValue(this.db.prepare("SELECT count(*) AS n FROM team_reviews").get().n < 10000, 503, "Review capacity reached; contact the service administrator");
       const record = { kind: "oxtara-team-decision", version: 1, issuer: this.origin, id: randomUUID(), title: input.title.trim(), projectId: snapshot.projectId, name: snapshot.name, digest: snapshot.digest, requester: { id: actor.id, login: actor.login }, reviewerId: input.reviewerId, approverId: input.approverId, createdAt: this.now(), revision: 0, status: "submitted", decisions: [], previous: "" };
       this.db.prepare("INSERT INTO team_reviews VALUES (?, ?, ?, ?, ?)").run(record.id, actor.id, input.reviewerId, input.approverId, snapshot.text);
       this.db.prepare("INSERT INTO team_review_events VALUES (?, ?, ?)").run(record.id, 0, JSON.stringify(this.envelope(record)));
+      if (requestKey) this.db.prepare("INSERT INTO team_review_submissions VALUES (?, ?, ?)").run(actor.id, requestKey, record.id);
       return record;
     });
   }

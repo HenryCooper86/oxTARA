@@ -47,6 +47,17 @@ jobs:
       - name: Authenticated review tests
         run: npm run test:team-reviews
 
+      - name: Team review portal browser checks
+        run: npm run test:team-portal
+
+      - name: Upload team review portal evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: team-review-portal
+          path: artifacts/team-review/
+          if-no-files-found: warn
+
       # Real-Chrome DOM harness (scripts/test-saved-views-dom.mjs): builds its
       # own bundle, serves it, and drives saved-view / architecture-route /
       # project-shutdown interactions headlessly. ubuntu-latest ships Chrome

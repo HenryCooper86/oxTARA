@@ -110,6 +110,14 @@ test("provider failure exposes no secrets and consumes the login attempt", async
   assert.equal((await f.callback(flow)).status, 400);
 });
 
+test("saved review links survive sign-in without permitting arbitrary redirects", async t => {
+  const f = await fixture(t), review = "12345678-1234-1234-1234-123456789abc";
+  const response = await f.request(`/auth/start?review=${review}`);
+  const flow = { location: new URL(response.headers.get("location")), cookie: cookie(response) };
+  assert.equal((await f.callback(flow)).headers.get("location"), `/?review=${review}`);
+  for (const value of ["https://attacker.example", "//attacker.example", "../config.mjs"]) assert.equal((await f.request(`/auth/start?review=${encodeURIComponent(value)}`)).status, 400);
+});
+
 test("only one concurrent callback succeeds and the HTML logout form uses CSRF", async t => {
   const f = await fixture(t), flow = await f.start();
   const responses = await Promise.all([f.callback(flow), f.callback(flow)]);
@@ -140,12 +148,16 @@ test("SQLite stores hashed session credentials, survives restart and prunes expi
     const file = path.join(root, "sessions.sqlite");
     let store = new SessionStore(file);
     store.addSession("opaque-token", { id: "101", login: "alice" }, "csrf-value", 1000, 0);
+    store.db.exec("DROP TABLE oauth_attempts; CREATE TABLE oauth_attempts (state_hash TEXT PRIMARY KEY, binding_hash TEXT NOT NULL, verifier TEXT NOT NULL, expires INTEGER NOT NULL)");
+    store.db.prepare("INSERT INTO oauth_attempts VALUES (?, ?, ?, ?)").run(hash("old-state"), hash("old-binding"), "old-verifier", 2000);
     store.close(); store = new SessionStore(file);
     try {
+      assert.equal(store.consumeAttempt("old-state", "old-binding", 1).verifier, "old-verifier");
       assert.equal(store.session("opaque-token", 1).githubId, "101");
       assert.equal(store.db.prepare("SELECT token_hash FROM sessions").get().token_hash, hash("opaque-token"));
       assert.equal(store.session("opaque-token", 1000), undefined);
       assert.equal(store.db.prepare("SELECT count(*) AS n FROM sessions").get().n, 0);
+      assert.equal(store.knownLogin("101"), "alice");
     } finally { store.close(); }
   } finally { await rm(root, { recursive: true, force: true }); }
 });

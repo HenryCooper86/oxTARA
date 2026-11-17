@@ -56,7 +56,9 @@ Assumptions: retain local/offline assessments, do not auto-delete archives, do n
   Optional signed snapshot review APIs are implemented with three-account separation,
   transactional decisions and receipt integrity verification. Independent review found
   deployment dependencies leaking into the validator bundle and canonical snapshot size
-  expansion; both were reproduced and fixed with regression coverage. Portal and desktop
+  expansion; both were reproduced and fixed with regression coverage. The themed browser
+  portal now supports explicit upload, complete evidence inspection and decisions, with
+  12 passing accessibility scans and browser failure/navigation regressions. Desktop
   integration, live OAuth registration and production multi-account acceptance remain.
 
 ## Implementation decisions

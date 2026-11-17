@@ -90,6 +90,15 @@ test("failed event write rolls back the decision and can be safely retried", t =
   assert.equal(f.decide("202", created, "recommend").status, "reviewed");
 });
 
+test("retrying one submission key returns the same review and rejects changed content", t => {
+  const f = fixture(t), input = { title: "Network retry", snapshot, reviewerId: "202", approverId: "303" };
+  const key = "12345678-1234-1234-1234-123456789abc";
+  const first = f.store.create(actor("101"), input, key);
+  assert.equal(f.store.create(actor("101"), input, key).id, first.id);
+  assert.equal(f.store.list(actor("101")).length, 1);
+  assert.throws(() => f.store.create(actor("101"), { ...input, title: "Different intent" }, key), /key/);
+});
+
 test("approved records and signatures survive reopening the database with the same key", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "oxtara-review-test-"));
   const file = path.join(root, "reviews.sqlite"), keys = generateKeyPairSync("ed25519");

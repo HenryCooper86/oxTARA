@@ -20,6 +20,6 @@
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "scripts/fixtures"],
+  "include": ["src", "scripts/fixtures", "services/team-review/portal"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

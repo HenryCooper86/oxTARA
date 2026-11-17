@@ -6,6 +6,8 @@ import { parseConfig } from "./config.mjs";
 import { SessionStore } from "./session-store.mjs";
 import { ReviewStore } from "./reviews.mjs";
 import { createHandler } from "./http.mjs";
+import { loadPortal } from "./portal-assets.mjs";
+import { fileURLToPath } from "node:url";
 
 test("HTTP review endpoints derive actors from sessions and enforce CSRF and assignments", async t => {
   let handler;
@@ -15,9 +17,14 @@ test("HTTP review endpoints derive actors from sessions and enforce CSRF and ass
   const config = parseConfig({ REVIEW_PUBLIC_URL: origin, REVIEW_ALLOW_HTTP_LOOPBACK: "true", GITHUB_CLIENT_ID: "test", GITHUB_CLIENT_SECRET: "test", REVIEW_DATABASE: ":memory:", REVIEW_MEMBERS: '{"101":["submitter"],"202":["reviewer"],"303":["approver"],"404":["approver"]}' });
   const store = new SessionStore(":memory:");
   const reviews = new ReviewStore({ db: store.db, members: config.members, privateKey: generateKeyPairSync("ed25519").privateKey, origin });
-  handler = createHandler({ config, store, reviews, identify: async ({ code }) => ({ id: code, login: `user-${code}` }) });
+  handler = createHandler({ config, store, reviews, portal: loadPortal(fileURLToPath(new URL("./generated/portal", import.meta.url))), identify: async ({ code }) => ({ id: code, login: `user-${code}` }) });
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); store.close(); });
   const request = (path, options = {}) => fetch(`${origin}${path}`, { redirect: "manual", ...options });
+  const home = await request("/");
+  assert.equal(home.status, 200);
+  assert.match(home.headers.get("content-security-policy"), /script-src 'self'/);
+  assert.doesNotMatch(home.headers.get("content-security-policy"), /unsafe-inline|unsafe-eval/);
+  assert.equal((await request("/generated/snapshot.mjs")).status, 404);
   const cookie = response => response.headers.getSetCookie().map(value => value.split(";")[0]).filter(value => !value.endsWith("=")).join("; ");
   const login = async id => {
     const start = await request("/auth/start"), state = new URL(start.headers.get("location")).searchParams.get("state");
@@ -27,6 +34,8 @@ test("HTTP review endpoints derive actors from sessions and enforce CSRF and ass
     return { Cookie, Origin: origin, "X-CSRF-Token": session.csrfToken, "Content-Type": "application/json" };
   };
   const submitter = await login("101"), reviewer = await login("202"), approver = await login("303"), outsider = await login("404");
+  const members = await (await request("/api/members", { headers: submitter })).json();
+  assert.equal(members.find(member => member.id === "202").login, "user-202");
   const post = (route, headers, body) => request(route, { method: "POST", headers, body: JSON.stringify(body) });
   const snapshot = JSON.stringify({ kind: "oxtara-team-review", version: 1, project: { id: "project-1", name: "Gateway", description: "Fixture", vehicleType: "Car", version: "1", standard: "ISO/SAE 21434", feasibilityMethod: "max", items: [] } });
   const input = { title: "Release review", snapshot, reviewerId: "202", approverId: "303" };

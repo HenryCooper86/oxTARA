@@ -23,8 +23,9 @@ The initial portal uses the same visual vocabulary and clear sign-in, account, p
 
 Implemented locally: sign-in/session boundary; canonical validated snapshot contract;
 optional authenticated review API; assigned three-account transitions; signed revision
-history and approval receipts. The service tests include real HTTP and SQLite with fake
-GitHub transport. Portal and desktop receipt verification are still to be built. Review
+history and approval receipts; a themed review portal with complete evidence inspection.
+The service tests include real HTTP and SQLite with fake GitHub transport; browser
+workflows use synthetic sessions. Desktop receipt verification is still to be built. Review
 findings about bundle portability and canonical size expansion were reproduced and fixed.
 
 No service is currently deployed and no OAuth application credentials have been provided. Live provider and multi-account acceptance cannot be claimed from local tests. GitHub Actions run 44040459774 for 403a9db still could not start due to the account billing/spending restriction; the owner is restoring availability.

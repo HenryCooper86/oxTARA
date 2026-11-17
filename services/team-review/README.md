@@ -1,12 +1,12 @@
-# Team sign-in service
+# Team review service
 
-This service provides GitHub authentication and server-owned sessions, with an optional authenticated review API and signed approval receipts. The review portal and desktop integration are **not available yet**. Local governance names are not authenticated identities. No live GitHub deployment has been verified.
+This service provides GitHub authentication, a browser review portal, server-owned sessions and signed approval receipts. Desktop snapshot export and receipt integration are **not available yet**. Local governance names are not authenticated identities. No live GitHub deployment has been verified.
 
 ## Run
 
-Use Node 22.13 or later (the repository tests use Node 22). This service has no third-party runtime dependencies. The built-in SQLite API is experimental in Node 22. Run `npm run test:team-auth` for isolated real-HTTP/SQLite tests; the upstream GitHub transport is replaced only through test code, never an environment switch.
+Use Node 22.13 or later (the repository tests use Node 22). The server uses Node built-ins; browser dependencies are bundled during the build. The built-in SQLite API is experimental in Node 22. Run `npm run test:team-auth` for isolated real-HTTP/SQLite tests; the upstream GitHub transport is replaced only through test code, never an environment switch.
 
-For the review API, run `npm run build:team-review` before starting/deploying. This builds the same snapshot validator used by the application into `services/team-review/generated/snapshot.mjs`; ship that directory with the service. Run `npm run test:team-reviews` for authorization, signed-history, persistence and real-HTTP review tests.
+Run `npm run build:team-review` before **every** startup/deployment, including sign-in-only mode. This builds the shared snapshot validator and the portal into `services/team-review/generated/`; ship that entire directory with the service modules. It includes bundled fonts and their license. No repository `node_modules` is needed on the runtime server. Run `npm run test:team-reviews` for authorization, signed-history, persistence, asset isolation and real-HTTP review tests. Run `npm run test:team-portal` for the real browser workflow and screenshots.
 
 Register a dedicated [GitHub OAuth application](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps), with callback `https://YOUR-REVIEW-HOST/auth/callback`. Configure these variables in the deployment's secret/environment manager, then run `npm run team-review`:
 
@@ -22,6 +22,8 @@ Register a dedicated [GitHub OAuth application](https://docs.github.com/en/apps/
 | `REVIEW_SIGNING_KEY_FILE` | Optional private Ed25519 PEM file. Providing it enables the authenticated review API; omitting it leaves sign-in only |
 
 Usernames are display labels. Resolve account IDs through the GitHub user API and verify ownership before adding them. Policy is loaded on startup; restart after changing it. Every request checks the loaded policy, so removed accounts lose access after that restart, even with an existing session. There is no client-accessible role editor or public enrollment.
+
+The portal displays known usernames beside stable IDs. Names are populated from successful GitHub sign-ins and cached for display; accounts that have not signed in yet appear by ID. Cached names never grant permissions. Saved review links carry only a validated review ID through the browser-bound OAuth attempt; arbitrary return destinations are not accepted.
 
 The process binds only `127.0.0.1`; expose it through your TLS reverse proxy. Preserve the configured Host header. Do not trust or rewrite public origin decisions using forwarded headers. Apply per-client rate limits at the proxy: the service's additional 30 login starts/minute cap uses the direct socket address, so requests behind one proxy share that fallback limit. Do not log cookies, authorization headers, OAuth callback query strings or bodies. Configure proxy body/time limits and monitor 429/503 responses.
 
@@ -47,7 +49,7 @@ Every endpoint below requires a session. POST requests additionally require the 
 | `GET /api/members` | Configured numeric account IDs and roles for assignment |
 | `GET /api/signing-key` | Public SPKI PEM and issuer; verify this key through an independent administrator channel before trusting receipts |
 | `GET /api/reviews` | Most recent 100 reviews in which the signed-in account participates |
-| `POST /api/reviews` | Submit `{title, snapshot, reviewerId, approverId}`; `snapshot` is the exported JSON string |
+| `POST /api/reviews` | Submit `{title, snapshot, reviewerId, approverId}`; `snapshot` is the exported JSON string. An optional UUID `Idempotency-Key` header makes retries return the same review; changed content under that key is rejected |
 | `GET /api/reviews/:id` | Participant-only signed record content and current revision |
 | `GET /api/reviews/:id/snapshot` | Participant-only immutable snapshot download |
 | `POST /api/reviews/:id/decisions` | `{revision, digest, action, note}`; action is `recommend`, `approve` or `requestChanges` |
@@ -62,3 +64,13 @@ Every persisted revision is signed, links to the previous signed revision and co
 Keep the private signing key outside the repository, under the service OS account's exclusive access. Preserve it across restarts; silently replacing it makes existing records fail verification. Key rotation/migration is not implemented. Back up the key separately and distribute its public counterpart through a trusted channel. A receipt cannot establish trust in a key bundled with that same receipt. Signed records detect altered data and missing intermediate events, but do not prevent an administrator from rolling back the entire database to an older valid backup or acting with a stolen signing key. External archival/checkpointing and key custody are deployment responsibilities.
 
 Additional local evidence covers three-account transitions, unauthorized access, rejected client actor fields, CSRF/content/body-size checks, stale state, snapshot/signature/history tampering, wrong keys, write-failure rollback and approved-receipt persistence across restart. Independent review found a deployment dependency leak and canonical snapshot expansion beyond the input-size cap. Both were reproduced and fixed: the generated module is tested outside the repository without dependencies, and both input and canonical byte lengths are bounded. Numeric overflow is rejected rather than normalized to null. GitHub responses are still test doubles; production multi-account acceptance remains outstanding.
+
+## Portal workflow and local evidence
+
+The portal offers light, dark and system themes using the application's existing tokens and fonts. File selection is local; only **Submit for review** transfers a snapshot. Reviewers can inspect the threat hierarchy, ratings, linked controls, and every submitted record through a lazy, paged evidence reader. Only the assigned actor sees the decision action for the current stage. Decisions require a note and a downloaded snapshot matching the server's digest. Approved reviews offer a signed receipt download; requested changes require a new snapshot.
+
+The browser harness uses the real portal components, HTTP routes and SQLite store in a disposable headless Chrome profile, with synthetic sessions issued by a test-only wrapper. It exercises malformed files, lost successful submission responses without duplicate creation, review/recommendation/approval, retained notes on failure, snapshot failure/retry, changes requested, expiry/logout, legacy missing control links, complete-record paging and delayed decisions during navigation. It stores JSON and light/dark/narrow screenshots in `artifacts/team-review/`; CI uploads them.
+
+The local run passes 12 axe WCAG 2.0/2.1 A/AA scans across six states and both themes, with zero reported violations or incomplete nodes in those scans. Rendered previews have no horizontal overflow at 1366 and 500 CSS pixels. Review headings receive focus on entry. These checks do not establish full accessibility conformance: manual screen-reader, full keyboard, zoom and native WebView acceptance remain outstanding. Visual inspection covered both desktop themes and the narrow layout.
+
+Independent portal review reproduced two important defects: a valid legacy snapshot could dereference missing control links, and a delayed decision could overwrite the record for another selected snapshot. The browser fixture failed before each fix and passed afterward. Rendering now accepts the validated legacy shape; async writes are scoped to the current navigation/account generation. Review also identified saved-link loss at OAuth and outdated deployment instructions; both are corrected. No further independent review of those fixes is claimed.
