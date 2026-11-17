@@ -580,8 +580,20 @@ fn write_text_file(path: String, content: String) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-fn read_text_file(path: String) -> Result<String, String> {
-    std::fs::read_to_string(&path).map_err(|e| format!("cannot read file: {e}"))
+fn read_text_file(path: String, max_bytes: Option<u64>) -> Result<String, String> {
+    use std::io::Read;
+    let file = std::fs::File::open(&path).map_err(|e| format!("cannot read file: {e}"))?;
+    let limit = max_bytes
+        .unwrap_or(100 * 1024 * 1024)
+        .min(100 * 1024 * 1024);
+    let mut bytes = Vec::new();
+    file.take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("cannot read file: {e}"))?;
+    if bytes.len() as u64 > limit {
+        return Err(format!("File exceeds {} KiB", limit / 1024));
+    }
+    String::from_utf8(bytes).map_err(|e| format!("cannot read UTF-8 file: {e}"))
 }
 
 // The OOXML exports (report .docx, register .xlsx) arrive as byte arrays; the JSON IPC
@@ -2166,13 +2178,29 @@ mod helper_tests {
     }
 
     #[test]
+    fn text_file_read_enforces_byte_limit_and_utf8() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("receipt.json");
+        std::fs::write(&path, "éé").unwrap();
+        let filename = path.to_str().unwrap().to_string();
+        assert_eq!(read_text_file(filename.clone(), Some(4)).unwrap(), "éé");
+        assert!(read_text_file(filename.clone(), Some(3))
+            .unwrap_err()
+            .contains("exceeds"));
+        std::fs::write(&path, [0xff]).unwrap();
+        assert!(read_text_file(filename, Some(4))
+            .unwrap_err()
+            .contains("UTF-8"));
+    }
+
+    #[test]
     fn write_and_read_text_file_round_trip() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("report.txt");
         let content = "hello\nworld";
         write_text_file(path.to_str().unwrap().to_string(), content.to_string()).unwrap();
         assert_eq!(
-            read_text_file(path.to_str().unwrap().to_string()).unwrap(),
+            read_text_file(path.to_str().unwrap().to_string(), None).unwrap(),
             content
         );
     }

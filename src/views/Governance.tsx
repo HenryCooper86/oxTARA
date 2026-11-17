@@ -1,3 +1,4 @@
+import { TeamApprovalsPanel } from "../components/TeamApprovals";
 import React, { useMemo, useState } from "react";
 import { useApp } from "../lib/store";
 import type {
@@ -157,10 +158,10 @@ export function Governance() {
         <div>
           <span className="eyebrow">Enterprise control plane</span>
           <h1>Governance &amp; Reviews</h1>
-          <p>Control who may act, route independent reviews, seal release baselines, and verify every governance decision.</p>
+          <p>Exchange authenticated team approvals and maintain local review history and release baselines.</p>
         </div>
         <div className="governance-actor">
-          <span>Acting as</span>
+          <span>Local role</span>
           {activeMembers.length ? (
             <Select
               aria-label="Active governance identity"
@@ -172,6 +173,8 @@ export function Governance() {
           {active && <small>{governancePermissions(active.role).map((permission) => PERMISSION_LABELS[permission]).join(" · ")}</small>}
         </div>
       </header>
+
+      <TeamApprovalsPanel key={project.id} />
 
       <div className={`governance-integrity ${summary.integrity.valid ? "is-valid" : "is-broken"}`} role="status">
         {summary.integrity.valid ? <IconCheck size={18} /> : <IconWarning size={18} />}

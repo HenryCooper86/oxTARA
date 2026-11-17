@@ -56,22 +56,25 @@ export async function pickBinaryFile(filterName: string, extensions: string[]): 
 }
 
 /** Lets the user pick one text file; null when cancelled. */
-export async function pickTextFile(filterName: string, extensions: string[]): Promise<{ name: string; text: string } | null> {
+export async function pickTextFile(filterName: string, extensions: string[], maxBytes?: number): Promise<{ name: string; text: string } | null> {
   if (isTauri()) {
     const [{ open }, { invoke }] = await Promise.all([import("@tauri-apps/plugin-dialog"), import("@tauri-apps/api/core")]);
     const selected = await open({ multiple: false, directory: false, filters: [{ name: filterName, extensions }] });
     const path = Array.isArray(selected) ? selected[0] : selected;
     if (!path) return null;
-    const text = await invoke<string>("read_text_file", { path });
+    const text = await invoke<string>("read_text_file", { path, ...(maxBytes === undefined ? {} : { maxBytes }) });
     return { name: path.split(/[\\/]/).pop() ?? path, text };
   }
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = extensions.map((extension) => `.${extension}`).join(",");
     input.onchange = async () => {
       const file = input.files?.[0];
-      resolve(file ? { name: file.name, text: await file.text() } : null);
+      try {
+        if (file && maxBytes !== undefined && file.size > maxBytes) throw new Error(`File exceeds ${maxBytes / 1024} KiB`);
+        resolve(file ? { name: file.name, text: await file.text() } : null);
+      } catch (error) { reject(error); }
     };
     // Modern browsers fire `cancel` on a file input when the picker is dismissed with
     // nothing chosen, so the promise now settles either way instead of hanging forever.

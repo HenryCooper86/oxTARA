@@ -1,3 +1,4 @@
+import { TeamReviewSettings } from "../components/TeamApprovals";
 // Settings: provider pool, routing, and analysis options
 import React, { useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
@@ -185,6 +186,8 @@ export function Settings() {
       <Card title="Appearance" subtitle="Theme and density are per-device preferences — they save immediately, with no separate Save step.">
         <AppearanceControls />
       </Card>
+
+      <TeamReviewSettings />
 
       <Card title="Software updates" subtitle="Checks are manual — oxTARA never phones home on its own. Update packages are verified against the key embedded in the app.">
         <SoftwareUpdatesCard />

@@ -1,6 +1,6 @@
 # Team review service
 
-This service provides GitHub authentication, a browser review portal, server-owned sessions and signed approval receipts. Desktop snapshot export and receipt integration are **not available yet**. Local governance names are not authenticated identities. No live GitHub deployment has been verified.
+This service provides GitHub authentication, a browser review portal, server-owned sessions and signed approval receipts. The desktop Governance view exports snapshots and imports verified approval receipts. Local governance names are not authenticated identities. No live GitHub deployment has been verified.
 
 ## Run
 
@@ -38,7 +38,7 @@ Use one service instance and a local persistent volume, not an ephemeral or netw
 - Responses are non-cacheable, framed content is forbidden, and provider failures never include provider tokens or raw error details. Fixed provider URLs reject redirects and enforce timeout/response-size bounds.
 - Expired records are pruned during store access; pending attempts and sessions are capped. The service fails closed when storage or provider calls fail.
 
-Test evidence covers accepted/denied identities, state/cookie mismatch, expiry, replay/concurrent callbacks, PKCE binding, session rotation, CSRF/logout, cookie ambiguity, host validation, rate limits, sanitized upstream errors and SQLite restart/expiry. It does not prove production TLS/proxy configuration, real GitHub registration, account recovery, multi-account approval or desktop behavior. Those remain acceptance tasks in the [implementation plan](../../docs/superpowers/plans/2026-11-17-github-team-approvals.md).
+Test evidence covers accepted/denied identities, state/cookie mismatch, expiry, replay/concurrent callbacks, PKCE binding, session rotation, CSRF/logout, cookie ambiguity, host validation, rate limits, sanitized upstream errors and SQLite restart/expiry. It does not prove production TLS/proxy configuration, real GitHub registration, account recovery, multi-account approval or native desktop runtime behavior. Those remain acceptance tasks in the [implementation plan](../../docs/superpowers/plans/2026-11-17-github-team-approvals.md).
 
 ## Authenticated review API
 
@@ -74,3 +74,15 @@ The browser harness uses the real portal components, HTTP routes and SQLite stor
 The local run passes 12 axe WCAG 2.0/2.1 A/AA scans across six states and both themes, with zero reported violations or incomplete nodes in those scans. Rendered previews have no horizontal overflow at 1366 and 500 CSS pixels. Review headings receive focus on entry. These checks do not establish full accessibility conformance: manual screen-reader, full keyboard, zoom and native WebView acceptance remain outstanding. Visual inspection covered both desktop themes and the narrow layout.
 
 Independent portal review reproduced two important defects: a valid legacy snapshot could dereference missing control links, and a delayed decision could overwrite the record for another selected snapshot. The browser fixture failed before each fix and passed afterward. Rendering now accepts the validated legacy shape; async writes are scoped to the current navigation/account generation. Review also identified saved-link loss at OAuth and outdated deployment instructions; both are corrected. No further independent review of those fixes is claimed.
+
+
+## Desktop connection
+
+1. In **Settings → Team approvals**, enter the service origin and its Ed25519 public PEM key. Obtain both from the administrator and compare the displayed SHA-256 key fingerprint through an independent trusted channel. Keep private keys and OAuth secrets on the service.
+2. In **Governance → Authenticated team approvals**, export the review snapshot and open the portal. Upload the file explicitly. The service requires three distinct GitHub accounts to submit, recommend and approve.
+3. Download the approved receipt, then use **Import approval receipt** in Governance. The app verifies the exact signed payload bytes, configured issuer and key, ordered independent decisions, project ID and current snapshot digest before attaching it. Files are limited to 64 KiB and projects to 100 receipts.
+4. Save status remains visible in the app. Reopening a project verifies receipts again; trust is device configuration and is never accepted from an imported project. Later assessment edits show the approval as an earlier or different snapshot. Ordinary undo preserves receipts and recalculates whether they match.
+
+Local governance role selection is independent of authenticated approvals. No network upload occurs during export, import or verification. The service origin opens in the system browser for GitHub sign-in. Current receipts use Ed25519 WebCrypto; runtimes without support fail closed with an update/key-check message. Native WebView support and OS picker flows still need platform acceptance.
+
+Run `npm run test:team-approval` for the isolated real-Chrome desktop flow; see [desktop approval validation](../../docs/product/team-approval-validation.md). The test uses generated keys and synthetic accounts, not live GitHub identities. It does not replace deployment acceptance.

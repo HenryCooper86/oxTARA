@@ -25,7 +25,7 @@ Implemented locally: sign-in/session boundary; canonical validated snapshot cont
 optional authenticated review API; assigned three-account transitions; signed revision
 history and approval receipts; a themed review portal with complete evidence inspection.
 The service tests include real HTTP and SQLite with fake GitHub transport; browser
-workflows use synthetic sessions. Desktop receipt verification is still to be built. Review
+workflows use synthetic sessions. Desktop trust configuration, snapshot export and signed receipt verification/import are implemented with local unit and browser evidence. Native runtime and live service acceptance remain outstanding. Review
 findings about bundle portability and canonical size expansion were reproduced and fixed.
 
 No service is currently deployed and no OAuth application credentials have been provided. Live provider and multi-account acceptance cannot be claimed from local tests. GitHub Actions run 44040459774 for 403a9db still could not start due to the account billing/spending restriction; the owner is restoring availability.

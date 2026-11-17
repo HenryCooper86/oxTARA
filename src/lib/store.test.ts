@@ -566,6 +566,20 @@ describe("commitCanvasSavedViewsVia", () => {
 });
 
 describe("createProjectMutators", () => {
+  it("preserves attached receipts across edits and undo without admitting injected receipts", () => {
+    const h = harness();
+    const receipt = { version: 1 as const, algorithm: "Ed25519" as const, payload: "unverified fixture", signature: "fixture" };
+    h.mutators.updateProject(p => ({ ...p, name: "edited", teamApprovals: [receipt] }));
+    expect(h.currentRef.current?.teamApprovals).toBeUndefined();
+    h.currentRef.current = { ...h.currentRef.current!, teamApprovals: [receipt] };
+    h.mutators.undo();
+    expect(h.currentRef.current?.teamApprovals).toEqual([receipt]);
+    h.mutators.redo();
+    expect(h.currentRef.current?.teamApprovals).toEqual([receipt]);
+    h.mutators.updateProject(p => ({ ...p, teamApprovals: [] }));
+    expect(h.currentRef.current?.teamApprovals).toEqual([receipt]);
+  });
+
   it("does not attach an async result to another analysis or alter its history and autosave", () => {
     const h = harness();
     const current = h.currentRef.current!;

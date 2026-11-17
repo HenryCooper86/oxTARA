@@ -44,6 +44,7 @@ vi.mock("../lib/store", async (importOriginal) => ({
   ...(await importOriginal<typeof store>()),
   useApp: () => ({
     current: harness.project,
+    settings: { providers: [] },
     pendingSelection: null,
     consumePendingSelection: () => null,
     commitContinuousAssurance: () => true,

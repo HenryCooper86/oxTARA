@@ -1,3 +1,4 @@
+import { normalizeTeamReviewTrust } from "./team-approval";
 import type { AiProviderConfig, AiProviderProtocol, AiSettings } from "./types";
 import { isRecord, strProp } from "./json";
 
@@ -154,6 +155,7 @@ export function normalizeAiSettings(raw: unknown): AiSettings {
 
   return {
     activeProviderId,
+    teamReview: normalizeTeamReviewTrust(value.teamReview),
     routingMode: value.routingMode === "priority" ? "priority" : "manual",
     providers,
     temperature: typeof value.temperature === "number" ? value.temperature : 0.4,

@@ -1514,3 +1514,15 @@
 .threat-reading-summary > .select { width: auto; }
 .threat-reading-summary > span:last-child { flex: 1 1 240px; color: var(--text-tertiary); }
 .threat-reading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-bottom: var(--space-3); margin-bottom: var(--space-3); border-bottom: 1px solid var(--border-default); font-size: var(--text-xs-size); }
+
+/* Signed team review receipts share the application's card and form primitives. */
+.team-approval-fields { display: grid; gap: 12px; }
+.team-approval-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.team-approval-message, .team-approval-receipt { overflow-wrap: anywhere; }
+.team-approval-message:empty { display: none; }
+.team-approval-list { list-style: none; margin: 16px 0; padding: 0; display: grid; gap: 12px; }
+.team-approval-receipt { border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: 16px; }
+.team-approval-receipt h3 { margin: 0; }
+.team-approval-receipt summary { cursor: pointer; }
+.team-approval-note { white-space: pre-wrap; }
+.team-approval-steps { padding-left: 24px; }

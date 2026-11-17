@@ -1,3 +1,4 @@
+import { commitTeamApproval } from "./team-approval-commit";
 // oxTARA — app state store with Tauri persistence (web fallback for plain vite dev)
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -246,6 +247,8 @@ interface AppCtx {
   // now do, and why: a toast naming what was undone (below) needs a label
   // more specific than "Edit" to actually say anything.
   mutateProject: (mutate: (p: Project) => void, label?: string) => void;
+  /** Verifies and attaches an approval to the exact project captured by the picker. */
+  importTeamApproval: (text: string, expected: Project) => Promise<void>;
   /** Commits protected governance state without adding it to reversible undo. */
   commitGovernance: (fn: (p: Project) => Project) => void;
   /** Commits protected assurance records without adding them to reversible undo.
@@ -264,7 +267,7 @@ interface AppCtx {
   saveState: SaveState;
   settings: AiSettings;
   updateSettings: (s: Partial<AiSettings>) => void;
-  saveSettingsNow: () => Promise<void>;
+  saveSettingsNow: () => Promise<boolean>;
   // The EFFECTIVE method of the current analysis: the open project's stored
   // `feasibilityMethod` when a project is open, the device default otherwise.
   // Every current-project consumer (dashboard, reports, treatment, …) reads
@@ -462,6 +465,7 @@ const DEFAULT_EDIT_LABEL = "Edit";
 
 function analysisSnapshot(project: Project): Project {
   const snapshot = structuredClone(project);
+  delete snapshot.teamApprovals;
   delete snapshot.governance;
   delete snapshot.continuousAssurance;
   if (snapshot.canvasWorkspace) snapshot.canvasWorkspace.savedViews = [];
@@ -495,6 +499,7 @@ function restoredRecordRefs(
 function restoreWithProtectedState(snapshot: Project, current: Project | null): Project {
   const restored = !current ? snapshot : {
     ...snapshot,
+    teamApprovals: current.teamApprovals,
     governance: current.governance ?? snapshot.governance,
     continuousAssurance: current.continuousAssurance ?? snapshot.continuousAssurance,
     recordRefs: restoredRecordRefs(snapshot.recordRefs, current.recordRefs),
@@ -536,6 +541,7 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
     // Governance and continuous assurance have append-only commit paths. An
     // ordinary analytical edit may carry clones through `fn`, but it can
     // never replace either protected subsystem.
+    next.teamApprovals = prev.teamApprovals;
     if (prev.governance) next.governance = prev.governance;
     if (prev.continuousAssurance) next.continuousAssurance = prev.continuousAssurance;
     next.updatedAt = new Date().toISOString();
@@ -630,7 +636,7 @@ export function commitGovernanceVia(
 ): void {
   const previous = ports.currentRef.current;
   if (!previous) return;
-  const next = fn(previous);
+  const next = { ...fn(previous), teamApprovals: previous.teamApprovals };
   assertGovernanceTransition(previous, next);
   if (previous.continuousAssurance || next.continuousAssurance) assertContinuousAssuranceTransition(previous, next);
   ports.applyCurrent(next);
@@ -648,7 +654,7 @@ export function commitContinuousAssuranceVia(
   // await; if the user switched analyses meanwhile, committing would seal records
   // derived from one project's BOM into another, under the originating actor id.
   if (expectedProjectId !== undefined && previous.id !== expectedProjectId) return false;
-  const raw = fn(previous);
+  const raw = { ...fn(previous), teamApprovals: previous.teamApprovals };
   assertContinuousAssuranceTransition(previous, raw);
   if (previous.governance || raw.governance) assertGovernanceTransition(previous, raw);
   // A continuous-assurance edit can create a registry control too (attack-knowledge
@@ -1655,6 +1661,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ? "Settings saved; provider keys are protected by the OS credential store"
       : "Settings saved; browser preview keeps API keys for this session only";
     toast(saved ? successMessage : "Settings could not be saved to the app data directory", saved ? "success" : "error");
+    return !!saved;
   }, [settingsWrite, toast]);
 
   const updateSettings = useCallback((s: Partial<AiSettings>) => {
@@ -1907,6 +1914,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (command: SystemCanvasCommand, acceptedImpactKey?: string) =>
       canvasCommandDispatcher.execute(command, acceptedImpactKey),
     [canvasCommandDispatcher],
+  );
+
+  const importTeamApproval = useCallback(
+    (text: string, expected: Project) => commitTeamApproval({ currentRef, settingsRef, applyCurrent, scheduleSave, isLocked: (id) => trashBusyIds.current.has(id) }, text, expected),
+    [applyCurrent, scheduleSave],
   );
 
   const commitGovernance = useCallback(
@@ -2177,7 +2189,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     view, setView,
     projects, refreshProjects,
     current, openProject, closeProject, createProject, defaultRiskModel, setDefaultRiskModel, controlLibrary, saveControlToLibrary, removeControlFromLibrary, clearControlLibrary, deleteProject, listTrashedProjects, restoreTrashedProject, purgeTrashedProject, loadProject, importProject,
-    updateProject, updateCanvasSavedViews, previewCanvasCommand, executeCanvasCommand, mutateProject, commitGovernance, commitContinuousAssurance, undo, redo, canUndo, canRedo, saveNow, saveState,
+    updateProject, updateCanvasSavedViews, previewCanvasCommand, executeCanvasCommand, mutateProject, importTeamApproval, commitGovernance, commitContinuousAssurance, undo, redo, canUndo, canRedo, saveNow, saveState,
     settings, updateSettings, saveSettingsNow,
     // Effective method of the open project (its stored method, falling back to
     // the device default — stamped at load/save, so in practice always stored),

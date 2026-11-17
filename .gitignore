@@ -37,3 +37,6 @@ coverage
 .claude/worktrees/
 .superpowers/
 secrets/
+
+# Disposable desktop approval browser evidence
+artifacts/team-approval/

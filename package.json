@@ -25,7 +25,8 @@
     "team-review": "node services/team-review/main.mjs",
     "test:coverage": "vitest run --coverage",
     "lint": "eslint .",
-    "lint:styles": "node scripts/lint-styles.mjs"
+    "lint:styles": "node scripts/lint-styles.mjs",
+    "test:team-approval": "node scripts/test-team-approval-dom.mjs"
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",

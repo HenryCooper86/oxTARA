@@ -1,3 +1,4 @@
+import { approvalEnvelopeProblem, MAX_TEAM_APPROVALS } from "./team-approval";
 // oxTARA — deep structural validation for project files at the import boundary.
 //
 // The shallow check in project-file.ts only proved the file was *some* oxTARA project;
@@ -908,6 +909,13 @@ export function validateImportedProject(candidate: unknown): string | null {
   if (candidate.aiEvidence !== undefined) {
     const problem = aiEvidenceProblem(candidate.aiEvidence);
     if (problem) return problem;
+  }
+  if (candidate.teamApprovals !== undefined) {
+    if (!Array.isArray(candidate.teamApprovals) || candidate.teamApprovals.length > MAX_TEAM_APPROVALS) return "Invalid approval receipt collection";
+    for (const receipt of candidate.teamApprovals) {
+      const problem = approvalEnvelopeProblem(receipt);
+      if (problem) return problem;
+    }
   }
   if (candidate.continuousAssurance !== undefined) {
     const problem = continuousAssuranceProblem(candidate.continuousAssurance);

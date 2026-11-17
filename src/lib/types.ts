@@ -1,3 +1,4 @@
+import type { TeamApprovalEnvelope, TeamReviewTrust } from "./team-review-contract";
 // oxTARA — domain model (ISO/SAE 21434 flavoured)
 
 export type SecProp =
@@ -445,6 +446,7 @@ export interface Project {
    * audit chain cannot be rewritten by restoring an analytical edit snapshot.
    */
   governance?: ProjectGovernance;
+  teamApprovals?: TeamApprovalEnvelope[];
 }
 
 export type GovernanceRole = "owner" | "manager" | "analyst" | "reviewer" | "approver" | "observer";
@@ -1038,6 +1040,7 @@ export interface AiProviderConfig {
 }
 
 export interface AiSettings {
+  teamReview?: TeamReviewTrust;
   activeProviderId: string;
   routingMode: AiRoutingMode;
   providers: AiProviderConfig[];

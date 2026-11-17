@@ -59,7 +59,9 @@ Assumptions: retain local/offline assessments, do not auto-delete archives, do n
   expansion; both were reproduced and fixed with regression coverage. The themed browser
   portal now supports explicit upload, complete evidence inspection and decisions, with
   12 passing accessibility scans and browser failure/navigation regressions. Desktop
-  integration, live OAuth registration and production multi-account acceptance remain.
+  trust settings, snapshot export and receipt verification/import are implemented;
+  browser tests cover revalidation, persistence and async races. Native WebView/picker
+  validation, live OAuth registration and production multi-account acceptance remain.
 
 ## Implementation decisions
 

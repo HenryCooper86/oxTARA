@@ -72,6 +72,7 @@ function stubApp(overrides: Partial<AppContext> = {}): AppContext {
       mutate(clone);
       app.current = clone;
     },
+    importTeamApproval: async () => {},
     commitGovernance: () => {},
     commitContinuousAssurance: () => true,
     undo: () => undefined,
@@ -82,7 +83,7 @@ function stubApp(overrides: Partial<AppContext> = {}): AppContext {
     saveState: "idle",
     settings: DEFAULT_AI_SETTINGS,
     updateSettings: () => {},
-    saveSettingsNow: async () => {},
+    saveSettingsNow: async () => true,
     feasibilityMethod: "max",
     setFeasibilityMethod: () => {},
     defaultFeasibilityMethod: "average",

@@ -19,3 +19,5 @@ export interface TeamReviewRecord {
   decisions: { actor: TeamIdentity; action: "recommend" | "approve" | "requestChanges"; note: string; occurredAt: string }[];
 }
 export interface TeamApprovalEnvelope { version: 1; algorithm: "Ed25519"; payload: string; signature: string }
+/** Device configuration; never trust a key embedded in a project or receipt. */
+export interface TeamReviewTrust { origin: string; publicKey: string }
