@@ -1,6 +1,7 @@
 import type { BoundaryExample, BoundaryExampleId, GuidedJourney, GuidedStageId } from "../../lib/guided-experience";
 import { BOUNDARY_EXAMPLES } from "../../lib/guided-experience";
 import type { GuidedNextTask } from "../../lib/guided-next-task";
+import { StepHelp } from "../StepHelp";
 import { Button } from "../ui";
 import { IconLibrary, IconPlus } from "../icons";
 
@@ -29,6 +30,7 @@ export function FirstRunChecklist({
         <span className="section-kicker">Guided start</span>
         <h2 id="first-run-heading">Build the analysis from the boundary out.</h2>
         <p>Answer the practical questions first. oxTARA keeps the professional model and evidence structure underneath.</p>
+        <StepHelp topic="boundary" />
       </div>
 
       <ol className="first-run-steps">
@@ -122,10 +124,11 @@ export function GuidedStageBanner({ journey, nextTask, onContinue, focusedStage 
         <p>{focusedStage === "treatment" ? "Record or review the decision below, then return to your assessment. Recording a decision does not mean the residual risk is accepted." : nextTask?.detail ?? activeStage.detail}</p>
         {nextTask && onContinue && (
           <Button variant="primary" size="sm" onClick={onContinue}>
-            {reviewing ? "Review report" : nextTask.kind === "treatment" ? "Record treatment decision" : "Continue analysis"}
+            {nextTask.label}
           </Button>
         )}
       </div>
+      <StepHelp topic={activeStage.id} />
     </section>
   );
 }

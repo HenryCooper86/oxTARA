@@ -138,7 +138,7 @@ function classOf(markup: string, domId: string): string {
 describe("TARAView selection wiring", () => {
   it("shows an actionable next task for the unfinished boundary", () => {
     const markup = renderWith(null);
-    expect(markup).toContain("Continue analysis");
+    expect(markup).toContain("Describe this boundary");
     expect(markup).toContain("Describe the boundary and operating context for Zonal E/E platform.");
   });
 

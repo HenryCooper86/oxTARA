@@ -319,7 +319,7 @@
   @page { size: A4; margin: 12mm; }
   html, body, #root { width: auto; height: auto; overflow: visible; background: var(--report-card); }
   .shell, .main, .view-content { position: static; display: block; height: auto; min-height: 0; overflow: visible; padding: 0; }
-  .sidebar, .topbar, .workspace-statusbar { display: none; }
+  .sidebar, .topbar, .workspace-statusbar, .training-practice { display: none; }
   body * { visibility: hidden !important; }
   .report-print-root, .report-print-root * { visibility: visible !important; }
   .report-print-root {

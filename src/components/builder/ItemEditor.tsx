@@ -1,5 +1,7 @@
 // Item overview: metadata, components, asset list
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import type { GuidedEditorRequest } from "../../lib/guided-next-task";
+import { StepHelp } from "../StepHelp";
 import { useApp } from "../../lib/store";
 import { ASIL_ORDER, newAsset, uid } from "../../lib/engine";
 import type { Asset, Asil, Item, SafetyGoal } from "../../lib/types";
@@ -8,8 +10,12 @@ import { IconCar, IconEdit, IconPlus, IconTrash } from "../icons";
 import { SEC_PROP_LABELS } from "../../lib/engine";
 import { recordRef } from "../../lib/record-refs";
 
-export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset: (id: string) => void }) {
+export function ItemEditor({ item, onSelectAsset, guidedRequest, onGuidedRequestHandled }: {
+  item: Item; onSelectAsset: (id: string) => void;
+  guidedRequest?: GuidedEditorRequest | null; onGuidedRequestHandled?: () => void;
+}) {
   const app = useApp();
+  const projectId = app.current?.id;
   const refOf = (id: string) => recordRef(app.current, id);
   const [editingMeta, setEditingMeta] = useState(false);
   const [name, setName] = useState(item.name);
@@ -22,6 +28,16 @@ export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset:
   const [sgTitle, setSgTitle] = useState("");
   const [sgDesc, setSgDesc] = useState("");
   const [sgAsil, setSgAsil] = useState<Asil>("A");
+
+  useEffect(() => {
+    if (!guidedRequest || guidedRequest.projectId !== projectId || guidedRequest.target.itemId !== item.id || guidedRequest.target.assetId) return;
+    if (guidedRequest.action === "edit-boundary") {
+      setName(item.name); setDescription(item.description); setEditingMeta(true);
+    } else if (guidedRequest.action === "add-asset") {
+      setAssetName(""); setAssetDesc(""); setShowAddAsset(true);
+    }
+    onGuidedRequestHandled?.();
+  }, [guidedRequest, projectId, item.id, item.name, item.description, onGuidedRequestHandled]);
 
   const mutate = (fn: (it: Item) => void, label: string) => {
     app.mutateProject((p) => {
@@ -159,6 +175,7 @@ export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset:
 
       <Modal open={editingMeta} title="Edit boundary" onClose={() => setEditingMeta(false)}
         footer={<><Button variant="ghost" onClick={() => setEditingMeta(false)}>Cancel</Button><Button variant="primary" onClick={saveMeta} disabled={!name.trim()}>Save</Button></>}>
+        <StepHelp topic="boundary" />
         <Field label="Boundary name"><TextInput autoFocus value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Description"><TextArea value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
       </Modal>
@@ -177,6 +194,7 @@ export function ItemEditor({ item, onSelectAsset }: { item: Item; onSelectAsset:
 
       <Modal open={showAddAsset} title="Add asset" onClose={() => setShowAddAsset(false)}
         footer={<><Button variant="ghost" onClick={() => setShowAddAsset(false)}>Cancel</Button><Button variant="primary" onClick={addAsset} disabled={!assetName.trim()}>Add asset</Button></>}>
+        <StepHelp topic="assets" />
         <Field label="Asset name" hint="e.g. Central Gateway, Telematics Unit, CAN backbone">
           <TextInput autoFocus value={assetName} onChange={(e) => setAssetName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && assetName.trim() && addAsset()} />
         </Field>

@@ -291,3 +291,9 @@
   .workspace-status-provider { max-width: 45%; }
   .workspace-reference > .btn { margin-left: 0; }
 }
+
+@media (max-width: 900px) {
+  .first-use-choices { grid-template-columns: minmax(0, 1fr); }
+  .training-practice { margin-inline: var(--space-3); }
+  .practice-copy { flex-basis: 100%; }
+}

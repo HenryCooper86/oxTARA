@@ -10,6 +10,7 @@ import { detectPlatform, navTargetForShortcut, runShortcut, shouldSkipForTextEnt
 import { matchShortcut, type Platform, type ShortcutId } from "../lib/shortcuts";
 import { version } from "../../package.json";
 import type { DensityPreference } from "../lib/theme";
+import { TrainingWalkthrough } from "./TrainingWalkthrough";
 import { WorkbenchTools } from "./WorkbenchTools";
 import { AppearanceControls } from "./AppearanceControls";
 import {
@@ -583,19 +584,19 @@ export function Shell({ children }: { children: React.ReactNode }) {
               </button>
             )}
           </header>
+          {app.current?.trainingExample && app.view !== "dashboard" && (
+            <TrainingWalkthrough key={`${app.current.id}:${app.current.trainingExample.version}`} project={app.current}
+              onOpen={(step) => {
+                app.setPendingSelection(step.target);
+                app.setView(step.view);
+              }} />
+          )}
           <main
             id="main-content"
             ref={mainRef}
             tabIndex={-1}
             className={`view-content ${app.view === "tara" ? "view-content-tara" : ""} ${app.view === "safety" ? "view-content-safety" : ""} ${app.view === "assurance" ? "view-content-assurance" : ""} ${app.view === "architecture" ? "view-content-architecture" : ""}`}
           >
-            {app.current?.trainingExample && app.view !== "dashboard" && (
-              <div className="training-notice" role="note">
-                <b>Training example · v{app.current.trainingExample.version}</b>
-                <span>Synthetic ratings, decisions and evidence. For practice only.</span>
-                <details><summary>Practice steps</summary><p>Follow the gateway asset to its damage, threat and attack path. Read the rating rationales and treatment decision, inspect the linked synthetic test evidence, and review the unrated hazardous event in Functional safety. Then open Reports to resolve the remaining checks and assign a reviewer. Create a new analysis from Home for real vehicle work.</p></details>
-              </div>
-            )}
             {children}
           </main>
           <WorkspaceStatusBar saveState={app.saveState} providerLabel={providerStatusLabel} density={app.density}

@@ -111,3 +111,14 @@ describe("Dashboard risk status", () => {
     expect(renderToStaticMarkup(<Dashboard />)).not.toContain("Within threshold");
   });
 });
+
+describe("First-use choices", () => {
+  it("offers practice and a real assessment before asking users to interpret the workflow", () => {
+    holder.projects = [];
+    const html = renderToStaticMarkup(<Dashboard />);
+    expect(html).toContain("Learn with an example");
+    expect(html).toContain("Start my own assessment");
+    expect(html.indexOf("Learn with an example")).toBeLessThan(html.indexOf('class="workspace-steps"'));
+    expect(html.match(/Learn with an example/g)).toHaveLength(1);
+  });
+});

@@ -1,9 +1,9 @@
 // TARA Builder: item tree + detail editor + AI assistant
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { resolveAssetRecordSelection, resolveTaraSelectionOnEffect, useApp, type AssetRecordSelection } from "../lib/store";
 import { newItem, projectReadiness, summarizeProject } from "../lib/engine";
 import { buildGuidedJourney, type BoundaryExample, type BoundaryExampleId } from "../lib/guided-experience";
-import { nextGuidedTask } from "../lib/guided-next-task";
+import { nextGuidedTask, type GuidedEditorRequest } from "../lib/guided-next-task";
 import type { SearchHit } from "../lib/search";
 import { ItemEditor } from "../components/builder/ItemEditor";
 import { RiskRegister } from "../components/builder/RiskRegister";
@@ -11,6 +11,7 @@ import { AssetEditor } from "../components/builder/AssetEditor";
 import { FirstRunChecklist, GuidedStageBanner } from "../components/builder/GuidedJourney";
 import { TreatmentPanel } from "../components/assurance/TreatmentPanel";
 import { Assistant, type AssistantContext } from "../components/Assistant";
+import { StepHelp } from "../components/StepHelp";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { Button, EmptyState, Modal, Field, TextInput, TextArea, Pill } from "../components/ui";
 import { IconCar, IconPlus, IconShield, IconWarning } from "../components/icons";
@@ -85,6 +86,8 @@ export function TARAView() {
   // threat context is now honest (sometimes populated, from a real search
   // selection) rather than permanently absent.
   const [assetRecordSelection, setAssetRecordSelection] = useState<AssetRecordSelection | null>(mountSelection.record);
+  const [editorRequest, setEditorRequest] = useState<GuidedEditorRequest | null>(null);
+  const consumeEditorRequest = useCallback(() => setEditorRequest(null), []);
   const [showNewItem, setShowNewItem] = useState(false);
   const [itemName, setItemName] = useState("");
   const [itemDesc, setItemDesc] = useState("");
@@ -155,6 +158,7 @@ export function TARAView() {
     projectKeyRef.current = projectKey;
 
     const pending = app.consumePendingSelection();
+    if (projectChanged || pending) setEditorRequest(null);
     if (projectChanged || pending) setTreatmentFocus(
       project && pending?.kind === "attackPath" && pending.intent === "treatment"
         ? { projectId: project.id, pathId: pending.id, fromRegister: false } : null);
@@ -229,6 +233,7 @@ export function TARAView() {
   };
 
   const openBoundary = (example?: BoundaryExample) => {
+    setEditorRequest(null);
     setTreatmentFocus(null);
     setRegisterFocus(null);
     setShowRegister(false);
@@ -263,6 +268,8 @@ export function TARAView() {
     if (nextTask.kind === "reports") { app.setView("reports"); return; }
     if (nextTask.kind === "treatment") { openTreatment(nextTask.target); return; }
     const target = nextTask.target;
+    setTreatmentFocus(null);
+    setEditorRequest(nextTask.action ? { projectId: project.id, action: nextTask.action, target } : null);
     if (target.view !== "tara") {
       app.setPendingSelection(target);
       app.setView(target.view);
@@ -274,7 +281,7 @@ export function TARAView() {
     setSelectedAssetId(target.assetId ?? null);
     setAssetRecordSelection(resolveAssetRecordSelection(target));
     editorRef.current?.scrollTo({ top: 0 });
-    editorRef.current?.focus();
+    if (!nextTask.action || nextTask.action === "review-controls") editorRef.current?.focus();
   };
 
   // The threat context the Assistant gets: derived from assetRecordSelection,
@@ -389,14 +396,15 @@ export function TARAView() {
                   </Button>
                   <span className="muted small">Save the decision when ready. Unsaved edits stay available during this session.</span>
                 </div>
+                <StepHelp topic="treatment" />
                 <TreatmentPanel key={project.id} project={project} focusPathId={activeTreatment.pathId} />
               </section>
             ) : !selectedItem ? (
               <EmptyState icon={<IconCar size={24} />} title="Select a system boundary" hint="Choose a boundary from the list to continue the analysis." />
             ) : selectedAsset ? (
-              <AssetEditor itemId={selectedItem.id} asset={selectedAsset} assetRecordSelection={assetRecordSelection} onSelectRecord={setAssetRecordSelection} />
+              <AssetEditor itemId={selectedItem.id} asset={selectedAsset} guidedRequest={editorRequest} onGuidedRequestHandled={consumeEditorRequest} assetRecordSelection={assetRecordSelection} onSelectRecord={setAssetRecordSelection} />
             ) : (
-              <ItemEditor item={selectedItem} onSelectAsset={selectAsset} />
+              <ItemEditor item={selectedItem} onSelectAsset={selectAsset} guidedRequest={editorRequest} onGuidedRequestHandled={consumeEditorRequest} />
             )}
           </div>
         )}
@@ -418,6 +426,7 @@ export function TARAView() {
 
       <Modal open={showNewItem} title={project.items.length === 0 ? "Define system boundary" : "Add boundary"} onClose={() => setShowNewItem(false)}
         footer={<><Button variant="ghost" onClick={() => setShowNewItem(false)}>Cancel</Button><Button variant="primary" onClick={addItem} disabled={!itemName.trim()}>{project.items.length === 0 ? "Save boundary" : "Add boundary"}</Button></>}>
+        <StepHelp topic="boundary" />
         <Field label="What vehicle, platform, or component are you assessing?" hint="This becomes the first item in the professional analysis model.">
           <TextInput autoFocus value={itemName} onChange={(e) => setItemName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && itemName.trim() && addItem()} />
         </Field>

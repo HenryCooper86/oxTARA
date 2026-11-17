@@ -19,6 +19,7 @@ vi.mock("react", async (original) => ({
     if (harness.slots.length <= slot) harness.slots.push({ current: initial });
     return harness.slots[slot];
   },
+  useCallback: <T,>(callback: T) => callback,
   useMemo: <T,>(factory: () => T) => factory(),
   useEffect: () => {},
 }));

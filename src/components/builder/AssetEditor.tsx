@@ -1,5 +1,7 @@
 // Asset detail editor: damage scenarios, threat scenarios, attack paths, controls, risk
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import type { GuidedEditorRequest } from "../../lib/guided-next-task";
+import { StepHelp } from "../StepHelp";
 import { useApp, type AssetRecordKind, type AssetRecordSelection } from "../../lib/store";
 import {
   FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, RISK_LABELS, THREAT_STATUS_LABELS, attackFeasibility,
@@ -190,6 +192,7 @@ function DamageModal({ open, onClose, initial, onSave, safetyGoals }: {
   return (
     <Modal open={open} title={initial ? "Edit damage scenario" : "Add damage scenario"} onClose={onClose} width={600}
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!title.trim()}>Save</Button></>}>
+      <StepHelp topic="harm" />
       <Field label="Title"><TextInput autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Loss of braking control" /></Field>
       <Field label="Description"><TextArea value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
       <div className="grid-2">
@@ -242,6 +245,7 @@ function ThreatModal({ open, onClose, initial, onSave }: {
   return (
     <Modal open={open} title={initial ? "Edit threat scenario" : "Add threat scenario"} onClose={onClose}
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!title.trim()}>Save</Button></>}>
+      <StepHelp topic="threat" />
       <Field label="Title"><TextInput autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Arbitrary CAN frame injection" /></Field>
       <Field label="Description"><TextArea value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
       <Field label="STRIDE category">
@@ -282,6 +286,7 @@ function PathModal({ open, onClose, initial, damageOptions, onSave }: {
   return (
     <Modal open={open} title={initial ? "Edit attack path" : "Add attack path"} onClose={onClose} width={620}
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!title.trim()}>Save</Button></>}>
+      <StepHelp topic="path" />
       <Field label="Title"><TextInput autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. CAN injector on OBD-II" /></Field>
       <Field label="Description"><TextArea value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
       <div className="grid-2">
@@ -490,15 +495,21 @@ export function reconcileRecordSelection(asset: Asset, selection: AssetRecordSel
   return null;
 }
 
+function emptyPathDraft(threatId: string): { path: AttackPath; threatId: string } {
+  return { threatId, path: { id: "", title: "", description: "", vector: "remote", feasibility: { elapsedTime: 3, specialistExpertise: 3, knowledge: 3, windowOfOpportunity: 3, equipment: 3 } } };
+}
+
 // ---------------- main ----------------
 
-export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSelectRecord }: {
+export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSelectRecord, guidedRequest, onGuidedRequestHandled }: {
   itemId: string; asset: Asset;
+  guidedRequest?: GuidedEditorRequest | null; onGuidedRequestHandled?: () => void;
   assetRecordSelection?: AssetRecordSelection | null;
   /** Retargets the selection TARAView.tsx holds -- see `threatToggleSelection`. */
   onSelectRecord?: (selection: AssetRecordSelection | null) => void;
 }) {
   const app = useApp();
+  const projectId = app.current?.id;
   const refOf = (id: string) => recordRef(app.current, id);
   const project = app.current;
   const model = useMemo(() => riskModelOf(project), [project]);
@@ -527,6 +538,28 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
   });
   const [controlDraft, setControlDraft] = useState<string>("");
   const [controlThreatId, setControlThreatId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!guidedRequest || guidedRequest.projectId !== projectId || guidedRequest.target.itemId !== itemId || guidedRequest.target.assetId !== asset.id) return;
+    const { action, target } = guidedRequest;
+    const threat = asset.threatScenarios.find(t => t.id === target.threatId);
+    if (action === "add-damage") { setEditingDamage(null); setOpen("damage"); }
+    if (action === "edit-damage") {
+      const damage = asset.damageScenarios.find(d => d.id === target.id);
+      if (damage) { setEditingDamage(damage); setOpen("damage"); }
+    }
+    if (action === "add-threat") { setEditingThreat(null); setOpen("threat"); }
+    if (action === "add-path" && threat) { setEditingPath(emptyPathDraft(threat.id)); setOpen("path"); }
+    if (action === "edit-path" && threat) {
+      const path = threat.attackPaths.find(p => p.id === target.id);
+      if (path) { setEditingPath({ path, threatId: threat.id }); setOpen("path"); }
+    }
+    if ((action === "add-control" || action === "review-controls") && threat) {
+      setExpandedThreats(prev => new Set(prev).add(threat.id));
+      if (action === "add-control") { setControlThreatId(threat.id); setControlDraft(""); }
+    }
+    onGuidedRequestHandled?.();
+  }, [guidedRequest, projectId, itemId, asset, onGuidedRequestHandled]);
 
   // The one selection value this editor produced itself (`toggleThreat`
   // below), held by identity so the reveal effect can skip it. A record the
@@ -842,7 +875,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                     </div>
                   );
                 })}
-                <Button variant="ghost" size="sm" icon={<IconPlus size={14} />} onClick={() => { setEditingPath(null); setOpen("path"); setEditingPath({ path: { id: "", title: "", description: "", vector: "remote", feasibility: { elapsedTime: 3, specialistExpertise: 3, knowledge: 3, windowOfOpportunity: 3, equipment: 3 } }, threatId: t.id }); }}>
+                <Button variant="ghost" size="sm" icon={<IconPlus size={14} />} onClick={() => { setEditingPath(emptyPathDraft(t.id)); setOpen("path"); }}>
                   Add attack path
                 </Button>
 

@@ -14,15 +14,15 @@ function assessedProject(): Project {
 describe("nextGuidedTask", () => {
   it("walks from an empty project to report review without changing engineering records", () => {
     const project = makeProject({ items: [] });
-    expect(nextGuidedTask(project, "max").kind).toBe("boundary");
+    expect(nextGuidedTask(project, "max")).toMatchObject({ kind: "boundary", label: "Define system boundary" });
     project.items.push(makeItem({ id: "first", description: "" }));
-    expect(nextGuidedTask(project, "max")).toMatchObject({ kind: "record", target: { kind: "item", id: "first" } });
+    expect(nextGuidedTask(project, "max")).toMatchObject({ kind: "record", action: "edit-boundary", label: "Describe this boundary", target: { kind: "item", id: "first" } });
     project.items[0].description = "Vehicle boundary";
-    expect(nextGuidedTask(project, "max")).toMatchObject({ target: { kind: "item", id: "first" } });
+    expect(nextGuidedTask(project, "max")).toMatchObject({ action: "add-asset", label: "Add your first asset", target: { kind: "item", id: "first" } });
     project.items[0].assets.push(makeAsset({ id: "asset" }));
-    expect(nextGuidedTask(project, "max")).toMatchObject({ target: { kind: "asset", id: "asset" } });
+    expect(nextGuidedTask(project, "max")).toMatchObject({ label: expect.any(String), target: { kind: "asset", id: "asset" } });
     project.items[0].assets[0].damageScenarios.push(makeDamage({ impact: IMPACT(0) }));
-    expect(nextGuidedTask(project, "max")).toMatchObject({ target: { kind: "asset", id: "asset" } });
+    expect(nextGuidedTask(project, "max")).toMatchObject({ label: expect.any(String), target: { kind: "asset", id: "asset" } });
     project.items[0].assets[0].threatScenarios.push(makeThreat({ id: "threat" }));
     expect(nextGuidedTask(project, "max")).toMatchObject({ target: { kind: "threat", id: "threat", threatId: "threat" } });
     project.items[0].assets[0].threatScenarios[0].attackPaths.push(makeAttackPath({ feasibility: FEAS(1) }));
@@ -42,7 +42,7 @@ describe("nextGuidedTask", () => {
   it("opens the exact invalid damage record instead of an unrelated asset", () => {
     const project = assessedProject();
     project.items[0].assets.push(makeAsset({ id: "second-asset", damageScenarios: [makeDamage({ id: "bad-impact", impact: IMPACT(9) })] }));
-    expect(nextGuidedTask(project, "max")).toMatchObject({ target: { kind: "damage", id: "bad-impact", assetId: "second-asset" } });
+    expect(nextGuidedTask(project, "max")).toMatchObject({ action: "edit-damage", label: "Review impact ratings", target: { kind: "damage", id: "bad-impact", assetId: "second-asset" } });
   });
 
   it.each(["invalid feasibility", "missing damage link"])("opens an incomplete sibling path with %s", (gap) => {
@@ -66,6 +66,13 @@ describe("nextGuidedTask", () => {
     expect(nextGuidedTask(project, "max")).toMatchObject({ kind: "treatment", target: { kind: "attackPath", id: "path", view: "tara" } });
     project.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment = { option: "retain", rationale: "Accepted by the owner" };
     expect(nextGuidedTask(project, "max").kind).toBe("reports");
+  });
+
+  it("creates a control before reviewing evidence when a verified-policy threat has none", () => {
+    const project = assessedProject();
+    project.riskModel = STRICT_RISK_MODEL;
+    project.readinessPolicy = { treatment: "verified" };
+    expect(nextGuidedTask(project, "max")).toMatchObject({ action: "add-control", label: "Add a control" });
   });
 
   it("keeps a verified-policy control with failing evidence in the work queue", () => {

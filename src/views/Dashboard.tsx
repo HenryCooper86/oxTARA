@@ -1,6 +1,7 @@
 // Project command center: portfolio risk, readiness and fast starts
 import React, { useMemo, useState } from "react";
 import { useApp } from "../lib/store";
+import { discoverPracticeTargets, savePracticeTargets } from "../lib/training-walkthrough";
 import { projectMeta } from "../lib/engine";
 import { GATEWAY_TRAINING_NAME, GATEWAY_TRAINING_DESCRIPTION } from "../lib/training-example";
 import {
@@ -102,6 +103,7 @@ export function Dashboard() {
         template: "gateway-training",
       });
       if (!created) return;
+      savePracticeTargets(created, discoverPracticeTargets(created));
       app.toast("Training example created — follow the linked scenario, then review its report", "success");
     } finally {
       setCreatingSample(false);
@@ -125,11 +127,30 @@ export function Dashboard() {
         </div>
         <div className="row gap-8">
           <Button variant="subtle" icon={<IconFile size={15} />} onClick={() => void importProjectFlow(app)}>Import project…</Button>
-          <Button variant="primary" icon={<IconPlus size={16} />} onClick={() => setShowNew(true)}>
+          {projects.length > 0 && <Button variant="primary" icon={<IconPlus size={16} />} onClick={() => setShowNew(true)}>
             Start an analysis
-          </Button>
+          </Button>}
         </div>
       </header>
+
+      {projects.length === 0 && (
+        <section className="first-use-choices" aria-label="Choose how to start">
+          <div className="first-use-choice">
+            <h2>Explore a worked example</h2>
+            <p>Follow six short practice steps through a gateway assessment. Read explained ratings and see how the report fits together.</p>
+            <Button variant="primary" icon={<IconSparkle size={16} />} onClick={() => void createSample()} disabled={creatingSample}>
+              {creatingSample ? "Preparing example…" : "Learn with an example"}
+            </Button>
+            <span className="small muted">Separate practice project · No API key needed</span>
+          </div>
+          <div className="first-use-choice">
+            <h2>Work on your own system</h2>
+            <p>Start with a name and define what you are assessing. Guidance and examples stay available as you work.</p>
+            <Button variant="subtle" icon={<IconPlus size={16} />} onClick={() => setShowNew(true)}>Start my own assessment</Button>
+            <span className="small muted">Saved locally · Add detail as you go</span>
+          </div>
+        </section>
+      )}
 
       {(totals.priority > 0 || totals.treatment > 0) && (
         <section className="portfolio-attention" aria-label="Needs attention">
@@ -215,7 +236,7 @@ export function Dashboard() {
         </ul>
       )}
 
-      <section className="workspace-reference" aria-labelledby="reference-heading">
+      {projects.length > 0 && <section className="workspace-reference" aria-labelledby="reference-heading">
         <span className="workspace-reference-icon"><IconSparkle size={24} /></span>
         <div className="workspace-reference-copy">
           <h2 id="reference-heading">Learn with a gateway example.</h2>
@@ -224,7 +245,7 @@ export function Dashboard() {
         <Button variant="subtle" icon={<IconChevronRight size={15} />} onClick={() => void createSample()} disabled={creatingSample}>
           {creatingSample ? "Preparing example…" : "Create training example"}
         </Button>
-      </section>
+      </section>}
       <footer className="workspace-footer">
         <span>Automotive cybersecurity · ISO/SAE 21434 workflow</span>
         <Button variant="ghost" size="sm" icon={<IconLibrary size={14} />} onClick={() => app.setView("library")}>Browse threat library</Button>

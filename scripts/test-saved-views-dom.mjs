@@ -81,6 +81,7 @@ const testDir = await mkdtemp(path.join(repoRoot, ".tara-saved-view-dom-"));
 try {
   await writeFile(path.join(testDir, "index.html"), '<style>.architecture-canvas{width:640px;height:360px}</style><div id="root"></div><div id="empty-root"></div><div id="modal-root"></div><div id="route-root"></div><div id="frame-route-root"></div><div id="frame-fallback-root"></div><div id="pointer-root"></div><pre id="result">pending</pre><script type="module" src="/harness.tsx"></script>');
   await writeFile(path.join(testDir, "harness.tsx"), `
+    import { checkOnboarding } from ${JSON.stringify(path.join(repoRoot, "scripts/fixtures/onboarding-dom.tsx"))};
     import React, { StrictMode, useEffect, useState } from "react";
     import { flushSync } from "react-dom";
     import { createRoot } from "react-dom/client";
@@ -780,7 +781,10 @@ try {
     const pagehideSaved = storedName() === "Before pagehide";
     flushSync(() => projectRoot.unmount());
 
+    let onboarding;
+    try { onboarding = await checkOnboarding(); } catch (error) { onboarding = { error: String(error) }; }
     document.getElementById("result").textContent = JSON.stringify({
+      onboarding,
       projectShutdown: { beforeUnloadWasPending, beforeUnloadSaved, pagehideSaved },
       removeCalls,
       focusAfterCancel,
@@ -875,7 +879,7 @@ try {
       "--headless=new",
       "--disable-gpu",
       "--no-sandbox",
-      "--virtual-time-budget=1000",
+      "--virtual-time-budget=5000",
       "--dump-dom",
       `http://127.0.0.1:${address.port}/`,
     ], resolvedBrowserTimeoutMs);
@@ -891,6 +895,8 @@ try {
   if (JSON.stringify(result.projectShutdown) !== JSON.stringify({
     beforeUnloadWasPending: true, beforeUnloadSaved: true, pagehideSaved: true,
   })) throw new Error(`Project shutdown persistence mismatch: ${JSON.stringify(result.projectShutdown)}`);
+
+  if (result.onboarding !== true) throw new Error(`Onboarding interaction failure: ${JSON.stringify(result.onboarding)}`);
 
   const expectedLabels = [
     "Apply saved view Alpha", "Update saved view Alpha", "Rename saved view Alpha", "Duplicate saved view Alpha", "Remove saved view Alpha",
@@ -972,7 +978,7 @@ try {
   if (JSON.stringify(result.routeLifecycle) !== JSON.stringify(expectedRouteLifecycle)) {
     throw new Error(`Architecture route lifecycle mismatch: ${JSON.stringify(result)}`);
   }
-  console.log("Saved-view, Architecture route and project shutdown browser DOM interactions passed.");
+  console.log("Saved-view, Architecture route, project shutdown and onboarding browser DOM interactions passed.");
 } finally {
   await rm(testDir, { recursive: true, force: true });
 }
