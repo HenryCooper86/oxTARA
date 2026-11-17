@@ -39,8 +39,10 @@ Assumptions: retain local/offline assessments, do not auto-delete archives, do n
   profile runs 24 real-component/stylesheet scans across light and dark themes, and
   records both violations and incomplete review items. Caption styles overriding
   status pills and visible/accessibility-name mismatches were reproduced and fixed.
-  Manual contrast review, full keyboard/screen-reader/enlarged-text checks and real
-  beginner observations remain pending; automated checks do not establish acceptance.
+  Follow-up target scans resolve clipped Settings fields and reproduce/fix the
+  light safety-count contrast defect (4.22:1 to 5.06:1). Thirty-eight card targets
+  still require contrast review; full keyboard/screen-reader/enlarged-text checks and
+  real beginner observations remain pending; automated checks do not establish acceptance.
 - Increment 4: deterministic 100/1,000/5,000-threat benchmarks and regression gates
   implemented. Measured search bottlenecks addressed through equivalent fuzzy scoring
   and 200-option result pages, with keyboard/focus/disabled-result regression checks.

@@ -37,7 +37,7 @@ try {
   });
   await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
   const html = await new Promise((resolve, reject) => {
-    const child = spawn(chrome, ["--headless=new", "--disable-gpu", "--no-sandbox", `--user-data-dir=${profile}`, "--window-size=1366,900", "--virtual-time-budget=45000", "--dump-dom", `http://127.0.0.1:${server.address().port}/`]);
+    const child = spawn(chrome, ["--headless=new", "--disable-gpu", "--no-sandbox", `--user-data-dir=${profile}`, "--window-size=1366,900", "--virtual-time-budget=60000", "--dump-dom", `http://127.0.0.1:${server.address().port}/`]);
     let stdout = "", stderr = "", timedOut = false;
     const timeout = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, 60_000);
     child.stdout.on("data", data => { stdout += data; });
@@ -50,6 +50,8 @@ try {
   const result = JSON.parse(serialized.replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&"));
   await writeFile(path.join(artifacts, "results.json"), JSON.stringify(result, null, 2));
   if (result.error) throw new Error(result.error);
+  const contrastFailures = (result.contrastReviews ?? []).filter(review => review.status === "fail");
+  if (contrastFailures.length) throw new Error(`Targeted contrast failed: ${JSON.stringify(contrastFailures)}`);
   const violations = result.results.flatMap(scan => scan.violations.map(violation => ({ screen: scan.screen, theme: scan.theme, ...violation })));
   for (const violation of violations) console.error(`${violation.theme} ${violation.screen}: ${violation.id} (${violation.nodes.length} nodes)\n${violation.nodes.map(node => `${node.target}: ${node.failureSummary}`).join("\n")}`);
   if (violations.length) throw new Error(`${violations.length} team-approval violations across ${result.results.length} scans; see artifacts/team-approval/results.json`);

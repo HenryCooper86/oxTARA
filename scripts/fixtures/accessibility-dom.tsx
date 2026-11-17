@@ -1,3 +1,4 @@
+import { createContrastReviewer, verifyContrastGuard } from "./contrast-review";
 import React, { useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
@@ -27,14 +28,17 @@ async function run() {
   const root = createRoot(document.getElementById("root")!);
   const settle = () => new Promise<void>(resolve => setTimeout(resolve, 50));
   const results: object[] = [];
+  const contrast = createContrastReviewer();
   flushSync(() => root.render(<AppProvider><Probe /></AppProvider>));
   await settle();
   await document.fonts.ready;
+  await verifyContrastGuard();
   async function scan(screen: string) {
     await settle();
     const result = await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } });
     const summarize = (items: typeof result.violations) => items.map(item => ({ id: item.id, impact: item.impact, help: item.help, helpUrl: item.helpUrl, nodes: item.nodes.map(node => ({ target: node.target, html: node.html, failureSummary: node.failureSummary })) }));
     results.push({ screen, theme: app.theme, violations: summarize(result.violations), incomplete: summarize(result.incomplete) });
+    await contrast.review(screen, app.theme, result);
   }
   async function scanTrash(screen: string, expectedName?: string) {
     const trash = document.querySelector<HTMLButtonElement>('button[aria-label="Open Trash"]');
@@ -58,6 +62,7 @@ async function run() {
     if (!close) throw new Error("Trash close action missing");
     flushSync(() => close.click());
     await settle();
+    await contrast.afterDialogClosed();
     if (document.activeElement !== trash) throw new Error("Trash did not restore keyboard focus");
   }
   for (const theme of ["dark", "light"] as const) {
@@ -69,6 +74,7 @@ async function run() {
       await scan(overlay);
       flushSync(() => app.closeOverlay());
       await settle();
+      await contrast.afterDialogClosed();
     }
     flushSync(() => app.setView("settings"));
     await scan("settings");
@@ -102,8 +108,9 @@ async function run() {
     if (!document.querySelector('.cmdpal-pagination')) throw new Error("Search pagination missing");
     flushSync(() => app.closeOverlay());
     await settle();
+    await contrast.afterDialogClosed();
   }
-  const result = { axeVersion: axe.version, viewport: { width: innerWidth, height: innerHeight }, results };
+  const result = { axeVersion: axe.version, viewport: { width: innerWidth, height: innerHeight }, results, contrastReviews: contrast.finish() };
   flushSync(() => root.unmount());
   document.getElementById("result")!.textContent = JSON.stringify(result);
 }

@@ -1,3 +1,4 @@
+import { createContrastReviewer } from "./contrast-review";
 import { performanceProject } from "./performance";
 import React, { useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -24,7 +25,8 @@ async function run() {
   const content = () => document.body.textContent ?? "";
   const enter = (selector: string, value: string) => { const input = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!; assert(input, selector); const proto = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(input, value); flushSync(() => input.dispatchEvent(new Event("input", { bubbles: true }))); };
   const scans: object[] = [];
-  async function scan(screen: string) { await pause(); const result = await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } }); scans.push({ screen, theme: app.theme, violations: result.violations, incomplete: result.incomplete }); }
+  const contrast = createContrastReviewer();
+  async function scan(screen: string) { await pause(); const result = await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } }); scans.push({ screen, theme: app.theme, violations: result.violations, incomplete: result.incomplete }); await contrast.review(screen, app.theme, result); }
   const style = document.createElement("style"); style.textContent = "*, *::before, *::after { animation: none !important; transition: none !important; }"; document.head.append(style);
   flushSync(() => root.render(<AppProvider><Probe /></AppProvider>)); await pause();
   const project = await app!.createProject({ name: "Signed approval practice", vehicleType: "Passenger car", description: "Synthetic evidence", template: "gateway-training" });
@@ -113,7 +115,7 @@ async function run() {
     await wait(() => document.querySelectorAll(".team-approval-receipt h3").length === 100, "Large receipt collection not verified");
     const largeReceiptMs = await wallClock() - started;
     assert(largeReceiptMs < 2500, `Receipt collection blocked rendering: ${largeReceiptMs.toFixed(0)} ms`);
-    return { largeReceiptMs, results: scans, checks: ["invalid trust", "saved trust", "snapshot export", "cancel", "tamper", "size bound", "valid receipt", "duplicate", "stale snapshot", "undo", "changed key", "persistence/reopen", "picker race", "stale settings save", "100-receipt scale"] };
+    return { largeReceiptMs, contrastReviews: contrast.finish(), results: scans, checks: ["invalid trust", "saved trust", "snapshot export", "cancel", "tamper", "size bound", "valid receipt", "duplicate", "stale snapshot", "undo", "changed key", "persistence/reopen", "picker race", "stale settings save", "100-receipt scale"] };
   } finally { HTMLInputElement.prototype.click = originalClick; if (!preview) root.unmount(); }
 }
 run().then(result => { document.getElementById("result")!.textContent = JSON.stringify(result); }, error => { document.getElementById("result")!.textContent = JSON.stringify({ error: error instanceof Error ? error.stack : String(error) }); });

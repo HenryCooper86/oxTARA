@@ -413,7 +413,7 @@
   --status-success-fg: #157a4d;
   --status-success-bg: rgba(21, 122, 77, 0.08);
   --status-success-border: rgba(21, 122, 77, 0.3);
-  --status-warning-fg: #a35a06;
+  --status-warning-fg: #915005;
   --status-warning-bg: rgba(163, 90, 6, 0.09);
   --status-warning-border: rgba(163, 90, 6, 0.3);
   --status-danger-fg: #c02026;
@@ -518,7 +518,7 @@
     --status-success-fg: #157a4d;
     --status-success-bg: rgba(21, 122, 77, 0.08);
     --status-success-border: rgba(21, 122, 77, 0.3);
-    --status-warning-fg: #a35a06;
+    --status-warning-fg: #915005;
     --status-warning-bg: rgba(163, 90, 6, 0.09);
     --status-warning-border: rgba(163, 90, 6, 0.3);
     --status-danger-fg: #c02026;
