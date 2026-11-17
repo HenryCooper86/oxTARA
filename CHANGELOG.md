@@ -7,6 +7,9 @@ All notable changes to oxTARA are documented here. The format follows
 
 ### Fixed
 
+- Browser project writes refuse malformed existing storage instead of replacing it with an empty
+  list. Moving to Trash waits for pending saves and cannot race an in-flight import replacement.
+
 - Portfolio totals exclude synthetic training examples and distinguish unavailable counts from
   measured zero. Unassessed threats and incomplete summaries are visible in Home's attention list.
 - Practice progress and stable record links survive project switches when device storage fails;
@@ -39,6 +42,10 @@ All notable changes to oxTARA are documented here. The format follows
 - Heavy views are lazy-loaded, reducing the main bundle size.
 
 ### Added
+
+- Recoverable project Trash on desktop and browser preview. Restore preserves project identities,
+  methodology, evidence and history; same-ID conflicts are refused. Permanent removal is a separate
+  confirmed action, and recovery copies do not expire automatically.
 
 - Home search by analysis name, vehicle or context, with assessment, training and attention filters.
 - Typed browser interaction fixtures now participate in the normal TypeScript and CI build checks.

@@ -158,6 +158,46 @@ export async function checkOnboarding() {
     check(!host.querySelector(`[aria-labelledby="project-${practiceId}"]`), "Attention filter includes synthetic risk");
     check(host.querySelector('.project-list')?.textContent?.includes("Beginner checks"), "Attention filter omitted untreated risk");
     check(host.querySelector('.portfolio-stats')?.textContent === totalsBeforeFilters, "List filters changed portfolio totals");
+
+    await click("Clear filters");
+    const confirmBefore = window.confirm;
+    const namedClick = async (label: string, scope: ParentNode = document) => {
+      const button = Array.from(scope.querySelectorAll<HTMLButtonElement>('button')).find(b => b.getAttribute('aria-label') === label);
+      check(button && !button.disabled, `Missing enabled named action ${label}`);
+      button!.focus(); flushSync(() => button!.click()); await settle();
+    };
+    try {
+      window.confirm = () => false;
+      await namedClick(`Move ${practiceName} to Trash`, host);
+      check(!!host.querySelector(`[aria-labelledby="project-${practiceId}"]`), "Cancelled move removed a project");
+      window.confirm = () => true;
+      const projectBeforeTrash = JSON.stringify(latest!.current);
+      await namedClick(`Move ${practiceName} to Trash`, host);
+      check(!host.querySelector(`[aria-labelledby="project-${practiceId}"]`), "Moved project remained active");
+      check(document.activeElement?.getAttribute('aria-label') === "Open Trash", "Moving a project lost focus");
+      await namedClick("Open Trash", host);
+      check(document.querySelector('[role="dialog"]')?.textContent?.includes(practiceName), "Deleted project missing from Trash");
+      await namedClick(`Restore ${practiceName}`);
+      check(document.querySelector('[role="dialog"]')?.textContent?.includes("Trash is empty"), "Restored project remained in Trash");
+      await click("Close Trash", document.querySelector('[role="dialog"]')!);
+      check(!!host.querySelector(`[aria-labelledby="project-${practiceId}"]`), "Restored project missing from Home");
+      await latest!.openProject(practiceId); await settle();
+      check(JSON.stringify(latest!.current) === projectBeforeTrash, "Trash round trip changed assessment content");
+      flushSync(() => latest.mutateProject(p => { p.description = "Restored project remains editable"; }));
+      await latest!.saveNow();
+      check((await latest!.loadProject(practiceId))?.description === "Restored project remains editable", "Restored project's autosave guard was not cleared");
+      flushSync(() => latest.setView("dashboard")); await settle();
+      await namedClick(`Move ${practiceName} to Trash`, host);
+      await namedClick("Open Trash", host);
+      window.confirm = () => false;
+      await namedClick(`Permanently delete ${practiceName}`);
+      check(document.querySelector('[role="dialog"]')?.textContent?.includes(practiceName), "Cancelled permanent deletion removed the archive");
+      window.confirm = () => true;
+      await namedClick(`Permanently delete ${practiceName}`);
+      check(document.querySelector('[role="dialog"]')?.textContent?.includes("Trash is empty"), "Permanent deletion did not remove the recovery copy");
+      check(await latest!.loadProject(practiceId) === null, "Permanent deletion recreated an active project");
+      await click("Close Trash", document.querySelector('[role="dialog"]')!);
+    } finally { window.confirm = confirmBefore; }
     return true;
   } finally {
     flushSync(() => root.unmount());

@@ -34,7 +34,8 @@ describe("Dashboard file exchange controls", () => {
     const html = renderToStaticMarkup(<Dashboard />);
     expect(html).toContain("Import project…");
     expect(html).toContain('aria-label="Export Gateway TARA"');
-    expect(html).toContain('aria-label="Delete Gateway TARA"');
+    expect(html).toContain('aria-label="Move Gateway TARA to Trash"');
+    expect(html).toContain('aria-label="Open Trash"');
   });
 });
 
@@ -45,7 +46,7 @@ describe("Project portfolio", () => {
     expect(html).toContain('aria-labelledby="project-prj-1"');
     expect(html).toContain('aria-label="Open Gateway TARA"');
     expect(html).toContain('aria-label="Export Gateway TARA"');
-    expect(html).toContain('aria-label="Delete Gateway TARA"');
+    expect(html).toContain('aria-label="Move Gateway TARA to Trash"');
   });
 
   it("does not present missing readiness metadata as measured zero progress", () => {

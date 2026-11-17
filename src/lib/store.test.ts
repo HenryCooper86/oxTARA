@@ -1728,10 +1728,10 @@ describe("store.tsx deleteProject autosave invariant", () => {
     const cancelAt = body.indexOf("window.clearTimeout(saveTimer.current)");
     expect(cancelAt).toBeGreaterThanOrEqual(0);
     expect(cancelAt).toBeLessThan(body.indexOf("await"));
-    expect(cancelAt).toBeLessThan(body.indexOf("webStore().remove(id)"));
+    expect(cancelAt).toBeLessThan(body.indexOf(".archive(id, entryId, deletedAt)"));
   });
 
-  it("records the deleted id, before its first await, for the debounce to check", () => {
+  it("freezes edits before flushing and marks deletion only after pending edits are saved", () => {
     // The belt-and-braces half: the cancel above is conditional on the
     // deleted project being the current one (cancelling unconditionally would
     // throw away an unrelated open project's unsaved edit), and under Tauri
@@ -1740,7 +1740,9 @@ describe("store.tsx deleteProject autosave invariant", () => {
     const body = bodyOf("deleteProject");
     const recordAt = body.indexOf("deletedIds.current.add(id)");
     expect(recordAt).toBeGreaterThanOrEqual(0);
-    expect(recordAt).toBeLessThan(body.indexOf("await"));
+    expect(body.indexOf("trashBusyIds.current.add(id)")).toBeLessThan(body.indexOf("await"));
+    expect(recordAt).toBeGreaterThan(body.indexOf("await projectSaves.flush()"));
+    expect(recordAt).toBeLessThan(body.indexOf('invoke("trash_project"'));
   });
 
   it("scheduleSave actually hands runScheduledSave that deleted-id check", () => {

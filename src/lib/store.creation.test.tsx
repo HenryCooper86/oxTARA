@@ -40,16 +40,30 @@ function render() {
 }
 let memory: Map<string, string>;
 let native: Map<string, Project>;
+let nativeTrash: Map<string, { project: Project; deletedAt: number }>;
 beforeEach(() => {
   harness.slots = []; harness.cursor = 0; harness.invoke.mockReset();
   vi.useFakeTimers();
-  memory = new Map(); native = new Map();
+  memory = new Map(); native = new Map(); nativeTrash = new Map();
   vi.stubGlobal("localStorage", { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => memory.set(key, value), removeItem: (key: string) => memory.delete(key) });
   vi.stubGlobal("window", { setTimeout, clearTimeout });
-  harness.invoke.mockImplementation(async (command: string, args?: { id: string; data: Project }) => {
-    if (command === "save_project") { native.set(args!.id, structuredClone(args!.data)); return; }
+  harness.invoke.mockImplementation(async (command: string, args?: { id?: string; data?: Project; entryId?: string; deletedAt?: number }) => {
+    if (command === "save_project") { native.set(args!.id!, structuredClone(args!.data!)); return; }
     if (command === "list_project_data") return { projects: [...native.values()], warnings: [] };
-    if (command === "load_project") return { data: structuredClone(native.get(args!.id)), recovered: false };
+    if (command === "load_project") return { data: structuredClone(native.get(args!.id!)), recovered: false };
+    if (command === "trash_project") {
+      const project = native.get(args!.id!);
+      if (!project) throw Error("Not found");
+      nativeTrash.set(args!.entryId!, { project: structuredClone(project), deletedAt: args!.deletedAt! });
+      native.delete(project.id); return;
+    }
+    if (command === "list_trashed_projects") return { entries: [...nativeTrash].map(([entryId, { project, deletedAt }]) => ({ entryId, projectId: project.id, name: project.name, deletedAt })), warnings: [] };
+    if (command === "restore_trashed_project") {
+      const entry = nativeTrash.get(args!.entryId!);
+      if (!entry || native.has(entry.project.id)) throw Error("Missing archive or active ID conflict");
+      native.set(entry.project.id, structuredClone(entry.project)); nativeTrash.delete(args!.entryId!); return;
+    }
+    if (command === "purge_trashed_project") { nativeTrash.delete(args!.entryId!); return; }
     throw new Error(`Unexpected native command: ${command}`);
   });
 });
@@ -130,6 +144,78 @@ describe.each(["browser store", "native command boundary"])("Project creation: %
     if (transition === "create") expect(await render().createProject({ name: "Next", vehicleType: "", description: "" })).toBeNull();
     else await render().openProject(other!.id);
     expect(render().current).toMatchObject({ id: edited!.id, description: "Still unsaved" });
+    expect(render().saveState).toBe("error");
+  });
+
+  it("moves the latest dirty revision to Trash and restores all data with working autosave", async () => {
+    const project = await render().createProject({ name: "Practice", vehicleType: "", description: "", template: "gateway-training" });
+    render().mutateProject(p => { p.description = "Latest edit before deletion"; });
+    const expected = structuredClone(render().current);
+    const moving = render().deleteProject(project!.id);
+    render().mutateProject(p => { p.description = "Must not race the move"; });
+    expect(render().undo()).toBeUndefined();
+    expect(await moving).toBe(true);
+    expect(render().current).toBeNull();
+    expect(await render().loadProject(project!.id)).toBeNull();
+    const listing = await render().listTrashedProjects();
+    expect(listing.entries).toHaveLength(1);
+    expect(await render().restoreTrashedProject(listing.entries[0].entryId)).toBe(true);
+    expect(render().current).toBeNull();
+    expect(await render().loadProject(project!.id)).toEqual(expected);
+    await render().openProject(project!.id);
+    render().mutateProject(p => { p.description = "Edit after restore"; });
+    await render().saveNow();
+    expect((await render().loadProject(project!.id))?.description).toBe("Edit after restore");
+    expect((await render().listTrashedProjects()).entries).toHaveLength(0);
+  });
+
+  it("keeps the current project and dirty revision when the pre-Trash save fails", async () => {
+    const project = await render().createProject({ name: "Unfinished", vehicleType: "", description: "" });
+    render().mutateProject(p => { p.description = "Unsaved work"; });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    if (backend === "browser store") vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw Error("Storage full"); });
+    else harness.invoke.mockRejectedValueOnce(Error("Storage full"));
+    expect(await render().deleteProject(project!.id)).toBe(false);
+    expect(render().current).toMatchObject({ id: project!.id, description: "Unsaved work" });
+    expect((await render().listTrashedProjects()).entries).toHaveLength(0);
+    render().mutateProject(p => { p.description = "Still editable"; });
+    expect(render().current?.description).toBe("Still editable");
+  });
+
+  it("refuses restore over a same-ID import and permanently removes only the archive", async () => {
+    const project = await render().createProject({ name: "Original", vehicleType: "", description: "" });
+    await render().deleteProject(project!.id);
+    const [entry] = (await render().listTrashedProjects()).entries;
+    await render().importProject({ ...project!, name: "Replacement" });
+    expect(await render().restoreTrashedProject(entry.entryId)).toBe(false);
+    expect((await render().loadProject(project!.id))?.name).toBe("Replacement");
+    expect((await render().listTrashedProjects()).entries).toHaveLength(1);
+    expect(await render().purgeTrashedProject(entry.entryId)).toBe(true);
+    expect((await render().listTrashedProjects()).entries).toHaveLength(0);
+    expect((await render().loadProject(project!.id))?.name).toBe("Replacement");
+  });
+
+  it("does not archive a project while its import replacement is still in flight", async () => {
+    const project = await render().createProject({ name: "Original", vehicleType: "", description: "" });
+    const importing = render().importProject({ ...project!, name: "Replacement" });
+    expect(await render().deleteProject(project!.id)).toBe(false);
+    await importing;
+    expect(render().current).toMatchObject({ id: project!.id, name: "Replacement" });
+    expect((await render().listTrashedProjects()).entries).toHaveLength(0);
+    // The lock is released after import, and the later move archives that replacement.
+    expect(await render().deleteProject(project!.id)).toBe(true);
+    expect((await render().listTrashedProjects()).entries[0].name).toBe("Replacement");
+  });
+
+  if (backend === "browser store") it.each(["{broken", "{\"unexpected\":true}"])("preserves malformed active storage before a pending Trash flush: %s", async raw => {
+    const project = await render().createProject({ name: "Current", vehicleType: "", description: "" });
+    render().mutateProject(p => { p.description = "Unsaved work"; });
+    memory.set("tara-agent.projects.v1", raw);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await render().deleteProject(project!.id)).toBe(false);
+    expect(memory.get("tara-agent.projects.v1")).toBe(raw);
+    expect(render().current).toMatchObject({ id: project!.id, description: "Unsaved work" });
+    expect((await render().listTrashedProjects()).entries).toHaveLength(0);
     expect(render().saveState).toBe("error");
   });
 });

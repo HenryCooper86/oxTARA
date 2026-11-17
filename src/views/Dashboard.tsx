@@ -18,6 +18,7 @@ import {
 } from "../components/icons";
 import { exportProjectByIdFlow, importProjectFlow } from "../lib/project-exchange";
 import { countLabel, filterPortfolio, portfolioSummary, projectCountLabel, projectStatus, type PortfolioFilter } from "../lib/portfolio";
+import { ProjectTrash } from "../components/ProjectTrash";
 
 function timeAgo(iso: string): string {
   if (!iso) return "—";
@@ -41,6 +42,9 @@ export function Dashboard() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<PortfolioFilter>("all");
   const filtersRef = useRef<HTMLDivElement>(null);
+  const dashboardRef = useRef<HTMLDivElement>(null);
+  const [showTrash, setShowTrash] = useState(false);
+  const [movingId, setMovingId] = useState<string | null>(null);
 
   // `app` is a fresh object every AppProvider render (store.tsx); key the
   // merge on its stable fields instead of the ctx reference.
@@ -101,13 +105,20 @@ export function Dashboard() {
   };
 
   const remove = async (id: string, projectName: string) => {
-    if (window.confirm(`Delete project "${projectName}"? This cannot be undone.`)) {
-      if (await app.deleteProject(id)) app.toast("Project deleted", "info");
+    if (movingId || !window.confirm(`Move project "${projectName}" to Trash? You can restore it from Trash on Home.`)) return;
+    setMovingId(id);
+    try {
+      if (await app.deleteProject(id)) {
+        app.toast("Project moved to Trash — you can restore it from Home", "info");
+        dashboardRef.current?.querySelector<HTMLButtonElement>('[aria-label="Open Trash"]')?.focus();
+      }
+    } finally {
+      setMovingId(null);
     }
   };
 
   return (
-    <div className="dashboard-page">
+    <div ref={dashboardRef} className="dashboard-page">
       <header className="workspace-heading">
         <div>
           <h1>{projects.length ? "Analysis overview" : "Start your first analysis"}</h1>
@@ -116,6 +127,7 @@ export function Dashboard() {
             : "A focused workspace for understanding and managing automotive cyber risk."}</p>
         </div>
         <div className="row gap-8">
+          <Button variant="ghost" icon={<IconTrash size={15} />} ariaLabel="Open Trash" onClick={() => setShowTrash(true)}>Trash</Button>
           <Button variant="subtle" icon={<IconFile size={15} />} onClick={() => void importProjectFlow(app)}>Import project…</Button>
           {projects.length > 0 && <Button variant="primary" icon={<IconPlus size={16} />} onClick={() => setShowNew(true)}>
             Start an analysis
@@ -235,7 +247,7 @@ export function Dashboard() {
                   <span className="project-updated">Updated {timeAgo(project.updatedAt)}</span>
                   <div className="row gap-4">
                     <button type="button" className="icon-btn" title="Export project" aria-label={`Export ${project.name}`} onClick={() => void exportProjectByIdFlow(app, project.id)}><IconDownload size={15} /></button>
-                    <button type="button" className="icon-btn icon-btn-danger" title="Delete project" aria-label={`Delete ${project.name}`} onClick={() => void remove(project.id, project.name)}><IconTrash size={15} /></button>
+                    <button type="button" className="icon-btn icon-btn-danger" title="Move to Trash" aria-label={`Move ${project.name} to Trash`} disabled={!!movingId} onClick={() => void remove(project.id, project.name)}><IconTrash size={15} /></button>
                   </div>
                 </div>
               </li>
@@ -258,6 +270,7 @@ export function Dashboard() {
         <span>Automotive cybersecurity · ISO/SAE 21434 workflow</span>
         <Button variant="ghost" size="sm" icon={<IconLibrary size={14} />} onClick={() => app.setView("library")}>Browse threat library</Button>
       </footer>
+      {showTrash && <ProjectTrash onClose={() => setShowTrash(false)} />}
 
       <AnalysisSetupDialog
         open={showNew}

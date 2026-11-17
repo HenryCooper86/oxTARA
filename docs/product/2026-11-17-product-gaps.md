@@ -55,3 +55,17 @@ The first increment is implemented. Regression tests reproduced the missing port
 - Independent source review found a failed-read recovery case and filter-reset keyboard focus loss. Both were reproduced with failing regressions and fixed; final unit/build/DOM gates passed afterwards. The final fixes were not independently re-reviewed. The reviewer found no other material issues in the reviewed change.
 
 Live visual, assistive-technology, licensed-methodology, security, large-scale and packaged-desktop checks remain open. Broader import/close/concurrent-edit transitions were not comprehensively audited beyond the changed open/create paths. These limits are retained rather than inferred from mocks or this source review. Unknown defects remain possible; the experiment table above is the next evidence-gathering plan.
+
+## Follow-through: recoverable deletion
+
+The permanent-deletion gap is addressed by Home → Trash. Archives retain the full assessment and
+have no automatic expiry. Restore preserves identity and refuses existing active files/backups;
+permanent removal requires its own confirmation. Native and browser paths write a durable recovery
+copy before removing the active copy. Partial failures can leave duplicates; they do not justify
+overwriting another copy. Moving a current project first saves its pending edits, freezes further
+edits during the operation, and keeps it open if saving fails. In-flight imports share that lifecycle
+lock. Browser writes reject malformed containers rather than silently overwriting them.
+
+Native filesystem and browser fault tests, real-provider lifecycle tests and the isolated DOM
+Trash workflow cover this increment. Packaged-app/power-loss and multi-process verification remain
+part of the subsequent reliability work, not conclusions from these tests.

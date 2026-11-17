@@ -119,6 +119,9 @@ Documentation: [Changelog](CHANGELOG.md) · [Tata engineer pilot & quick start](
   Project imports validate assessment structures, record identities, rating domains and supplied
   methodology before replacement. Unsupported methods or invalid custom matrices are refused,
   rather than silently substituted; valid incomplete drafts remain unresolved.
+- **Recoverable deletion** — moving an analysis to Trash preserves its complete content and latest
+  saved edits. Home → Trash restores it without overwriting an existing project. Recovery copies
+  stay until explicitly deleted permanently; there is no automatic expiry.
 
 ## Tech stack
 

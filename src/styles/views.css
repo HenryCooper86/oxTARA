@@ -22,6 +22,11 @@
 .portfolio-filters label:first-child { flex: 1 1 240px; }
 .portfolio-filters label:nth-child(2) { flex: 0 1 200px; }
 .portfolio-empty { padding: 24px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); text-align: center; }
+.project-trash { outline: none; }
+.trash-list { list-style: none; margin: 0; padding: 0; }
+.trash-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--border-subtle); }
+.trash-list h3 { margin: 0; font-size: var(--text-sm-size); overflow-wrap: anywhere; }
+.trash-list li > div:first-child { min-width: 0; flex: 1 1 240px; }
 .getting-started { border-radius: var(--radius-sm); background: var(--surface-raised); overflow: hidden; }
 .workspace-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); }
 .workspace-steps li { padding: 20px; }

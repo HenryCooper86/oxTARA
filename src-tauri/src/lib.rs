@@ -12,6 +12,7 @@ use std::sync::{Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter, Manager};
 use tempfile::NamedTempFile;
 
+mod project_trash;
 mod secrets;
 use secrets::{
     commit_secret_deletions, contains_plaintext_secret, prepare_settings_for_storage,
@@ -561,20 +562,6 @@ fn save_project(
     write_json_with_backup(&path, &document, &|document| {
         project_data_from_document(document, Some(&id))
     })
-}
-
-#[tauri::command(async)]
-fn delete_project(app: AppHandle, id: String) -> Result<(), String> {
-    let path = project_file(&app, &id)?;
-    let _write_guard = storage_write_guard();
-    if path.exists() {
-        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
-    }
-    let backup = backup_file(&path);
-    if backup.exists() {
-        std::fs::remove_file(backup).map_err(|e| e.to_string())?;
-    }
-    Ok(())
 }
 
 // ---------------- Commands: files ----------------
@@ -1541,7 +1528,10 @@ pub fn run() {
             list_project_data,
             load_project,
             save_project,
-            delete_project,
+            project_trash::trash_project,
+            project_trash::list_trashed_projects,
+            project_trash::restore_trashed_project,
+            project_trash::purge_trashed_project,
             write_text_file,
             read_text_file,
             write_binary_file,

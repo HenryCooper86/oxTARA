@@ -1,0 +1,32 @@
+# Remaining product improvements
+
+User instruction: continue through every remaining priority, committing and pushing each completed increment before starting the next. Keep unresolved verification explicit; do not equate code or mocks with real-user, platform or identity-provider acceptance.
+
+## Requirements and evidence
+
+| Increment | Required outcome | Completion evidence |
+| --- | --- | --- |
+| 1. Recoverable deletion | Durable Trash, restore without overwrite, explicit permanent removal, no expiry, unchanged assessment content, safe failures and autosave ordering | Native filesystem tests, browser storage fault tests, real provider and DOM workflow tests, review, commit, remote SHA |
+| 2. Desktop reliability | Repeatable save/reopen/import/export/recovery checks on macOS and Windows, including failures and cancellation | Native test harness, platform CI results, packaged-app smoke evidence; mocks alone are insufficient |
+| 3. Beginner/accessibility validation | Task-based first-assessment checks; keyboard, screen-reader and enlarged-text coverage; real beginner observations | Automated interaction/accessibility checks, actual assistive-technology evidence and pilot observations; an unrun study is not completion |
+| 4. Large-project performance | Reproducible representative workloads, measured startup/edit/search/save behavior and fixes for measured bottlenecks | Benchmark fixtures/results with hardware/workload sizes and regression limits, functional tests after optimization |
+| 5. Authenticated approvals | Real authenticated identity and authorization for shared approval, not a locally selected name | Configured identity/service boundary, authenticated denial/success/tamper tests and actual deployment integration evidence |
+
+## Increment 1 design
+
+Trash is storage metadata, separate from project content. Each deletion creates an independently identified archive with a deletion timestamp and the complete project. No automatic expiry. Persist the archive before removing the active primary/backup; restore writes the active project before removing the archive. Any partial failure favors duplicate recoverable copies over losing the only copy. Restore refuses an existing active identity, including a native backup. Permanent removal requires a distinct explicit confirmation in Trash.
+
+The Home entry opens a modal listing deleted names/timestamps, Restore and Delete permanently. A busy row prevents repeated actions; failed reads remain visible with Retry. Current-project edits are frozen during the move; pending edits must save successfully before archiving. Failed moves retain the current project and report failure. Restoring an ID removes the autosave deletion guard so subsequent edits persist.
+
+Native implementation: dedicated app-data directory, versioned archive JSON, validated IDs and paths, existing atomic storage helpers, serialization under the storage lock. Browser implementation: separate localStorage archive array, archive-first/restore-first write ordering, corrupted storage never silently cleared. Existing legacy projects remain intact.
+
+Assumptions: retain local/offline assessments, do not auto-delete archives, do not overwrite active IDs on restore, keep the current project open when restoring another project. These are implementation decisions within the user's authorized scope.
+
+## Progress
+
+- Increment 1: implemented. Native/browser/provider/DOM checks pass; independent review findings
+  (in-flight import versus move, malformed browser container before flush) reproduced and fixed.
+  Final checks: 148 frontend files / 2,581 tests; 50 Rust tests passed with 2 existing live-service
+  tests ignored; production build/typecheck, DOM harness, Rust formatting and strict Clippy passed.
+  Desktop packaging/power-loss and multi-process validation belong to Increment 2.
+- Increments 2–5: pending; external validation requirements remain part of the objective.

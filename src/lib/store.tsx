@@ -38,6 +38,8 @@ import { ensureCanvasWorkspace, sanitizeCanvasSavedViews } from "./tara-canvas-w
 // side of this pair pulls the other in at runtime (see pendingSelection below).
 import type { SearchHit } from "./search";
 import { populateGatewayTraining } from "./training-example";
+import { createBrowserTrash, type TrashListing } from "./project-trash";
+import { uid } from "./uid";
 
 export type View = "dashboard" | "tara" | "architecture" | "safety" | "assurance" | "governance" | "continuousAssurance" | "library" | "reports" | "settings";
 
@@ -187,6 +189,17 @@ function lsLoadProjects(): Project[] {
   return Array.isArray(parsed) ? (parsed as Project[]) : [];
 }
 
+/** Mutations must not turn a corrupt container into an empty, writable store. */
+function lsLoadProjectsForWrite(): Project[] {
+  const raw = localStorage.getItem(LS_PROJECTS);
+  if (raw === null) return [];
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); }
+  catch { throw new Error("Stored projects contain invalid JSON. Existing data was preserved; recover it before saving."); }
+  if (!Array.isArray(parsed)) throw new Error("Stored projects are not a project list. Existing data was preserved; recover it before saving.");
+  return parsed as Project[];
+}
+
 function loadBrowserSettings(): AiSettings {
   const loaded = normalizeAiSettings(lsLoad<unknown>(LS_SETTINGS, DEFAULT_AI_SETTINGS));
   const sanitized = settingsWithoutPersistedSecrets(loaded);
@@ -214,6 +227,9 @@ interface AppCtx {
   removeControlFromLibrary: (title: string) => void;
   clearControlLibrary: () => void;
   deleteProject: (id: string) => Promise<boolean>;
+  listTrashedProjects: () => Promise<TrashListing>;
+  restoreTrashedProject: (entryId: string) => Promise<boolean>;
+  purgeTrashedProject: (entryId: string) => Promise<boolean>;
   /** Reads a stored project without opening it (dashboard export, import conflict checks). */
   loadProject: (id: string) => Promise<Project | null>;
   /** Persists a project read from a file under its own id and opens it. Replaces a same-id project. */
@@ -439,6 +455,7 @@ export interface ProjectMutationPorts {
   applyCurrent: (next: Project | null) => void;
   scheduleSave: (next: Project) => void;
   syncHistoryFlags: () => void;
+  isLocked?: (id: string) => boolean;
 }
 
 const DEFAULT_EDIT_LABEL = "Edit";
@@ -488,7 +505,7 @@ function restoreWithProtectedState(snapshot: Project, current: Project | null): 
 export function createProjectMutators(ports: ProjectMutationPorts) {
   function updateProject(fn: (p: Project) => Project, label: string = DEFAULT_EDIT_LABEL, expectedProjectId?: string): void {
     const prev = ports.currentRef.current;
-    if (!prev || (expectedProjectId !== undefined && prev.id !== expectedProjectId)) return;
+    if (!prev || ports.isLocked?.(prev.id) || (expectedProjectId !== undefined && prev.id !== expectedProjectId)) return;
     // Snapshot *before* the change -- see the ProjectMutationPorts comment
     // above for why reading currentRef.current here is safe now.
     //
@@ -538,6 +555,7 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
   // just the first place downstream of it actually surfaces it, rather than
   // discarding it the way both functions did before Task 7.
   function undo(): string | undefined {
+    if (ports.currentRef.current && ports.isLocked?.(ports.currentRef.current.id)) return undefined;
     const entry = ports.historyRef.current.undo();
     if (!entry) { ports.syncHistoryFlags(); return undefined; }
     // Stash what's about to be overwritten so a later redo() can bring it
@@ -553,6 +571,7 @@ export function createProjectMutators(ports: ProjectMutationPorts) {
   }
 
   function redo(): string | undefined {
+    if (ports.currentRef.current && ports.isLocked?.(ports.currentRef.current.id)) return undefined;
     // Called for its bookkeeping side effect (moving the entry back onto
     // history's undo stack, so a further undo() still works correctly) --
     // its returned snapshot is deliberately not what's restored below.
@@ -1183,7 +1202,7 @@ function webStore() {
       return all.find((p) => p.id === id) ?? null;
     },
     save: (p: Project) => {
-      const all = lsLoadProjects();
+      const all = lsLoadProjectsForWrite();
       const idx = all.findIndex((x) => x.id === p.id);
       if (idx >= 0) all[idx] = p;
       else all.push(p);
@@ -1192,7 +1211,7 @@ function webStore() {
     },
     remove: (id: string) => {
       // Like save(): a failed delete must surface, not silently keep the project.
-      localStorage.setItem(LS_PROJECTS, JSON.stringify(lsLoadProjects().filter((x) => x.id !== id)));
+      localStorage.setItem(LS_PROJECTS, JSON.stringify(lsLoadProjectsForWrite().filter((x) => x.id !== id)));
     },
   };
 }
@@ -1484,6 +1503,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // "deleted" forever even once a real project sits under it again, and every
   // later autosave for it would silently bail before ever reporting "saving".
   const deletedIds = useRef<Set<string>>(new Set());
+  const trashBusyIds = useRef(new Set<string>());
   const toastId = useRef(1);
   const historyRef = useRef<History>(createHistory());
   const redoBufferRef = useRef<Project[]>([]);
@@ -1841,6 +1861,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const { updateProject, undo, redo, clearHistory } = useMemo(
     () => createProjectMutators({
       currentRef, historyRef, redoBufferRef, applyCurrent, scheduleSave, syncHistoryFlags,
+      isLocked: id => trashBusyIds.current.has(id),
     }),
     [scheduleSave, syncHistoryFlags, applyCurrent],
   );
@@ -1867,8 +1888,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateCanvasSavedViews = useCallback(
-    (transform: (views: CanvasSavedView[]) => CanvasSavedView[]) =>
-      commitCanvasSavedViewsVia({ currentRef, applyCurrent, scheduleSave }, transform),
+    (transform: (views: CanvasSavedView[]) => CanvasSavedView[]) => {
+      if (currentRef.current && trashBusyIds.current.has(currentRef.current.id)) return;
+      commitCanvasSavedViewsVia({ currentRef, applyCurrent, scheduleSave }, transform);
+    },
     [applyCurrent, scheduleSave],
   );
 
@@ -1887,13 +1910,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const commitGovernance = useCallback(
-    (fn: (project: Project) => Project) => commitGovernanceVia({ currentRef, applyCurrent, scheduleSave }, fn),
+    (fn: (project: Project) => Project) => {
+      if (currentRef.current && trashBusyIds.current.has(currentRef.current.id)) throw new Error("Wait for the project to finish moving to Trash.");
+      commitGovernanceVia({ currentRef, applyCurrent, scheduleSave }, fn);
+    },
     [applyCurrent, scheduleSave],
   );
 
   const commitContinuousAssurance = useCallback(
-    (fn: (project: Project) => Project, expectedProjectId?: string) =>
-      commitContinuousAssuranceVia({ currentRef, applyCurrent, scheduleSave }, fn, expectedProjectId),
+    (fn: (project: Project) => Project, expectedProjectId?: string) => {
+      if (currentRef.current && trashBusyIds.current.has(currentRef.current.id)) return false;
+      return commitContinuousAssuranceVia({ currentRef, applyCurrent, scheduleSave }, fn, expectedProjectId);
+    },
     [applyCurrent, scheduleSave],
   );
 
@@ -1958,6 +1986,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [notifyStorageWarning]);
 
   const openProject = useCallback(async (id: string) => {
+    if (trashBusyIds.current.has(id)) return;
     // Sequence guard, same shape as refreshProjects': two rapid opens each await
     // IPC round-trips, and the older request resolving last must not reclaim the
     // workspace from the newer one -- later edits would then land in the wrong
@@ -1982,7 +2011,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (seq !== openSeq.current) return;
     const p = await loadProject(id);
     if (seq !== openSeq.current) return;
-    if (!p) return;
+    if (!p || trashBusyIds.current.has(id) || deletedIds.current.has(id)) return;
     clearHistory();
     applyCurrent(p);
     // Persist additive protected schemas immediately when an older project
@@ -1992,8 +2021,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [loadProject, clearHistory, applyCurrent, persistProject, projectSaves, refreshProjects]);
 
   const importProject = useCallback(
-    (incoming: Project): Promise<Project | null> =>
-      importProjectVia(
+    (incoming: Project): Promise<Project | null> => {
+      if (trashBusyIds.current.has(incoming.id)) {
+        toast("Wait for the pending project operation to finish.", "error");
+        return Promise.resolve(null);
+      }
+      // Hold the same lifecycle lock through replacement. An import already in
+      // flight must not reopen an ID after a concurrent move archived it.
+      trashBusyIds.current.add(incoming.id);
+      return importProjectVia(
         {
           saveTimer, currentRef, deletedIds,
           clearTimer: (id) => window.clearTimeout(id),
@@ -2003,8 +2039,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           finishReplacement: (project) => { void persistProject(project); },
         },
         incoming,
-      ),
-    [persistProject, refreshProjects, clearHistory, applyCurrent],
+      ).finally(() => { trashBusyIds.current.delete(incoming.id); });
+    },
+    [persistProject, refreshProjects, clearHistory, applyCurrent, toast],
   );
 
   const closeProject = useCallback(() => {
@@ -2055,95 +2092,91 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [persistProject, refreshProjects, clearHistory, applyCurrent, projectSaves],
   );
 
+  const listTrashedProjects = useCallback(async (): Promise<TrashListing> => {
+    return isTauri() ? invoke<TrashListing>("list_trashed_projects") : createBrowserTrash(localStorage).list();
+  }, []);
+
   const deleteProject = useCallback(
     async (id: string) => {
-      // First, before anything can yield: stop the deleted project's own
-      // pending autosave from putting it straight back on disk.
-      //
-      // closeProject (above) has always cancelled the debounce before
-      // dropping its project; deleteProject never touched it, and
-      // scheduleSave closes over the project *value*, not currentRef -- so a
-      // timer armed within the last 700ms writes a full copy of the project
-      // the user just confirmed deleting ("This cannot be undone"), and flips
-      // saveState to "saved" with nothing open. window.confirm blocks the
-      // event loop, so an already-expired timer's task is still sitting in
-      // the queue when this runs: clearTimeout still cancels it (the task
-      // checks the active-timer map before invoking the callback), which is
-      // what makes this the fix rather than a narrowing of the window.
-      //
-      // Reachable from the dashboard since Phase 4: undo/redo now schedule a
-      // save from a document-level listener with no view guard, so Cmd-Z on
-      // the dashboard arms the timer for the open project, and its card's
-      // Delete button is right there.
-      //
-      // Conditional on this being the *current* project on purpose. Every
-      // scheduleSave call site applies the same value through applyCurrent
-      // first, so a pending save targets whatever currentRef.current is;
-      // cancelling it when some *other* project is being deleted would throw
-      // away an unrelated project's unsaved edit for no reason. The residual
-      // case -- a pending save for a project that openProject has since
-      // replaced as current -- is what deletedIds/runScheduledSave cover.
-      if (saveTimer.current && currentRef.current?.id === id) {
+      if (trashBusyIds.current.has(id)) return false;
+      // Freeze this project's edits before the flush, but do not mark it deleted:
+      // doing that first would discard the latest dirty revision instead of archiving it.
+      trashBusyIds.current.add(id);
+      if (saveTimer.current && saveTimerProject.current === id) {
         window.clearTimeout(saveTimer.current);
         saveTimer.current = null;
+        saveTimerProject.current = null;
       }
-      // Belt and braces for that residual case, and for the Tauri path where
-      // the invoke below yields before anything else here runs.
-      deletedIds.current.add(id);
-      // Wait out any write already past the coordinator's isDeleted check: an
-      // in-flight save whose IPC lands after delete_project would recreate the
-      // deleted file. Flushing also retires queued dirty revisions (the isDeleted
-      // check skips them), so storage is quiescent before the delete runs. A
-      // failed flush must not block deletion -- the file is going away anyway.
-      await projectSaves.flush().catch(() => false);
-      if (isTauri()) {
-        try {
-          await invoke("delete_project", { id });
-        } catch (error) {
-          deletedIds.current.delete(id);
-          toast(persistenceErrorMessage("Project could not be deleted", error), "error");
-          return false;
-        }
-      }
-      // The browser fallback store also holds projects in pure-web dev, so
-      // both stores are kept in step; a failure here only matters when the
-      // fallback IS the store (Tauri mode already deleted from disk above).
       try {
-        webStore().remove(id);
-      } catch (error) {
-        if (!isTauri()) {
-          deletedIds.current.delete(id);
-          toast(persistenceErrorMessage("Project could not be deleted", error), "error");
-          return false;
+        if (!await projectSaves.flush()) return false;
+        deletedIds.current.add(id);
+        const entryId = uid("trash");
+        const deletedAt = Date.now();
+        if (isTauri()) await invoke("trash_project", { id, entryId, deletedAt });
+        else createBrowserTrash(localStorage).archive(id, entryId, deletedAt);
+        if (currentRef.current?.id === id) {
+          clearHistory();
+          applyCurrent(null);
+          setView("dashboard");
         }
+        await refreshProjects();
+        return true;
+      } catch (error) {
+        deletedIds.current.delete(id);
+        toast(persistenceErrorMessage("Project could not be moved to Trash", error), "error");
+        await refreshProjects();
+        return false;
+      } finally {
+        trashBusyIds.current.delete(id);
       }
-      // currentRef.current, not `current`: deleteProject is async (the
-      // invoke above), so by the time this line runs, some other direct
-      // assignment (createProject, openProject, ...) may already have run
-      // in between and moved `current` on without a render yet -- exactly
-      // the same-tick gap applyCurrent exists to close everywhere else.
-      // Reading React state here instead would let this be the one
-      // project-write site in the file that still trusts a value that can
-      // lag the ref, and it would fail in both directions: it could
-      // "recognize" a project as current that a same-tick applyCurrent
-      // call already replaced (wiping out the *new* project's history by
-      // mistake), or fail to recognize one that just became current and
-      // is being deleted before its first render (leaving `current`
-      // pointed at a project that no longer exists, undo stack intact).
-      if (currentRef.current?.id === id) {
-        clearHistory();
-        applyCurrent(null);
-      }
-      await refreshProjects();
-      return true;
     },
     [projectSaves, refreshProjects, clearHistory, applyCurrent, toast],
   );
 
+  const trashEntryBusy = useRef(new Set<string>());
+  const restoreTrashedProject = useCallback(async (entryId: string): Promise<boolean> => {
+    if (trashEntryBusy.current.has(entryId)) return false;
+    trashEntryBusy.current.add(entryId);
+    let projectId: string | undefined;
+    try {
+      const entry = (await listTrashedProjects()).entries.find(candidate => candidate.entryId === entryId);
+      if (!entry) throw new Error("Trash entry could not be read. Refresh Trash and try again.");
+      if (trashBusyIds.current.has(entry.projectId)) return false;
+      projectId = entry.projectId;
+      trashBusyIds.current.add(projectId);
+      // Deletion already drained/cancelled all old saves. A restored ID must be
+      // writable again, including when only archive cleanup fails after restore.
+      deletedIds.current.delete(projectId);
+      if (isTauri()) await invoke("restore_trashed_project", { entryId });
+      else createBrowserTrash(localStorage).restore(entryId);
+      return true;
+    } catch (error) {
+      toast(persistenceErrorMessage("Project could not be restored", error), "error");
+      return false;
+    } finally {
+      if (projectId) trashBusyIds.current.delete(projectId);
+      trashEntryBusy.current.delete(entryId);
+      await refreshProjects();
+    }
+  }, [listTrashedProjects, refreshProjects, toast]);
+
+  const purgeTrashedProject = useCallback(async (entryId: string): Promise<boolean> => {
+    if (trashEntryBusy.current.has(entryId)) return false;
+    trashEntryBusy.current.add(entryId);
+    try {
+      if (isTauri()) await invoke("purge_trashed_project", { entryId });
+      else createBrowserTrash(localStorage).purge(entryId);
+      return true;
+    } catch (error) {
+      toast(persistenceErrorMessage("Trash entry could not be deleted", error), "error");
+      return false;
+    } finally { trashEntryBusy.current.delete(entryId); }
+  }, [toast]);
+
   const ctx: AppCtx = {
     view, setView,
     projects, refreshProjects,
-    current, openProject, closeProject, createProject, defaultRiskModel, setDefaultRiskModel, controlLibrary, saveControlToLibrary, removeControlFromLibrary, clearControlLibrary, deleteProject, loadProject, importProject,
+    current, openProject, closeProject, createProject, defaultRiskModel, setDefaultRiskModel, controlLibrary, saveControlToLibrary, removeControlFromLibrary, clearControlLibrary, deleteProject, listTrashedProjects, restoreTrashedProject, purgeTrashedProject, loadProject, importProject,
     updateProject, updateCanvasSavedViews, previewCanvasCommand, executeCanvasCommand, mutateProject, commitGovernance, commitContinuousAssurance, undo, redo, canUndo, canRedo, saveNow, saveState,
     settings, updateSettings, saveSettingsNow,
     // Effective method of the open project (its stored method, falling back to
