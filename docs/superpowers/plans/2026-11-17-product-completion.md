@@ -52,6 +52,14 @@ Assumptions: retain local/offline assessments, do not auto-delete archives, do n
   and high-risk badge contrast plus three naming mismatches. The expanded baseline
   passes 30 screen/theme scans and 60 narrow-layout scans; 80 contrast targets
   remain unresolved after targeted review (38 original card targets plus 42 Canvas targets).
+  A full-App browser keyboard journey now covers creation, boundary editing, asset entry,
+  actual Markdown/JSON downloads, Trash cancellation/restoration and reopening. It reproduced
+  lost focus after form submissions; Modal now falls back to the nearest surviving workspace
+  region. Reopening from Home also recovers removed-control focus into the workspace
+  while retaining focus on surviving sidebar buttons. Ten checkpoints pass with 144
+  trusted key events and eight trusted text inputs.
+  Browser confirm dialogs are handled separately through the protocol, not counted as
+  native or keyboard confirmation evidence; risk/treatment and human acceptance remain.
 - Increment 4: deterministic 100/1,000/5,000-threat benchmarks and regression gates
   implemented. Measured search bottlenecks addressed through equivalent fuzzy scoring
   and 200-option result pages, with keyboard/focus/disabled-result regression checks.

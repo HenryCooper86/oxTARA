@@ -61,6 +61,16 @@ function focusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(isVisible);
 }
 
+/** Keep the original ancestor elements, not selectors: a form submission may
+ * replace the opener while retaining its editor or the main workspace. */
+function focusAncestors(element: HTMLElement | null): HTMLElement[] {
+  const ancestors: HTMLElement[] = [];
+  for (let parent = element?.parentElement; parent; parent = parent.parentElement) {
+    if (parent.hasAttribute("tabindex") && parent.tabIndex >= -1) ancestors.push(parent);
+  }
+  return ancestors;
+}
+
 /**
  * The stack of focus traps that are active right now, outermost first.
  *
@@ -189,6 +199,7 @@ export function Modal({ open, title, onClose, children, footer, width = 560, res
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  const previousFocusAncestorsRef = useRef<HTMLElement[]>([]);
   const restoreFocusOnCloseRef = useRef(restoreFocusOnClose);
   restoreFocusOnCloseRef.current = restoreFocusOnClose;
   // Ties aria-labelledby on the dialog container to the title element below,
@@ -225,6 +236,7 @@ export function Modal({ open, title, onClose, children, footer, width = 560, res
       typeof document !== "undefined" && document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
+    previousFocusAncestorsRef.current = focusAncestors(previouslyFocusedRef.current);
   }
   wasOpenRef.current = open;
 
@@ -259,6 +271,7 @@ export function Modal({ open, title, onClose, children, footer, width = 560, res
       typeof document !== "undefined" && document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
+    previousFocusAncestorsRef.current = focusAncestors(previouslyFocusedRef.current);
   }, [open]);
 
   useFocusTrap(containerRef, open);
@@ -269,10 +282,23 @@ export function Modal({ open, title, onClose, children, footer, width = 560, res
     if (!open) return;
     return () => {
       const toRestore = previouslyFocusedRef.current;
+      const ancestors = previousFocusAncestorsRef.current;
       previouslyFocusedRef.current = null;
+      previousFocusAncestorsRef.current = [];
       const restorePolicy = restoreFocusOnCloseRef.current;
       const shouldRestore = typeof restorePolicy === "function" ? restorePolicy() : restorePolicy;
-      if (shouldRestore) toRestore?.focus();
+      if (!shouldRestore) return;
+      toRestore?.focus();
+      // An opener removed by a successful submit cannot receive focus. Recover
+      // to its closest surviving region, but preserve any new focus already
+      // assigned by navigation or a newly opened dialog.
+      if (document.activeElement === document.body) {
+        for (const ancestor of ancestors) {
+          if (!ancestor.isConnected || !isVisible(ancestor) || ancestor.closest('[inert], [aria-hidden="true"]')) continue;
+          ancestor.focus();
+          if (document.activeElement === ancestor) break;
+        }
+      }
     };
   }, [open]);
 

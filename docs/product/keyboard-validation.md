@@ -33,6 +33,29 @@ The trusted-event test first failed because the System lens had no linked panel.
 
 The vertical rail supports manual activation, wraparound and Home/End. Its collapse control is outside the tablist and retains focus; its hidden panel keeps a stable ID but has no mounted content or selected tab while collapsed. Space on a tab reopens that panel; the separate expand control also restores it. The reset-threat action is likewise outside the mode tablist and has an explicit accessible name. The browser test verifies these transitions, untouched horizontal-arrow propagation, and unique IDs in the real Canvas route. Independent source review found no actionable issue. The 2,603-test suite, production build/typecheck, lint (zero errors; 178 warnings), style checks, and saved-view/Architecture/onboarding DOM interactions pass. That increment also passed the then-existing 24 accessibility and 48 narrow-layout baseline scans. A subsequent Canvas coverage increment expands those to 30 and 60 scans, including Design, Analyze and collapsed tools; see [accessibility validation](accessibility-validation.md).
 
+## Beginner workflow and dialog recovery
+
+`npm run test:keyboard:journey` runs the actual App, including its lazy routes, forms, dialogs, storage and browser export code, in a fresh disposable Chrome profile. It reaches ten required checkpoints in order:
+
+1. Open the setup dialog, traverse its Tab cycle, use Shift+Tab and Escape, and recover opener focus.
+2. Enter assessment name/context and create the assessment.
+3. Define and save a system boundary.
+4. Edit that existing boundary and verify autosave.
+5. Add an asset and verify its stored description.
+6. Navigate to Reports and download a Markdown report containing the assessment, asset and Draft status.
+7. Download and parse the full JSON backup; verify identity and asset content.
+8. Cancel moving the assessment to Trash and retain its data and button focus.
+9. Move it to Trash, restore it, and compare the complete stored project with its pre-deletion content.
+10. Reopen the restored assessment and verify its identity/content again.
+
+The fixture uses only trusted browser key events and [Input.insertText](https://chromedevtools.github.io/devtools-protocol/tot/Input/) for in-page interactions. It never calls application mutation ports, element click/focus methods, or form setters. DOM and localStorage reads provide assertions. Text insertion exercises browser input events but does not simulate a physical keyboard layout or IME composition. Each reached control must be fully visible in the viewport. The run records 144 trusted keydown events, eight trusted input events, and zero untrusted events.
+
+The two browser confirmation dialogs are a separate boundary: the runner checks their exact messages and supplies cancel/accept through [Page.handleJavaScriptDialog](https://chromedevtools.github.io/devtools-protocol/tot/Page/). These are explicitly not keyboard or native-dialog acceptance. Downloads use the browser's real download path under the owned temporary profile; the test reads the completed Markdown and JSON files. No download, confirmation or storage mock replaces application behavior.
+
+The initial journey failed when creating an assessment removed the dialog opener and left focus on the page body. Modal now remembers the opener's focusable ancestor elements and, only if normal restoration leaves focus on body, tries the closest connected visible region. It skips inert and aria-hidden ancestors, preserves focus already assigned to a replacement editor, and respects disabled restoration. The real journey verifies exact destinations: the main workspace after project creation and the Analysis editor after boundary/asset creation. Editing an existing boundary still returns to its surviving Edit button. A tightened final assertion also reproduced lost focus when reopening the restored assessment from Home. Shell now remembers the last focused element and recovers to main on a view change only when that element was removed and focus is on body; sidebar buttons and newly assigned focus remain intact. The journey asserts main focus after reopening and unchanged sidebar focus after navigation.
+
+The separate DOM harness runs under React StrictMode and tests removed openers, hidden ancestors, newly autofocused replacement editors and disabled fallback, alongside the existing close/Escape/backdrop/unmount checks. The 2,603-test suite and production build/typecheck pass. Independent review found no actionable issue and inspected the ten-checkpoint artifact. CI runs both keyboard commands and uploads `artifacts/keyboard/journey.json` with the focus trace, download filenames, event counts and separately recorded confirmations.
+
 ## Remaining scope
 
-Full keyboard-only creation/editing/export/recovery flows, native WebKit/WebView2 behavior, actual VoiceOver/NVDA sessions, and real beginner observations remain acceptance work. No installed native application was launched for these browser checks.
+The browser journey covers a blank-assessment creation/edit/export/recovery path. Risk rating and treatment, every dialog and error path, complete keyboard focus appearance, native WebKit/WebView2 behavior and dialogs, actual VoiceOver/NVDA sessions, and real beginner observations remain acceptance work. No installed native application was launched for these browser checks.

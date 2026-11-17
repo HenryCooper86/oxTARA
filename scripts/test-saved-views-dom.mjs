@@ -178,13 +178,22 @@ try {
 
     let setModalOpen;
     let setModalRestore;
+    let setModalLayout;
     function ModalHarness() {
       const [open, setOpen] = useState(false);
       const [restore, setRestore] = useState(true);
+      const [layout, setLayout] = useState("opener");
       setModalOpen = setOpen;
       setModalRestore = setRestore;
+      setModalLayout = setLayout;
       return <>
-        <button id="modal-opener" type="button">Open modal probe</button>
+        <section id="modal-outer-region" tabIndex={-1}>
+          <div id="modal-inner-region" tabIndex={-1} hidden={layout === "hidden"}>
+            {layout === "opener" ? <button id="modal-opener" type="button">Open modal probe</button> : null}
+            {layout === "replacement" ? <input id="modal-replacement" autoFocus aria-label="Replacement editor" /> : null}
+          </div>
+          <p>Surviving workspace</p>
+        </section>
         {open ? <Modal
           open
           title="Focus restoration probe"
@@ -223,6 +232,21 @@ try {
     flushSync(() => setModalOpen(false));
     await modalTick();
     modalRestoration.disabled = document.activeElement !== modalOpener;
+
+    async function removeModalOpener(layout, restore = true) {
+      flushSync(() => setModalLayout("opener"));
+      document.getElementById("modal-opener").focus();
+      flushSync(() => { setModalRestore(restore); setModalOpen(true); });
+      await modalTick();
+      flushSync(() => { setModalLayout(layout); setModalOpen(false); });
+      await modalTick();
+      return document.activeElement.id;
+    }
+    modalRestoration.removedOpener = await removeModalOpener("removed") === "modal-inner-region";
+    modalRestoration.hiddenAncestor = await removeModalOpener("hidden") === "modal-outer-region";
+    modalRestoration.newEditorFocus = await removeModalOpener("replacement") === "modal-replacement";
+    const disabledFallback = await removeModalOpener("removed", false);
+    modalRestoration.disabledFallback = disabledFallback !== "modal-inner-region" && disabledFallback !== "modal-outer-region";
 
     const routeApplied = [];
     let routeWorkspace;
@@ -924,6 +948,10 @@ try {
     backdrop: true,
     directFalse: true,
     disabled: true,
+    removedOpener: true,
+    hiddenAncestor: true,
+    newEditorFocus: true,
+    disabledFallback: true,
   };
   if (JSON.stringify(result.modalRestoration) !== JSON.stringify(expectedModalRestoration)) {
     throw new Error(`shared Modal focus restoration mismatch: ${JSON.stringify(result)}`);

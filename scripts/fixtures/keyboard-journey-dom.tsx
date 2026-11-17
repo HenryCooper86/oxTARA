@@ -1,0 +1,163 @@
+import React from "react";
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
+import App from "../../src/App";
+import type { Project } from "../../src/lib/types";
+import { parseProjectFile } from "../../src/lib/project-file";
+import "../../src/styles.css";
+
+const trace: string[] = [];
+const checks: string[] = [];
+let trustedEvents = 0, untrustedEvents = 0, trustedInputs = 0, untrustedInputs = 0;
+document.addEventListener("keydown", event => { if (event.isTrusted) trustedEvents++; else untrustedEvents++; }, true);
+document.addEventListener("input", event => { if (event.isTrusted) trustedInputs++; else untrustedInputs++; }, true);
+const pause = () => new Promise<void>(resolve => setTimeout(resolve, 30));
+function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
+const describe = (element: Element | null) => element ? `${element.tagName} ${element.getAttribute("aria-label") ?? element.getAttribute("name") ?? element.textContent?.trim().slice(0, 70)}` : "none";
+async function send(route: string, body: object) {
+  const response = await fetch(route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!response.ok) throw new Error(await response.text());
+  await pause();
+}
+async function key(key: string, modifiers = 0) { await send("/__key", { key, modifiers }); }
+async function waitFor(condition: () => unknown, message: string) {
+  const deadline = performance.now() + 5000;
+  while (!condition()) { if (performance.now() > deadline) throw new Error(message); await pause(); }
+}
+const button = (name: string, scope: ParentNode = document) => Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find(element => (element.getAttribute("aria-label") ?? element.textContent?.trim()) === name);
+function dialog() { const value = document.querySelector<HTMLElement>('[role="dialog"]'); assert(value, "Expected an open dialog"); return value; }
+async function tabTo(target: Element | undefined | null) {
+  assert(target instanceof HTMLElement, "Requested keyboard target is missing");
+  const visited = new Set<Element | null>();
+  for (let i = 0; document.activeElement !== target; i++) {
+    assert(i < 160 && !visited.has(document.activeElement), `Target unreachable by Tab: ${describe(target)}; stopped at ${describe(document.activeElement)}`);
+    visited.add(document.activeElement); await key("Tab");
+  }
+  const bounds = target.getBoundingClientRect();
+  assert(target.checkVisibility() && bounds.width > 0 && bounds.height > 0 && bounds.top >= -1 && bounds.bottom <= innerHeight + 1 && bounds.left >= -1 && bounds.right <= innerWidth + 1, `Focused control is not fully visible: ${describe(target)}`);
+  trace.push(`Tab: ${describe(target)}`);
+}
+async function activate(target: Element | undefined | null) { await tabTo(target); await key("Enter"); }
+async function type(target: Element | undefined | null, text: string) { await tabTo(target); await send("/__text", { text }); }
+async function navigate(name: string) {
+  const nav = document.querySelector('[aria-label="Workspace navigation"]'); assert(nav, "Workspace navigation missing");
+  await tabTo(nav.querySelector('.nav-item[tabindex="0"]'));
+  for (let i = 0; document.activeElement?.querySelector(".nav-item-label")?.textContent !== name; i++) {
+    assert(i < 12, `Navigation destination unavailable: ${name}`); await key("ArrowDown");
+  }
+  const destination = document.activeElement;
+  await key("Enter"); await waitFor(() => !document.querySelector(".view-loading"), "Route did not finish loading");
+  assert(document.activeElement === destination, "Sidebar navigation stole focus from its surviving button");
+  trace.push(`Navigate: ${name}`);
+}
+function stored() { return JSON.parse(localStorage.getItem("tara-agent.projects.v1") ?? "[]") as Project[]; }
+async function downloaded(extension: string) {
+  const deadline = performance.now() + 5000;
+  while (performance.now() < deadline) {
+    const response = await fetch("/__downloads"); assert(response.ok, "Could not read test downloads");
+    const files: { name: string; text: string }[] = await response.json();
+    const file = files.find(file => file.name.endsWith(extension)); if (file) return file;
+    await pause();
+  }
+  throw new Error(`Download missing: ${extension}`);
+}
+
+async function run() {
+  assert(stored().length === 0, "Journey needs a fresh disposable browser profile");
+  const root = createRoot(document.getElementById("root")!);
+  flushSync(() => root.render(<App />));
+  await waitFor(() => button("Start my own assessment"), "First-use choices missing");
+  const opener = button("Start my own assessment")!;
+  await activate(opener);
+  const nameInput = dialog().querySelector<HTMLInputElement>('input[name="name"]')!;
+  assert(document.activeElement === nameInput, "Setup did not focus the name field");
+  assert(button("Create and define boundary", dialog())?.disabled, "Empty setup can be submitted");
+  // Traverse the actual native Tab order, including both wraps, without calling focus().
+  for (let i = 0; i < 30; i++) {
+    await key("Tab"); assert(dialog().contains(document.activeElement), "Setup Tab escaped its dialog");
+    if (document.activeElement === nameInput) break;
+    assert(i < 29, "Setup Tab cycle did not return to the name");
+  }
+  await key("Tab", 8); assert(dialog().contains(document.activeElement), "Setup Shift+Tab escaped its dialog");
+  await key("Escape"); assert(!document.querySelector('[role="dialog"]') && document.activeElement === opener, "Setup Escape did not restore opener focus");
+  checks.push("setup-dialog");
+
+  await activate(opener);
+  await type(dialog().querySelector('input[name="name"]'), "Keyboard assessment");
+  await type(dialog().querySelector('input[name="vehicleType"]'), "Connected passenger vehicle");
+  await type(dialog().querySelector("textarea"), "Review the diagnostic gateway boundary.");
+  await activate(button("Create and define boundary", dialog()));
+  await waitFor(() => button("Define system boundary") && !document.querySelector('[role="dialog"]'), "Assessment creation did not open boundary guidance");
+  assert(document.activeElement?.id === "main-content", "Creating an assessment did not focus the new workspace");
+  await waitFor(() => stored().length === 1, "Created assessment was not stored");
+  const projectId = stored()[0].id;
+  checks.push("create-assessment");
+
+  await activate(button("Define system boundary"));
+  await type(dialog().querySelector("input"), "Diagnostic gateway");
+  await type(dialog().querySelector("textarea"), "Routes diagnostic requests; excludes the external tester.");
+  await activate(button("Save boundary", dialog()));
+  await waitFor(() => button("Add asset") && !document.querySelector('[role="dialog"]'), "Boundary did not open its editor");
+  assert(document.activeElement?.getAttribute("aria-label") === "Analysis editor", "Saving the first boundary did not focus its editor");
+  checks.push("define-boundary");
+  await activate(button("Edit", document.querySelector('[aria-label="Analysis editor"]')!));
+  const boundaryName = dialog().querySelector<HTMLInputElement>("input")!;
+  await tabTo(boundaryName); await key("Home"); await key("End", 8);
+  await send("/__text", { text: "Diagnostic gateway reviewed" });
+  await activate(button("Save", dialog()));
+  await waitFor(() => !document.querySelector('[role="dialog"]'), "Boundary edit did not close");
+  assert(document.activeElement === button("Edit", document.querySelector('[aria-label="Analysis editor"]')!), "Boundary edit did not restore its surviving opener");
+  await waitFor(() => stored()[0]?.items[0]?.name === "Diagnostic gateway reviewed", "Boundary edit was not autosaved");
+  checks.push("edit-boundary");
+  await activate(button("Add asset"));
+  await type(dialog().querySelector("input"), "Routing policy");
+  await type(dialog().querySelector("textarea"), "Authenticated diagnostic routing rules.");
+  await activate(button("Add asset", dialog()));
+  await waitFor(() => !document.querySelector('[role="dialog"]'), "Asset dialog did not close");
+  assert(document.activeElement?.getAttribute("aria-label") === "Analysis editor", "Adding an asset did not focus its editor");
+  await waitFor(() => stored()[0]?.items[0]?.assets[0]?.name === "Routing policy", "Asset edits were not autosaved");
+  const beforeTrash = JSON.stringify(stored()[0]);
+  checks.push("add-asset");
+
+  await navigate("Reports");
+  await waitFor(() => button("Export report"), "Report studio did not load");
+  await activate(button("Export report"));
+  await activate(button("Markdown (.md)", dialog()));
+  const report = await downloaded(".md");
+  assert(report.text.includes("Keyboard assessment") && report.text.includes("Diagnostic gateway reviewed") && report.text.includes("Routing policy") && report.text.includes("Status:** draft"), "Downloaded report omitted assessment content or draft status");
+  checks.push("markdown-export");
+  await activate(button("Export report"));
+  await activate(dialog().querySelector("summary"));
+  await activate(button("Export project package (.json)", dialog()));
+  const backup = await downloaded(".json"), parsed = parseProjectFile(backup.text);
+  assert(parsed.ok && parsed.project.id === projectId && parsed.project.items[0]?.assets[0]?.description === "Authenticated diagnostic routing rules.", "Downloaded backup omitted the stored assessment");
+  checks.push("package-export");
+
+  await navigate("Home");
+  const removeName = "Move Keyboard assessment to Trash";
+  const message = 'Move project "Keyboard assessment" to Trash? You can restore it from Trash on Home.';
+  await send("/__dialog", { message, accept: false });
+  await activate(button(removeName));
+  assert(stored().some(project => project.id === projectId) && document.activeElement === button(removeName), "Canceling Trash changed the project or lost focus");
+  checks.push("cancel-trash");
+  await send("/__dialog", { message, accept: true });
+  await key("Enter");
+  await waitFor(() => stored().length === 0 && document.activeElement === button("Open Trash"), "Moving to Trash did not preserve a usable focus target");
+  await key("Enter");
+  await waitFor(() => document.querySelector('.project-trash[aria-busy="false"]'), "Trash did not finish loading");
+  await activate(button("Restore Keyboard assessment", dialog()));
+  await waitFor(() => document.querySelector(".project-trash")?.textContent?.includes("Restored Keyboard assessment"), "Trash restore did not announce success");
+  assert(JSON.stringify(stored()[0]) === beforeTrash, "Trash restore changed assessment content");
+  assert(document.activeElement?.classList.contains("project-trash"), "Restore lost focus when its row disappeared");
+  await activate(button("Close Trash", dialog()));
+  assert(document.activeElement === button("Open Trash"), "Closing Trash did not restore opener focus");
+  checks.push("restore-trash");
+  await activate(button("Open Keyboard assessment"));
+  await waitFor(() => document.querySelector('[aria-label="Analysis editor"]')?.textContent?.includes("Diagnostic gateway"), "Restored assessment did not reopen");
+  assert(document.activeElement?.id === "main-content", "Reopening the assessment did not focus its workspace");
+  assert(stored()[0].id === projectId && JSON.stringify(stored()[0]) === beforeTrash, "Reopening changed restored content");
+  checks.push("reopen-assessment");
+  root.unmount();
+  return { checks, trace, projectId, downloads: [report.name, backup.name], trustedEvents, untrustedEvents, trustedInputs, untrustedInputs };
+}
+run().then(result => send("/__result", result), error => send("/__result", { error: String(error?.stack ?? error), checks, trace, focus: describe(document.activeElement), trustedEvents, untrustedEvents, trustedInputs, untrustedInputs }));

@@ -331,6 +331,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   // Armed by the shortcut listener below when a ⌘-digit resolves a workspace
   // other than the one on screen; consumed by the effect that follows it.
   const focusMainOnViewChangeRef = useRef(false);
+  const lastFocusedElementRef = useRef<HTMLElement | null>(null);
 
   // The global keyboard shortcut listener (Task 7: ⌘S/⌘Z/⌘⇧Z/⌘1-9/⌘\\/?/⌘K/⌘F)
   // lives here, not inside OverlayHost (or App.tsx's OverlayShell that wraps
@@ -362,6 +363,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
   appRef.current = app;
   useEffect(() => {
     const platform = detectPlatform();
+    function onFocusIn(event: FocusEvent) {
+      if (event.target instanceof HTMLElement) lastFocusedElementRef.current = event.target;
+    }
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         appRef.current.closeOverlay();
@@ -388,7 +392,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
       if (navTarget && navTarget !== view) focusMainOnViewChangeRef.current = true;
     }
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("focusin", onFocusIn);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("focusin", onFocusIn);
+    };
   }, []);
 
   // The other half of I2: consume the flag armed above once the new view has
@@ -408,6 +416,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
     if (!focusMainOnViewChangeRef.current) return;
     focusMainOnViewChangeRef.current = false;
     mainRef.current?.focus();
+  }, [app.view]);
+
+  // Opening a project or following an in-page action can remove the focused
+  // control without using a shell shortcut. Keep a surviving sidebar button
+  // or newly focused editor alone; recover only a focus target that vanished.
+  useEffect(() => {
+    const previous = lastFocusedElementRef.current;
+    if (previous && !previous.isConnected && document.activeElement === document.body) mainRef.current?.focus();
   }, [app.view]);
 
   useEffect(() => {

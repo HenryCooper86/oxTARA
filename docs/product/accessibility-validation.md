@@ -70,7 +70,7 @@ The 2,603-test frontend suite, production build/typecheck, lint (zero errors; 17
 
 Record OS, app commit, assistive technology/version, viewport/zoom, theme, task, observed behavior, and evidence for each session:
 
-- Keyboard-only creation, editing, risk inspection, report export, Trash restore, and every opened dialog: order, visible focus, Escape, traps and return focus.
+- Extend the trusted browser creation/edit/export/Trash journey to risk inspection, treatment, every dialog and failure recovery; verify the same tasks in native WebViews, including visible focus, native confirmations and file dialogs. See [keyboard validation](keyboard-validation.md) for completed browser scope and remaining limits.
 - VoiceOver on macOS and NVDA on Windows: labels, relationships, status/error announcements, dynamic practice steps and the analysis canvas alternatives.
 - 200% text/zoom and narrow layouts: no lost controls, obscured errors or inaccessible scrolling. Inspect incomplete contrast nodes after scrolling them into view and closing overlays that obscure background content.
 - System theme changes, reduced motion and high-contrast preferences in supported native WebViews.
