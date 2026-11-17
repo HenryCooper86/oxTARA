@@ -44,6 +44,9 @@ jobs:
       - name: Team sign-in boundary tests
         run: npm run test:team-auth
 
+      - name: Authenticated review tests
+        run: npm run test:team-reviews
+
       # Real-Chrome DOM harness (scripts/test-saved-views-dom.mjs): builds its
       # own bundle, serves it, and drives saved-view / architecture-route /
       # project-shutdown interactions headlessly. ubuntu-latest ships Chrome

@@ -53,8 +53,11 @@ Assumptions: retain local/offline assessments, do not auto-delete archives, do n
   OAuth application registration remain necessary for real integration evidence.
   The separate sign-in/session service foundation is implemented and independently
   reviewed: 12 real-HTTP/SQLite tests pass, with fake upstream GitHub transport.
-  Shared snapshot review, signed receipts and desktop integration are the next steps;
-  this foundation does not enable authenticated approval decisions yet.
+  Optional signed snapshot review APIs are implemented with three-account separation,
+  transactional decisions and receipt integrity verification. Independent review found
+  deployment dependencies leaking into the validator bundle and canonical snapshot size
+  expansion; both were reproduced and fixed with regression coverage. Portal and desktop
+  integration, live OAuth registration and production multi-account acceptance remain.
 
 ## Implementation decisions
 

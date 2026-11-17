@@ -16,6 +16,7 @@ artifacts/accessibility/
 .tara-accessibility-*/
 .tara-performance-*/
 artifacts/performance/
+services/team-review/generated/
 coverage
 *.local
 

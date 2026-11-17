@@ -2,12 +2,18 @@ import { createServer } from "node:http";
 import { parseConfig } from "./config.mjs";
 import { SessionStore } from "./session-store.mjs";
 import { createHandler } from "./http.mjs";
+import { readFileSync } from "node:fs";
 
 const config = parseConfig(process.env);
 if (config.database === ":memory:") throw new Error("The service requires a persistent database; memory storage is test-only");
 process.umask(0o077);
 const store = new SessionStore(config.database);
-const server = createServer({ maxHeaderSize: 16384, requestTimeout: 15000, headersTimeout: 10000, keepAliveTimeout: 5000 }, createHandler({ config, store }));
+let reviews;
+if (process.env.REVIEW_SIGNING_KEY_FILE) {
+  const { ReviewStore } = await import("./reviews.mjs");
+  reviews = new ReviewStore({ db: store.db, members: config.members, origin: config.origin, privateKey: readFileSync(process.env.REVIEW_SIGNING_KEY_FILE) });
+}
+const server = createServer({ maxHeaderSize: 16384, requestTimeout: 15000, headersTimeout: 10000, keepAliveTimeout: 5000 }, createHandler({ config, store, reviews }));
 const port = Number(process.env.REVIEW_PORT ?? "3040");
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("REVIEW_PORT must be a valid port");
 // A TLS proxy must preserve the configured public Host. Forwarded headers are

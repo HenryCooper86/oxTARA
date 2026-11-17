@@ -13,7 +13,20 @@ function readCookie(req, name) {
   return tokenPattern.test(value) ? value : "";
 }
 
-export function createHandler({ config, store, now = Date.now, identify = githubIdentity }) {
+async function readJson(req) {
+  if (req.headers["content-type"]?.split(";")[0].trim() !== "application/json") throw Object.assign(new Error("Send JSON content"), { status: 415 });
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size > 21 * 1024 * 1024) { req.resume(); throw Object.assign(new Error("Submission exceeds 21 MiB"), { status: 413 }); }
+    chunks.push(chunk);
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+  catch { throw Object.assign(new Error("Invalid JSON content"), { status: 400 }); }
+}
+
+export function createHandler({ config, store, reviews, now = Date.now, identify = githubIdentity }) {
   const prefix = config.secureCookies ? "__Host-" : "";
   const sessionName = `${prefix}oxtara-session`, bindingName = `${prefix}oxtara-login`;
   const cookie = (name, value, seconds) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${config.secureCookies ? "; Secure" : ""}`;
@@ -67,6 +80,29 @@ export function createHandler({ config, store, now = Date.now, identify = github
         const session = authenticated(req);
         return session ? send(res, 200, { identity: session.identity, csrfToken: session.csrfToken }) : send(res, 401, { error: "Sign in with GitHub" });
       }
+      if (reviews && (url.pathname === "/api/reviews" || url.pathname.startsWith("/api/reviews/") || ["/api/members", "/api/signing-key"].includes(url.pathname))) {
+        const session = authenticated(req);
+        if (!session) return send(res, 401, { error: "Sign in with GitHub" });
+        if (req.method === "POST" && (req.headers.origin !== config.origin || !equal(req.headers["x-csrf-token"], session.csrfToken))) return send(res, 403, { error: "Request could not be verified" });
+        if (req.method === "GET" && url.pathname === "/api/members") return send(res, 200, Array.from(config.members, ([id, roles]) => ({ id, roles })));
+        if (req.method === "GET" && url.pathname === "/api/signing-key") return send(res, 200, { issuer: config.origin, algorithm: "Ed25519", publicKey: reviews.publicKey.export({ type: "spki", format: "pem" }) });
+        if (url.pathname === "/api/reviews") {
+          if (req.method === "GET") return send(res, 200, reviews.list(session.identity));
+          if (req.method === "POST") return send(res, 201, reviews.create(session.identity, await readJson(req)));
+        }
+        const match = /^\/api\/reviews\/([a-f0-9-]{36})(?:\/(snapshot|decisions|receipt))?$/.exec(url.pathname);
+        if (match) {
+          const [, id, action] = match;
+          if (req.method === "GET" && !action) return send(res, 200, reviews.get(session.identity, id));
+          if (req.method === "GET" && action === "snapshot") {
+            const snapshot = reviews.snapshot(session.identity, id);
+            res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Content-Disposition": `attachment; filename="review-${id}.json"` }); res.end(snapshot.text); return;
+          }
+          if (req.method === "GET" && action === "receipt") return send(res, 200, reviews.receipt(session.identity, id));
+          if (req.method === "POST" && action === "decisions") return send(res, 200, reviews.decide(session.identity, id, await readJson(req)));
+        }
+        return send(res, 404, { error: "Not found" });
+      }
       if (req.method === "POST" && ["/api/logout", "/auth/logout"].includes(url.pathname)) {
         const session = authenticated(req);
         if (!session) return send(res, 401, { error: "Sign in with GitHub" });
@@ -91,12 +127,16 @@ export function createHandler({ config, store, now = Date.now, identify = github
       if (req.method === "GET" && url.pathname === "/") {
         const session = authenticated(req);
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-        res.end(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>oxTARA team sign-in</title><main><h1>oxTARA team sign-in</h1>${session ? `<p>Signed in as <strong>${escape(session.identity.login)}</strong> (GitHub account ${escape(session.identity.id)}).</p><p>Assigned permissions: ${escape(session.identity.roles.join(", "))}.</p><form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="${escape(session.csrfToken)}"><button type="submit">Sign out</button></form>` : '<p>Use your team’s registered GitHub account.</p><a href="/auth/start">Sign in with GitHub</a>'}<p>This service currently provides sign-in only. Shared review decisions are not yet enabled.</p></main></html>`);
+        res.end(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>oxTARA team sign-in</title><main><h1>oxTARA team sign-in</h1>${session ? `<p>Signed in as <strong>${escape(session.identity.login)}</strong> (GitHub account ${escape(session.identity.id)}).</p><p>Assigned permissions: ${escape(session.identity.roles.join(", "))}.</p><form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="${escape(session.csrfToken)}"><button type="submit">Sign out</button></form>` : '<p>Use your team’s registered GitHub account.</p><a href="/auth/start">Sign in with GitHub</a>'}<p>${reviews ? "The authenticated review API is enabled. The review portal and desktop integration are under development." : "This service currently provides sign-in only. Shared review decisions are not yet enabled."}</p></main></html>`);
         return;
       }
       send(res, 404, { error: "Not found" });
-    } catch {
-      if (!res.headersSent) send(res, 503, { error: "Team sign-in is temporarily unavailable" });
+    } catch (error) {
+      if (!res.headersSent) {
+        const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500 ? error.status : 503;
+        if (status === 413) res.setHeader("Connection", "close");
+        send(res, status, { error: status === 503 ? "Team review service is temporarily unavailable" : error.message.slice(0, 500) });
+      }
       else res.destroy();
     }
   };
