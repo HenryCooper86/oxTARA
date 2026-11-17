@@ -81,6 +81,7 @@ const testDir = await mkdtemp(path.join(repoRoot, ".tara-saved-view-dom-"));
 try {
   await writeFile(path.join(testDir, "index.html"), '<style>.architecture-canvas{width:640px;height:360px}</style><div id="root"></div><div id="empty-root"></div><div id="modal-root"></div><div id="route-root"></div><div id="frame-route-root"></div><div id="frame-fallback-root"></div><div id="pointer-root"></div><pre id="result">pending</pre><script type="module" src="/harness.tsx"></script>');
   await writeFile(path.join(testDir, "harness.tsx"), `
+    import { checkThreatReading } from ${JSON.stringify(path.join(repoRoot, "scripts/fixtures/threat-reading-dom.tsx"))};
     import { checkOnboarding } from ${JSON.stringify(path.join(repoRoot, "scripts/fixtures/onboarding-dom.tsx"))};
     import React, { StrictMode, useEffect, useState } from "react";
     import { flushSync } from "react-dom";
@@ -783,8 +784,11 @@ try {
 
     let onboarding;
     try { onboarding = await checkOnboarding(); } catch (error) { onboarding = { error: String(error) }; }
+    let threatReading;
+    try { threatReading = await checkThreatReading(); } catch (error) { threatReading = { error: String(error) }; }
     document.getElementById("result").textContent = JSON.stringify({
       onboarding,
+      threatReading,
       projectShutdown: { beforeUnloadWasPending, beforeUnloadSaved, pagehideSaved },
       removeCalls,
       focusAfterCancel,
@@ -898,6 +902,8 @@ try {
 
   if (result.onboarding !== true) throw new Error(`Onboarding interaction failure: ${JSON.stringify(result.onboarding)}`);
 
+  if (result.threatReading !== true) throw new Error(`Threat reading interaction failure: ${JSON.stringify(result.threatReading)}`);
+
   const expectedLabels = [
     "Apply saved view Alpha", "Update saved view Alpha", "Rename saved view Alpha", "Duplicate saved view Alpha", "Remove saved view Alpha",
     "Apply saved view Gamma", "Update saved view Gamma", "Rename saved view Gamma", "Duplicate saved view Gamma", "Remove saved view Gamma",
@@ -978,7 +984,7 @@ try {
   if (JSON.stringify(result.routeLifecycle) !== JSON.stringify(expectedRouteLifecycle)) {
     throw new Error(`Architecture route lifecycle mismatch: ${JSON.stringify(result)}`);
   }
-  console.log("Saved-view, Architecture route, project shutdown and onboarding browser DOM interactions passed.");
+  console.log("Saved-view, Architecture route, project shutdown, onboarding and threat reading browser DOM interactions passed.");
 } finally {
   await rm(testDir, { recursive: true, force: true });
 }

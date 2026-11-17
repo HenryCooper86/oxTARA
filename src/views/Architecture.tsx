@@ -28,6 +28,8 @@ import { buildThreatIndex, DEFAULT_LENS, type OverlayLens, type OverlayMode, typ
 import { traceSummary, traceToElement, type AttackTrace } from "../lib/attack-trace";
 import { materializeRegions, MIN_BOUNDARY_SIZE, resolveRegions } from "../lib/canvas-boundaries";
 import { useApp } from "../lib/store";
+import { useThreatReading } from "../components/canvas/useThreatReading";
+import { isThreatRead, nextUnreadThreat } from "../lib/generated-threat-reading";
 import { uid } from "../lib/engine";
 import {
   importedArchitectureThreatsByIdentity,
@@ -1116,20 +1118,31 @@ function importStateFor(threat: GeneratedThreat, imported: Map<string, ImportedA
     : { kind: "stale", count: 1, versions };
 }
 
-function ThreatInspector({ threat, importState, canInsert, onInsert }: {
+function ThreatInspector({ threat, importState, canInsert, onInsert, isRead, hasUnread, onReadNext, onUnread, assessments, onOpenAssessment }: {
   threat: GeneratedThreat | null;
   importState: ThreatImportState;
   canInsert: boolean;
   onInsert: (threat: GeneratedThreat) => void;
+  isRead: boolean;
+  hasUnread: boolean;
+  onReadNext: () => void;
+  onUnread: () => void;
+  assessments: ImportedArchitectureThreatRef[];
+  onOpenAssessment: (target: ImportedArchitectureThreatRef) => void;
 }) {
-  if (!threat) return <aside className="threat-inspector"><div className="architecture-inspector-empty"><IconBrain size={28} /><b>No generated threats</b><p>Add a connected interaction to run the automotive rule pack.</p></div></aside>;
+  if (!threat) return <aside className="threat-inspector"><div className="architecture-inspector-empty"><IconBrain size={28} /><b>No threat selected</b><p>Choose a matching finding, clear the filters, or add a connected interaction in Design.</p></div></aside>;
   return (
     <aside className="threat-inspector">
+      <div className="threat-reading-actions">
+        <span>{isRead ? "Read" : "Unread"}</span>
+        <Button variant="subtle" size="sm" disabled={isRead && !hasUnread} onClick={onReadNext}>{isRead ? "Next unread" : "Mark read and next"}</Button>
+        {isRead && <Button variant="ghost" size="sm" onClick={onUnread}>Mark unread</Button>}
+      </div>
       <div className="threat-inspector-head">
         <div className="row-wrap"><StridePill stride={threat.stride} /><RiskPill value={PRIORITY_RV[threat.priority]} /></div>
         <code>{threat.ruleId}</code>
       </div>
-      <h3>{threat.title}</h3>
+      <h3 aria-live="polite" aria-atomic="true">{threat.title}</h3>
       <div className="threat-interaction"><IconFlow size={14} /><span>{threat.interaction.label}</span></div>
       <div className="threat-detail-block"><span>Why it was generated</span><p>{threat.description}</p></div>
       <div className="threat-detail-block"><span>Credible attack method</span><p>{threat.attackMethod}</p></div>
@@ -1146,6 +1159,12 @@ function ThreatInspector({ threat, importState, canInsert, onInsert }: {
       >
         {importState.kind === "current" ? "Added to TARA" : importState.kind === "duplicate" ? `Update & consolidate ${importState.count}` : importState.kind === "stale" ? `Update to v${threat.rulePackVersion}` : "Add to TARA analysis"}
       </Button>
+      {assessments.map((target, index) => (
+        <Button key={target.threat.id} variant="subtle" size="sm" className="mt-8"
+          onClick={() => onOpenAssessment(target)}>
+          {assessments.length === 1 ? "Open assessment" : `Open assessment ${index + 1}`}
+        </Button>
+      ))}
     </aside>
   );
 }
@@ -1453,6 +1472,8 @@ export function ArchitectureRoute({ app, composition }: {
   const [draftSelection, setDraftSelection] = useState<Set<string>>(new Set());
   const [draftTargetItem, setDraftTargetItem] = useState("");
   const [threatSearch, setThreatSearch] = useState("");
+  const readingControlsRef = useRef<HTMLDivElement>(null);
+  const [readingFilter, setReadingFilter] = useState<"all" | "unread" | "read">("all");
   const [strideFilter, setStrideFilter] = useState<"all" | StrideCat>("all");
   const [focusMode, setFocusMode] = useState(false);
   const [canvasPreferences, setCanvasPreferences] = useState<CanvasWorkspacePreferences>(() =>
@@ -1673,12 +1694,15 @@ export function ArchitectureRoute({ app, composition }: {
     () => (traceTargetId ? traceToElement(architecture, traceTargetId) : null),
     [architecture, traceTargetId],
   );
-  const selectedThreat = generated.find((threat) => threat.id === selectedThreatId) ?? generated[0] ?? null;
+  const { reading, mark: markReading, stored: readingStored } = useThreatReading(projectId, generated);
+  const readCount = generated.filter(threat => isThreatRead(reading, threat)).length;
   const normalizedSearch = threatSearch.trim().toLowerCase();
   const filteredThreats = generated.filter((threat) =>
     (strideFilter === "all" || threat.stride === strideFilter)
+    && (readingFilter === "all" || isThreatRead(reading, threat) === (readingFilter === "read"))
     && (!normalizedSearch || `${threat.title} ${threat.interaction.label} ${threat.ruleId}`.toLowerCase().includes(normalizedSearch)),
   );
+  const selectedThreat = filteredThreats.find(threat => threat.id === selectedThreatId) ?? filteredThreats[0] ?? null;
   const importedByIdentity = useMemo<Map<string, ImportedArchitectureThreatRef[]>>(
     () => project ? importedArchitectureThreatsByIdentity(project) : new Map(),
     [project],
@@ -1820,6 +1844,21 @@ export function ArchitectureRoute({ app, composition }: {
   const chooseThreat = (threat: GeneratedThreat) => {
     setSelectedThreatId(threat.id);
     setSelection(threat.interaction.flowId ? { kind: "flow", id: threat.interaction.flowId } : { kind: "element", id: threat.interaction.sourceId });
+  };
+
+  const focusReadingFilter = () => {
+    readingControlsRef.current?.querySelector<HTMLSelectElement>("select")?.focus();
+  };
+  const readNext = () => {
+    if (!selectedThreat) return;
+    const nextReading = markReading(selectedThreat, true);
+    const next = nextUnreadThreat(filteredThreats, nextReading, selectedThreat.id);
+    if (next) chooseThreat(next);
+    else if (readingFilter === "unread") focusReadingFilter();
+  };
+  const openAssessment = ({ itemId, assetId, threat }: ImportedArchitectureThreatRef) => {
+    app.setPendingSelection({ kind: "threat", id: threat.id, label: threat.title, context: "From generated threat review", view: "tara", itemId, assetId, threatId: threat.id });
+    app.setView("tara");
   };
 
   const insertThreat = (threat: GeneratedThreat) => {
@@ -2492,8 +2531,14 @@ export function ArchitectureRoute({ app, composition }: {
       <section className="threat-review-list">
         <div className="threat-review-toolbar">
           <div><b>Generated threat review</b><span>{filteredThreats.length} of {generated.length} findings · {newFindingCount} new{updateFindingCount ? ` · ${updateFindingCount} update${updateFindingCount === 1 ? "" : "s"}` : ""}</span></div>
-          <label className="architecture-search"><IconSearch size={14} /><input value={threatSearch} onChange={(event) => setThreatSearch(event.target.value)} placeholder="Search threats…" /></label>
+          <label className="architecture-search"><IconSearch size={14} /><input aria-label="Search generated threats" value={threatSearch} onChange={(event) => setThreatSearch(event.target.value)} placeholder="Search threats…" /></label>
           <Select value={strideFilter} onChange={(event) => setStrideFilter(event.target.value as "all" | StrideCat)} options={STRIDE_OPTIONS} aria-label="Filter generated threats by STRIDE" />
+        </div>
+        <div className="threat-reading-summary" ref={readingControlsRef}>
+          <span role="status">{readCount} read · {generated.length - readCount} unread</span>
+          <Select aria-label="Filter threats by reading state" value={readingFilter} onChange={event => setReadingFilter(event.target.value as "all" | "unread" | "read")}
+            options={[{ value: "all", label: "All findings" }, { value: "unread", label: "Unread" }, { value: "read", label: "Read" }]} />
+          <span>{readingStored ? "Reading progress is saved on this device. Read does not mean assessed or approved." : "Storage unavailable: reading progress lasts for this session only."}</span>
         </div>
         <div className="threat-review-target">
           <Field label="Insert into item"><Select value={effectiveItemId} onChange={(event) => { setTargetItemId(event.target.value); setTargetAssetId(""); }} options={project.items.map((item) => ({ value: item.id, label: item.name }))} /></Field>
@@ -2503,25 +2548,27 @@ export function ArchitectureRoute({ app, composition }: {
         {filteredThreats.length ? (
           <div className="threat-review-table-wrap">
             <table className="threat-review-table">
-              <thead><tr><th>Threat</th><th>Category</th><th>Interaction</th><th>Priority</th><th>Status</th></tr></thead>
+              <thead><tr><th>Threat</th><th>Category</th><th>Interaction</th><th>Priority</th><th>Status</th><th>Reading</th></tr></thead>
               <tbody>
                 {filteredThreats.map((threat) => {
                   const active = selectedThreat?.id === threat.id;
                   const importState = generatedStates.get(generatedThreatIdentity(threat)) ?? { kind: "candidate", count: 0, versions: [] } satisfies ThreatImportState;
                   return (
                     <tr key={threat.id} className={active ? "active" : ""}>
-                      <td><button type="button" onClick={() => chooseThreat(threat)}><b>{threat.title}</b><code>{threat.ruleId}</code></button></td>
+                      <td><button type="button" aria-current={active ? "true" : undefined} onClick={() => chooseThreat(threat)}><b>{threat.title}</b><code>{threat.ruleId}</code></button></td>
                       <td><StridePill stride={threat.stride} /></td>
                       <td>{threat.interaction.label}</td>
                       <td><RiskPill value={PRIORITY_RV[threat.priority]} /></td>
                       <td>{importState.kind === "current" ? <Pill tone="success">In TARA</Pill> : importState.kind === "duplicate" ? <Pill tone="danger">{importState.count} copies</Pill> : importState.kind === "stale" ? <Pill tone="warn">Update v{importState.versions[0] ?? "?"}</Pill> : <Pill tone="warn">Candidate</Pill>}</td>
+                      <td><span className={isThreatRead(reading, threat) ? "muted" : "text-accent"}>{isThreatRead(reading, threat) ? "Read" : "Unread"}</span></td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-        ) : <div className="threat-review-empty"><IconSearch size={22} /><b>No matching threats</b><span>Adjust the STRIDE or text filter.</span></div>}
+        ) : <div className="threat-review-empty"><IconSearch size={22} /><b>No matching threats</b><span>{generated.length ? "Adjust the reading, STRIDE or text filter." : "Add elements and connected flows in Design to generate candidate threats."}</span>
+          {generated.length > 0 && <Button variant="subtle" size="sm" onClick={() => { setReadingFilter("all"); setStrideFilter("all"); setThreatSearch(""); }}>Clear threat filters</Button>}</div>}
       </section>
     </div>
   );
@@ -2589,7 +2636,13 @@ export function ArchitectureRoute({ app, composition }: {
         canvas={mode === "design" ? designContent : analyzeContent}
         inspector={mode === "design"
           ? <SelectionInspector architecture={architecture} selection={selection} onEdit={editSelection} onDelete={removeSelection} onRenameBoundary={renameBoundary} onDeleteBoundary={(id) => handleCanvasCommand({ kind: "selection.remove", refs: [{ kind: "trustBoundary", id }] })} onResizeBoundary={resizeBoundary} trace={trace} onTrace={setTraceTargetId} resolvedGroups={resolvedGroups} groupWarningCounts={canvasPreferences.layers.warnings ? groupWarningCounts : undefined} lockedObjectKeys={lockedObjectKeys} onGroupCommand={handleCanvasCommand} />
-          : <ThreatInspector threat={selectedThreat} importState={selectedImportState} canInsert={Boolean(effectiveTargetAsset)} onInsert={insertThreat} />}
+          : <ThreatInspector threat={selectedThreat} importState={selectedImportState} canInsert={Boolean(effectiveTargetAsset)} onInsert={insertThreat}
+              isRead={!!selectedThreat && isThreatRead(reading, selectedThreat)} hasUnread={filteredThreats.some(threat => !isThreatRead(reading, threat))} onReadNext={readNext}
+              onUnread={() => {
+                if (selectedThreat) markReading(selectedThreat, false);
+                if (readingFilter === "read" && filteredThreats.length === 1) focusReadingFilter();
+              }}
+              assessments={selectedThreat ? importedByIdentity.get(generatedThreatIdentity(selectedThreat)) ?? [] : []} onOpenAssessment={openAssessment} />}
         statusBar={<CanvasStatusBar selectedCount={selectedCount} zoomPercent={Math.round(canvasPreferences.viewport.k * 100)} validationLabel={validationLabel} saveLabel={saveLabel} groupCount={resolvedGroups?.groups.length ?? 0} lockedCount={lockedObjectKeys.size} activeSavedViewName={activeSavedView?.name} />}
       />
 

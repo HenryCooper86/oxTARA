@@ -1498,3 +1498,8 @@
 .practice-copy p { margin: 0; max-width: 82ch; color: var(--text-secondary); line-height: 1.5; }
 .practice-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .practice-note { flex-basis: 100%; margin: 0; color: var(--text-tertiary); }
+
+.threat-reading-summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3); border-bottom: 1px solid var(--border-default); color: var(--text-secondary); font-size: var(--text-xs-size); }
+.threat-reading-summary > .select { width: auto; }
+.threat-reading-summary > span:last-child { flex: 1 1 240px; color: var(--text-tertiary); }
+.threat-reading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-bottom: var(--space-3); margin-bottom: var(--space-3); border-bottom: 1px solid var(--border-default); font-size: var(--text-xs-size); }
