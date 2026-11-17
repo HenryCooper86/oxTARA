@@ -86,7 +86,7 @@ try {
   await mkdir(path.join(repo, "artifacts/keyboard"), { recursive: true });
   await writeFile(path.join(repo, "artifacts/keyboard/results.json"), JSON.stringify(result, null, 2));
   if (result.error) throw new Error(result.error);
-  const expected = new Map([["Report sections", 5], ["Engineering library sections", 4], ["Functional safety sections", 3], ["Assurance sections", 3], ["Local governance sections", 4], ["Assurance operation sections", 4], ["Product assurance sections", 6]]);
+  const expected = new Map([["Report sections", 5], ["Engineering library sections", 4], ["Functional safety sections", 3], ["Assurance sections", 3], ["Local governance sections", 4], ["Assurance operation sections", 4], ["Product assurance sections", 6], ["TARA Canvas lenses", 5], ["System lens mode", 2], ["Canvas tool panels", 4]]);
   if (!result.trustedEvents || result.untrustedEvents || result.groups.length !== expected.size || new Set(result.groups.map(group => group.label)).size !== expected.size || result.groups.some(group => expected.get(group.label) !== group.count)) throw new Error("Keyboard coverage incomplete");
   console.log(`Keyboard checks passed for ${result.groups.length} application tab groups; ${result.trustedEvents} trusted browser key events.`);
 } finally {

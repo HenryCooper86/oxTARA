@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { tabButtonId, useTabNavigation } from "../lib/tab-navigation";
 import {
   ArchitectureCanvas,
   visibleSelectableRefs,
@@ -1451,6 +1452,9 @@ export function ArchitectureRoute({ app, composition }: {
   const RouteCommandSurfaces = composition?.CommandSurfaces ?? ArchitectureCommandSurfaces;
   const RouteSearchDialog = composition?.SearchDialog ?? CanvasSearchDialog;
   const [mode, setMode] = useState<ArchitectureMode>(composition?.initialMode ?? "design");
+  const lensPanelId = useId();
+  const modePanelId = useId();
+  const modeNavigation = useTabNavigation(mode, ["design", "analyze"]);
   const [overlay, setOverlay] = useState<OverlayMode>("none");
   const [lens, setLens] = useState<OverlayLens>(DEFAULT_LENS);
   const [traceTargetId, setTraceTargetId] = useState<string | null>(null);
@@ -2581,12 +2585,15 @@ export function ArchitectureRoute({ app, composition }: {
         apply={applyPresentation}
       />
       <RouteWorkspace
+        lensPanel={{ id: lensPanelId, active: canvasPreferences.lens }}
+        canvasPanel={{ id: modePanelId, active: mode }}
         focusMode={focusMode}
         inspectorOpen={canvasPreferences.inspectorOpen}
         onExitFocus={() => setFocusMode(false)}
         onToggleInspector={toggleCanvasInspector}
         commandBar={(
           <CanvasCommandBar
+            panelId={lensPanelId}
             lens={canvasPreferences.lens}
             availableLenses={SYSTEM_LENSES}
             canUndo={app.canUndo}
@@ -2608,11 +2615,11 @@ export function ArchitectureRoute({ app, composition }: {
             onApplySavedView={applySavedView}
             actions={(
               <div className="row gap-8">
-                <div className="tara-canvas-mode-tabs" role="tablist" aria-label="System lens mode">
-                  <button type="button" role="tab" aria-selected={mode === "design"} className={mode === "design" ? "active" : ""} onClick={() => { cancelDeferredCanvasFrameNavigation(); setMode("design"); }}><IconFlow size={14} /> Design <span>{architecture.elements.length}</span></button>
-                  <button type="button" role="tab" aria-selected={mode === "analyze"} className={mode === "analyze" ? "active" : ""} onClick={() => { cancelDeferredCanvasFrameNavigation(); setMode("analyze"); }}><IconSearch size={14} /> Analyze <span>{generated.length}</span></button>
-                  {mode === "analyze" ? <button type="button" onClick={() => setSelectedThreatId(null)} title="Reset threat focus"><IconRefresh size={14} /></button> : null}
+                <div className="tara-canvas-mode-tabs" role="tablist" aria-label="System lens mode" {...modeNavigation.listProps}>
+                  <button type="button" role="tab" id={tabButtonId(modePanelId, "design")} aria-controls={modePanelId} {...modeNavigation.buttonProps("design")} aria-selected={mode === "design"} className={mode === "design" ? "active" : ""} onClick={() => { cancelDeferredCanvasFrameNavigation(); setMode("design"); }}><IconFlow size={14} /> Design <span>{architecture.elements.length}</span></button>
+                  <button type="button" role="tab" id={tabButtonId(modePanelId, "analyze")} aria-controls={modePanelId} {...modeNavigation.buttonProps("analyze")} aria-selected={mode === "analyze"} className={mode === "analyze" ? "active" : ""} onClick={() => { cancelDeferredCanvasFrameNavigation(); setMode("analyze"); }}><IconSearch size={14} /> Analyze <span>{generated.length}</span></button>
                 </div>
+                {mode === "analyze" ? <button type="button" className="tara-canvas-mode-reset" onClick={() => setSelectedThreatId(null)} aria-label="Reset threat focus" title="Reset threat focus"><IconRefresh size={14} /></button> : null}
                 {mode === "design" && architecture.elements.length > 0 ? (
                   <Button size="sm" variant="subtle" icon={<IconPlus size={14} />} onClick={() => setDraftDialogOpen(true)}>Draft assets…</Button>
                 ) : null}

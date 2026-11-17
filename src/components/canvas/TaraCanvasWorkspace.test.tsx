@@ -21,6 +21,7 @@ function renderWorkspace() {
       onToggleInspector={noop}
       commandBar={(
         <CanvasCommandBar
+          panelId="test-lens-panel"
           lens="system"
           availableLenses={new Set(["system"])}
           canUndo
@@ -120,6 +121,7 @@ describe("Analyst Command Deck components", () => {
     const markup = renderToStaticMarkup(
       <>
         <CanvasCommandBar
+          panelId="test-lens-panel"
           lens="system"
           availableLenses={new Set(["system"])}
           canUndo={false}
@@ -227,7 +229,9 @@ describe("Analyst Command Deck components", () => {
       </CanvasRail>,
     );
 
-    expect(markup).toContain('aria-label="Layers panel"');
+    const panelLabel = markup.match(/role="tabpanel" aria-labelledby="([^"]+)"/)?.[1];
+    expect(panelLabel).toMatch(/-tab-layers$/);
+    expect(markup).toContain(`id="${panelLabel}"`);
     expect(markup).toContain('role="group" aria-label="Canvas layer visibility"');
     expect(markup).toContain("Diagram overlays");
     expect(markup.match(/role="switch"/g)).toHaveLength(6);

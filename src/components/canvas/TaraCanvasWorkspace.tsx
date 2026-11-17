@@ -1,8 +1,11 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { canvasFocusKeyEffect } from "../../lib/tara-canvas";
+import { tabPanelProps } from "../../lib/tab-navigation";
 import { IconX } from "../icons";
 
 export interface TaraCanvasWorkspaceProps {
+  lensPanel?: { id: string; active: string };
+  canvasPanel?: { id: string; active: string };
   commandBar: ReactNode;
   rail: ReactNode;
   canvas: ReactNode;
@@ -15,6 +18,8 @@ export interface TaraCanvasWorkspaceProps {
 }
 
 export function TaraCanvasWorkspace({
+  lensPanel,
+  canvasPanel,
   commandBar,
   rail,
   canvas,
@@ -59,9 +64,9 @@ export function TaraCanvasWorkspace({
   return (
     <section className={`tara-canvas-workspace ${focusMode ? "is-focus-mode" : ""}`} data-focus-mode={focusMode || undefined}>
       {commandBar}
-      <div className={`tara-canvas-grid ${inspectorOpen ? "" : "is-inspector-closed"}`}>
+      <div className={`tara-canvas-grid ${inspectorOpen ? "" : "is-inspector-closed"}`} {...(lensPanel ? tabPanelProps(lensPanel.id, lensPanel.active) : {})}>
         {rail}
-        <section ref={surfaceRef} className="tara-canvas-surface" aria-label="TARA model canvas" tabIndex={-1}>{canvas}</section>
+        <section ref={surfaceRef} className="tara-canvas-surface" {...(canvasPanel ? tabPanelProps(canvasPanel.id, canvasPanel.active) : { "aria-label": "TARA model canvas", tabIndex: -1 })}>{canvas}</section>
         {inspectorOpen ? (
           <aside className="tara-canvas-inspector" aria-label="Canvas inspector">
             <button type="button" className="tara-canvas-inspector-close" aria-label="Hide canvas inspector" title="Hide inspector" onClick={onToggleInspector}>

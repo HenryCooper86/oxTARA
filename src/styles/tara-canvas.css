@@ -59,7 +59,8 @@
 
 .tara-canvas-lenses button,
 .tara-canvas-command-actions > button,
-.tara-canvas-mode-tabs > button {
+.tara-canvas-mode-tabs > button,
+.tara-canvas-mode-reset {
   min-height: 34px;
   display: inline-flex;
   align-items: center;
@@ -78,7 +79,8 @@
 
 .tara-canvas-lenses button:hover:not(:disabled),
 .tara-canvas-command-actions > button:hover:not(:disabled),
-.tara-canvas-mode-tabs > button:hover:not(:disabled) {
+.tara-canvas-mode-tabs > button:hover:not(:disabled),
+.tara-canvas-mode-reset:hover {
   color: var(--text-primary);
   background: var(--surface-overlay);
 }
@@ -212,7 +214,7 @@
   font-size: var(--text-2xs-size);
 }
 
-.tara-canvas-mode-tabs > button:last-child:not(:nth-child(2)) {
+.tara-canvas-mode-reset {
   width: 30px;
   padding: 0;
 }
@@ -281,6 +283,12 @@
   font-size: var(--text-2xs-size);
 }
 
+.tara-canvas-rail-tablist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .tara-canvas-rail-tabs button:hover:not(:disabled) {
   color: var(--text-primary);
   background: var(--surface-overlay);
@@ -308,6 +316,10 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.tara-canvas-rail-panel[hidden] {
+  display: none;
 }
 
 .tara-canvas-rail-heading {
@@ -631,6 +643,12 @@
   overflow: hidden;
   outline: 0;
   background: var(--surface-inset);
+}
+
+.tara-canvas-surface:focus-visible,
+.tara-canvas-grid:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
 }
 
 .tara-canvas-system-content,

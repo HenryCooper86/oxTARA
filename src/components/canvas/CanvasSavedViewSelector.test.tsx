@@ -53,6 +53,7 @@ describe("CanvasSavedViewSelector", () => {
   it("composes the compact selector into the existing command bar hierarchy", () => {
     const markup = renderToStaticMarkup(
       <CanvasCommandBar
+          panelId="test-lens-panel"
         lens="system"
         availableLenses={new Set(["system"])}
         canUndo={false}

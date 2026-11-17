@@ -11,6 +11,7 @@ import { Governance } from "../../src/views/Governance";
 import { FunctionalSafety } from "../../src/views/FunctionalSafety";
 import { Assurance } from "../../src/views/Assurance";
 import { ContinuousAssurance } from "../../src/views/ContinuousAssurance";
+import { Architecture } from "../../src/views/Architecture";
 import "../../src/styles.css";
 
 async function run() {
@@ -30,7 +31,7 @@ async function run() {
   }
   function Probe() {
     const value = useApp(); useLayoutEffect(() => { app = value; });
-    const views: Partial<Record<View, React.ReactNode>> = { dashboard: <Fixture />, reports: <Reports />, library: <Library />, governance: <Governance />, safety: <FunctionalSafety />, assurance: <Assurance />, continuousAssurance: <ContinuousAssurance /> };
+    const views: Partial<Record<View, React.ReactNode>> = { dashboard: <Fixture />, architecture: <Architecture />, reports: <Reports />, library: <Library />, governance: <Governance />, safety: <FunctionalSafety />, assurance: <Assurance />, continuousAssurance: <ContinuousAssurance /> };
     return <Shell>{views[value.view] ?? <p>Test workspace</p>}</Shell>;
   }
   const root = createRoot(document.getElementById("root")!);
@@ -94,10 +95,11 @@ async function run() {
   const project = await app!.createProject({ name: "Keyboard practice", description: "Synthetic", vehicleType: "Passenger car", template: "gateway-training" });
   assert(project, "Training project missing"); await pause();
   async function exercise(label: string, count: number) {
-    const current = group(label); const entries = buttons(current);
-    assert(entries.length === count, `Unexpected tabs in ${label}`); verifyPanel(current);
+    const current = group(label); const entries = buttons(current).filter(button => !button.disabled);
+    assert(buttons(current).length === count, `Unexpected tabs in ${label}`); verifyPanel(current);
+    const forward = current.getAttribute("aria-orientation") === "vertical" ? "ArrowDown" : "ArrowRight";
     entries.find(button => button.getAttribute("aria-selected") === "true")!.focus(); await key("Home");
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < entries.length; i++) {
       assert(document.activeElement === entries[i], `${label}: focus on wrong tab ${i}`);
       await key(i % 2 ? " " : "Enter"); verifyPanel(current);
       assert(entries[i].getAttribute("aria-selected") === "true", `${label}: activation failed ${i}`);
@@ -105,7 +107,7 @@ async function run() {
         await exercise("Assurance operation sections", 4);
         entries[i].focus();
       }
-      if (i < count - 1) await key("ArrowRight");
+      if (i < entries.length - 1) await key(forward);
     }
     await key("Tab"); assert(!current.contains(document.activeElement), `${label}: Tab trapped inside group`);
     groups.push({ label, count });
@@ -115,6 +117,39 @@ async function run() {
     ["safety", "Functional safety sections", 3], ["assurance", "Assurance sections", 3],
     ["governance", "Local governance sections", 4], ["continuousAssurance", "Product assurance sections", 6],
   ] as const) { flushSync(() => app.setView(view)); await pause(); await exercise(label, count); }
+  flushSync(() => app.setView("architecture")); await pause();
+  await exercise("TARA Canvas lenses", 5);
+  const lenses = group("TARA Canvas lenses"), lensTabs = buttons(lenses);
+  lensTabs[0].focus(); await key("ArrowRight"); await key("ArrowLeft");
+  assert(document.activeElement === lensTabs[0] && lensTabs.slice(1).every(button => button.disabled && button.tabIndex === -1), "Unavailable lenses entered keyboard navigation");
+  await exercise("System lens mode", 2);
+  const modes = group("System lens mode");
+  const reset = document.querySelector<HTMLButtonElement>('button[aria-label="Reset threat focus"]');
+  assert(reset && !modes.contains(reset), "Reset action is mixed into the mode tablist");
+  await exercise("Canvas tool panels", 4);
+  const rail = group("Canvas tool panels"), railTabs = buttons(rail);
+  const railPanel = verifyPanel(rail);
+  railTabs[3].focus(); await key("ArrowDown");
+  assert(document.activeElement === railTabs[0] && railTabs[3].getAttribute("aria-selected") === "true", "Vertical wrap activated a panel prematurely");
+  await key("ArrowUp"); assert(document.activeElement === railTabs[3], "Up arrow did not wrap");
+  await key("Home"); assert(document.activeElement === railTabs[0], "Rail Home failed");
+  await key("End"); assert(document.activeElement === railTabs[3], "Rail End failed");
+  const sideways = await key("ArrowLeft");
+  assert(document.activeElement === railTabs[3] && sideways.some(event => event.key === "ArrowLeft" && !event.defaultPrevented), "Vertical rail consumed horizontal movement");
+  const toggle = document.querySelector<HTMLButtonElement>('button[aria-label="Collapse canvas tools"]');
+  assert(toggle && !rail.contains(toggle), "Collapse action is mixed into the rail tablist");
+  await key("Tab"); assert(document.activeElement === toggle, "Tab did not leave rail for collapse control");
+  await key("Enter");
+  assert(railPanel.hidden && getComputedStyle(railPanel).display === "none" && railPanel.childElementCount === 0, "Collapsed rail panel remains exposed");
+  assert(railTabs.every(button => button.getAttribute("aria-selected") === "false"), "Collapsed rail announces a visible selection");
+  assert(document.activeElement === toggle && toggle!.getAttribute("aria-expanded") === "false", "Collapse lost focus or expanded state");
+  await key("Tab", 8); assert(document.activeElement === railTabs[3], "Collapsed rail cannot be reentered");
+  await key("Home"); await key(" ");
+  assert(!railPanel.hidden && verifyPanel(rail) === railPanel && railTabs[0].getAttribute("aria-selected") === "true", "Space did not reopen the requested tool panel");
+  toggle!.focus(); await key("Enter"); await key("Enter");
+  assert(!railPanel.hidden && document.activeElement === toggle && toggle!.getAttribute("aria-expanded") === "true", "Expand control did not retain focus or restore panel");
+  const ids = Array.from(document.querySelectorAll('[id]')).map(element => element.id);
+  assert(new Set(ids).size === ids.length, "Canvas contains duplicate element IDs");
   root.unmount(); return { groups, trustedEvents, untrustedEvents, checks: ["disabled skip", "arrow wrap", "Home/End", "Space/Enter", "manual activation", "Tab exit", "Shift+Tab reentry", "external selection", "disabled focus repair", "preserved valid focus", "removed focus repair", "unhandled key propagation", "nested tab groups", "tab/panel links"] };
 }
 run().then(result => fetch("/__result", { method: "POST", body: JSON.stringify(result) }), error => fetch("/__result", { method: "POST", body: JSON.stringify({ error: error instanceof Error ? error.stack : String(error) }) }));

@@ -46,7 +46,8 @@ Assumptions: retain local/offline assessments, do not auto-delete archives, do n
   Narrow-layout checks now pass 48 screen/theme scans at 540 and 1080 CSS pixels after
   fixing Report tabs and asset-card overflow. Seven shared tab groups now have named
   tab/panel links and tested keyboard navigation (82 trusted browser key events).
-  Three bespoke Canvas tab groups remain for the next increment.
+  The three Canvas tab groups are now aligned as well; the extended browser fixture
+  covers all ten groups and rail collapse/reopen with 113 trusted key events.
 - Increment 4: deterministic 100/1,000/5,000-threat benchmarks and regression gates
   implemented. Measured search bottlenecks addressed through equivalent fuzzy scoring
   and 200-option result pages, with keyboard/focus/disabled-result regression checks.

@@ -2,11 +2,13 @@ import type { ReactNode } from "react";
 import { ArrowClockwiseIcon, ArrowCounterClockwiseIcon, ArrowLeftIcon, ArrowRightIcon } from "@phosphor-icons/react";
 import type { TaraCanvasLens } from "../../lib/tara-canvas";
 import { TARA_CANVAS_LENSES } from "../../lib/tara-canvas";
+import { tabButtonId, useTabNavigation } from "../../lib/tab-navigation";
 import type { CanvasSavedView } from "../../lib/types";
 import { IconFit, IconSearch, IconShield, IconSidebar } from "../icons";
 import { CanvasSavedViewSelector } from "./CanvasSavedViewSelector";
 
 export interface CanvasCommandBarProps {
+  panelId: string;
   lens: TaraCanvasLens;
   availableLenses: ReadonlySet<TaraCanvasLens>;
   canUndo: boolean;
@@ -30,6 +32,7 @@ export interface CanvasCommandBarProps {
 }
 
 export function CanvasCommandBar({
+  panelId,
   lens,
   availableLenses,
   canUndo,
@@ -51,10 +54,11 @@ export function CanvasCommandBar({
   onApplySavedView,
   actions,
 }: CanvasCommandBarProps) {
+  const navigation = useTabNavigation(lens, TARA_CANVAS_LENSES.filter(entry => availableLenses.has(entry.id)).map(entry => entry.id));
   return (
     <div className="tara-canvas-commandbar" aria-label="TARA Canvas commands">
       <div className="tara-canvas-commandbar-lens-row">
-        <div className="tara-canvas-lenses" role="tablist" aria-label="TARA Canvas lenses">
+        <div className="tara-canvas-lenses" role="tablist" aria-label="TARA Canvas lenses" {...navigation.listProps}>
           {TARA_CANVAS_LENSES.map((entry) => {
             const available = availableLenses.has(entry.id);
             return (
@@ -62,6 +66,9 @@ export function CanvasCommandBar({
                 key={entry.id}
                 type="button"
                 role="tab"
+                id={tabButtonId(panelId, entry.id)}
+                aria-controls={panelId}
+                {...navigation.buttonProps(entry.id)}
                 aria-selected={lens === entry.id}
                 aria-disabled={!available}
                 disabled={!available}

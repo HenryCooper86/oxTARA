@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
+import { tabButtonId, tabPanelProps, useTabNavigation } from "../../lib/tab-navigation";
 import type { CanvasRailTab } from "../../lib/tara-canvas";
 import type { CanvasLayerVisibility } from "../../lib/types";
 import { IconFile, IconLayout, IconMenu, IconPlus, IconSidebar } from "../icons";
@@ -52,49 +53,57 @@ export interface CanvasRailProps {
 }
 
 export function CanvasRail({ activeTab, open, availableTabs, onTabChange, onToggle, layers, onLayers, children }: CanvasRailProps) {
+  const panelId = useId();
+  const navigation = useTabNavigation(activeTab, RAIL_TABS.filter(tab => availableTabs.has(tab.id)).map(tab => tab.id), "vertical");
   const active = RAIL_TABS.find(({ id }) => id === activeTab) ?? RAIL_TABS[0];
   return (
     <aside className={`tara-canvas-rail ${open ? "is-open" : "is-collapsed"}`} aria-label="Canvas tools">
-      <div className="tara-canvas-rail-tabs" role="tablist" aria-label="Canvas tool panels" aria-orientation="vertical">
-        {RAIL_TABS.map((tab) => {
-          const available = availableTabs.has(tab.id);
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-label={tab.ariaLabel}
-              aria-selected={activeTab === tab.id}
-              aria-disabled={!available}
-              disabled={!available}
-              title={available ? tab.label : "Available in a later canvas phase"}
-              className={activeTab === tab.id ? "active" : ""}
-              onClick={() => onTabChange(tab.id)}
-            >
-              {tab.icon}<span>{tab.label}</span>
-            </button>
-          );
-        })}
+      <div className="tara-canvas-rail-tabs">
+        <div className="tara-canvas-rail-tablist" role="tablist" aria-label="Canvas tool panels" {...navigation.listProps}>
+          {RAIL_TABS.map((tab) => {
+            const available = availableTabs.has(tab.id);
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={tabButtonId(panelId, tab.id)}
+                aria-controls={panelId}
+                {...navigation.buttonProps(tab.id)}
+                aria-label={tab.ariaLabel}
+                aria-selected={open && activeTab === tab.id}
+                aria-disabled={!available}
+                disabled={!available}
+                title={available ? tab.label : "Available in a later canvas phase"}
+                className={open && activeTab === tab.id ? "active" : ""}
+                onClick={() => onTabChange(tab.id)}
+              >
+                {tab.icon}<span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
         <button
           type="button"
           className="tara-canvas-rail-toggle"
           aria-label={open ? "Collapse canvas tools" : "Expand canvas tools"}
           title={open ? "Collapse tools" : "Expand tools"}
           aria-expanded={open}
+          aria-controls={panelId}
           onClick={onToggle}
         >
           <IconSidebar size={17} mirrored={!open} />
         </button>
       </div>
-      {open ? (
-        <section className="tara-canvas-rail-panel" role="tabpanel" aria-label={`${active.label} panel`}>
+      <section className="tara-canvas-rail-panel" {...tabPanelProps(panelId, activeTab)} hidden={!open}>
+        {open ? <>
           <div className="tara-canvas-rail-heading"><b>{active.label}</b></div>
           <div className="tara-canvas-rail-content">
             {activeTab === "layers" && layers && onLayers ? <CanvasLayerControls layers={layers} onLayers={onLayers} /> : null}
             {children}
           </div>
-        </section>
-      ) : null}
+        </> : null}
+      </section>
     </aside>
   );
 }
