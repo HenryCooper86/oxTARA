@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
+import { tabPanelProps } from "../lib/tab-navigation";
+import React, { useId, useEffect, useMemo, useState } from "react";
 import { useApp } from "../lib/store";
 import type {
   AssuranceFindingStatus,
@@ -105,6 +106,7 @@ function targetTab(target: string | null): OperationsTab | undefined {
 }
 
 export function ContinuousOperations({ searchTarget }: { searchTarget: string | null }) {
+  const tabPanelId = useId();
   const app = useApp();
   const project = app.current!;
   const state = project.continuousAssurance!;
@@ -348,6 +350,7 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
 
       <div className="continuous-ops-toolbar">
         <Tabs
+          panelId={tabPanelId} label="Assurance operation sections"
           tabs={[
             { id: "knowledge", label: <>Attack knowledge <span className="tab-count">{summary.knowledgeEntries}</span></> },
             { id: "imports", label: <>Imports <span className="tab-count">{summary.imports}</span></> },
@@ -360,7 +363,7 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
       </div>
 
       {tab === "knowledge" ? (
-        <div className="continuous-grid">
+        <div className="continuous-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="continuous-panel">
             <div className="continuous-panel-head"><div><span>Reusable security engineering</span><b>Published attack knowledge</b></div><Pill>{summary.knowledgeEntries} entries</Pill></div>
             {latestKnowledge.length === 0 ? <div className="continuous-empty"><IconBrain size={24} /><b>No reusable knowledge published</b><span>Capture attack patterns, steps, and control packages with immutable revision provenance.</span></div> : (
@@ -406,7 +409,7 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
       ) : null}
 
       {tab === "imports" ? (
-        <div className="continuous-grid">
+        <div className="continuous-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="continuous-panel">
             <div className="continuous-panel-head"><div><span>Supply-chain intake</span><b>Immutable import receipts</b></div><Pill>{state.importRecords.length} sealed</Pill></div>
             {state.importRecords.length === 0 ? <div className="continuous-empty"><IconDownload size={24} /><b>No assurance data imported</b><span>Validate and import CycloneDX, SPDX, OSV, or generic CVE JSON with digest-backed provenance.</span></div> : (
@@ -450,7 +453,7 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
       ) : null}
 
       {tab === "monitoring" ? (
-        <div className="continuous-grid">
+        <div className="continuous-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="continuous-panel">
             <div className="continuous-panel-head"><div><span>Continuous checks</span><b>Monitors and findings</b></div><Pill tone={summary.openFindings ? "warn" : "success"}>{summary.openFindings} open</Pill></div>
             {state.monitors.length === 0 ? <div className="continuous-empty"><IconRefresh size={24} /><b>No assurance monitors configured</b><span>Create deterministic local checks for exposure, evidence freshness, baseline drift, or connector health.</span></div> : (
@@ -476,7 +479,7 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
       ) : null}
 
       {tab === "integrations" ? (
-        <div className="continuous-grid">
+        <div className="continuous-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="continuous-panel">
             <div className="continuous-panel-head"><div><span>Ecosystem boundary</span><b>Connector health</b></div><Pill>{summary.integrations} configured</Pill></div>
             {state.integrations.length === 0 ? <div className="continuous-empty"><IconFlow size={24} /><b>No ecosystem integrations configured</b><span>Register credential-free connector metadata, then seal each import, export, or sync outcome.</span></div> : (

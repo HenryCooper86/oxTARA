@@ -88,7 +88,7 @@ export function ShortcutSheet({ platform }: { platform: Platform }) {
             this heading is the sighted-user visual title, not a second
             accessible-name source. */}
         <h2 className="overlay-panel-title">Keyboard shortcuts</h2>
-        <p className="overlay-panel-hint">Esc closes this, or any other overlay.</p>
+        <p className="overlay-panel-hint">Esc closes this, or any other overlay. In Reports, Guidance, safety, assurance, and governance, Left/Right focuses a tab; Enter/Space opens it.</p>
       </div>
       <div className="shortcut-sheet-body">
         {groups.map((group) => (

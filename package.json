@@ -27,7 +27,8 @@
     "lint": "eslint .",
     "lint:styles": "node scripts/lint-styles.mjs",
     "test:team-approval": "node scripts/test-team-approval-dom.mjs",
-    "test:reflow": "node scripts/test-accessibility-dom.mjs --width=540 --height=900 --check-reflow && node scripts/test-accessibility-dom.mjs --width=1080 --height=900 --check-reflow"
+    "test:reflow": "node scripts/test-accessibility-dom.mjs --width=540 --height=900 --check-reflow && node scripts/test-accessibility-dom.mjs --width=1080 --height=900 --check-reflow",
+    "test:keyboard": "node scripts/test-tab-navigation.mjs"
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",

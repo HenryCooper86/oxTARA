@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { tabPanelProps } from "../lib/tab-navigation";
+import React, { useId, useEffect, useMemo, useRef, useState } from "react";
 import { EvidenceLedger } from "../components/EvidenceLedger";
 import {
   IconBrain,
@@ -72,6 +73,7 @@ function GsnTreeView({ node, depth }: { node: GsnNode; depth: number }) {
 }
 
 export function Reports() {
+  const tabPanelId = useId();
   const app = useApp();
   const project = app.current;
   const [mode, setMode] = useState<"studio" | "matrix" | "evidence" | "coverage" | "case">("studio");
@@ -458,6 +460,7 @@ export function Reports() {
 
       <div className="report-studio-toolbar">
         <Tabs
+          panelId={tabPanelId} label="Report sections"
           active={mode}
           onChange={(value) => setMode(value as typeof mode)}
           tabs={[
@@ -474,7 +477,7 @@ export function Reports() {
       </div>
 
       {mode === "studio" && (
-        <div className="report-studio-workbench">
+        <div className="report-studio-workbench" {...tabPanelProps(tabPanelId, mode)}>
           <aside className="report-studio-sidebar" aria-label="Report structure and readiness">
             <div className="report-studio-panel-head">
               <div><span>Edition</span><b>{REPORT_EDITIONS[studio.audience].label}</b></div>
@@ -599,7 +602,7 @@ export function Reports() {
       )}
 
       {mode === "matrix" && (
-        <div className="report-secondary-view">
+        <div className="report-secondary-view" {...tabPanelProps(tabPanelId, mode)}>
           <div className="report-secondary-heading"><div><span>Risk distribution</span><h2>Risk matrix heatmap</h2></div><p>Cell count shows assessed attack paths at each feasibility and impact combination. {summary?.unassessedThreatCount ? `${summary.unassessedThreatCount} threat scenario(s) still need assessment; paths without valid ratings are excluded.` : ""}</p></div>
           <RiskModelEditor project={project} heat={heat} />
           <ReadinessPolicyEditor project={project} />
@@ -623,10 +626,10 @@ export function Reports() {
         </div>
       )}
 
-      {mode === "evidence" && <div className="report-secondary-view"><EvidenceLedger project={project} /></div>}
+      {mode === "evidence" && <div className="report-secondary-view" {...tabPanelProps(tabPanelId, mode)}><EvidenceLedger project={project} /></div>}
 
       {mode === "coverage" && (
-        <div className="report-secondary-view">
+        <div className="report-secondary-view" {...tabPanelProps(tabPanelId, mode)}>
           <div className="report-secondary-heading"><div><span>Standards coverage</span><h2>Work-product coverage matrix</h2></div><p>Where each engineering activity's evidence lives, and its current completeness. {COVERAGE_QUALIFIER}</p></div>
           <div className="table-wrap register-table-wrap" tabIndex={0} role="region" aria-label="Standards coverage matrix">
             <table className="table register-table">
@@ -664,7 +667,7 @@ export function Reports() {
       )}
 
       {mode === "case" && gsn && (
-        <div className="report-secondary-view">
+        <div className="report-secondary-view" {...tabPanelProps(tabPanelId, mode)}>
           <div className="report-secondary-heading">
             <div><span>Derived argument</span><h2>GSN assurance case</h2></div>
             <p>{GSN_QUALIFIER}</p>

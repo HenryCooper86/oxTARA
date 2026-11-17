@@ -50,7 +50,7 @@ node scripts/test-accessibility-dom.mjs --width=540 --height=900 --preview=train
 
 Preview captures have their own artifact and explicit output; they are not test-suite passes and cannot be combined with `--check-reflow`. Independent review found the old preview path could report success after one scan. That behavior was reproduced, then rejected by the new argument guard. Full checks additionally require every named screen/theme pair exactly once. These fixes have not received a separate independent re-review.
 
-A distinct keyboard gap was identified in `src/components/ui/tabs.tsx`: the shared `tablist` declares tab roles but has no roving focus or arrow-key handler. Its correction and tab/panel labeling are the next increment, following the [W3C tabs pattern](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/). No complete keyboard acceptance is claimed here.
+The shared section-tab gap is now implemented and tested across seven groups: manual activation, roving focus, named tab/panel links and disabled/removal recovery. See [keyboard validation](keyboard-validation.md) for the trusted-browser-event evidence. Canvas uses three separate tab implementations that still need alignment. No complete application-wide keyboard acceptance is claimed.
 
 ## Acceptance still required
 

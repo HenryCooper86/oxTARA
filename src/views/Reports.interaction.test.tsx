@@ -28,10 +28,11 @@ const harness = vi.hoisted(() => ({
 vi.mock("react", async (importOriginal) => {
   // Keep every real export (createContext and the default included) so the real store
   // module — loaded by the importOriginal spread in the store mock below — finishes
-  // importing; only the four hook slots this harness drives are overridden.
+  // importing; only the hooks this harness drives are overridden.
   const actual = await importOriginal<typeof ReactModule>();
   return {
     ...actual,
+  useId: () => "report-panel-harness",
   useState: <T,>(initial: T | (() => T)) => {
     const slot = harness.cursor++;
     if (harness.slots.length <= slot) harness.slots.push(typeof initial === "function" ? (initial as () => T)() : initial);

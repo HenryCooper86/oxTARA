@@ -44,8 +44,9 @@ Assumptions: retain local/offline assessments, do not auto-delete archives, do n
   still require contrast review; full keyboard/screen-reader/enlarged-text checks and
   real beginner observations remain pending; automated checks do not establish acceptance.
   Narrow-layout checks now pass 48 screen/theme scans at 540 and 1080 CSS pixels after
-  fixing Report tabs and asset-card overflow. Shared tab keyboard/panel semantics remain
-  a confirmed implementation gap for the next increment.
+  fixing Report tabs and asset-card overflow. Seven shared tab groups now have named
+  tab/panel links and tested keyboard navigation (82 trusted browser key events).
+  Three bespoke Canvas tab groups remain for the next increment.
 - Increment 4: deterministic 100/1,000/5,000-threat benchmarks and regression gates
   implemented. Measured search bottlenecks addressed through equivalent fuzzy scoring
   and 200-option result pages, with keyboard/focus/disabled-result regression checks.

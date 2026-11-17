@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
+import { tabPanelProps } from "../lib/tab-navigation";
+import React, { useId, useEffect, useMemo, useState } from "react";
 import { useApp } from "../lib/store";
 import { ASIL_ORDER, asilOf, asilRank, nowIso, uid } from "../lib/engine";
 import {
@@ -64,6 +65,7 @@ export function safetyEventRowDomId(id: string): string {
 }
 
 export function FunctionalSafety() {
+  const tabPanelId = useId();
   const app = useApp();
   const project = app.current;
   const [tab, setTab] = useState<SafetyTab>("hara");
@@ -367,6 +369,7 @@ export function FunctionalSafety() {
 
       <div className="safety-toolbar">
         <Tabs
+          panelId={tabPanelId} label="Functional safety sections"
           tabs={[
             { id: "hara", label: <>Hazardous events <span className="tab-count">{summary.eventCount}</span></> },
             { id: "goals", label: <>Safety goals <span className="tab-count">{summary.goalCount}</span></> },
@@ -393,7 +396,7 @@ export function FunctionalSafety() {
       </div>
 
       {tab === "hara" && (
-        <div className="safety-workbench">
+        <div className="safety-workbench" {...tabPanelProps(tabPanelId, tab)}>
           <aside className="safety-event-nav">
             <div className="safety-panel-head"><div><span>Hazardous events</span><b>{events.length} in analysis</b></div></div>
             <div className="safety-event-list">
@@ -540,7 +543,7 @@ export function FunctionalSafety() {
       )}
 
       {tab === "goals" && (
-        <div className="safety-goals-view">
+        <div className="safety-goals-view" {...tabPanelProps(tabPanelId, tab)}>
           <div className="safety-view-intro"><div><span>Functional safety concept</span><h2>Safety goals</h2><p>Top-level safety requirements derived from accepted hazardous events, with safe-state and verification intent.</p></div>{!locked && <Button variant="accent" icon={<IconPlus size={14} />} onClick={() => project.items[0] && openGoalDialog(project.items[0].id)}>New safety goal</Button>}</div>
           <div className="safety-goal-grid">
             {goals.map((goal) => {
@@ -562,7 +565,7 @@ export function FunctionalSafety() {
       )}
 
       {tab === "interface" && (
-        <div className="safety-interface-view">
+        <div className="safety-interface-view" {...tabPanelProps(tabPanelId, tab)}>
           <div className="safety-view-intro"><div><span>Cross-domain traceability</span><h2>TARA ↔ HARA interface</h2><p>Cybersecurity damage scenarios can contribute causes; ASIL remains determined solely by the functional-safety hazardous event.</p></div></div>
           <div className="safety-interface-flow"><div><IconFlow size={18} /><span>Cybersecurity evidence</span><b>Damage scenario</b></div><i /><div><IconWarning size={18} /><span>Functional safety</span><b>Hazardous event</b></div><i /><div><IconShield size={18} /><span>Safety concept</span><b>Safety goal</b></div></div>
           <div className="safety-interface-table-wrap">

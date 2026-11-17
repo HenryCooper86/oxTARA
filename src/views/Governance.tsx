@@ -1,5 +1,6 @@
+import { tabPanelProps } from "../lib/tab-navigation";
 import { TeamApprovalsPanel } from "../components/TeamApprovals";
-import React, { useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import { useApp } from "../lib/store";
 import type {
   GovernancePermission,
@@ -69,6 +70,7 @@ function statusTone(status: GovernanceReviewStatus): "success" | "warn" | "dange
 }
 
 export function Governance() {
+  const tabPanelId = useId();
   const app = useApp();
   const project = app.current;
   const [tab, setTab] = useState<GovernanceTab>("roles");
@@ -194,6 +196,7 @@ export function Governance() {
 
       <div className="governance-toolbar">
         <Tabs
+          panelId={tabPanelId} label="Local governance sections"
           tabs={[
             { id: "roles", label: <>Roles <span className="tab-count">{summary.activeMembers}</span></> },
             { id: "reviews", label: <>Reviews <span className="tab-count">{governance.reviews.length}</span></> },
@@ -206,7 +209,7 @@ export function Governance() {
       </div>
 
       {tab === "roles" && (
-        <div className="governance-grid">
+        <div className="governance-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="governance-panel">
             <div className="governance-panel-head"><div><span>Project members</span><b>Role assignments</b></div><Pill>{activeMembers.length} active</Pill></div>
             {governance.members.length === 0 ? (
@@ -252,7 +255,7 @@ export function Governance() {
       )}
 
       {tab === "reviews" && (
-        <div className="governance-grid">
+        <div className="governance-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="governance-panel">
             <div className="governance-panel-head"><div><span>Independent gates</span><b>Review queue</b></div><Pill tone={summary.openReviews ? "warn" : "success"}>{summary.openReviews} open</Pill></div>
             {governance.reviews.length === 0 ? (
@@ -298,7 +301,7 @@ export function Governance() {
       )}
 
       {tab === "baselines" && (
-        <div className="governance-grid">
+        <div className="governance-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="governance-panel">
             <div className="governance-panel-head"><div><span>Release evidence</span><b>Sealed baselines</b></div><Pill>{summary.baselines} immutable</Pill></div>
             {governance.baselines.length === 0 ? (
@@ -329,7 +332,7 @@ export function Governance() {
       )}
 
       {tab === "history" && (
-        <section className="governance-panel governance-history-panel">
+        <section className="governance-panel governance-history-panel" {...tabPanelProps(tabPanelId, tab)}>
           <div className="governance-panel-head"><div><span>Append-only ledger</span><b>Immutable governance history</b></div><Pill tone={summary.integrity.valid ? "success" : "danger"}>{summary.integrity.valid ? "Chain verified" : "Chain broken"}</Pill></div>
           <div className="governance-history-list">
             {[...governance.auditLog].reverse().map((entry) => (

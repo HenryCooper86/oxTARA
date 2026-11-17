@@ -1,3 +1,4 @@
+import { tabPanelProps } from "../lib/tab-navigation";
 // Assurance workbench — ISO/SAE 21434 clause 9.4 (cybersecurity goals), clause 9.5
 // (cybersecurity claims) and risk-treatment decisions, all traced to the TARA.
 //
@@ -7,7 +8,7 @@
 // columns below; the inspector column is common to all three. Structure deliberately
 // mirrors views/FunctionalSafety.tsx so an engineer moving between the two workspaces
 // finds the same furniture in the same places.
-import React, { useEffect, useState } from "react";
+import React, { useId, useEffect, useState } from "react";
 import { assuranceTabForPendingSelection, useApp } from "../lib/store";
 import { assuranceReadiness, assuranceState, assuranceSummary } from "../lib/assurance";
 import { treatmentSummary } from "../lib/treatment";
@@ -20,6 +21,7 @@ import { IconBadgeCheck, IconCheck, IconShield, IconWarning } from "../component
 type AssuranceTab = "goals" | "claims" | "treatment";
 
 export function Assurance() {
+  const tabPanelId = useId();
   const app = useApp();
   const project = app.current;
   // A pending search hit routes here for kind "goal" or "claim"; land on the
@@ -94,6 +96,7 @@ export function Assurance() {
 
       <div className="assurance-toolbar">
         <Tabs
+          panelId={tabPanelId} label="Assurance sections"
           tabs={[
             { id: "goals", label: <>Goals <span className="tab-count">{summary.goalCount}</span></> },
             { id: "claims", label: <>Claims <span className="tab-count">{summary.claimCount}</span></> },
@@ -111,7 +114,7 @@ export function Assurance() {
         <div><span>Treatment</span><b>{treatment.decided}/{treatment.required}</b><small>decisions recorded</small></div>
       </div>
 
-      <div className="assurance-workbench">
+      <div className="assurance-workbench" {...tabPanelProps(tabPanelId, tab)}>
         {tab === "goals" && <GoalsPanel project={project} />}
         {tab === "claims" && <ClaimsPanel project={project} />}
         {tab === "treatment" && <TreatmentPanel project={project} />}

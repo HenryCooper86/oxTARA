@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
+import { tabPanelProps } from "../lib/tab-navigation";
+import React, { useId, useEffect, useMemo, useState } from "react";
 import { useApp } from "../lib/store";
 import type {
   BomComponent,
@@ -158,6 +159,7 @@ export function applyVulnerabilityDraft(current: Project, draft: VulnerabilityDr
 }
 
 export function ContinuousAssurance() {
+  const tabPanelId = useId();
   const app = useApp();
   const project = app.current;
   const [tab, setTab] = useState<AssuranceTab>("inventory");
@@ -389,6 +391,7 @@ export function ContinuousAssurance() {
 
       <div className="continuous-toolbar">
         <Tabs
+          panelId={tabPanelId} label="Product assurance sections"
           tabs={[
             { id: "inventory", label: <>Components <span className="tab-count">{summary.components}</span></> },
             { id: "vulnerabilities", label: <>Vulnerabilities <span className="tab-count">{summary.vulnerabilities}</span></> },
@@ -403,7 +406,7 @@ export function ContinuousAssurance() {
       </div>
 
       {tab === "inventory" && (
-        <div className="continuous-grid">
+        <div className="continuous-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="continuous-panel">
             <div className="continuous-panel-head"><div><span>Product inventory</span><b>Bill of materials</b></div><Pill>{summary.components} tracked</Pill></div>
             {state.components.length === 0 ? (
@@ -437,7 +440,7 @@ export function ContinuousAssurance() {
       )}
 
       {tab === "vulnerabilities" && (
-        <div className="continuous-grid">
+        <div className="continuous-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="continuous-panel">
             <div className="continuous-panel-head"><div><span>Exposure decisions</span><b>Vulnerability triage</b></div><Pill tone={summary.openVulnerabilities ? "warn" : "success"}>{summary.openVulnerabilities} open</Pill></div>
             {state.vulnerabilities.length === 0 ? (
@@ -492,7 +495,7 @@ export function ContinuousAssurance() {
       )}
 
       {tab === "evidence" && (
-        <div className="continuous-grid">
+        <div className="continuous-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="continuous-panel">
             <div className="continuous-panel-head"><div><span>Verification artifacts</span><b>Immutable test evidence</b></div><Pill>{summary.evidence} sealed</Pill></div>
             {state.testEvidence.length === 0 ? (
@@ -522,7 +525,7 @@ export function ContinuousAssurance() {
       )}
 
       {tab === "changes" && (
-        <div className="continuous-grid">
+        <div className="continuous-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="continuous-panel">
             <div className="continuous-panel-head"><div><span>Release decisions</span><b>Change-impact queue</b></div><Pill tone={summary.openChanges ? "warn" : "success"}>{summary.openChanges} open</Pill></div>
             {state.changeImpacts.length === 0 ? (
@@ -563,10 +566,10 @@ export function ContinuousAssurance() {
         </div>
       )}
 
-      {tab === "operations" && <ContinuousOperations searchTarget={searchTarget} />}
+      {tab === "operations" && <div {...tabPanelProps(tabPanelId, tab)}><ContinuousOperations searchTarget={searchTarget} /></div>}
 
       {tab === "history" && (
-        <section className="continuous-panel continuous-history-panel">
+        <section className="continuous-panel continuous-history-panel" {...tabPanelProps(tabPanelId, tab)}>
           <div className="continuous-panel-head"><div><span>Tamper-evident ledger</span><b>Continuous-assurance history</b></div><Pill tone={summary.integrity.valid ? "success" : "danger"}>{summary.integrity.valid ? "Verified" : "Broken"}</Pill></div>
           <div className="continuous-history-list">
             {[...state.auditLog].reverse().map((entry) => <article className="continuous-history-entry" key={entry.id}>

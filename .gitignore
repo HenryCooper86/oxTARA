@@ -40,3 +40,6 @@ secrets/
 
 # Disposable desktop approval browser evidence
 artifacts/team-approval/
+
+# Disposable trusted-keyboard browser evidence
+artifacts/keyboard/

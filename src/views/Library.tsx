@@ -1,5 +1,6 @@
+import { tabPanelProps } from "../lib/tab-navigation";
 // Threat library: built-in automotive asset templates + vendor platform packs + mitigation catalog
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 import { ASSET_TEMPLATES, STRIDE_MITIGATIONS, GENERIC_MITIGATIONS } from "../lib/catalog";
 import { draftAsset, draftAssetFromTemplate } from "../lib/catalog";
 import type { AssetTemplate } from "../lib/catalog";
@@ -78,6 +79,7 @@ function TemplateGrid({ templates, idPrefix, expanded, toggle, onAdd, disabled, 
 }
 
 export function Library() {
+  const tabPanelId = useId();
   const app = useApp();
   const [tab, setTab] = useState("assets");
   const [query, setQuery] = useState("");
@@ -217,6 +219,7 @@ export function Library() {
       <EngineeringWorkflowGuide hasProject={!!project} onNavigate={app.setView} />
 
       <Tabs
+          panelId={tabPanelId} label="Engineering library sections"
         tabs={[
           { id: "assets", label: "Asset templates" },
           { id: "platforms", label: "Platform packs" },
@@ -227,6 +230,7 @@ export function Library() {
         onChange={setTab}
       />
 
+      <div {...tabPanelProps(tabPanelId, tab)}>
       {tab === "assets" && (
         <>
           {(!project || !effectiveTarget) && (
@@ -435,6 +439,7 @@ export function Library() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }
