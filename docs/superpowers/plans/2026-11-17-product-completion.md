@@ -63,6 +63,11 @@ Assumptions: retain local/offline assessments, do not auto-delete archives, do n
   treatment drafts/saving and practice completion (16 checkpoints, 570 trusted keys,
   12 trusted inputs). It reproduces/fixes focus loss when Finish/Restart/Previous
   removes a practice button. Other dialog/error paths and human/native acceptance remain.
+  Review of unresolved Canvas colors identified a light blue boundary-label palette at
+  4.22:1. Darkening the light/system-light information foreground raises it to 5.48:1.
+  The browser fixture now checks all three training boundary palettes in each Canvas
+  state/theme. Palette evidence does not resolve overlap/clipping findings: all 80
+  unresolved contrast targets remain explicitly tracked.
 - Increment 4: deterministic 100/1,000/5,000-threat benchmarks and regression gates
   implemented. Measured search bottlenecks addressed through equivalent fuzzy scoring
   and 200-option result pages, with keyboard/focus/disabled-result regression checks.

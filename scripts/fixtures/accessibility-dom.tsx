@@ -1,4 +1,5 @@
 import { createContrastReviewer, verifyContrastGuard } from "./contrast-review";
+import { boundaryPaletteContrast, verifyBoundaryPaletteMath } from "./boundary-palette-contrast";
 import React, { useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
@@ -34,6 +35,7 @@ async function run() {
   await settle();
   await document.fonts.ready;
   await verifyContrastGuard();
+  verifyBoundaryPaletteMath();
   async function scan(screen: string) {
     await settle();
     const focusChecks: { label: string; visible: boolean }[] = [];
@@ -61,7 +63,8 @@ async function run() {
     const summarize = (items: typeof result.violations) => items.map(item => ({ id: item.id, impact: item.impact, help: item.help, helpUrl: item.helpUrl, nodes: item.nodes.map(node => ({ target: node.target, html: node.html, failureSummary: node.failureSummary })) }));
     const layout = [document.documentElement, document.querySelector<HTMLElement>("#main-content")!, document.querySelector<HTMLElement>(".topbar")!].map(element => ({ element: element.id || element.tagName.toLowerCase(), width: element.clientWidth, scrollWidth: element.scrollWidth }));
     const wide = Array.from(document.querySelectorAll<HTMLElement>("#main-content *, .topbar *")).filter(element => element.checkVisibility() && element.getBoundingClientRect().right > document.querySelector<HTMLElement>("#main-content")!.getBoundingClientRect().right + 1).map(element => ({ tag: element.tagName, className: element.className, width: element.getBoundingClientRect().width, right: element.getBoundingClientRect().right, text: element.textContent?.slice(0, 90) })).slice(0, 20);
-    results.push({ screen, theme: app.theme, layout, wide, focusChecks, canvasContrast, violations: summarize(result.violations), incomplete: summarize(result.incomplete) });
+    const boundaryPalettes = screen.startsWith("canvas-") ? boundaryPaletteContrast() : [];
+    results.push({ screen, theme: app.theme, layout, wide, focusChecks, canvasContrast, boundaryPalettes, violations: summarize(result.violations), incomplete: summarize(result.incomplete) });
     await contrast.review(screen, app.theme, result);
     if (new URL(location.href).searchParams.get("preview") === `${screen}:${app.theme}`) {
       if (screen === "training-assessment") document.querySelector(".asset-card-grid")?.scrollIntoView({ block: "center" });

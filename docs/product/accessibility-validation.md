@@ -66,6 +66,30 @@ The artifact stores `canvasContrast` with axe classification, target and measure
 
 The 2,603-test frontend suite, production build/typecheck, lint (zero errors; 178 warnings), style lint and ten-group trusted keyboard check pass. Independent review found no actionable issue and checked the recorded Canvas evidence. Light Analyze and dark Design screenshots were visually inspected; preview captures remain separate from full-suite results. Native WebViews, actual screen readers, dynamic system-theme switching and real beginner sessions still need acceptance evidence.
 
+## Boundary palette follow-up
+
+A subsequent palette review found a defect inside the unresolved Canvas overlap results:
+the light-theme Vehicle perimeter label used `#2563eb` over its blue-tinted canvas
+background, calculating to 4.22:1. Light and system-light information text now uses
+`#1d4ed8`, raising that pair to 5.48:1; dark remains 6.83:1. This improves the shared
+information foreground without changing the trust-zone fills or interaction targets.
+
+The browser fixture records `boundaryPalettes` for all three training zones in each
+Canvas state/theme. It reads actual computed text, label, region and canvas colors,
+composites alpha without rounding intermediate channels, and checks the 4.5:1
+small-text threshold. The runner rejects missing zone evidence and invalid ratios.
+The original light palette failed this check in Design, Analyze and collapsed-tools
+states before the token fix. This is a palette regression check, **not** a measured
+axe pass: grid lines, overlapping zones and clipping can affect rendered pixels.
+All original incomplete findings remain retained; the 80 unresolved targets have
+not been reclassified as passes based on palette calculations.
+
+Validation passed: 30 baseline and 60 narrow-layout scans, 2,603 unit tests,
+production build/typecheck, style lint and ESLint (zero errors; 178 existing
+warnings). Independent review found no actionable issues. The light Design
+preview at 1600 × 1200 was visually inspected with the blue label visible;
+the preview is separate from the full-suite evidence.
+
 ## Acceptance still required
 
 Record OS, app commit, assistive technology/version, viewport/zoom, theme, task, observed behavior, and evidence for each session:

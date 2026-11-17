@@ -419,7 +419,7 @@
   --status-danger-fg: #c02026;
   --status-danger-bg: rgba(192, 32, 38, 0.08);
   --status-danger-border: rgba(192, 32, 38, 0.3);
-  --status-info-fg: #2563eb;
+  --status-info-fg: #1d4ed8;
   --status-info-bg: rgba(37, 99, 235, 0.08);
   --status-info-border: rgba(37, 99, 235, 0.3);
 
@@ -524,7 +524,7 @@
     --status-danger-fg: #c02026;
     --status-danger-bg: rgba(192, 32, 38, 0.08);
     --status-danger-border: rgba(192, 32, 38, 0.3);
-    --status-info-fg: #2563eb;
+    --status-info-fg: #1d4ed8;
     --status-info-bg: rgba(37, 99, 235, 0.08);
     --status-info-border: rgba(37, 99, 235, 0.3);
 

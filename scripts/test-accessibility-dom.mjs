@@ -76,6 +76,11 @@ try {
     if (focusFailures.length) throw new Error(`Focused controls escaped the workspace: ${JSON.stringify(focusFailures)}`);
     const contrastFailures = (result.contrastReviews ?? []).filter(review => review.status === "fail");
     if (contrastFailures.length) throw new Error(`Targeted contrast failed: ${JSON.stringify(contrastFailures)}`);
+    const canvasScans = result.results.filter(scan => scan.screen.startsWith("canvas-"));
+    const boundaryNames = ["Connectivity domain", "Vehicle perimeter", "Safety domain"];
+    if (canvasScans.some(scan => !Array.isArray(scan.boundaryPalettes) || scan.boundaryPalettes.length !== boundaryNames.length || boundaryNames.some(name => scan.boundaryPalettes.filter(check => check.label === name).length !== 1))) throw new Error("Canvas boundary palette evidence is missing");
+    const paletteFailures = canvasScans.flatMap(scan => scan.boundaryPalettes.filter(check => !Number.isFinite(check.contrastRatio) || check.requiredRatio !== 4.5 || check.contrastRatio < 4.5).map(check => ({ screen: scan.screen, theme: scan.theme, ...check })));
+    if (paletteFailures.length) throw new Error(`Boundary text palette contrast failed: ${JSON.stringify(paletteFailures)}`);
     const violations = result.results.flatMap(scan => scan.violations.map(violation => ({ screen: scan.screen, theme: scan.theme, ...violation })));
     for (const violation of violations) console.error(`${violation.theme} ${violation.screen}: ${violation.id} (${violation.nodes.length} nodes)\n${violation.nodes.map(node => `${node.target}: ${node.failureSummary}`).join("\n")}`);
     if (violations.length) throw new Error(`${violations.length} accessibility violations across ${result.results.length} scans; see ${artifactPath}`);
