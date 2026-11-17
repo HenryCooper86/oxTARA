@@ -1,7 +1,9 @@
+#[cfg(not(feature = "desktop-tests"))]
 use keyring::{Entry, Error as KeyringError};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
+#[cfg(not(feature = "desktop-tests"))]
 const KEYRING_SERVICE: &str = "com.oxtara.taraagent.ai-provider";
 
 pub trait SecretStore {
@@ -12,12 +14,14 @@ pub trait SecretStore {
 
 pub struct OsSecretStore;
 
+#[cfg(not(feature = "desktop-tests"))]
 fn keyring_entry(provider_id: &str) -> Result<Entry, String> {
     Entry::new(KEYRING_SERVICE, provider_id).map_err(|error| {
         format!("cannot access the OS credential store for provider {provider_id:?}: {error}")
     })
 }
 
+#[cfg(not(feature = "desktop-tests"))]
 impl SecretStore for OsSecretStore {
     fn set(&self, provider_id: &str, secret: &str) -> Result<(), String> {
         keyring_entry(provider_id)?
@@ -47,6 +51,23 @@ impl SecretStore for OsSecretStore {
                 "cannot remove the credential for provider {provider_id:?}: {error}"
             )),
         }
+    }
+}
+
+// Desktop storage tests run offline. Even accidental provider configuration
+// must never read, replace or delete credentials belonging to the installed app.
+#[cfg(feature = "desktop-tests")]
+impl SecretStore for OsSecretStore {
+    fn set(&self, _provider_id: &str, _secret: &str) -> Result<(), String> {
+        Err("Credential storage is disabled in desktop test builds".into())
+    }
+
+    fn get(&self, _provider_id: &str) -> Result<String, String> {
+        Err("Credential storage is disabled in desktop test builds".into())
+    }
+
+    fn delete(&self, _provider_id: &str) -> Result<(), String> {
+        Ok(())
     }
 }
 
@@ -243,6 +264,18 @@ mod tests {
     use serde_json::json;
     use std::cell::RefCell;
     use std::collections::BTreeMap;
+
+    #[cfg(feature = "desktop-tests")]
+    #[test]
+    fn desktop_build_never_accesses_os_credentials() {
+        let store = OsSecretStore;
+        assert!(store
+            .set("test-provider", "synthetic")
+            .unwrap_err()
+            .contains("disabled"));
+        assert!(store.get("test-provider").unwrap_err().contains("disabled"));
+        assert!(store.delete("test-provider").is_ok());
+    }
 
     #[derive(Default)]
     struct MemorySecretStore {

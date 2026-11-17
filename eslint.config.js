@@ -9,6 +9,7 @@ export default tseslint.config(
   {
     ignores: [
       'dist/',
+      'dist-desktop-tests/',
       'src-tauri/',
       'coverage/',
       'artifacts/',

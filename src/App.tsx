@@ -7,6 +7,10 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { OverlayHost, OVERLAY_TITLES } from "./components/overlay/OverlayHost";
 import { Dashboard } from "./views/Dashboard";
 
+const DesktopTestBridge = import.meta.env.MODE === "desktop-tests"
+  ? lazy(() => import("./testing/DesktopTestBridge"))
+  : null;
+
 // Only Dashboard stays eager -- it is the first-paint view every session lands
 // on. Each other routed view streams in on demand, keeping its code out of the
 // initial bundle. Every lazy import resolves the view's *named* module export.
@@ -81,6 +85,7 @@ function Router() {
 export default function App() {
   return (
     <AppProvider>
+      {DesktopTestBridge && <Suspense fallback={null}><DesktopTestBridge /></Suspense>}
       <Router />
       <Toasts />
       {/* Mounted here, not inside Router/Shell: the palette/search/shortcut

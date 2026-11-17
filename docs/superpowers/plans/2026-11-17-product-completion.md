@@ -29,4 +29,29 @@ Assumptions: retain local/offline assessments, do not auto-delete archives, do n
   Final checks: 148 frontend files / 2,581 tests; 50 Rust tests passed with 2 existing live-service
   tests ignored; production build/typecheck, DOM harness, Rust formatting and strict Clippy passed.
   Desktop packaging/power-loss and multi-process validation belong to Increment 2.
-- Increments 2–5: pending; external validation requirements remain part of the objective.
+- Increment 2: isolated desktop runtime harness and macOS/Windows CI matrix in progress.
+  Normal builds exclude instrumentation; test builds use a separate identity, checked
+  temporary storage and disabled credential access. Actual platform runtime results,
+  native picker/close behavior and release-installer acceptance remain pending.
+  Actions run 44034060543 could not start because of account billing/spending restrictions;
+  the account owner has said they will restore Actions availability.
+- Increment 3: beginner/accessibility acceptance remains pending.
+- Increment 4: representative large-project benchmarks and measured fixes remain pending.
+- Increment 5: user selected GitHub sign-in. Build authenticated GitHub identity with
+  server-side authorization; keep local/offline assessments available. Deployment and
+  OAuth application registration remain necessary for real integration evidence.
+
+## Implementation decisions
+
+- The desktop client uses Node built-ins with an optional embedded Rust WebDriver plugin.
+  The full npm automation stack introduced high-severity dependency audit findings, so it
+  was removed before commit. The dependency audit gate remains intact.
+- Runtime smoke uses an explicitly instrumented debug executable with bundled frontend
+  assets. It is not release-installer, native picker, assistive-technology or real-user evidence.
+- Local installed-app access was previously denied; no local desktop application is launched
+  for this increment. Compile and unit checks proceed locally, runtime checks run on CI.
+- Desktop review: fixed the Important Windows verbatim-path export/import finding using
+  native path joining. Windows-shaped regression failed before the fix and passed after;
+  full frontend suite 149 files / 2,583 tests passed. No other material findings were reported.
+  Native picker, installer/signing, assistive technology, power-loss and authentication
+  integration were outside this harness review and remain separate acceptance requirements.

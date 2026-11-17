@@ -1,0 +1,33 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "oxTARA Desktop Tests",
+  "identifier": "com.oxtara.taraagent.desktop-tests",
+  "build": {
+    "beforeBuildCommand": "npm run build:desktop-tests",
+    "frontendDist": "../dist-desktop-tests"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "security": {
+      "capabilities": [
+        {
+          "identifier": "desktop-tests",
+          "description": "Isolated native desktop test window",
+          "windows": ["main"],
+          "permissions": [
+            "core:default",
+            "opener:default",
+            "dialog:default",
+            "updater:default",
+            "process:allow-restart",
+            "wdio-webdriver:default"
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "createUpdaterArtifacts": false,
+    "macOS": { "signingIdentity": "-" }
+  }
+}

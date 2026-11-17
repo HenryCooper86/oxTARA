@@ -12,6 +12,8 @@ use std::sync::{Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter, Manager};
 use tempfile::NamedTempFile;
 
+#[cfg(feature = "desktop-tests")]
+mod desktop_tests;
 mod project_trash;
 mod secrets;
 use secrets::{
@@ -91,6 +93,12 @@ struct StoredProjectList {
 
 // ---------------- helpers ----------------
 
+#[cfg(feature = "desktop-tests")]
+fn app_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    desktop_tests::app_dir(app)
+}
+
+#[cfg(not(feature = "desktop-tests"))]
 fn app_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app
         .path()
@@ -1484,7 +1492,15 @@ fn urlencode(value: &str) -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    #[cfg(feature = "desktop-tests")]
+    let isolated_root = desktop_tests::IsolatedRoot::from_environment(&context.config().identifier)
+        .expect("refusing to start desktop tests without verified storage isolation");
     let builder = tauri::Builder::default();
+    #[cfg(feature = "desktop-tests")]
+    let builder = builder
+        .manage(isolated_root)
+        .plugin(tauri_plugin_wdio_webdriver::init());
     #[cfg(target_os = "macos")]
     let builder = builder
         .menu(|app| {
@@ -1523,6 +1539,8 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
+            #[cfg(feature = "desktop-tests")]
+            desktop_tests::desktop_test_info,
             load_settings,
             save_settings,
             list_project_data,
@@ -1541,7 +1559,7 @@ pub fn run() {
             ai_stream_chat,
             test_provider,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }
 

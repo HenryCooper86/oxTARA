@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:desktop-tests": "tsc && vite build --mode desktop-tests --outDir dist-desktop-tests",
+    "test:desktop-client": "node --test scripts/desktop-tests/*.test.mjs",
+    "test:desktop": "node scripts/desktop-tests/run.mjs",
     "preview": "vite preview",
     "tauri": "tauri",
     "test": "vitest",

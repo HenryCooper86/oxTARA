@@ -38,6 +38,9 @@ jobs:
       - name: Test
         run: npm run test:run
 
+      - name: Desktop client unit tests
+        run: npm run test:desktop-client
+
       # Real-Chrome DOM harness (scripts/test-saved-views-dom.mjs): builds its
       # own bundle, serves it, and drives saved-view / architecture-route /
       # project-shutdown interactions headlessly. ubuntu-latest ships Chrome
@@ -48,6 +51,9 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Verify production bundle excludes desktop instrumentation
+        run: node scripts/desktop-tests/check-bundle.mjs dist production
 
   rust:
     name: Cargo check and test
@@ -80,3 +86,44 @@ jobs:
 
       - name: Rust regression tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+
+  desktop:
+    name: Native storage smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Native storage regression tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - name: Build isolated desktop executable
+        run: npm run tauri -- build --debug --features desktop-tests --config src-tauri/tauri.desktop-tests.conf.json --no-bundle
+      - name: Verify test bundle contains the provider bridge
+        run: node scripts/desktop-tests/check-bundle.mjs dist-desktop-tests desktop-tests
+      - name: Test instrumentation guards
+        shell: bash
+        run: |
+          export TAURI_CONFIG="$(cat src-tauri/tauri.desktop-tests.conf.json)"
+          cargo test --manifest-path src-tauri/Cargo.toml --features desktop-tests --locked
+      - name: Real native persistence and recovery smoke
+        timeout-minutes: 5
+        run: npm run test:desktop
+      - name: Upload desktop results and process logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-tests-${{ matrix.os }}
+          path: artifacts/desktop-tests/
+          if-no-files-found: warn

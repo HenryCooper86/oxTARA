@@ -1,0 +1,229 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createWriteStream } from "node:fs";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { DesktopClient } from "./client.mjs";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const binary = await realpath(path.join(repo, "src-tauri/target/debug", process.platform === "win32" ? "tara-agent.exe" : "tara-agent"));
+const artifacts = path.join(repo, "artifacts/desktop-tests");
+await mkdir(artifacts, { recursive: true });
+// Only this runner-created root is ever modified or removed. Never accept a
+// user-supplied root or attach to an already running application/driver.
+const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "oxtara-desktop-tests-")));
+await writeFile(path.join(root, ".oxtara-test-root"), "oxTARA isolated desktop tests\n");
+const report = { platform: process.platform, release: os.release(), arch: os.arch(), startedAt: new Date().toISOString(), checks: [], limitations: ["Instrumented debug executable, not release-installer acceptance", "App-level cancellation only; native file pickers require manual testing", "No power-loss simulation or credential/provider integration"] };
+let active;
+
+async function until(label, check, timeout = 30_000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (active?.error) throw active.error;
+    if (active && (active.child.exitCode !== null || active.child.signalCode !== null)) throw new Error(`Desktop app exited ${active.child.exitCode} during ${label}`);
+    const value = await check();
+    if (value) return value;
+    await delay(100);
+  }
+  throw new Error(`Timed out: ${label}`);
+}
+
+async function reservePort() {
+  const server = createServer();
+  await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
+  const port = server.address().port;
+  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  return port;
+}
+
+async function launch(label) {
+  const port = await reservePort();
+  const log = createWriteStream(path.join(artifacts, `${label}.log`));
+  const child = spawn(binary, [], { cwd: repo, env: { ...process.env, OXTARA_TEST_DATA_DIR: root, TAURI_WEBDRIVER_PORT: String(port) }, stdio: ["ignore", "pipe", "pipe"] });
+  const client = new DesktopClient(`http://127.0.0.1:${port}`);
+  active = { child, client, log, error: null };
+  const state = active;
+  child.once("error", error => { state.error = error; });
+  child.stdout.pipe(log, { end: false });
+  child.stderr.pipe(log, { end: false });
+  const quick = new DesktopClient(client.base, 1000);
+  await until("embedded driver startup", async () => {
+    try { await quick.request("GET", "/status"); return true; }
+    catch { return false; }
+  });
+  await client.start();
+  await until("application test bridge", () => client.execute("return !!window.__oxtaraDesktop && !!window.__TAURI__?.core;"));
+  const info = await native("desktop_test_info");
+  assert.equal(info.identifier, "com.oxtara.taraagent.desktop-tests");
+  assert.equal(info.backend, "native");
+  assert.equal(await realpath(info.dataDir), root, "native storage must use our scratch root");
+  assert.ok(await client.execute("return !!document.querySelector('main')"), "application shell rendered");
+}
+
+async function stop() {
+  if (!active) return;
+  const { child, client, log } = active;
+  // Shutdown must remain bounded even if the WebView/driver is unresponsive.
+  client.timeoutMs = 2000;
+  try { await client.close(); } catch { /* process termination below is authoritative */ }
+  if (child.exitCode === null && child.signalCode === null) {
+    child.kill();
+    const deadline = Date.now() + 3000;
+    while (child.exitCode === null && child.signalCode === null && Date.now() < deadline) await delay(50);
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    const forceDeadline = Date.now() + 3000;
+    while (child.exitCode === null && child.signalCode === null && Date.now() < forceDeadline) await delay(50);
+    if (child.exitCode === null && child.signalCode === null) throw new Error("Could not stop isolated desktop process; preserving scratch data");
+  }
+  await new Promise(resolve => log.end(resolve));
+  active = undefined;
+}
+
+async function evaluateAsync(script, args) {
+  const result = await active.client.execute(`
+    const done = arguments[arguments.length - 1];
+    const inputs = Array.from(arguments).slice(0, -1);
+    Promise.resolve().then(() => { ${script} }).then(
+      value => done({ ok: true, value: value ?? null }),
+      error => done({ ok: false, error: String(error) })
+    );
+  `, args, true);
+  if (!result?.ok) throw new Error(result?.error ?? "Missing desktop callback result");
+  return result.value;
+}
+
+function native(command, args = {}) {
+  return evaluateAsync("return window.__TAURI__.core.invoke(inputs[0], inputs[1]);", [command, args]);
+}
+function call(operation, ...args) {
+  return evaluateAsync("return window.__oxtaraDesktop[inputs[0]](...inputs.slice(1));", [operation, ...args]);
+}
+async function currentIs(id, description) {
+  return until("current project render", async () => {
+    const state = await call("snapshot");
+    return state.current?.id === id && (description === undefined || state.current.description === description) ? state.current : false;
+  });
+}
+async function check(name, action) {
+  const start = Date.now();
+  await action();
+  report.checks.push({ name, passed: true, durationMs: Date.now() - start });
+  console.log(`PASS ${name}`);
+}
+const projectPath = id => {
+  assert.match(id, /^[A-Za-z0-9_-]{1,128}$/);
+  return path.join(root, "projects", `${id}.tara.json`);
+};
+
+try {
+  await launch("first-session");
+  let project;
+  await check("create, edit, persist and reopen through real provider/native IPC", async () => {
+    project = await call("create");
+    assert.ok(project?.items.length, "representative training assessment created");
+    await currentIs(project.id);
+    await call("edit", "Saved desktop revision");
+    await currentIs(project.id, "Saved desktop revision");
+    await call("save");
+    assert.equal(JSON.parse(await readFile(projectPath(project.id), "utf8")).data.description, "Saved desktop revision");
+    await call("close");
+    await call("open", project.id);
+    await currentIs(project.id, "Saved desktop revision");
+  });
+  await check("JSON and Word exports write actual files; import cancellation preserves project", async () => {
+    await call("exportFiles");
+    const exported = JSON.parse(await readFile(path.join(root, "export.json"), "utf8"));
+    assert.equal(exported.project.id, project.id);
+    assert.equal(exported.project.description, "Saved desktop revision");
+    assert.deepEqual(exported.project.items, (await call("snapshot")).current.items);
+    const docx = await readFile(path.join(root, "report.docx"));
+    assert.equal(docx.subarray(0, 4).toString("hex"), "504b0304");
+    assert.ok(docx.length > 1000);
+    const before = (await call("snapshot")).current;
+    assert.equal(await call("cancelImport"), "cancelled");
+    assert.equal(await call("cancelExport"), false);
+    assert.equal(await call("importExport", false), "cancelled");
+    assert.deepEqual((await call("snapshot")).current, before);
+    await call("edit", "Changed after export");
+    await currentIs(project.id, "Changed after export");
+    assert.equal(await call("importExport", true), "replaced");
+    await currentIs(project.id, "Saved desktop revision");
+    await call("save");
+  });
+  await check("filesystem save failure keeps edits available and retry persists them", async () => {
+    const projects = path.join(root, "projects");
+    const held = path.join(root, "projects-held");
+    await rename(projects, held);
+    try {
+      await writeFile(projects, "Deliberate write obstruction");
+      await call("edit", "Retained after failed save");
+      await currentIs(project.id, "Retained after failed save");
+      await call("save");
+      await until("visible save error", async () => (await call("snapshot")).saveState === "error");
+      assert.equal((await call("snapshot")).current.description, "Retained after failed save");
+    } finally {
+      await rm(projects, { force: true });
+      await rename(held, projects);
+    }
+    await call("save");
+    assert.equal(JSON.parse(await readFile(projectPath(project.id), "utf8")).data.description, "Retained after failed save");
+  });
+  await check("Trash round trip preserves analysis and restored edits persist", async () => {
+    const before = (await call("snapshot")).current;
+    assert.equal(await call("archive", project.id), true);
+    const listing = await call("trash");
+    assert.equal(listing.entries.length, 1);
+    assert.equal(listing.warnings.length, 0);
+    const entry = listing.entries[0];
+    assert.equal(entry.projectId, project.id);
+    assert.equal(await call("restore", entry.entryId), true);
+    assert.deepEqual((await native("load_project", { id: project.id })).data, before);
+    await call("open", project.id);
+    await currentIs(project.id);
+    await call("edit", "Restored and saved");
+    await currentIs(project.id, "Restored and saved");
+    await call("save");
+  });
+  await stop();
+  await launch("restarted-session");
+  await check("new process reopens persisted assessment", async () => {
+    await call("open", project.id);
+    await currentIs(project.id, "Restored and saved");
+    assert.ok((await call("snapshot")).current.items.length);
+    await call("save");
+  });
+  await stop();
+  await launch("recovery-session");
+  await check("corrupt primary recovers the valid backup and reports recovery", async () => {
+    await until("portfolio loaded after restart", async () => (await call("snapshot")).projects.some(p => p.id === project.id));
+    // Establish known valid primary/backup before corruption, with no active
+    // provider save remaining. Both writes pass through the real native command.
+    const saved = JSON.parse(await readFile(projectPath(project.id), "utf8"));
+    await native("save_project", { id: project.id, meta: saved.meta, data: saved.data });
+    await native("save_project", { id: project.id, meta: saved.meta, data: saved.data });
+    await writeFile(projectPath(project.id), "{broken primary");
+    const recovered = await native("load_project", { id: project.id });
+    assert.equal(recovered.recovered, true);
+    assert.ok(recovered.warning);
+    assert.equal(recovered.data.description, "Restored and saved");
+    await call("open", project.id);
+    await currentIs(project.id, "Restored and saved");
+    await call("save");
+  });
+  report.passed = true;
+} catch (error) {
+  report.passed = false;
+  report.error = String(error?.stack ?? error);
+  process.exitCode = 1;
+  console.error(report.error);
+} finally {
+  try { await stop(); }
+  catch (error) { report.passed = false; report.cleanupError = String(error); process.exitCode = 1; }
+  report.finishedAt = new Date().toISOString();
+  await writeFile(path.join(artifacts, "results.json"), JSON.stringify(report, null, 2));
+  if (!active) await rm(root, { recursive: true, force: true });
+}
