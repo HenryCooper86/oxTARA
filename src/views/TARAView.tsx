@@ -7,6 +7,7 @@ import { buildGuidedJourney, type BoundaryExample, type BoundaryExampleId } from
 import { nextGuidedTask, type GuidedEditorRequest } from "../lib/guided-next-task";
 import type { SearchHit } from "../lib/search";
 import { ItemEditor } from "../components/builder/ItemEditor";
+import { ReviewResponseWorkspace } from "../components/builder/ReviewResponsePanel";
 import { RiskRegister, type RegisterFocus } from "../components/builder/RiskRegister";
 import { AssetEditor } from "../components/builder/AssetEditor";
 import { FirstRunChecklist, GuidedStageBanner } from "../components/builder/GuidedJourney";
@@ -274,10 +275,11 @@ export function TARAView() {
     editorRef.current?.focus();
   };
 
+  const fromReviewResponse = registerFocus?.mode === "changes" && registerFocus.origin?.projectId === project.id;
   const toggleRegister = () => {
     setTreatmentFocus(null);
     if (!showRegister && activeTreatment?.origin) setRegisterFocus({ mode: "register", resume: activeTreatment.origin });
-    else if (showRegister || registerFocus?.mode !== "register") setRegisterFocus(null);
+    else if (showRegister || (registerFocus?.mode !== "register" && !fromReviewResponse)) setRegisterFocus(null);
     setShowRegister(!showRegister);
   };
 
@@ -389,6 +391,7 @@ export function TARAView() {
 
       {/* center: editor */}
       <div className="tara-center" ref={editorRef} tabIndex={-1} role="region" aria-label="Analysis editor">
+        <ReviewResponseWorkspace key={project.id}>
         {showRegister ? (
           <RiskRegister key={project.id} project={project} method={app.feasibilityMethod} focus={registerFocus ?? undefined} onTreat={openTreatment} onOpen={(target, origin) => {
             setSelectedItemId(target.itemId ?? null);
@@ -397,7 +400,8 @@ export function TARAView() {
             if (typeof origin?.action === "object") setEditorRequest({
               projectId: project.id, action: target.kind === "damage" ? "edit-damage" : "edit-path", target, focusRationale: true,
             });
-            setRegisterFocus(origin ? { mode: "register", resume: origin } : null);
+            if (origin?.action === "reviewResponse") setRegisterFocus({ mode: "changes", origin });
+            else setRegisterFocus(origin ? { mode: "register", resume: origin } : null);
             editorRef.current?.focus();
             setShowRegister(false);
           }} />
@@ -410,6 +414,7 @@ export function TARAView() {
           />
         ) : (
           <div className="guided-editor-stack">
+            {fromReviewResponse && <div><Button variant="subtle" size="sm" onClick={toggleRegister}>Back to review response</Button></div>}
             {registerFocus?.mode === "register" && registerFocus.resume?.projectId === project.id && (
               <div><Button variant="subtle" size="sm" onClick={toggleRegister}>Back to risk register</Button></div>
             )}
@@ -445,6 +450,7 @@ export function TARAView() {
             )}
           </div>
         )}
+        </ReviewResponseWorkspace>
       </div>
 
       {/* right: assistant */}

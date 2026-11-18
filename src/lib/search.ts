@@ -10,7 +10,7 @@
 // `src/lib/__fixtures__/pre-phase-3-project.json` exists specifically to
 // pin that `searchProject` doesn't throw on one (search.test.ts).
 import type { View } from "./store";
-import type { ArchElement, Asset, DamageScenario, Item, Project } from "./types";
+import type { ArchElement, Asset, DamageScenario, HazardousEvent, Item, Project } from "./types";
 import { fuzzyRank } from "./fuzzy";
 import { CHANGE_IMPACT_STATUS_LABELS, TEST_EVIDENCE_OUTCOME_LABELS, VEX_STATUS_LABELS } from "./continuous-assurance";
 import { controlUsage } from "./controls";
@@ -78,8 +78,8 @@ export interface SearchHit {
    */
   context: string;
   view: View;
-  /** A review shortcut can start a treatment decision or resume an incomplete assessment. */
-  intent?: "treatment" | "assessment";
+  /** A shortcut can start treatment, resume assessment or focus the linked source record. */
+  intent?: "treatment" | "assessment" | "inspect";
   /** Ancestor ids, present only where the record actually has that
    *  ancestor: set on every hit inside the item tree (item/asset/damage/
    *  threat/attackPath) and on hazardousEvent (itemId only, from
@@ -141,6 +141,10 @@ export function damageSearchHit(project: Project, item: Item, asset: Asset, dama
     kind: "damage", id: damage.id, label: damage.title, context: crumb(item.name, asset.name), view: "tara",
     itemId: item.id, assetId: asset.id, ref: recordRef(project, damage.id),
   };
+}
+
+export function hazardousEventSearchHit(event: HazardousEvent, itemName: string): SearchHit {
+  return { kind: "hazardousEvent", id: event.id, label: event.title, context: itemName, view: "safety", itemId: event.itemId };
 }
 
 function elementLabel(elements: ArchElement[], id: string, fallback: string): string {
@@ -218,10 +222,7 @@ export function collectSearchHits(project: Project): SearchHit[] {
 
   for (const event of project.functionalSafety?.hazardousEvents ?? []) {
     const itemName = project.items.find((item) => item.id === event.itemId)?.name ?? "Unknown item";
-    hits.push({
-      kind: "hazardousEvent", id: event.id, label: event.title, context: itemName, view: "safety",
-      itemId: event.itemId,
-    });
+    hits.push(hazardousEventSearchHit(event, itemName));
   }
 
   const goals = project.assurance?.goals ?? [];

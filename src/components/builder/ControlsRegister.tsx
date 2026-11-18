@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp, persistenceErrorMessage } from "../../lib/store";
 import { CONTROL_STATUSES, CONTROL_STATUS_LABELS, createControlByTitle, deleteControl, mergeControls } from "../../lib/controls";
 import { buildControlsRegister, controlsRegisterCsv, controlsRegisterXlsx, deleteControlConfirmText, filterControlsRegister, threatJumpHit, type ControlsRow } from "../../lib/controls-register";
-import { evidenceForControl, evidenceLabel, evidenceTone } from "../../lib/control-evidence";
+import { evidenceForControl } from "../../lib/control-evidence";
 import { slugify } from "../../lib/download";
 import { saveBinaryFile, saveTextFile } from "../../lib/file-exchange";
 import type { SearchHit } from "../../lib/search";
 import type { Control, ControlStatus, FeasibilityMethod, Project } from "../../lib/types";
 import { Button, Modal, Pill, RecordRef, RiskPill, Select, TextInput } from "../ui";
 import { IconDownload, IconPlus, IconSearch } from "../icons";
+import { ControlEvidenceButton } from "../assurance/TestEvidenceList";
 import { TestEvidenceForm } from "../assurance/TestEvidenceForm";
 
 /** The `TestEvidenceForm` props the "Record evidence…" modal opens with, for one row --
@@ -164,7 +165,7 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
                   options={CONTROL_STATUSES.map((s) => ({ value: s, label: CONTROL_STATUS_LABELS[s] }))} /></td>
                 <td><TextInput className="mitigation-owner" aria-label={`Owner of ${row.title}`} placeholder="Owner" value={row.owner}
                   onChange={(event) => editControl(row.id, (c) => { c.owner = event.target.value; }, "Update control owner")} /></td>
-                <td><Pill tone={row.evidence.latest ? evidenceTone(row.evidence.latest.outcome, row.evidence) : "default"}>{evidenceLabel(row.evidence)}</Pill></td>
+                <td><ControlEvidenceButton project={project} controlId={row.id} title={row.title} summary={row.evidence} /></td>
                 <td className="row gap-8">
                   <Select aria-label={`Merge ${row.ref} ${row.title} into`} value="" onChange={(e) => mergeInto(row, e.target.value)}
                     options={[{ value: "", label: "Merge into…" }, ...rows.filter((r) => r.id !== row.id).map((r) => ({ value: r.id, label: `${r.ref} ${r.title}` }))]} />

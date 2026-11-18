@@ -17,8 +17,6 @@ import {
   BOM_COMPONENT_TYPE_LABELS,
   CHANGE_IMPACT_LEVEL_LABELS,
   CHANGE_IMPACT_STATUS_LABELS,
-  TEST_EVIDENCE_OUTCOME_LABELS,
-  TEST_EVIDENCE_TYPE_LABELS,
   VEX_JUSTIFICATION_LABELS,
   VEX_STATUS_LABELS,
   VULNERABILITY_SEVERITY_LABELS,
@@ -30,11 +28,9 @@ import {
   setChangeImpactStatus,
   updateBomComponent,
   updateVulnerability,
-  validTestEvidence,
 } from "../lib/continuous-assurance";
-import { evidenceTone } from "../lib/control-evidence";
+import { TestEvidenceList } from "../components/assurance/TestEvidenceList";
 import { governanceMemberCan, governancePermissions, selectGovernanceActor } from "../lib/governance";
-import { recordRef } from "../lib/record-refs";
 import { Button, EmptyState, Field, Pill, Select, Tabs, TextArea, TextInput } from "../components/ui";
 import { IconBadgeCheck, IconCheck, IconFile, IconPlus, IconRefresh, IconShield, IconWarning } from "../components/icons";
 import { TestEvidenceForm } from "../components/assurance/TestEvidenceForm";
@@ -507,30 +503,7 @@ export function ContinuousAssurance() {
             {state.testEvidence.length === 0 ? (
               <div className="continuous-empty"><IconBadgeCheck size={24} /><b>No evidence sealed</b><span>Record test results and artifact provenance against components, CVEs, or TARA threats.</span></div>
             ) : (
-              <div className="continuous-record-list">
-                {[...state.testEvidence].reverse().map((record) => {
-                  const valid = validTestEvidence(record);
-                  const controlRefs = (record.controlIds ?? []).map((id) => recordRef(project, id)).filter(Boolean);
-                  const components = record.componentIds.map((id) => componentNames.get(id)).filter(Boolean);
-                  return (
-                    <article id={`continuous-evidence-${record.id}`} tabIndex={-1} className={`continuous-record ${searchTarget === `evidence-${record.id}` ? "is-search-target" : ""}`} key={record.id}>
-                      <div className="continuous-record-icon"><IconBadgeCheck size={19} /></div>
-                      <div className="continuous-record-main">
-                        <span>{TEST_EVIDENCE_TYPE_LABELS[record.type]} · executed {shortDate(record.executedAt)}</span>
-                        <b>{record.title}</b>
-                        <p>{record.tool || "Tool not recorded"}{record.notes ? ` · ${record.notes}` : ""}</p>
-                        <small>Evidence ID {record.id}</small>
-                        <code>sha256:{record.recordDigest}</code>
-                      </div>
-                      <div className="continuous-record-meta">
-                        <Pill tone={valid ? evidenceTone(record.outcome) : "danger"}>{valid ? TEST_EVIDENCE_OUTCOME_LABELS[record.outcome] : "Evidence needs review"}</Pill>
-                        <small>{components.join(", ") || "Project-wide"}</small>
-                        {controlRefs.length > 0 && <small>{controlRefs.join(", ")}</small>}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
+              <TestEvidenceList project={project} records={[...state.testEvidence].reverse()} searchTarget={searchTarget} />
             )}
           </section>
           <aside className="continuous-panel continuous-side-panel">

@@ -4,6 +4,7 @@
 // as its own jump-target button, and the row `highlightId` selects.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { TestEvidenceList } from "../assurance/TestEvidenceList";
 import { ControlsRegister, evidenceModalProps } from "./ControlsRegister";
 import { buildControlsRegister, threatJumpHit, type ControlsRowThreat } from "../../lib/controls-register";
 import { withRecordRefs } from "../../lib/record-refs";
@@ -135,8 +136,29 @@ describe("ControlsRegister — evidence", () => {
     record.outcome = "passed";
     const p = withEvidence(actionsProject(), [record]);
     const html = renderToStaticMarkup(<ControlsRegister project={p} method="max" onOpen={() => {}} />);
-    expect(html).toContain('<td><span class="pill pill-danger ">1 · Evidence needs review</span></td>');
+    expect(html).toContain('<td><span class="pill pill-danger ">1 · Evidence needs review</span>');
     expect(html).not.toContain("1 · Passed");
+  });
+
+  it("keeps the test artifact separate from the sealed record and preserves unresolved scope", () => {
+    const record = evidenceRecord({
+      id: "bench-17", controlIds: ["a"], componentIds: ["prototype-p1"], notes: "Limited to the prototype.",
+      artifactUri: "artifact://bench/17", artifactHash: "sha256:fixture", recordedBy: "workshop-recorder",
+    });
+    const props = { project: actionsProject(), records: [record], searchTarget: "evidence-bench-17" };
+    const html = renderToStaticMarkup(<TestEvidenceList {...props} />);
+    expect(html).toContain('id="continuous-evidence-bench-17"');
+    expect(html).toContain("is-search-target");
+    expect(html).toContain(">prototype-p1</small>");
+    expect(html).toContain(">Limited to the prototype.</p>");
+    expect(html).toContain("<dt>Artifact URI</dt><dd>artifact://bench/17</dd>");
+    expect(html).toContain("<dt>Artifact hash</dt><dd>sha256:fixture</dd>");
+    expect(html).toContain(`<dt>Record digest</dt><dd><code>sha256:${record.recordDigest}</code>`);
+    expect(html).toContain("<dt>Recorded by</dt><dd>workshop-recorder</dd>");
+    record.notes = "Changed after sealing";
+    const changed = renderToStaticMarkup(<TestEvidenceList {...props} />);
+    expect(changed).toContain(">Evidence needs review</span>");
+    expect(changed).not.toContain(">Passed</span>");
   });
 
   it("adds an Evidence column header after Owner", () => {
@@ -147,8 +169,10 @@ describe("ControlsRegister — evidence", () => {
   it("shows a control's evidence count and latest outcome in a success-toned pill, and a dash without evidence", () => {
     const p = withEvidence(actionsProject(), [evidenceRecord({ id: "e1", controlIds: ["a"], outcome: "passed" })]);
     const html = renderToStaticMarkup(<ControlsRegister project={p} method="max" onOpen={() => {}} />);
-    expect(html).toContain('<td><span class="pill pill-success ">1 · Passed</span></td>');
+    expect(html).toContain('<td><span class="pill pill-success ">1 · Passed</span>');
     expect(html).toContain('<td><span class="pill pill-default ">—</span></td>');
+    expect(html).toContain('aria-label="View test for MT-001 A"');
+    expect(html).not.toContain('View test for MT-002 B');
   });
 
   it("gives every row a Record evidence… button naming the control's own reference and title", () => {

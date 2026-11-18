@@ -77,6 +77,11 @@ const strideOf = (label: string | undefined): StrideCat | undefined => {
   return (Object.keys(STRIDE_LABELS) as StrideCat[]).find((category) => STRIDE_LABELS[category].toLocaleLowerCase() === normalized);
 };
 
+/** A worksheet can supply register rows when its header identifies a threat column. */
+export function hasRegisterHeader(grid: SheetCell[][]): boolean {
+  return grid[0]?.some((cell) => COLUMN_ALIASES.threat.includes(normalizeHeader(cell))) ?? false;
+}
+
 function text(cell: SheetCell | undefined): string | undefined {
   if (cell === null || cell === undefined) return undefined;
   const value = String(cell).trim();

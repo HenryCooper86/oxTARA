@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   classificationComplete, eventDefinitionComplete, functionalSafetyState,
-  legacyHaraCandidates, newHazardousEvent, safetyFingerprint, safetyReadiness, safetySummary,
+  legacyHaraCandidates, newHazardousEvent, safetyFingerprint, safetyGoalAlignment, safetyReadiness, safetySummary,
 } from "./safety";
 import { makeAsset, makeDamage, makeItem, makeProject } from "./__fixtures__/project";
 import type { HaraClassification } from "./types";
@@ -113,6 +113,30 @@ describe("safetyReadiness", () => {
       expect(check.id).toBeTruthy();
       expect(["passed", "warning", "blocking"]).toContain(check.state);
     }
+  });
+
+  it("keeps goal coverage and alignment pending until event ratings can be compared", () => {
+    const project = makeProject();
+    const item = project.items[0];
+    const goal = { id: "display-goal", title: "Display operation", description: "", asil: "A" as const, safeState: "Recorded", verificationCriteria: "Recorded" };
+    item.safetyGoals = [goal];
+    const event = newHazardousEvent({ itemId: item.id });
+    project.functionalSafety = { ...functionalSafetyState(project), hazardousEvents: [event] };
+    const check = (id: string) => safetyReadiness(project).checks.find((entry) => entry.id === id);
+    expect(check("safety-goal-trace")).toMatchObject({ state: "warning", eventIds: [event.id] });
+    event.safetyGoalId = goal.id;
+    expect(safetyGoalAlignment(goal, event)).toBe("pending");
+    expect(check("goal-integrity")).toMatchObject({ state: "warning", eventIds: [event.id] });
+    Object.assign(event.classification, { severity: 0, exposure: 0, controllability: 0 });
+    expect(safetyGoalAlignment(goal, event)).toBe("aligned");
+    expect(check("goal-integrity")?.state).toBe("passed");
+    event.safetyGoalId = undefined;
+    expect(check("safety-goal-trace")?.state).toBe("passed");
+    event.classification = { ...COMPLETE_CLASSIFICATION };
+    expect(check("safety-goal-trace")?.state).toBe("blocking");
+    event.safetyGoalId = goal.id;
+    expect(safetyGoalAlignment(goal, event)).toBe("conflict");
+    expect(check("goal-integrity")?.state).toBe("blocking");
   });
 
   it.each(["itemId", "assetId", "safetyGoalId"] as const)("blocks an unresolved event %s", (key) => {

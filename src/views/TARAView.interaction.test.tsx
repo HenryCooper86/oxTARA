@@ -98,6 +98,16 @@ describe("Analysis treatment navigation", () => {
     expect(render().some((node) => node.type === TreatmentPanel)).toBe(false);
   });
 
+  it.each(["Back to review response", "Risk register"])("returns to the inspected review decision through %s", (returnAction) => {
+    click("Risk register");
+    const target: SearchHit = { kind: "attackPath", id: "path", itemId: "item", assetId: "asset", threatId: "threat", label: "Path", context: "Gateway", view: "tara" };
+    const origin = { action: "reviewResponse" as const, projectId: "project", pathId: target.id };
+    (element(RiskRegister).props.onOpen as (hit: SearchHit, position: typeof origin) => void)(target, origin);
+    expect(element(AssetEditor).props.assetRecordSelection).toMatchObject({ id: "path" });
+    click(returnAction);
+    expect(element(RiskRegister).props.focus).toEqual({ mode: "changes", origin });
+  });
+
   it("returns an inspected source record to the same filtered register", () => {
     click("Risk register");
     const target: SearchHit = { kind: "attackPath", id: "path", itemId: "item", assetId: "asset", threatId: "threat", label: "Path", context: "Gateway", view: "tara" };

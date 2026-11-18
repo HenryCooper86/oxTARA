@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from "react";
 import { useApp } from "../../lib/store";
-import { applyRegisterImport, parseRegisterGrid, planRegisterImport, type RegisterImportPlan } from "../../lib/register-import";
-import type { SheetGrid } from "../../lib/xlsx-reader";
+import { applyRegisterImport, hasRegisterHeader, parseRegisterGrid, planRegisterImport, type RegisterImportPlan } from "../../lib/register-import";
+import type { WorkbookSheet } from "../../lib/xlsx-reader";
 import type { Project } from "../../lib/types";
-import { Button } from "../ui";
+import { Button, Field, Select } from "../ui";
 import { Modal } from "../ui/modal";
 import { IconWarning } from "../icons";
 
@@ -23,14 +23,19 @@ function outcomeOf(plan: RegisterImportPlan["rows"][number]): string {
  * undo-able mutation; risk and treatment columns were already refused at parse time, and the
  * plan shown here is exactly what `applyRegisterImport` performs.
  */
-export function RegisterImportDialog({ open, fileName, grid, project, onClose }: {
-  open: boolean;
+export function RegisterImportDialog({ fileName, sheets, project, onClose }: {
   fileName: string;
-  grid: SheetGrid | null;
+  sheets: WorkbookSheet[];
   project: Project;
   onClose: () => void;
 }) {
   const app = useApp();
+  const [sheetName, setSheetName] = useState(() => {
+    if (sheets.length === 1) return sheets[0].name;
+    const candidates = sheets.filter((sheet) => hasRegisterHeader(sheet.grid));
+    return candidates.length === 1 ? candidates[0].name : "";
+  });
+  const grid = sheets.find((sheet) => sheet.name === sheetName)?.grid;
   const parsed = useMemo(() => {
     if (!grid) return null;
     try {
@@ -55,7 +60,7 @@ export function RegisterImportDialog({ open, fileName, grid, project, onClose }:
   };
 
   return (
-    <Modal open={open} title="Import register rows" onClose={onClose} width={720} footer={
+    <Modal open title="Import register rows" onClose={onClose} width={720} footer={
       newRows > 0 ? (
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
@@ -63,9 +68,11 @@ export function RegisterImportDialog({ open, fileName, grid, project, onClose }:
         </>
       ) : <Button variant="subtle" onClick={onClose}>Close</Button>
     }>
-      {!parsed ? (
-        <p>Reading file…</p>
-      ) : !parsed.ok ? (
+      {sheets.length > 1 && <Field label="Worksheet">
+        <Select value={sheetName} onChange={(event) => setSheetName(event.target.value)}
+          options={[{ value: "", label: "Choose a worksheet…" }, ...sheets.map(({ name }) => ({ value: name, label: name }))]} />
+      </Field>}
+      {!parsed ? <p>Choose the worksheet from <b>{fileName}</b> that you want to preview.</p> : !parsed.ok ? (
         <p className="register-import-error" role="alert"><IconWarning size={16} /> {parsed.error}</p>
       ) : !plan ? null : (
         <div className="register-import">
@@ -86,7 +93,7 @@ export function RegisterImportDialog({ open, fileName, grid, project, onClose }:
           <p className="register-import-note">
             This import adds new records. Rate the five feasibility factors in Analysis to assess a new path. To adopt decisions from a returned project package, use Changes since baseline → Load review response.
           </p>
-          <ImportPreview plan={plan} />
+          <ImportPreview key={sheetName} plan={plan} />
         </div>
       )}
     </Modal>

@@ -87,24 +87,41 @@ function sheetGrid(xml: string, strings: string[]): SheetGrid {
   });
 }
 
-/** Reads a workbook into named sheet grids, in workbook order. */
-export function readWorkbook(data: Uint8Array): Record<string, SheetGrid> {
+export interface WorkbookSheet {
+  name: string;
+  grid: SheetGrid;
+}
+
+function attributes(tag: string): Record<string, string> {
+  return Object.fromEntries(Array.from(tag.matchAll(/([^\s=<>"']+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g),
+    (match) => [match[1], xmlText(match[2] ?? match[3])]));
+}
+
+/** Retain tab order even when worksheet names are numeric. */
+export function readWorkbookSheets(data: Uint8Array): WorkbookSheet[] {
   const parts = readZip(data);
   const workbook = parts.get("xl/workbook.xml");
   if (!workbook) throw new Error("not an xlsx workbook (missing xl/workbook.xml)");
   const workbookXml = new TextDecoder().decode(workbook);
   const relsXml = new TextDecoder().decode(parts.get("xl/_rels/workbook.xml.rels") ?? new Uint8Array(0));
   const relTarget = new Map<string, string>();
-  for (const rel of relsXml.matchAll(/<Relationship[^>]*Id="([^"]+)"[^>]*Target="([^"]+)"/g)) {
-    relTarget.set(rel[1], rel[2].replace(/^\/xl\//, "").replace(/^\//, ""));
+  for (const [tag] of relsXml.matchAll(/<Relationship\b[^>]*>/g)) {
+    const { Id, Target, Type } = attributes(tag);
+    if (Id && Target && (!Type || Type.endsWith("/worksheet"))) relTarget.set(Id, Target.replace(/^\//, ""));
   }
   const strings = sharedStrings(new TextDecoder().decode(parts.get("xl/sharedStrings.xml") ?? new Uint8Array(0)));
-  const sheets: Record<string, SheetGrid> = {};
-  for (const sheet of workbookXml.matchAll(/<sheet[^>]*?name="([^"]+)"[^>]*?r:id="([^"]+)"/g)) {
-    const target = relTarget.get(sheet[2]);
+  const sheets: WorkbookSheet[] = [];
+  for (const [tag] of workbookXml.matchAll(/<sheet\b[^>]*>/g)) {
+    const sheet = attributes(tag);
+    const target = relTarget.get(sheet["r:id"]);
     const part = target ? parts.get(target.startsWith("xl/") ? target : `xl/${target}`) : undefined;
-    if (part) sheets[xmlText(sheet[1])] = sheetGrid(new TextDecoder().decode(part), strings);
+    if (sheet.name && part) sheets.push({ name: sheet.name, grid: sheetGrid(new TextDecoder().decode(part), strings) });
   }
-  if (!Object.keys(sheets).length) throw new Error("xlsx workbook has no readable worksheets");
+  if (!sheets.length) throw new Error("xlsx workbook has no readable worksheets");
   return sheets;
+}
+
+/** Named access for consumers that already know the worksheet. */
+export function readWorkbook(data: Uint8Array): Record<string, SheetGrid> {
+  return Object.fromEntries(readWorkbookSheets(data).map(({ name, grid }) => [name, grid]));
 }

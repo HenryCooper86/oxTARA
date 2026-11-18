@@ -5,7 +5,7 @@ import { RISK_NAMES } from "../../lib/engine";
 import { slugify } from "../../lib/download";
 import { pickBinaryFile, saveBinaryFile, saveTextFile } from "../../lib/file-exchange";
 import { parseCsv } from "../../lib/csv";
-import { readWorkbook, type SheetGrid } from "../../lib/xlsx-reader";
+import { readWorkbookSheets, type WorkbookSheet } from "../../lib/xlsx-reader";
 import { RegisterImportDialog } from "./RegisterImportDialog";
 import { ReviewResponsePanel } from "./ReviewResponsePanel";
 import { IconUpload } from "../icons";
@@ -17,10 +17,12 @@ import { ControlsRegister } from "./ControlsRegister";
 import { IconBrain, IconDownload, IconSearch } from "../icons";
 import { buildProjectReview, draftProjectReviewNarrative, REVIEW_KIND_LABELS, type ReviewNarrativeDraft } from "../../lib/project-review";
 
-export type RegisterFocus = { mode: "register"; resume?: RegisterReviewPosition } | { mode: "changes" | "controls" | "review"; id?: string };
+type ReviewResponseOrigin = { action: "reviewResponse"; projectId: string; pathId: string };
+export type RegisterFocus = { mode: "register"; resume?: RegisterReviewPosition }
+  | { mode: "changes"; origin?: ReviewResponseOrigin } | { mode: "controls" | "review"; id?: string };
 
 export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
-  project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit, origin?: RegisterReviewPosition) => void;
+  project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit, origin?: RegisterReviewPosition | ReviewResponseOrigin) => void;
   onTreat?: (target: SearchHit, origin: RegisterReviewPosition) => void;
   /** A control search target or the position from which a review started. */
   focus?: RegisterFocus;
@@ -33,6 +35,14 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
   useEffect(() => { if (focus) setMode(focus.mode); }, [focus]);
   const resume = focus?.mode === "register" && focus.resume?.projectId === project.id ? focus.resume : undefined;
   const registerRef = useRef<HTMLElement>(null);
+  const responsePath = focus?.mode === "changes" && focus.origin?.projectId === project.id ? focus.origin.pathId : undefined;
+  useEffect(() => {
+    const panel = registerRef.current?.querySelector(".review-response");
+    if (!responsePath || !panel) return;
+    const row = Array.from(panel.querySelectorAll<HTMLElement>("[data-response-path]"))
+      .find((entry) => entry.dataset.responsePath === responsePath);
+    (row?.querySelector<HTMLButtonElement>("button") ?? panel.querySelector<HTMLButtonElement>("button"))?.focus();
+  }, [responsePath]);
   const [query, setQuery] = useState(resume?.query ?? "");
   const [filter, setFilter] = useState<RegisterFilter>(resume?.filter ?? "all");
   const [riskFilter, setRiskFilter] = useState<RegisterRiskFilter>(resume?.riskFilter ?? "all");
@@ -65,19 +75,15 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
   }
   const counts = rows.reduce((result, row) => { result[row.status]++; return result; }, { assessment: 0, treatment: 0, recorded: 0, acceptable: 0 });
 
-  const [importFile, setImportFile] = useState<{ name: string; grid: SheetGrid } | null>(null);
+  const [importFile, setImportFile] = useState<{ name: string; sheets: WorkbookSheet[] } | null>(null);
   const pickImport = async () => {
     try {
       const picked = await pickBinaryFile("Risk register (CSV or Excel)", ["csv", "xlsx"]);
       if (!picked) return;
-      if (picked.name.toLowerCase().endsWith(".csv")) {
-        setImportFile({ name: picked.name, grid: parseCsv(new TextDecoder().decode(picked.bytes)) });
-      } else {
-        const sheets = readWorkbook(picked.bytes);
-        const first = Object.values(sheets)[0];
-        setImportFile({ name: picked.name, grid: first ?? null });
-        if (!first) app.toast("The workbook has no readable worksheet", "error");
-      }
+      const sheets = picked.name.toLowerCase().endsWith(".csv")
+        ? [{ name: picked.name, grid: parseCsv(new TextDecoder().decode(picked.bytes)) }]
+        : readWorkbookSheets(picked.bytes);
+      setImportFile({ name: picked.name, sheets });
     } catch (error) {
       app.toast(persistenceErrorMessage("Could not read the file", error), "error");
     }
@@ -138,7 +144,8 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
         <button type="button" aria-pressed={mode === "controls"} onClick={() => setMode("controls")}>Controls</button>
         <button type="button" aria-pressed={mode === "review"} onClick={() => setMode("review")}>Review draft</button>
       </div>
-      {mode === "changes" ? <><ReviewResponsePanel project={project} onOpen={onOpen} /><AssessmentChanges project={project} method={method} onOpen={onOpen} /></>
+      {mode === "changes" ? <><ReviewResponsePanel project={project}
+        onOpen={(target) => onOpen(target, { action: "reviewResponse", projectId: project.id, pathId: target.id })} /><AssessmentChanges project={project} method={method} onOpen={onOpen} /></>
         : mode === "controls" ? <ControlsRegister project={project} method={method} onOpen={onOpen} highlightId={focus?.mode === "controls" ? focus.id : undefined} />
         : mode === "review" ? <ReviewDraftPanel project={project} method={method} onOpen={onOpen} /> : <>
       <div className="register-summary" aria-label="Register overview">
@@ -192,8 +199,8 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
       </div>
       <p className="register-footnote">One row per attack path; threats without paths remain visible. “Decision recorded” means an option and rationale exist, not that the residual risk is accepted. Residual risk appears only when explicit ratings are recorded.</p>
       </>}
-      <RegisterImportDialog open={!!importFile} fileName={importFile?.name ?? ""} grid={importFile?.grid ?? null} project={project}
-        onClose={() => setImportFile(null)} />
+      {importFile && <RegisterImportDialog fileName={importFile.name} sheets={importFile.sheets} project={project}
+        onClose={() => setImportFile(null)} />}
     </section>
   );
 }

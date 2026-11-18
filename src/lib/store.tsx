@@ -1102,6 +1102,7 @@ export function resolveTaraSelectionOnEffect(
  */
 export type AssetRecordKind = "damage" | "threat" | "attackPath";
 export interface AssetRecordSelection {
+  focusRecord?: boolean;
   focusUnrated?: boolean;
   kind: AssetRecordKind;
   id: string;
@@ -1134,6 +1135,7 @@ export function resolveAssetRecordSelection(pending: SearchHit | null): AssetRec
     case "threat":
     case "attackPath":
       return { kind: pending.kind, id: pending.id, threatId: pending.threatId,
+        ...(pending.kind === "damage" && pending.intent === "inspect" && { focusRecord: true }),
         ...(pending.kind === "attackPath" && pending.intent === "assessment" && { focusUnrated: true }) };
     default:
       return null;

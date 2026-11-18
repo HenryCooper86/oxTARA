@@ -559,7 +559,7 @@ describe("control rows", () => {
     // (RecordRef, the status select, the owner input, edit and unlink buttons), so a
     // pill rendered as a 7th direct child pushes the row onto a second grid line instead
     // of sitting beside the title.
-    expect(html).toContain('<span>Secure boot<span class="pill pill-success control-evidence-pill">1 · Passed</span></span>');
+    expect(html).toMatch(/<span class="mitigation-title">Secure boot<span class="control-evidence-pill"><span class="pill pill-success ">1 · Passed<\/span><button[^>]+>View test<\/button><\/span><\/span>/);
   });
 
   it("renders no control-evidence pill for a control without any evidence", () => {

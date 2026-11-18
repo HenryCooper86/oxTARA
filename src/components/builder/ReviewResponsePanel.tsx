@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../../lib/store";
 import { pickTextFile } from "../../lib/file-exchange";
 import { parseProjectFile } from "../../lib/project-file";
@@ -8,25 +8,46 @@ import type { SearchHit } from "../../lib/search";
 import { Button, Pill } from "../ui";
 import { IconCheck, IconUpload, IconWarning } from "../icons";
 
+interface ReviewFile {
+  returned: Project;
+  name: string;
+  selected: Set<string>;
+  expanded: Set<string>;
+}
+
+type ReviewFileState = [ReviewFile | null, React.Dispatch<React.SetStateAction<ReviewFile | null>>];
+const ReviewFileContext = createContext<ReviewFileState | null>(null);
+
+/** Lives with the open analysis so a source record can be inspected during a file review. */
+export function ReviewResponseWorkspace({ children }: { children: React.ReactNode }) {
+  const state = useState<ReviewFile | null>(null);
+  return <ReviewFileContext.Provider value={state}>{children}</ReviewFileContext.Provider>;
+}
+
 /** Preview and selectively adopt treatment decisions from a returned project file. */
 export function ReviewResponsePanel({ project, onOpen }: {
   project: Project; onOpen: (target: SearchHit) => void;
 }) {
   const app = useApp();
-  const [returned, setReturned] = useState<Project | null>(null);
-  const [fileName, setFileName] = useState("");
+  const state = useContext(ReviewFileContext);
+  if (!state) throw new Error("Review response requires an open analysis workspace");
+  const [file, setFile] = state;
+  const returned = file?.returned;
   const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
   const diff = useMemo(() => returned ? reviewResponseDiff(project, returned) : null, [project, returned]);
-  const chosen = diff?.decisions.filter((decision) => selected.has(decision.selectionKey)) ?? [];
+  const chosen = diff?.decisions.filter((decision) => file?.selected.has(decision.selectionKey)) ?? [];
+
+  const loadRequest = useRef(0);
+  useEffect(() => () => { loadRequest.current++; }, []);
 
   const load = async () => {
+    const request = ++loadRequest.current;
     setError(null);
     setLoading(true);
     try {
       const picked = await pickTextFile("oxTARA review response (JSON)", ["json"]);
-      if (!picked) return;
+      if (!picked || request !== loadRequest.current) return;
       const parsed = parseProjectFile(picked.text);
       if (!parsed.ok) {
         setError(parsed.error);
@@ -37,24 +58,26 @@ export function ReviewResponsePanel({ project, onOpen }: {
         setError(comparison.error);
         return;
       }
-      setReturned(parsed.project);
-      setFileName(picked.name);
-      setSelected(new Set(comparison.decisions.filter((decision) => !decision.basisChanged).map((decision) => decision.selectionKey)));
+      setFile({
+        returned: parsed.project, name: picked.name, expanded: new Set(),
+        selected: new Set(comparison.decisions.filter((decision) => !decision.basisChanged).map((decision) => decision.selectionKey)),
+      });
     } catch {
-      setError("Could not read the review response. Choose the file again.");
+      if (request === loadRequest.current) setError("Could not read the review response. Choose the file again.");
     } finally {
-      setLoading(false);
+      if (request === loadRequest.current) setLoading(false);
     }
   };
 
-  const toggle = (pathId: string) => {
-    setSelected((current) => {
-      const next = new Set(current);
-      if (next.has(pathId)) next.delete(pathId);
-      else next.add(pathId);
-      return next;
+  function setIncluded(field: "selected" | "expanded", key: string, include: boolean) {
+    setFile((current) => {
+      if (!current || current.returned !== returned || current[field].has(key) === include) return current;
+      const next = new Set(current[field]);
+      if (include) next.add(key);
+      else next.delete(key);
+      return { ...current, [field]: next };
     });
-  };
+  }
 
   const adopt = () => {
     if (!returned || !chosen.length) return;
@@ -67,7 +90,7 @@ export function ReviewResponsePanel({ project, onOpen }: {
     }, "Adopt reviewer decisions", project.id);
     if (adopted) app.toast(`Adopted ${adopted} reviewer decision${adopted === 1 ? "" : "s"}`, "success");
     else setError("The analysis changed. Review the current comparison before adopting a decision.");
-    setSelected(new Set());
+    setFile((current) => current && { ...current, selected: new Set() });
   };
 
   return (
@@ -80,19 +103,23 @@ export function ReviewResponsePanel({ project, onOpen }: {
         <Button variant="ghost" size="sm" icon={<IconUpload size={15} />} disabled={loading} onClick={() => void load()}>Load review response…</Button>
       </div>
       {error && <div className="review-response-error" role="alert"><IconWarning size={15} /> {error}</div>}
-      {diff && <p className="review-response-summary">
-        <b>{fileName}</b> · {diff.decisions.length} decision{diff.decisions.length === 1 ? "" : "s"} available.
+      {diff && <div className="row row-wrap gap-8"><p className="review-response-summary">
+        <b>{file?.name}</b> · {diff.decisions.length} decision{diff.decisions.length === 1 ? "" : "s"} available.
         {diff.otherChanges > 0 && ` Supporting information differs on ${diff.otherChanges} assessment record${diff.otherChanges === 1 ? "" : "s"}.`}
         {diff.incomplete > 0 && ` Missing rationale on ${diff.incomplete} returned decision(s).`}
         {diff.missingPaths > 0 && ` Decisions on paths missing from this analysis: ${diff.missingPaths}.`}
-      </p>}
+      </p><Button variant="subtle" size="sm" disabled={loading} onClick={(event) => {
+        event.currentTarget.closest("section")?.querySelector<HTMLButtonElement>(".review-response-head button")?.focus();
+        setFile(null);
+        setError(null);
+      }}>Close response</Button></div>}
       {diff && diff.decisions.length > 0 && (
         <>
           <div className="review-response-list">
             {diff.decisions.map((decision: ReviewerDecisionChange) => (
-              <article className="review-response-row" key={decision.pathId}>
+              <article className="review-response-row" key={decision.pathId} data-response-path={decision.pathId}>
                 <label className="review-response-check">
-                  <input type="checkbox" checked={selected.has(decision.selectionKey)} onChange={() => toggle(decision.selectionKey)} aria-label={`Adopt decision for ${decision.pathTitle}`} />
+                  <input type="checkbox" checked={file?.selected.has(decision.selectionKey)} onChange={(event) => setIncluded("selected", decision.selectionKey, event.target.checked)} aria-label={`Adopt decision for ${decision.pathTitle}`} />
                   <Pill tone={decision.kind === "added" ? "success" : "warn"}>{decision.kind === "added" ? "New decision" : "Changed"}</Pill>
                 </label>
                 <div>
@@ -101,7 +128,8 @@ export function ReviewResponsePanel({ project, onOpen }: {
                   {decision.basisChanged && <Pill tone="warn">Supporting assessment differs</Pill>}
                   <p><span>Now:</span> {decision.before ?? "No decision recorded"}</p>
                   <p><span>Reviewer:</span> {decision.after}</p>
-                  <details className="assessment-change-details">
+                  <details className="assessment-change-details" open={file?.expanded.has(decision.pathId)}
+                    onToggle={(event) => setIncluded("expanded", decision.pathId, event.currentTarget.open)}>
                     <summary>Compare fields</summary>
                     <div className="assessment-change-diff-wrap">
                       <table className="table assessment-change-diff" aria-label={`Differences for ${decision.pathTitle}`}>
@@ -113,7 +141,8 @@ export function ReviewResponsePanel({ project, onOpen }: {
                     </div>
                   </details>
                 </div>
-                <Button variant="ghost" size="sm" onClick={() => onOpen(decision.target)}>Open</Button>
+                <Button variant="ghost" size="sm" ariaLabel={`Open source record for ${decision.pathTitle}`}
+                  onClick={() => onOpen(decision.target)}>Open record</Button>
               </article>
             ))}
           </div>

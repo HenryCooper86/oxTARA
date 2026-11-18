@@ -1,6 +1,7 @@
 // Asset detail editor: damage scenarios, threat scenarios, attack paths, controls, risk
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { GuidedEditorRequest } from "../../lib/guided-next-task";
+import { ControlEvidenceButton } from "../assurance/TestEvidenceList";
 import { StepHelp } from "../StepHelp";
 import { useApp, type AssetRecordKind, type AssetRecordSelection } from "../../lib/store";
 import {
@@ -9,11 +10,13 @@ import {
   threatAsil, threatRisk, uid, unratedFeasibility,
 } from "../../lib/engine";
 import { riskModelOf } from "../../lib/risk-model";
-import { controlEvidenceSummary, evidenceLabel, evidenceTone } from "../../lib/control-evidence";
-import type { Asset, Asil, AttackPath, Control, ControlStatus, DamageScenario, InitialFeasibilityMetrics, HaraRating, ImpactRating, Project, RiskValue, SafetyGoal, StrideCat, ThreatScenario, ThreatStatus } from "../../lib/types";
+import { controlEvidenceSummary } from "../../lib/control-evidence";
+import type { Asset, Asil, AttackPath, Control, ControlStatus, DamageScenario, InitialFeasibilityMetrics, HaraRating, HazardousEvent, ImpactRating, Project, RiskValue, SafetyGoal, StrideCat, ThreatScenario, ThreatStatus } from "../../lib/types";
 import { Button, Card, Field, IconBtn, Modal, Pill, RecordRef, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
 import { IconChevronDown, IconChevronRight, IconEdit, IconPlus, IconTrash } from "../icons";
 import { SEC_PROP_LABELS } from "../../lib/engine";
+import { HARA_SCALE } from "../../lib/safety";
+import { hazardousEventSearchHit } from "../../lib/search";
 import { recordRef } from "../../lib/record-refs";
 import {
   CONTROL_STATUSES, CONTROL_STATUS_LABELS, controlUsage, controlsOf, linkControlsByTitle, matchControls, newControl, pruneControlLinks,
@@ -166,9 +169,7 @@ function DamageModal({ open, focusRationale, onClose, initial, onSave, safetyGoa
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [impact, setImpact] = useState<ImpactRating>(initial?.impact ?? { safety: 0, financial: 1, operational: 0, privacy: 0 });
-  const [sev, setSev] = useState(initial?.hara?.severity ?? 0);
-  const [exp, setExp] = useState(initial?.hara?.exposure ?? 0);
-  const [ctr, setCtr] = useState(initial?.hara?.controllability ?? 0);
+  const [ratings, setRatings] = useState<Partial<HaraRating>>(initial?.hara ?? {});
   const [safetyGoalId, setSafetyGoalId] = useState(initial?.safetyGoalId ?? "");
   const [impactRationale, setImpactRationale] = useState(initial?.impactRationale ?? "");
   React.useEffect(() => {
@@ -176,23 +177,24 @@ function DamageModal({ open, focusRationale, onClose, initial, onSave, safetyGoa
       setTitle(initial?.title ?? "");
       setDescription(initial?.description ?? "");
       setImpact(initial?.impact ?? { safety: 0, financial: 1, operational: 0, privacy: 0 });
-      setSev(initial?.hara?.severity ?? 0);
-      setExp(initial?.hara?.exposure ?? 0);
-      setCtr(initial?.hara?.controllability ?? 0);
+      setRatings(initial?.hara ?? {});
       setSafetyGoalId(initial?.safetyGoalId ?? "");
       setImpactRationale(initial?.impactRationale ?? "");
     }
   }, [open, initial]);
-  const asil = asilOf(sev, exp, ctr);
+  const { severity, exposure, controllability } = ratings;
+  const hara = severity !== undefined && exposure !== undefined && controllability !== undefined
+    ? { severity, exposure, controllability } : undefined;
+  const partialRatings = !hara && (severity !== undefined || exposure !== undefined || controllability !== undefined);
+  const asil = hara && asilOf(hara.severity, hara.exposure, hara.controllability);
   const save = () => {
-    if (!title.trim()) return;
-    const hara: HaraRating | undefined = (sev > 0 || exp > 0 || ctr > 0) ? { severity: sev, exposure: exp, controllability: ctr } : undefined;
+    if (!title.trim() || partialRatings) return;
     onSave(buildDamageRecord(initial, { title, description, impact, hara, safetyGoalId, impactRationale }));
     onClose();
   };
   return (
     <Modal open={open} title={initial ? "Edit damage scenario" : "Add damage scenario"} onClose={onClose} width={600}
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!title.trim()}>Save</Button></>}>
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!title.trim() || partialRatings}>Save</Button></>}>
       <StepHelp topic="harm" />
       <Field label="Title"><TextInput autoFocus={!focusRationale} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Loss of braking control" /></Field>
       <Field label="Description"><TextArea value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
@@ -208,14 +210,18 @@ function DamageModal({ open, focusRationale, onClose, initial, onSave, safetyGoa
 
       <div className="section-title section-title-tight">Functional safety (ISO 26262)</div>
       <div className="grid-3">
-        <Field label="Severity S"><NumSelect value={sev} max={3} onChange={setSev} /></Field>
-        <Field label="Exposure E"><NumSelect value={exp} max={4} onChange={setExp} /></Field>
-        <Field label="Controllability C"><NumSelect value={ctr} max={3} onChange={setCtr} /></Field>
+        {([["severity", "Severity S"], ["exposure", "Exposure E"], ["controllability", "Controllability C"]] as const).map(([key, label]) => (
+          <Field key={key} label={label}><Select value={ratings[key] ?? ""} onChange={(event) => {
+            const value = event.target.value;
+            setRatings((previous) => ({ ...previous, [key]: value === "" ? undefined : Number(value) }));
+          }} options={[{ value: "", label: "Not rated" }, ...HARA_SCALE[key].map((rating) => ({ value: String(rating.value), label: rating.code }))]} /></Field>
+        ))}
       </div>
-      <div className="row gap-10">
-        <span className="small muted">ASIL:</span>
-        <AsilPill asil={asil} />
-        {isSafetyRelevant(asil) && <span className="small text-warning">security ↔ safety interface</span>}
+      <div className="row row-wrap gap-10">
+        <span className="small muted">Damage scenario ASIL</span>
+        {asil ? <AsilPill asil={asil} /> : <Pill>Not rated</Pill>}
+        {partialRatings && <small>Complete all three ratings or clear them to save.</small>}
+        {(hara || partialRatings) && <Button variant="ghost" size="sm" onClick={() => setRatings({})}>Clear safety ratings</Button>}
       </div>
       <Field label="Safety goal">
         <Select value={safetyGoalId} onChange={(e) => setSafetyGoalId(e.target.value)}
@@ -516,6 +522,18 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
   // threat row) so "shared · N threats" on every row of every threat card is one lookup, not
   // one full-project walk per control per render.
   const usage = useMemo(() => (project ? controlUsage(project) : new Map()), [project]);
+  const eventsByDamage = useMemo(() => {
+    const links = new Map<string, HazardousEvent[]>();
+    for (const event of project?.functionalSafety?.hazardousEvents ?? []) {
+      if (event.itemId !== itemId || (event.assetId && event.assetId !== asset.id)) continue;
+      for (const id of new Set(event.linkedDamageScenarioIds)) {
+        const events = links.get(id);
+        if (events) events.push(event);
+        else links.set(id, [event]);
+      }
+    }
+    return links;
+  }, [project?.functionalSafety?.hazardousEvents, itemId, asset.id]);
   const [open, setOpen] = useState<"damage" | "damage-rationale" | "threat" | "path" | "path-rationale" | "control" | null>(null);
   const [editingDamage, setEditingDamage] = useState<DamageScenario | null>(null);
   const [editingThreat, setEditingThreat] = useState<ThreatScenario | null>(null);
@@ -594,13 +612,14 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
     const targetId = recordDomId(assetRecordSelection.kind, assetRecordSelection.id);
     const reveal = (row: HTMLElement) => {
       row.scrollIntoView({ block: "center" });
+      if (assetRecordSelection.focusRecord) row.focus({ preventScroll: true });
       if (assetRecordSelection.focusUnrated) {
         const fields = row.querySelectorAll<HTMLSelectElement>(".feas-cell-select");
         Array.from(fields).find((field) => field.value === "")?.focus({ preventScroll: true });
       }
     };
     const row = document.getElementById(targetId);
-    if (row) { reveal(row); return; }
+    if (row && !assetRecordSelection.focusRecord) { reveal(row); return; }
     const raf = requestAnimationFrame(() => {
       const expandedRow = document.getElementById(targetId);
       if (expandedRow) reveal(expandedRow);
@@ -739,7 +758,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
           <div className="muted small mb-10">No damage scenarios yet — describe the harm if this asset is compromised.</div>
         )}
         {asset.damageScenarios.map((d) => (
-          <div key={d.id} id={recordDomId("damage", d.id)} className={recordRowClass("path-row", isRecordSelected(assetRecordSelection, "damage", d.id))}>
+          <div key={d.id} role="group" tabIndex={-1} aria-label={`Damage scenario ${d.title}`} id={recordDomId("damage", d.id)} className={recordRowClass("path-row", isRecordSelected(assetRecordSelection, "damage", d.id))}>
             <div className="col flex-1 gap-4">
               <div className="row row-wrap gap-8">
                 <RecordRef value={refOf(d.id)} /><b className="fs-sm">{d.title}</b>
@@ -757,6 +776,15 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
               {hasRationale(d.impactRationale)
                 ? <div className="rationale-line small"><span className="muted-2">Rationale</span> {d.impactRationale}</div>
                 : <Pill tone="warn" className="rationale-missing">No rationale</Pill>}
+              {eventsByDamage.has(d.id) && <div className="row row-wrap gap-8">
+                <span className="small muted">Hazardous events</span>
+                {eventsByDamage.get(d.id)?.map((event) => <Button key={event.id} size="sm" variant="ghost"
+                  ariaLabel={`Open hazardous event ${event.title}`} onClick={() => {
+                    const itemName = project?.items.find((item) => item.id === itemId)?.name ?? "Unknown item";
+                    app.setPendingSelection({ ...hazardousEventSearchHit(event, itemName), intent: "inspect" });
+                    app.setView("safety");
+                  }}>{event.title}</Button>)}
+              </div>}
             </div>
             <div className="row">
               <IconBtn icon={<IconEdit size={15} />} title="Edit" onClick={() => { setEditingDamage(d); setOpen("damage"); }} />
@@ -894,9 +922,9 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                     return (
                       <li key={control.id} className="mitigation-item fs-sm">
                         <RecordRef value={refOf(control.id)} />
-                        <span>
+                        <span className="mitigation-title">
                           {control.title}{shared > 1 && <small className="muted"> · shared · {shared} threats</small>}
-                          {evidence.latest && <Pill className="control-evidence-pill" tone={evidenceTone(evidence.latest.outcome, evidence)}>{evidenceLabel(evidence)}</Pill>}
+                          {app.current && evidence.latest && <span className="control-evidence-pill"><ControlEvidenceButton project={app.current} controlId={control.id} title={control.title} summary={evidence} /></span>}
                         </span>
                         <Select
                           className="mitigation-status"

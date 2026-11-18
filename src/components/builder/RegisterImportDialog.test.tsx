@@ -4,6 +4,7 @@ import React from "react";
 import { AppProvider } from "../../lib/store";
 import { RegisterImportDialog } from "./RegisterImportDialog";
 import { makeItem, makeAsset, makeThreat, makeProject } from "../../lib/__fixtures__/project";
+import type { WorkbookSheet } from "../../lib/xlsx-reader";
 import type { Project } from "../../lib/types";
 
 const project: Project = makeProject({ items: [makeItem({ name: "Existing item", assets: [makeAsset({ name: "Existing asset", threatScenarios: [makeThreat({ title: "Existing threat" })] })] })] });
@@ -13,10 +14,10 @@ const grid = [
   ["Existing item", "Existing asset", "Existing threat", "", ""],
 ];
 
-function render() {
+function render(sheets: WorkbookSheet[] = [{ name: "Register", grid }]) {
   return renderToStaticMarkup(
     <AppProvider>
-      <RegisterImportDialog open fileName="register.xlsx" grid={grid} project={project} onClose={() => {}} />
+      <RegisterImportDialog fileName="register.xlsx" sheets={sheets} project={project} onClose={() => {}} />
     </AppProvider>,
   );
 }
@@ -33,6 +34,21 @@ describe("RegisterImportDialog", () => {
     expect(markup).toContain("Import 1 new row");
   });
 
+  it("previews the only register after a cover sheet", () => {
+    const markup = render([{ name: "Instructions", grid: [["Read me"]] }, { name: "Working copy", grid }]);
+    expect(markup).toContain("Worksheet");
+    expect(markup).toContain("Working copy");
+    expect(markup).toContain("Import 1 new row");
+  });
+
+  it("waits for a choice when both the current and previous sheets contain register headers", () => {
+    const markup = render([{ name: "Previous review", grid }, { name: "Current review", grid }]);
+    expect(markup).toContain("Choose a worksheet");
+    expect(markup).toContain("Previous review");
+    expect(markup).toContain("Current review");
+    expect(markup).not.toContain("Import 1 new row");
+  });
+
   it("warns when the file carries refused columns", () => {
     expect(render()).toContain("computes risk from recorded evidence");
   });
@@ -40,7 +56,7 @@ describe("RegisterImportDialog", () => {
   it("renders the error state for an unparseable grid without a footer import button", () => {
     const markup = renderToStaticMarkup(
       <AppProvider>
-        <RegisterImportDialog open fileName="odd.csv" grid={[["Item", "Asset"], ["A", "B"]]} project={project} onClose={() => {}} />
+        <RegisterImportDialog fileName="odd.csv" sheets={[{ name: "odd.csv", grid: [["Item", "Asset"], ["A", "B"]] }]} project={project} onClose={() => {}} />
       </AppProvider>,
     );
     expect(markup).toContain("no threat column");

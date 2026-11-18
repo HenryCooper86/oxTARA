@@ -96,6 +96,11 @@ export function classificationRatingsComplete(classification: HaraClassification
     && classification.calculatedAsil === asilOf(severity, exposure, controllability);
 }
 
+export function safetyGoalAlignment(goal: SafetyGoal, event: HazardousEvent): "pending" | "aligned" | "conflict" {
+  if (!classificationRatingsComplete(event.classification)) return "pending";
+  return asilRank(goal.asil) >= asilRank(effectiveAsil(event)) ? "aligned" : "conflict";
+}
+
 export function classificationComplete(classification: HaraClassification): boolean {
   return classificationRatingsComplete(classification)
     && (!classification.assignedAsil || Object.prototype.hasOwnProperty.call(ASIL_META, classification.assignedAsil))
@@ -234,11 +239,20 @@ export function safetyReadiness(project: Project): SafetyReadiness {
   const incompleteDefinition = events.filter((event) => !eventDefinitionComplete(event));
   const incompleteClassification = events.filter((event) => !classificationComplete(event.classification));
   const pending = events.filter((event) => event.classification.decision.status !== "accepted");
-  const missingGoal = events.filter((event) => effectiveAsil(event) !== "QM" && !findSafetyGoal(project, event.safetyGoalId));
-  const weakGoal = events.filter((event) => {
-    const goal = findSafetyGoal(project, event.safetyGoalId);
-    return goal && asilRank(goal.asil) < asilRank(effectiveAsil(event));
-  });
+  const goalsById = new Map(allSafetyGoals(project).map((goal) => [goal.id, goal]));
+  const missingGoal: HazardousEvent[] = [];
+  const pendingGoal: HazardousEvent[] = [];
+  const weakGoal: HazardousEvent[] = [];
+  const pendingAlignment: HazardousEvent[] = [];
+  for (const event of events) {
+    const goal = event.safetyGoalId ? goalsById.get(event.safetyGoalId) : undefined;
+    if (goal && goal.itemId === event.itemId) {
+      const alignment = safetyGoalAlignment(goal, event);
+      if (alignment === "conflict") weakGoal.push(event);
+      if (alignment === "pending") pendingAlignment.push(event);
+    } else if (!classificationRatingsComplete(event.classification)) pendingGoal.push(event);
+    else if (effectiveAsil(event) !== "QM") missingGoal.push(event);
+  }
   const incompleteGoals = allSafetyGoals(project).filter((goal) => goal.asil !== "QM" && (!goal.safeState?.trim() || !goal.verificationCriteria?.trim()));
   const unlinked = events.filter((event) => event.linkedDamageScenarioIds.length === 0);
   const invalidReferences = events.filter((event) => !eventReferencesComplete(project, event));
@@ -293,9 +307,10 @@ export function safetyReadiness(project: Project): SafetyReadiness {
     {
       id: "safety-goal-trace",
       label: "Safety-goal traceability",
-      detail: missingGoal.length ? `${missingGoal.length} ASIL event${missingGoal.length === 1 ? " has" : "s have"} no safety goal.` : "Every ASIL event is linked to a safety goal.",
-      state: missingGoal.length ? "blocking" : "passed",
-      eventIds: missingGoal.map((event) => event.id),
+      detail: missingGoal.length ? `${missingGoal.length} ASIL event${missingGoal.length === 1 ? " has" : "s have"} no safety goal.`
+        : pendingGoal.length ? "Complete the outstanding event ratings to determine which safety goals are required." : "Every rated ASIL event is linked to a safety goal.",
+      state: missingGoal.length ? "blocking" : pendingGoal.length ? "warning" : "passed",
+      eventIds: [...missingGoal, ...pendingGoal].map((event) => event.id),
     },
     {
       id: "goal-integrity",
@@ -304,9 +319,9 @@ export function safetyReadiness(project: Project): SafetyReadiness {
         ? `${weakGoal.length} safety goal${weakGoal.length === 1 ? " is" : "s are"} assigned below the linked event ASIL.`
         : incompleteGoals.length
           ? `${incompleteGoals.length} safety goal${incompleteGoals.length === 1 ? " needs" : "s need"} a safe state and verification criteria.`
-          : "Linked goals meet or exceed event ASIL and include verification intent.",
-      state: weakGoal.length ? "blocking" : incompleteGoals.length ? "warning" : "passed",
-      eventIds: weakGoal.map((event) => event.id),
+          : pendingAlignment.length ? "Complete the linked event ratings to check goal alignment." : "No outstanding goal integrity checks.",
+      state: weakGoal.length ? "blocking" : incompleteGoals.length || pendingAlignment.length ? "warning" : "passed",
+      eventIds: [...weakGoal, ...pendingAlignment].map((event) => event.id),
     },
     {
       id: "cyber-interface",
