@@ -1013,6 +1013,8 @@ export interface ProjectMeta {
   attackPathCount?: number;
   controlCount?: number;
   unassessedThreatCount?: number;
+  /** Damage scenarios with at least one missing or invalid impact category, regardless of path linkage. */
+  incompleteDamageCount?: number;
   highRiskCount?: number;
   criticalRiskCount?: number;
   openTreatmentCount?: number;

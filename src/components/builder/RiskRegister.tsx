@@ -33,6 +33,39 @@ export type RegisterFocus = { mode: "register"; filter?: RegisterFilter; resume?
   | { mode: "controls"; id?: string; origin?: ControlReviewPosition; parent?: SourceListFocus }
   | SourceListFocus;
 
+const PAGE_SIZE = 100;
+
+function useRegisterPage(total: number, initialIndex: () => number) {
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const [requested, setPage] = useState(() => Math.floor(Math.max(0, initialIndex()) / PAGE_SIZE) + 1);
+  const page = Math.min(requested, pageCount);
+  const start = (page - 1) * PAGE_SIZE;
+  const selector = useRef<HTMLSelectElement>(null);
+  return { page, pageCount, start, end: Math.min(total, start + PAGE_SIZE), total, setPage, selector };
+}
+
+function RegisterPages({ pages, label, footer }: {
+  pages: ReturnType<typeof useRegisterPage>; label: "Assessment page" | "Finding page"; footer?: boolean;
+}) {
+  if (pages.pageCount <= 1) return null;
+  const { page, pageCount, start, end, total, selector, setPage } = pages;
+  function step(next: number) {
+    setPage(next);
+    selector.current?.focus();
+  }
+  if (footer) return <div className="register-pages" role="group" aria-label={label + " navigation"}>
+    <Button variant="subtle" size="sm" disabled={page === 1} onClick={() => step(page - 1)}>Previous page</Button>
+    <Button variant="subtle" size="sm" disabled={page === pageCount} onClick={() => step(page + 1)}>Next page</Button>
+  </div>;
+  return <div className="register-pages">
+    <label>{label} <select ref={selector} className="input select" aria-label={label}
+      value={page} onChange={event => setPage(Number(event.target.value))}>
+      {Array.from({ length: pageCount }, (_, i) => <option key={i} value={i + 1}>{i + 1} of {pageCount}</option>)}
+    </select></label>
+    <span role="status">{label === "Assessment page" ? "Rows" : "Findings"} {start + 1}–{end} of {total}</span>
+  </div>;
+}
+
 export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImport, onImportReview, onReturnToList }: {
   project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit, origin?: RegisterReviewPosition | ReviewResponseOrigin | ControlReviewPosition | ComparisonPosition | ReviewDraftPosition) => void;
   onReturnToList: (list: SourceListFocus) => void;
@@ -72,6 +105,11 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
   const selectedImport = importedRecords.find(hit => hit.id === lastImport?.selectedId) ?? importedRecords[0];
   const rows = useMemo(() => buildRiskRegister(project, method), [project, method]);
   const visible = useMemo(() => filterRiskRegister(rows, query, filter, riskFilter, needsRationale), [rows, query, filter, riskFilter, needsRationale]);
+  const pages = useRegisterPage(visible.length, () => {
+    if (!resume) return 0;
+    const index = resume.action === "imported" ? -1 : visible.findIndex(row => row.id === resume.rowId);
+    return index < 0 ? resume.rowIndex : index;
+  });
   useEffect(() => {
     if (!resume || !registerRef.current) return;
     const action = resume.action;
@@ -82,7 +120,8 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
       return;
     }
     const rows = Array.from(registerRef.current.querySelectorAll<HTMLTableRowElement>("tr[data-review-row]"));
-    const row = rows.find((entry) => entry.dataset.reviewRow === resume.rowId) ?? rows[Math.min(resume.rowIndex, rows.length - 1)];
+    const row = rows.find((entry) => entry.dataset.reviewRow === resume.rowId)
+      ?? rows.find(entry => Number(entry.dataset.rowIndex) >= resume.rowIndex) ?? rows[rows.length - 1];
     const target = (typeof action === "object"
       ? Array.from(row?.querySelectorAll<HTMLButtonElement>("button[data-rationale-id]") ?? []).find((button) => button.dataset.rationaleId === action.rationaleId)
       : row?.querySelector<HTMLButtonElement>(action === "decision" ? ".register-treatment-action" : ".register-record"))
@@ -94,6 +133,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
     return { projectId: project.id, query, filter, riskFilter, needsRationale, rowId, rowIndex, action };
   }
   function clearFilters() {
+    pages.setPage(1);
     setQuery("");
     setFilter("all");
     setRiskFilter("all");
@@ -163,31 +203,32 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
         </label>
         <Button variant="subtle" size="sm" className="open-imported-record" onClick={() => {
           const incomplete = rows.some(row => row.target.id === selectedImport.id && row.status === "assessment");
-          onOpen({ ...selectedImport, intent: incomplete ? "assessment" : "inspect" }, reviewPosition(selectedImport.id, -1, "imported"));
+          onOpen({ ...selectedImport, intent: incomplete ? "assessment" : "inspect" }, reviewPosition(selectedImport.id, pages.start, "imported"));
         }}>Open imported record</Button>
       </div>}
       <div className="register-toolbar">
-        <div className="register-search"><IconSearch size={16} /><input type="search" className="input" aria-label="Search risk register" placeholder="Find an asset, threat, attack path, or ID…" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
-        <Select aria-label="Filter initial risk" value={riskFilter} onChange={(event) => setRiskFilter(event.target.value as RegisterRiskFilter)} options={[{ value: "all", label: "All risk levels" }, { value: "unassessed", label: "Unassessed" }, ...Object.entries(RISK_NAMES).reverse().map(([value, label]) => ({ value, label }))]} />
-        <Select aria-label="Filter risk register" value={filter} onChange={(event) => setFilter(event.target.value as RegisterFilter)} options={[{ value: "all", label: "All review states" }, ...Object.entries(REGISTER_STATUS_LABELS).map(([value, label]) => ({ value, label })), { value: "residual-review", label: "Recorded decision without residual result" }, { value: "residual-above", label: "Residual risk above threshold" }]} />
-        <label className="register-check"><input type="checkbox" checked={needsRationale} onChange={(event) => setNeedsRationale(event.target.checked)} />Needs rationale ({rows.filter((row) => row.rationaleGaps.length > 0).length})</label>
+        <div className="register-search"><IconSearch size={16} /><input type="search" className="input" aria-label="Search risk register" placeholder="Find an asset, threat, attack path, or ID…" value={query} onChange={(event) => { pages.setPage(1); setQuery(event.target.value); }} /></div>
+        <Select aria-label="Filter initial risk" value={riskFilter} onChange={(event) => { pages.setPage(1); setRiskFilter(event.target.value as RegisterRiskFilter); }} options={[{ value: "all", label: "All risk levels" }, { value: "unassessed", label: "Unassessed" }, ...Object.entries(RISK_NAMES).reverse().map(([value, label]) => ({ value, label }))]} />
+        <Select aria-label="Filter risk register" value={filter} onChange={(event) => { pages.setPage(1); setFilter(event.target.value as RegisterFilter); }} options={[{ value: "all", label: "All review states" }, ...Object.entries(REGISTER_STATUS_LABELS).map(([value, label]) => ({ value, label })), { value: "residual-review", label: "Recorded decision without residual result" }, { value: "residual-above", label: "Residual risk above threshold" }]} />
+        <label className="register-check"><input type="checkbox" checked={needsRationale} onChange={(event) => { pages.setPage(1); setNeedsRationale(event.target.checked); }} />Needs rationale ({rows.filter((row) => row.rationaleGaps.length > 0).length})</label>
         {(query || filter !== "all" || riskFilter !== "all" || needsRationale) && <Button variant="subtle" size="sm" onClick={clearFilters}>Clear filters</Button>}
       </div>
       <div className="register-result-note"><span role="status">{visible.length} of {rows.length} rows</span><span>Feasibility: {method === "max" ? "maximum" : "average"} · {filter === "residual-above" ? "Residual risk, highest first" : "Initial risk, highest first within each review state"}</span></div>
+      <RegisterPages pages={pages} label="Assessment page" />
       <div className="table-wrap register-table-wrap" tabIndex={0} role="region" aria-label="Risk register results">
         <table className="table register-table">
           <caption className="sr-only">Attack-path risks and assessment gaps across {project.name}</caption>
           <thead><tr><th scope="col">Threat / attack path</th><th scope="col">Asset / boundary</th><th scope="col">Initial</th><th scope="col">Residual</th><th scope="col">Review state</th></tr></thead>
           <tbody>
-            {visible.map((row, rowIndex) => (
-              <tr key={row.id} data-review-row={row.id}>
-                <td><button className="table-row-action register-record" onClick={() => onOpen(row.target, reviewPosition(row.id, rowIndex, "record"))} aria-label={`Open ${row.ref ? row.ref + " " : ""}${row.target.kind === "threat" ? row.threat : row.path} for ${row.asset}`}><b><RecordRef value={row.threatRef} /> {row.threat}</b><span><RecordRef value={row.target.kind === "attackPath" ? row.ref : undefined} /> {row.path}</span></button><small>{row.stride}</small></td>
+            {visible.slice(pages.start, pages.end).map((row, index) => (
+              <tr key={row.id} data-review-row={row.id} data-row-index={pages.start + index}>
+                <td><button className="table-row-action register-record" onClick={() => onOpen(row.target, reviewPosition(row.id, pages.start + index, "record"))} aria-label={`Open ${row.ref ? row.ref + " " : ""}${row.target.kind === "threat" ? row.threat : row.path} for ${row.asset}`}><b><RecordRef value={row.threatRef} /> {row.threat}</b><span><RecordRef value={row.target.kind === "attackPath" ? row.ref : undefined} /> {row.path}</span></button><small>{row.stride}</small></td>
                 <td><b>{row.asset}</b><small>{row.item}</small></td>
                 <td title={row.impactBasis}>{row.risk === null ? <Pill tone="warn">Unassessed</Pill> : <RiskPill value={row.risk} />}{row.rationaleGaps.length > 0 && <small className="register-gap">Missing {row.rationaleGaps.join(" and ")} rationale</small>}
                   {needsRationale && (row.rationaleGaps.includes("feasibility") ? [row.target, ...row.missingImpactSources] : row.missingImpactSources).map((source) => (
                     <button key={source.id} type="button" className="table-row-action" data-rationale-id={source.id}
                       aria-label={`Edit ${source.kind === "damage" ? "impact" : "feasibility"} rationale for ${[source.ref, source.label].filter(Boolean).join(" ")}`}
-                      onClick={() => onOpen(source, reviewPosition(row.id, rowIndex, { rationaleId: source.id }))}>
+                      onClick={() => onOpen(source, reviewPosition(row.id, pages.start + index, { rationaleId: source.id }))}>
                       {source.kind === "damage" ? <>Edit <RecordRef value={source.ref} /> {source.label}</> : "Edit feasibility rationale"}
                     </button>
                   ))}
@@ -196,7 +237,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
                 <td><Pill tone={row.status === "assessment" || row.status === "treatment" ? "warn" : "default"}>{REGISTER_STATUS_LABELS[row.status]}</Pill><small>{row.assessmentGap ?? row.decision}</small>
                   {row.decisionAction && <Button variant="ghost" size="sm" className="register-treatment-action" ariaLabel={`${row.decisionAction} for ${row.path}`} onClick={() => {
                     if (onTreat) {
-                      onTreat(row.target, reviewPosition(row.id, rowIndex, "decision"));
+                      onTreat(row.target, reviewPosition(row.id, pages.start + index, "decision"));
                       return;
                     }
                     app.setPendingSelection({ ...row.target, view: "assurance" });
@@ -209,6 +250,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
           </tbody>
         </table>
       </div>
+      <RegisterPages pages={pages} label="Assessment page" footer />
       <p className="register-footnote">One row per attack path; threats without paths remain visible. “Decision recorded” means an option and rationale exist, not that the residual risk is accepted. Residual risk appears only when explicit ratings are recorded.</p>
       </>}
       {importFile && <RegisterImportDialog fileName={importFile.name} sheets={importFile.sheets} project={project}
@@ -234,12 +276,17 @@ function ReviewDraftPanel({ project, method, onOpen, resume }: {
   const [summary, setSummary] = useState<ReviewDraftPosition["summary"]>(resume?.summary);
   const narrative = summary?.findingsKey === findingsKey ? summary.draft : null;
   const [drafting, setDrafting] = useState(false);
+  const pages = useRegisterPage(review.findings.length, () => {
+    if (!resume) return 0;
+    const index = review.findings.findIndex(finding => finding.kind === resume.kind && finding.target.id === resume.recordId);
+    return index < 0 ? resume.index : index;
+  });
   const panel = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     if (!resume || !panel.current) return;
     const rows = Array.from(panel.current.querySelectorAll<HTMLElement>("[data-finding-kind]"));
     const source = rows.find(row => row.dataset.findingKind === resume.kind && row.dataset.recordId === resume.recordId)
-      ?? rows[Math.min(resume.index, rows.length - 1)];
+      ?? rows.find(row => Number(row.dataset.rowIndex) >= resume.index) ?? rows[rows.length - 1];
     (source?.querySelector("button") ?? panel.current).focus();
   }, [resume]);
 
@@ -277,11 +324,12 @@ function ReviewDraftPanel({ project, method, onOpen, resume }: {
           {drafting ? "Drafting…" : "Draft review summary"}
         </Button>
       </div>
+      <RegisterPages pages={pages} label="Finding page" />
       {review.findings.length ? (
         <div className="review-draft-list">
-          {review.findings.map((finding, index) => {
+          {review.findings.slice(pages.start, pages.end).map((finding, index) => {
             const action = finding.target.intent === "assessment" ? "Complete assessment" : reviewActions[finding.kind];
-            return <article className="review-draft-row" key={`${finding.kind}-${finding.target.id}`} data-finding-kind={finding.kind} data-record-id={finding.target.id}>
+            return <article className="review-draft-row" key={`${finding.kind}-${finding.target.id}`} data-finding-kind={finding.kind} data-record-id={finding.target.id} data-row-index={pages.start + index}>
               <Pill tone={finding.severity === "high" ? "danger" : finding.severity === "medium" ? "warn" : "default"}>{finding.severity === "high" ? "High" : finding.severity === "medium" ? "Advisory" : "Rationale"}</Pill>
               <div>
                 <b>{finding.title}</b>
@@ -291,13 +339,14 @@ function ReviewDraftPanel({ project, method, onOpen, resume }: {
               <Button variant="ghost" size="sm"
                 ariaLabel={`${action} for ${finding.title}`}
                 onClick={() => onOpen(finding.target, { action: "reviewDraft", projectId: project.id, kind: finding.kind,
-                  recordId: finding.target.id, index, summary: narrative ? summary : undefined })}>{action}</Button>
+                  recordId: finding.target.id, index: pages.start + index, summary: narrative ? summary : undefined })}>{action}</Button>
             </article>;
           })}
         </div>
       ) : (
         <div className="review-draft-empty"><b>No judgement items open</b><p>New findings appear here as you add or change assessment records.</p></div>
       )}
+      <RegisterPages pages={pages} label="Finding page" footer />
     </section>
   );
 }

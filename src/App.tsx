@@ -6,7 +6,7 @@ import { ToastHost } from "./components/ui";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { OverlayHost, OVERLAY_TITLES } from "./components/overlay/OverlayHost";
 import type { ReportTracePosition } from "./views/Reports";
-import { Dashboard } from "./views/Dashboard";
+import { Dashboard, type PortfolioPosition } from "./views/Dashboard";
 
 const DesktopTestBridge = import.meta.env.MODE === "desktop-tests"
   ? lazy(() => import("./testing/DesktopTestBridge"))
@@ -63,6 +63,7 @@ function LazyView({ children }: { children: ReactNode }) {
 
 function Router() {
   const app = useApp();
+  const [portfolioPosition, setPortfolioPosition] = useState<PortfolioPosition | null>(null);
   const [tracePosition, setTracePosition] = useState<ReportTracePosition | null>(null);
   const reportPosition = tracePosition?.projectId === app.current?.id ? tracePosition : null;
   const reportRecord = reportPosition && ("assessment" in reportPosition ? reportPosition.assessment
@@ -72,7 +73,7 @@ function Router() {
       {/* Keyed on the current view: switching views remounts the boundary, so a failed
           boundary does not keep showing the fallback after the user navigates away. */}
       <ErrorBoundary key={app.view} fallbackLabel={VIEW_LABEL[app.view]}>
-        {app.view === "dashboard" && <Dashboard />}
+        {app.view === "dashboard" && <Dashboard position={portfolioPosition} onPositionChange={setPortfolioPosition} />}
         {app.view === "tara" && <LazyView><TARAView reportRecord={reportRecord ?? undefined} /></LazyView>}
         {app.view === "architecture" && <LazyView><Architecture /></LazyView>}
         {app.view === "safety" && <LazyView><FunctionalSafety /></LazyView>}

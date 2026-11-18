@@ -16,7 +16,7 @@ import { ASIL_META } from "./safety";
 import { markdownReportText } from "./markdown-report-text";
 import { fuzzyRank } from "./fuzzy";
 import { CHANGE_IMPACT_STATUS_LABELS, TEST_EVIDENCE_OUTCOME_LABELS, VEX_STATUS_LABELS } from "./continuous-assurance";
-import { controlUsage } from "./controls";
+import { controlUsage, currentControlIds } from "./controls";
 import { parseRecordRefQuery, recordRef, recordRefMatches } from "./record-refs";
 
 export type SearchKind =
@@ -281,8 +281,11 @@ export function collectSearchHits(project: Project): SearchHit[] {
       view: "continuousAssurance",
     });
   }
-  for (const evidence of continuous?.testEvidence ?? []) {
-    const controlRefs = (evidence.controlIds ?? []).map((id) => recordRef(project, id)).filter((ref): ref is string => !!ref);
+  const evidenceRecords = continuous?.testEvidence ?? [];
+  const registryIds = evidenceRecords.length ? currentControlIds(project) : undefined;
+  for (const evidence of evidenceRecords) {
+    const controlRefs = [...new Set((evidence.controlIds ?? []).map(id => recordRef(project, registryIds?.get(id) ?? id))
+      .filter((ref): ref is string => !!ref))];
     hits.push({
       kind: "testEvidence", id: evidence.id, label: evidence.title,
       context: `${TEST_EVIDENCE_OUTCOME_LABELS[evidence.outcome]}${typeof evidence.testedBuild === "string" && evidence.testedBuild.trim() ? ` · ${evidence.testedBuild.trim()}` : ""} · ${evidence.tool || "Tool not recorded"}${controlRefs.length ? ` · ${controlRefs.join(", ")}` : ""}`,

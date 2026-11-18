@@ -333,10 +333,19 @@ describe("registry actions", () => {
     expect(project.controls!.map((c) => c.id)).toEqual(["a"]);
     expect(project.controls![0]).toMatchObject({ status: "planned", owner: "Ada", description: "desc-b" });
     const [t1, t2] = project.items[0].assets[0].threatScenarios;
-    expect(t1.controlLinks).toEqual([{ controlId: "a", attackPathIds: ["p1"] }]);
+    expect(t1.controlLinks).toEqual([{ controlId: "a" }]);
     expect(t2.controlLinks).toEqual([{ controlId: "a" }]);
     expect(mergeControls(project, "a", "a")).toBe(false);
     expect(mergeControls(project, "zz", "a")).toBe(false);
+  });
+
+  it("preserves the union of explicit path links without extending coverage to a third path", () => {
+    const project = registry();
+    const t = project.items[0].assets[0].threatScenarios[0];
+    t.attackPaths.push(makeAttackPath({ id: "p2" }), makeAttackPath({ id: "p3" }));
+    t.controlLinks = [{ controlId: "b", attackPathIds: ["p2", "p1"] }, { controlId: "a", attackPathIds: ["p1"] }];
+    mergeControls(project, "b", "a");
+    expect(t.controlLinks).toEqual([{ controlId: "a", attackPathIds: ["p1", "p2"] }]);
   });
 
   it("records the source (and its own mergedIds) on the target's mergedIds, deduped, never the target's own id", () => {

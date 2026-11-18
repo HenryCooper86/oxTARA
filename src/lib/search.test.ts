@@ -10,7 +10,7 @@ import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import type { Project } from "./types";
 import { GlobalSearch, optionId } from "../components/overlay/GlobalSearch";
 import { withRecordRefs } from "./record-refs";
-import { ensureProjectControls } from "./controls";
+import { ensureProjectControls, mergeControls } from "./controls";
 
 /** Returns a fresh deep clone every call so no test can leak a mutation into another —
  *  same convention as assurance.test.ts/reporting.test.ts/treatment.test.ts's own
@@ -245,6 +245,11 @@ describe("searchProject", () => {
       }],
     };
     expect(searchProject(linked, "").find((hit) => hit.kind === "testEvidence")?.context).toBe("Passed · pytest · MT-001, MT-004");
+
+    const merged = structuredClone(linked);
+    mergeControls(merged, "c4", "c3");
+    expect(searchProject(withRecordRefs(merged), "").find(hit => hit.kind === "testEvidence")?.context)
+      .toBe("Passed · pytest · MT-001, MT-003");
 
     const unlinked = withRecordRefs(makeProject({ controls }));
     unlinked.continuousAssurance = {

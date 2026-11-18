@@ -8,7 +8,7 @@ const complete = (overrides: Partial<ProjectMeta> = {}): ProjectMeta => ({
   id: "real", name: "Gateway", description: "Diagnostic routing", vehicleType: "Passenger car",
   updatedAt: "2026-11-17", itemCount: 1, assetCount: 2, threatCount: 3, attackPathCount: 4,
   highRiskCount: 0, criticalRiskCount: 0, pendingDecisionCount: 0,
-  unassessedThreatCount: 0, aboveThresholdPathCount: 0, residualAboveThresholdCount: 0, ...overrides,
+  incompleteDamageCount: 0, unassessedThreatCount: 0, aboveThresholdPathCount: 0, residualAboveThresholdCount: 0, ...overrides,
 });
 
 describe("Portfolio clarity", () => {
@@ -47,6 +47,16 @@ describe("Portfolio clarity", () => {
     expect(countLabel(portfolioSummary(all).unassessed)).toBe("2");
     expect(filterPortfolio(all, "", "attention").map(p => p.id)).toEqual(["unassessed", "unknown"]);
     expect(projectStatus(complete()).label).toBe("Within threshold");
+  });
+
+  it("keeps incomplete damage in the attention list and excludes practice damage from totals", () => {
+    const partial = complete({ id: "partial", incompleteDamageCount: 2 });
+    const practice = complete({ id: "practice", incompleteDamageCount: 4, trainingExample: { id: "gateway", version: 1 } });
+    const unknown = complete({ id: "unknown", incompleteDamageCount: undefined });
+    const projects = [complete(), partial, practice, unknown];
+    expect(filterPortfolio(projects, "", "attention").map(p => p.id)).toEqual(["partial", "unknown"]);
+    expect(countLabel(portfolioSummary(projects).impacts)).toBe("At least 2");
+    expect(projectStatus(unknown).label).toBe("Open to review");
   });
 
   it("combines case-insensitive search and type filters without mutating or reordering records", () => {

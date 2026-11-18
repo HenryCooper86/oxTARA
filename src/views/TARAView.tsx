@@ -1,5 +1,5 @@
 // TARA Builder: item tree + detail editor + AI assistant
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { resolveAssetRecordSelection, resolveTaraSelectionOnEffect, useApp, type AssetRecordSelection } from "../lib/store";
 import { newItem, projectReadiness, summarizeProject } from "../lib/engine";
 import { buildRiskRegister, filterRiskRegister, type RegisterReviewPosition, type RegisterImportReview } from "../lib/risk-register";
@@ -115,7 +115,10 @@ export function TARAView({ reportRecord }: { reportRecord?: Pick<ReportSourceRef
     const visible = origin ? filterRiskRegister(rows, origin.query, origin.filter, origin.riskFilter, origin.needsRationale) : rows;
     const residualReview = origin?.filter === "residual-review";
     if (residualReview && current.residual === null) return null;
-    const rowIndex = residualReview ? Math.min(origin.rowIndex, visible.length - 1) : visible.findIndex((row) => row.status === "treatment");
+    const start = origin?.rowIndex ?? 0;
+    let rowIndex = residualReview ? Math.min(start, visible.length - 1)
+      : visible.findIndex((row, index) => index >= start && row.status === "treatment");
+    if (rowIndex < 0 && start > 0 && !residualReview) rowIndex = visible.findIndex(row => row.status === "treatment");
     if (rowIndex < 0) return null;
     const row = visible[rowIndex];
     return { row, residualReview, origin: origin && { ...origin, rowId: row.id, rowIndex } };
@@ -172,7 +175,8 @@ export function TARAView({ reportRecord }: { reportRecord?: Pick<ReportSourceRef
   // correctly drops any lingering record highlight from the project that
   // was just left, via the exact same call.
   const projectKeyRef = useRef<string | null>(null);
-  useEffect(() => {
+  // Apply the new project selection before its register button can receive the first click.
+  useLayoutEffect(() => {
     const projectKey = project ? `${project.id}|${project.items[0]?.id ?? ""}` : null;
     const projectChanged = projectKeyRef.current !== projectKey;
     projectKeyRef.current = projectKey;

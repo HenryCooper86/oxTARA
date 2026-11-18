@@ -100,6 +100,21 @@ function coveredProject() {
 }
 
 describe("Dashboard risk status", () => {
+  it("surfaces incomplete damage even when every path has a rated source", () => {
+    const project = coveredProject();
+    const asset = project.items[0].assets[0];
+    asset.damageScenarios[0].impact = IMPACT(0);
+    for (const path of asset.threatScenarios[0].attackPaths) path.damageScenarioId = asset.damageScenarios[0].id;
+    asset.damageScenarios.push(makeDamage({ impact: { ...IMPACT(0), privacy: null, financial: null } }));
+    const meta = projectMeta(project, "max");
+    expect(meta).toMatchObject({ incompleteDamageCount: 1, unassessedThreatCount: 0, pendingDecisionCount: 0 });
+    holder.projects = [meta];
+    const html = renderToStaticMarkup(<Dashboard />);
+    expect(html).toContain("1 damage scenario with incomplete impact ratings");
+    expect(html).toContain("Review impact ratings (1 scenario)");
+    expect(html).not.toContain("Within threshold");
+  });
+
   it("shows six decisions needed even when every medium risk has a proposed control", () => {
     const meta = projectMeta(coveredProject(), "max");
     expect(meta).toMatchObject({ openTreatmentCount: 0, pendingDecisionCount: 6, aboveThresholdPathCount: 6 });

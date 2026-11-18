@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../../lib/store";
-import { CONTROL_STATUSES, CONTROL_STATUS_LABELS, createControlByTitle, deleteControl, mergeControls } from "../../lib/controls";
+import { CONTROL_STATUSES, CONTROL_STATUS_LABELS, createControlByTitle, deleteControl, mergeControls, mergedStatus } from "../../lib/controls";
 import { buildControlsRegister, controlsRegisterCsv, controlsRegisterXlsx, deleteControlConfirmText, filterControlsRegister, matchingControlTests, threatJumpHit, type ControlReviewPosition, type ControlsRow } from "../../lib/controls-register";
 import { evidenceForControl } from "../../lib/control-evidence";
 import { RegisterExportButtons } from "./RegisterExportButtons";
 import type { SearchHit } from "../../lib/search";
 import type { Control, ControlStatus, FeasibilityMethod, Project } from "../../lib/types";
-import { Button, Modal, Pill, RecordRef, RiskPill, Select, TextInput } from "../ui";
+import { Button, Field, Modal, Pill, RecordRef, RiskPill, Select, TextInput } from "../ui";
 import { IconPlus, IconSearch } from "../icons";
 import { ControlEvidenceButton } from "../assurance/TestEvidenceList";
 import { TestEvidenceForm } from "../assurance/TestEvidenceForm";
@@ -17,6 +17,27 @@ import { TestEvidenceForm } from "../assurance/TestEvidenceForm";
  *  actually pins it. */
 export function evidenceModalProps(row: ControlsRow): { title: string; initialControlIds: string[]; lockedControlIds: string[] } {
   return { title: `Record evidence for ${row.ref} ${row.title}`, initialControlIds: [row.id], lockedControlIds: [row.id] };
+}
+
+function MergeControlDialog({ source, rows, onClose, onMerge }: {
+  source: ControlsRow; rows: ControlsRow[]; onClose: () => void; onMerge: (target: ControlsRow) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [selectedId, setSelectedId] = useState("");
+  const candidates = filterControlsRegister(rows, query, "all").filter(row => row.id !== source.id);
+  const target = candidates.find(row => row.id === selectedId);
+  return <Modal open title={`Merge ${source.ref} ${source.title}`} onClose={onClose} footer={<>
+    <Button variant="ghost" onClick={onClose}>Cancel</Button>
+    <Button disabled={!target} onClick={() => { if (target) onMerge(target); }}>Merge controls</Button>
+  </>}>
+    <Field label="Find a control"><TextInput autoFocus type="search" placeholder="Reference, title, or owner…"
+      value={query} onChange={event => { setQuery(event.target.value); setSelectedId(""); }} /></Field>
+    <Field label="Control to keep"><Select value={target?.id ?? ""} onChange={event => setSelectedId(event.target.value)}
+      options={[{ value: "", label: candidates.length ? "Choose a control…" : "No matching controls" },
+        ...candidates.map(row => ({ value: row.id, label: `${row.ref} ${row.title}` }))]} /></Field>
+    {target && <p role="status">{target.ref} {target.title} will keep the links and test evidence from both controls.
+      {" "}Its status after merging will be {CONTROL_STATUS_LABELS[mergedStatus([target.status, source.status])]}.</p>}
+  </Modal>;
 }
 
 export function ControlsRegister({ project, method, onOpen, focus }: {
@@ -32,6 +53,8 @@ export function ControlsRegister({ project, method, onOpen, focus }: {
   const [editingOwner, setEditingOwner] = useState<string | null>(null);
   const [status, setStatus] = useState<ControlStatus | "all">(resume?.status ?? "all");
   const [newTitle, setNewTitle] = useState<string | null>(null);
+  const [mergeSourceId, setMergeSourceId] = useState<string | null>(null);
+  const mergedTarget = useRef<string | null>(null);
   const [evidenceFor, setEvidenceFor] = useState<ControlsRow | null>(null);
   const rows = useMemo(() => buildControlsRegister(project, method), [project, method]);
   const visible = useMemo(() => filterControlsRegister(rows, query, status), [rows, query, status]);
@@ -67,12 +90,23 @@ export function ControlsRegister({ project, method, onOpen, focus }: {
       app.toast(`Added ${box.value.title}`, "success");
     }
   };
-  const mergeInto = (row: ControlsRow, targetId: string) => {
-    if (!targetId) return;
+  const mergeSource = mergeSourceId ? rows.find(row => row.id === mergeSourceId) : undefined;
+  const mergeInto = (target: ControlsRow) => {
+    if (!mergeSource) return;
     let merged = false;
-    app.mutateProject((p) => { merged = mergeControls(p, row.id, targetId); }, "Merge control");
-    if (merged) app.toast(`Merged ${row.ref || row.title} into ${rows.find((r) => r.id === targetId)?.ref ?? "the selected control"}`, "success");
+    app.mutateProject(p => { merged = mergeControls(p, mergeSource.id, target.id); }, "Merge control");
+    if (merged) {
+      mergedTarget.current = target.id;
+      app.toast(`Merged ${mergeSource.ref || mergeSource.title} into ${target.ref || target.title}`, "success");
+    }
+    setMergeSourceId(null);
   };
+  useEffect(() => {
+    if (!mergedTarget.current) return;
+    const row = document.getElementById(`control-row-${mergedTarget.current}`);
+    (row ?? searchRef.current)?.focus();
+    mergedTarget.current = null;
+  }, [rows, mergeSourceId]);
   const remove = (row: ControlsRow) => {
     const sealed = evidenceForControl(project, row.id).length;
     const confirmText = deleteControlConfirmText(row, sealed);
@@ -137,7 +171,7 @@ export function ControlsRegister({ project, method, onOpen, focus }: {
           <thead><tr><th scope="col">Control</th><th scope="col">Threats</th><th scope="col">Highest risk</th><th scope="col">Status</th><th scope="col">Owner</th><th scope="col">Evidence</th><th scope="col">Actions</th></tr></thead>
           <tbody>
             {displayed.map((row) => (
-              <tr key={row.id} id={`control-row-${row.id}`} className={row.id === highlightId ? "is-selected" : undefined} aria-current={row.id === highlightId ? "true" : undefined} tabIndex={row.id === highlightId ? -1 : undefined}>
+              <tr key={row.id} id={`control-row-${row.id}`} className={row.id === highlightId ? "is-selected" : undefined} aria-current={row.id === highlightId ? "true" : undefined} tabIndex={-1}>
                 <td><b><RecordRef value={row.ref} /> {row.title}</b>{row.linkedPaths > 0 && <small>{row.linkedPaths} linked attack path{row.linkedPaths === 1 ? "" : "s"}</small>}</td>
                 <td>
                   {row.threats.length ? (
@@ -167,8 +201,8 @@ export function ControlsRegister({ project, method, onOpen, focus }: {
                   {!row.evidence.invalid && row.evidence.latest?.testedBuild?.trim() && <small>Latest tested build · {row.evidence.latest.testedBuild}</small>}
                 </td>
                 <td className="row gap-8">
-                  <Select aria-label={`Merge ${row.ref} ${row.title} into`} value="" onChange={(e) => mergeInto(row, e.target.value)}
-                    options={[{ value: "", label: "Merge into…" }, ...rows.filter((r) => r.id !== row.id).map((r) => ({ value: r.id, label: `${r.ref} ${r.title}` }))]} />
+                  <Button variant="ghost" size="sm" ariaLabel={`Merge ${row.ref} ${row.title} into another control`}
+                    disabled={rows.length < 2} onClick={() => setMergeSourceId(row.id)}>Merge into…</Button>
                   <Button variant="ghost" size="sm" ariaLabel={`Record evidence for ${row.ref} ${row.title}`} onClick={() => setEvidenceFor(row)}>Record evidence…</Button>
                   <Button variant="ghost" size="sm" ariaLabel={`Save control ${row.ref} ${row.title} to the device control library`} onClick={() => {
                     const updated = app.saveControlToLibrary({ title: row.title, description: row.description }, project.name);
@@ -183,6 +217,8 @@ export function ControlsRegister({ project, method, onOpen, focus }: {
         </table>
       </div>
       <p className="register-footnote">One row per control. Status and owner track implementation and are editable here; threat risk is read-only and comes from the assessed attack paths.</p>
+      {mergeSource && <MergeControlDialog key={mergeSource.id} source={mergeSource} rows={rows}
+        onMerge={mergeInto} onClose={() => setMergeSourceId(null)} />}
       <Modal open={evidenceModal !== null} title={evidenceModal?.title ?? ""} onClose={() => setEvidenceFor(null)}>
         {evidenceModal && <TestEvidenceForm key={project.id} project={project} initialControlIds={evidenceModal.initialControlIds} lockedControlIds={evidenceModal.lockedControlIds} onSealed={() => setEvidenceFor(null)} />}
       </Modal>

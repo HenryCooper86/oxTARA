@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { mergeControls, newControl } from "./controls";
 import type { AiEvidenceRecord, DataFlow, Project } from "./types";
 import {
   applySafeRemoval,
@@ -280,6 +281,12 @@ describe("TARA Canvas removal impact", () => {
 
     const protectedHistoryEntry = impact.items.find((item) => item.category === "protectedHistory" && item.ref.kind === "threatScenario");
     expect(protectedHistoryEntry?.detail).toContain("testEvidence:control-linked-evidence");
+
+    project.controls = [newControl({ id: "c1" }), newControl({ id: "survivor" })];
+    mergeControls(project, "c1", "survivor");
+    const afterMerge = removalImpact(project, [{ kind: "architectureElement", id: "gateway" }]);
+    expect(afterMerge.items.filter(item => item.ref.kind === "testEvidence")).toEqual(
+      impact.items.filter(item => item.ref.kind === "testEvidence"));
   });
 
   it("reports boundary membership as unlinking without removing members", () => {

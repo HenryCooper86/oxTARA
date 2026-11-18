@@ -280,6 +280,12 @@ export function incompleteAssessmentRefs(project: Project): ReportSourceRef[] {
   return refs;
 }
 
+export function* incompleteDamageScenarios(project: Project) {
+  for (const item of project.items) for (const asset of item.assets) for (const damage of asset.damageScenarios) {
+    if (!validImpact(damage.impact)) yield { item, asset, damage };
+  }
+}
+
 /** Unfinished damage records that a reviewer cannot reach through a path's current repair action. */
 export function additionalImpactRefs(project: Project): ReportSourceRef[] {
   const refs: ReportSourceRef[] = [];
@@ -604,6 +610,7 @@ export function projectMeta(p: Project, method: FeasibilityMethod): ProjectMeta 
     attackPathCount: summary.attackPathCount,
     controlCount: summary.controlCount,
     unassessedThreatCount: summary.unassessedThreatCount,
+    incompleteDamageCount: Array.from(incompleteDamageScenarios(p)).length,
     highRiskCount: summary.riskCounts[4] ?? 0,
     criticalRiskCount: summary.riskCounts[5] ?? 0,
     openTreatmentCount: readiness.openTreatmentCount,

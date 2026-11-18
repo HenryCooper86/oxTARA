@@ -1,4 +1,5 @@
 import type { AiEvidenceRecord, CanvasObjectRef, Project, TestEvidenceRecord } from "./types";
+import { currentControlIds } from "./controls";
 import { pruneCanvasWorkspace, readCanvasWorkspace } from "./tara-canvas-workspace";
 
 export type CanvasImpactCategory =
@@ -251,12 +252,13 @@ export function removalImpact(project: Project, refs: CanvasObjectRef[]): Canvas
     });
   }
 
+  const registryIds = currentControlIds(project);
   const controlIdsByThreat = new Map<string, Set<string>>();
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
     controlIdsByThreat.set(threat.id, new Set((threat.controlLinks ?? []).map((link) => link.controlId)));
   }
   const evidenceCovers = (record: TestEvidenceRecord, threatId: string): boolean =>
-    record.threatIds.includes(threatId) || (record.controlIds ?? []).some((id) => controlIdsByThreat.get(threatId)?.has(id));
+    record.threatIds.includes(threatId) || (record.controlIds ?? []).some((id) => controlIdsByThreat.get(threatId)?.has(registryIds.get(id) ?? id));
 
   for (const record of project.continuousAssurance?.testEvidence ?? []) {
     const linkedThreatRefs = affectedThreatRefs.filter((ref) => evidenceCovers(record, ref.id)).sort(refComparator);

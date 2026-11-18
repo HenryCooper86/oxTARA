@@ -91,6 +91,21 @@ describe.each(["browser store", "native command boundary"])("Project creation: %
     expect(render().pendingSelection).toBeNull();
   });
   beforeEach(() => { if (backend === "native command boundary") Object.assign(window, { __TAURI_INTERNALS__: {} }); });
+  it("opens the unfinished damage by identity and clears a stale impact shortcut", async () => {
+    const rated = makeDamage({ id: "rated", title: "Display delay", impact: IMPACT(0) });
+    const pending = makeDamage({ id: "pending", title: rated.title, impact: { ...IMPACT(0), privacy: null } });
+    const project = makeProject({ items: [makeItem({ id: "boundary", assets: [
+      makeAsset({ id: "first", damageScenarios: [rated] }), makeAsset({ id: "second", damageScenarios: [pending] }),
+    ] })] });
+    await render().importProject(project);
+    await render().openProject(project.id, "impact");
+    expect(render().consumePendingSelection()).toMatchObject({ id: "pending", kind: "damage", itemId: "boundary", assetId: "second", intent: "assessment" });
+    render().mutateProject(p => { p.items[0].assets[1].damageScenarios[0].impact.privacy = 0; });
+    await render().openProject(project.id, "impact");
+    expect(render().pendingSelection).toBeNull();
+    expect(render().current?.items[0].assets[1].damageScenarios[0].impact.privacy).toBe(0);
+  });
+
   it("persists a complete training copy before opening it, preserving other projects", async () => {
     const existing = newProject({ name: "Existing real analysis" });
     if (backend === "browser store") memory.set("tara-agent.projects.v1", JSON.stringify([existing]));

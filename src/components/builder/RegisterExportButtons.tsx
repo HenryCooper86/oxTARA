@@ -48,8 +48,8 @@ export function RegisterExportButtons({ register, projectName, hasRows, csv, xls
 
   return <>
     <Button variant="subtle" size="sm" icon={<IconDownload size={15} />} disabled={!hasRows || !!format}
-      onClick={event => void save("xlsx", event.currentTarget)}>{format === "xlsx" ? "Exporting…" : "Export visible Excel"}</Button>
+      onClick={event => void save("xlsx", event.currentTarget)}>{format === "xlsx" ? "Exporting…" : "Export matching rows to Excel"}</Button>
     <Button variant="ghost" size="sm" icon={<IconDownload size={15} />} disabled={!hasRows || !!format}
-      onClick={event => void save("csv", event.currentTarget)}>{format === "csv" ? "Exporting…" : "CSV"}</Button>
+      title="Export all matching rows to CSV" onClick={event => void save("csv", event.currentTarget)}>{format === "csv" ? "Exporting…" : "CSV"}</Button>
   </>;
 }

@@ -7,7 +7,7 @@ import { createProjectSaveCoordinator, installProjectSaveLifecycle } from "./pro
 import type { AiSettings, CanvasSavedView, FeasibilityMethod, Project, RiskModel, ProjectMeta } from "./types";
 import type { Control } from "./types";
 import { LS_CONTROL_LIBRARY, dedupeLibraryControls, libraryControlFromControl, removeLibraryControl, sanitizeLibraryControl, upsertLibraryControl, type LibraryControl } from "./control-library";
-import { newProject, projectMeta } from "./engine";
+import { incompleteDamageScenarios, newProject, projectMeta } from "./engine";
 import { buildRiskRegister, filterRiskRegister } from "./risk-register";
 import { feasibilityMethodOf, isFeasibilityMethod, withFeasibilityMethod } from "./feasibility-method";
 import { validateImportedProject } from "./project-validate";
@@ -36,12 +36,12 @@ import {
   type SystemCanvasCommand,
 } from "./tara-canvas-commands";
 import { ensureCanvasWorkspace, sanitizeCanvasSavedViews } from "./tara-canvas-workspace";
-// Type-only -- search.ts imports `View` from here the same way, so neither
-// side of this pair pulls the other in at runtime (see pendingSelection below).
-import type { SearchHit } from "./search";
+import { damageSearchHit, type SearchHit } from "./search";
 import { populateGatewayTraining } from "./training-example";
 import { createBrowserTrash, type TrashListing } from "./project-trash";
 import { uid } from "./uid";
+
+export type HomeReview = "treatment" | "assessment" | "residual-above" | "impact";
 
 export type View = "dashboard" | "tara" | "architecture" | "safety" | "assurance" | "governance" | "continuousAssurance" | "library" | "reports" | "settings";
 
@@ -217,7 +217,7 @@ interface AppCtx {
   projects: ProjectMeta[];
   refreshProjects: () => Promise<void>;
   current: Project | null;
-  openProject: (id: string, review?: "treatment" | "assessment" | "residual-above") => Promise<void>;
+  openProject: (id: string, review?: HomeReview) => Promise<void>;
   closeProject: () => Promise<void>;
   createProject: (data: { name: string; vehicleType: string; description: string; template?: "gateway-training" }) => Promise<Project | null>;
   /** Organisation default applied to newly created analyses; null = ISO default. */
@@ -2014,7 +2014,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return project;
   }, [notifyStorageWarning]);
 
-  const openProject = useCallback(async (id: string, review?: "treatment" | "assessment" | "residual-above") => {
+  const openProject = useCallback(async (id: string, review?: HomeReview) => {
     if (trashBusyIds.current.has(id)) return;
     // Sequence guard, same shape as refreshProjects': two rapid opens each await
     // IPC round-trips, and the older request resolving last must not reclaim the
@@ -2043,7 +2043,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!p || trashBusyIds.current.has(id) || deletedIds.current.has(id)) return;
     clearHistory();
     applyCurrent(p);
-    if (review) {
+    if (review === "impact") {
+      const first = incompleteDamageScenarios(p).next().value;
+      setPendingSelection(first ? { ...damageSearchHit(p, first.item, first.asset, first.damage), intent: "assessment" } : null);
+      if (!first) toast("All recorded damage scenarios have complete impact ratings.", "info");
+    } else if (review) {
       const rows = buildRiskRegister(p, legacyFeasibilityMethodRef.current);
       const [row] = filterRiskRegister(rows, "", review);
       setPendingSelection(row ? { ...row.target, intent: review } : null);

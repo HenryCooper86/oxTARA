@@ -43,6 +43,8 @@ The repeated browser run on the same local hardware on 2026-11-17 produced the f
 | 5,000 threats | Open search | 7.4 ms | 8.7 ms | 8.7 ms |
 | 5,000 threats | Context query | 31.0 ms | 33.4 ms | 33.8 ms |
 
+On 2026-11-18, a local Chrome pilot imported the 1,000-threat fixture through **Import project**. It opened **Risk register** and **Review draft** six times at a 1,440 px viewport, timing each switch from the click through two animation frames. After one warm-up, median times across five openings fell from 247 ms to 21 ms for assessments and from 152 ms to 31 ms for findings. Each screen now renders up to 100 of the 2,000 assessment rows or 2,250 findings. These measurements cover the local development build. Search, review counts and exports use all matching records across pages.
+
 ## Regression gates and remaining evidence
 
 `scripts/performance-budgets.mjs` defines broad shared-runner ceilings: core medians 150–600 ms depending on operation; browser p95 import/mount/save/reopen 1,500 ms, edits 500 ms, search open/query 500 ms, and at most 200 rendered options in every trial. Browser gates recompute summaries from raw trials and reject incomplete sampling, invalid values, inconsistent summaries and slow p95 even when the median is fast. The maximum is recorded for inspection, not gated. These are coarse regression gates, not UX targets. The local engineering target for the 5,000-threat core context query was below 50 ms: the baseline failed and the optimized implementation passed.

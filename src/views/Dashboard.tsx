@@ -1,6 +1,6 @@
 // Project command center: portfolio risk, readiness and fast starts
-import React, { useMemo, useRef, useState } from "react";
-import { useApp } from "../lib/store";
+import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useApp, type HomeReview } from "../lib/store";
 import { discoverPracticeTargets, savePracticeTargets } from "../lib/training-walkthrough";
 import { projectMeta } from "../lib/engine";
 import { GATEWAY_TRAINING_NAME, GATEWAY_TRAINING_DESCRIPTION } from "../lib/training-example";
@@ -33,14 +33,27 @@ function timeAgo(iso: string): string {
   return `${Math.floor(h / 24)}d ago`;
 }
 
-export function Dashboard() {
+export interface PortfolioPosition {
+  query: string;
+  filter: PortfolioFilter;
+  projectId: string;
+  index: number;
+  action: HomeReview | "open";
+}
+
+export function Dashboard({ position, onPositionChange }: {
+  position?: PortfolioPosition | null;
+  onPositionChange?: (position: PortfolioPosition | null) => void;
+} = {}) {
   const app = useApp();
   const [showNew, setShowNew] = useState(false);
   const [creatingSample, setCreatingSample] = useState(false);
   const [setupDraft, setSetupDraft] = useState<AnalysisSetupDraft>(EMPTY_ANALYSIS_SETUP_DRAFT);
   const [selectedSetupExampleId, setSelectedSetupExampleId] = useState<AnalysisSetupExampleId | null>(null);
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<PortfolioFilter>("all");
+  // Capture the return address once. Opening a row records the next visit's address.
+  const [resume] = useState(position);
+  const [query, setQuery] = useState(resume?.query ?? "");
+  const [filter, setFilter] = useState<PortfolioFilter>(resume?.filter ?? "all");
   const filtersRef = useRef<HTMLDivElement>(null);
   const dashboardRef = useRef<HTMLDivElement>(null);
   const [showTrash, setShowTrash] = useState(false);
@@ -58,6 +71,22 @@ export function Dashboard() {
 
   const totals = useMemo(() => portfolioSummary(projects), [projects]);
   const visibleProjects = useMemo(() => filterPortfolio(projects, query, filter), [projects, query, filter]);
+  useLayoutEffect(() => {
+    if (!resume) return;
+    const rows = Array.from(dashboardRef.current?.querySelectorAll<HTMLElement>("[data-project-id]") ?? []);
+    const row = rows.find(entry => entry.dataset.projectId === resume.projectId) ?? rows[Math.min(resume.index, rows.length - 1)];
+    const target = row?.querySelector<HTMLButtonElement>(`.review-action-${resume.action}`)
+      ?? row?.querySelector<HTMLButtonElement>(".project-open")
+      ?? filtersRef.current?.querySelector<HTMLInputElement>("input");
+    target?.focus();
+    onPositionChange?.(null);
+  }, [resume, onPositionChange]);
+
+  function openProject(id: string, index: number, review?: HomeReview) {
+    onPositionChange?.({ projectId: id, index, action: review ?? "open", query, filter });
+    void app.openProject(id, review);
+  }
+
   const resetFilters = () => {
     setQuery(""); setFilter("all");
     // Reset buttons disappear when cleared; keep keyboard users in the search.
@@ -154,7 +183,7 @@ export function Dashboard() {
         </section>
       )}
 
-      {(totals.priority.value > 0 || totals.treatment.value > 0 || totals.residual.value > 0 || totals.unassessed.value > 0 || totals.incomplete > 0) && (
+      {(totals.priority.value > 0 || totals.treatment.value > 0 || totals.residual.value > 0 || totals.unassessed.value > 0 || totals.impacts.value > 0 || totals.incomplete > 0) && (
         <section className="portfolio-attention" aria-label="Needs attention">
           <IconWarning size={18} aria-hidden="true" />
           <div><h2>Needs attention</h2><p>{[
@@ -162,6 +191,7 @@ export function Dashboard() {
             totals.treatment.value > 0 ? `${countLabel(totals.treatment)} treatment decision${totals.treatment.value === 1 ? "" : "s"} remaining` : "",
             totals.residual.value > 0 ? `${countLabel(totals.residual)} residual risk${totals.residual.value === 1 ? "" : "s"} above threshold` : "",
             totals.unassessed.value > 0 ? `${countLabel(totals.unassessed)} threat${totals.unassessed.value === 1 ? "" : "s"} need assessment` : "",
+            totals.impacts.value > 0 ? `${countLabel(totals.impacts)} damage scenario${totals.impacts.value === 1 ? "" : "s"} with incomplete impact ratings` : "",
             totals.incomplete > 0 ? `${totals.incomplete} ${totals.incomplete === 1 ? "analysis has" : "analyses have"} incomplete summaries` : "",
           ].filter(Boolean).join(" · ")}. Review the next actions below.</p></div>
         </section>
@@ -218,20 +248,22 @@ export function Dashboard() {
         <div className="portfolio-empty"><h3>No matching analyses</h3><p>Try a different name or show all analyses.</p><Button variant="subtle" onClick={resetFilters}>Show all analyses</Button></div>
       ) : (
         <ul className="project-list" aria-label="Your analyses">
-          {visibleProjects.map((project) => {
+          {visibleProjects.map((project, index) => {
             const status = projectStatus(project);
             const readiness = project.readinessScore;
             const decisions = project.pendingDecisionCount;
             const unassessed = project.unassessedThreatCount;
+            const impacts = project.incompleteDamageCount;
+            const impactAction = isKnownCount(impacts) && impacts > 0 ? `Review impact ratings (${impacts} scenario${impacts === 1 ? "" : "s"})` : "";
             const residuals = project.residualAboveThresholdCount;
             const residualAction = isKnownCount(residuals) && residuals > 0 ? `Review residual risk (${residuals} above threshold)` : "";
             const decisionAction = isKnownCount(decisions) && decisions > 0 ? `Review next decision (${decisions} pending)` : "";
             const assessmentAction = isKnownCount(unassessed) && unassessed > 0 ? `Review incomplete assessment (${unassessed} threat${unassessed === 1 ? "" : "s"})` : "";
             return (
-              <li key={project.id} className="project-row" aria-labelledby={`project-${project.id}`}>
+              <li key={project.id} className="project-row" data-project-id={project.id} aria-labelledby={`project-${project.id}`}>
                 <div className="project-identity">
                   <h3 id={`project-${project.id}`} className="project-title">
-                    <button type="button" className="project-open" aria-label={`Open ${project.name}`} onClick={() => void app.openProject(project.id)}>{project.name}<IconChevronRight size={14} aria-hidden="true" /></button>
+                    <button type="button" className="project-open" aria-label={`Open ${project.name}`} onClick={() => openProject(project.id, index)}>{project.name}<IconChevronRight size={14} aria-hidden="true" /></button>
                   </h3>
                   {project.trainingExample && <Pill tone="accent">Training example · Synthetic data</Pill>}
                   <p className="project-subtitle">{project.vehicleType || project.description || "Automotive cybersecurity analysis"}</p>
@@ -249,11 +281,15 @@ export function Dashboard() {
                 <div className="project-next">
                   <Pill tone={status.tone}>{status.tone === "danger" || status.tone === "warn" ? <IconWarning size={11} /> : <IconShield size={11} />}{status.label}</Pill>
                   <p className="next-action">{project.nextAction || "Open the analysis to find the next task."}</p>
-                  {(decisionAction || assessmentAction || residualAction) && (
+                  {(decisionAction || assessmentAction || residualAction || impactAction) && (
                     <div className="project-review-actions">
-                      {decisionAction && <Button size="sm" variant="subtle" ariaLabel={`${decisionAction} in ${project.name}`} onClick={() => void app.openProject(project.id, "treatment")}>{decisionAction}</Button>}
-                      {residualAction && <Button size="sm" variant="subtle" ariaLabel={`${residualAction} in ${project.name}`} onClick={() => void app.openProject(project.id, "residual-above")}>{residualAction}</Button>}
-                      {assessmentAction && <Button size="sm" variant="subtle" ariaLabel={`${assessmentAction} in ${project.name}`} onClick={() => void app.openProject(project.id, "assessment")}>{assessmentAction}</Button>}
+                      {([
+                        ["treatment", decisionAction], ["residual-above", residualAction],
+                        ["impact", impactAction], ["assessment", assessmentAction],
+                      ] as const).map(([action, label]) => label && (
+                        <Button key={action} variant="subtle" size="sm" className={`review-action-${action}`}
+                          ariaLabel={`${label} in ${project.name}`} onClick={() => openProject(project.id, index, action)}>{label}</Button>
+                      ))}
                     </div>
                   )}
                 </div>

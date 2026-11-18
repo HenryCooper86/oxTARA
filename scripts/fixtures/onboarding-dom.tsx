@@ -2,11 +2,12 @@ import React, { useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { AppProvider, useApp } from "../../src/lib/store";
-import { newAsset, newAttackPath, newDamage, newItem, newThreat } from "../../src/lib/engine";
+import { newAsset, newAttackPath, newDamage, newItem, newProject, newThreat } from "../../src/lib/engine";
 import { createProjectBaseline } from "../../src/lib/governance";
 import { TARAView } from "../../src/views/TARAView";
+import { performanceProject } from "./performance";
 import { Shell } from "../../src/components/Shell";
-import { Dashboard } from "../../src/views/Dashboard";
+import { Dashboard, type PortfolioPosition } from "../../src/views/Dashboard";
 
 /** Runs inside the existing isolated browser harness, never the user's app storage. */
 export async function checkOnboarding() {
@@ -15,8 +16,9 @@ export async function checkOnboarding() {
   let latest: ReturnType<typeof useApp>;
   function Probe() {
     const app = useApp();
+    const [homePosition, setHomePosition] = React.useState<PortfolioPosition | null>(null);
     useLayoutEffect(() => { latest = app; });
-    return <Shell>{app.view === "tara" ? <TARAView /> : app.view === "dashboard" ? <Dashboard /> : <div>Other workspace</div>}</Shell>;
+    return <Shell>{app.view === "tara" ? <TARAView /> : app.view === "dashboard" ? <Dashboard position={homePosition} onPositionChange={setHomePosition} /> : <div>Other workspace</div>}</Shell>;
   }
   const root = createRoot(host);
   const settle = () => new Promise<void>(resolve => setTimeout(resolve, 10));
@@ -367,6 +369,79 @@ export async function checkOnboarding() {
       check(await latest!.loadProject(practiceId) === null, "Permanent deletion recreated an active project");
       await click("Close Trash", document.querySelector('[role="dialog"]')!);
     } finally { window.confirm = confirmBefore; }
+    const scale = await latest!.importProject(performanceProject(110));
+    await settle();
+    check(scale && latest!.current?.id === scale.id, "Scale fixture did not open");
+    await click("Risk register");
+    await change("Filter risk register", "treatment");
+    await change("Assessment page", "3");
+    const assessmentRows = () => Array.from(host.querySelectorAll<HTMLElement>("tr[data-review-row]"));
+    check(assessmentRows().length === 20, "Last page should show the remaining 20 assessments");
+    const nextRowId = assessmentRows()[8].dataset.reviewRow;
+    const nextAction = assessmentRows()[8].querySelector(".register-treatment-action")!.getAttribute("aria-label")!;
+    const nextPath = nextAction.slice("Record decision for ".length);
+    await click("Record decision", assessmentRows()[7]);
+    const assessmentRationale = host.querySelector("textarea")!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(assessmentRationale, "Bench evidence reviewed");
+    flushSync(() => assessmentRationale.dispatchEvent(new Event("input", { bubbles: true }))); await settle();
+    await click("Save decision");
+    const nextButton = Array.from(host.querySelectorAll("button")).find(b => b.textContent?.startsWith("Next decision · "));
+    check(nextButton?.textContent === `Next decision · ${nextPath}`, "Next decision jumped away from the current page");
+    await click("Back to risk register", host.querySelector(".analysis-treatment")!);
+    check(document.activeElement?.closest<HTMLElement>("tr")?.dataset.reviewRow === nextRowId, "Resolving a paged decision lost the next open row");
+    await change("Search risk register", "AP-220");
+    check(assessmentRows().length === 1, "Register search missed a record outside the current page");
+    await click("Clear filters");
+    check(host.querySelector<HTMLSelectElement>('[aria-label="Assessment page"]')?.value === "1", "Clearing filters did not restore the first page");
+    await click("Next page");
+    check(document.activeElement?.getAttribute("aria-label") === "Assessment page" && assessmentRows().length === 100, "Paging lost keyboard position");
+    await click("Review draft");
+    await change("Finding page", "3");
+    const finding = host.querySelectorAll<HTMLElement>("article[data-finding-kind]")[4];
+    await click("Record decision", finding);
+    await click("Back to review draft");
+    const restored = document.activeElement?.closest<HTMLElement>("[data-finding-kind]");
+    check(restored?.dataset.recordId === finding.dataset.recordId && restored?.dataset.findingKind === finding.dataset.findingKind, "Returning from a finding lost its page or source action");
+    await click("Controls");
+    const sourceRow = () => host.querySelector<HTMLElement>("#control-row-control-0");
+    const targetRow = () => host.querySelector<HTMLElement>("#control-row-control-1");
+    const mergeDialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
+    const destination = () => mergeDialog().querySelector("select")!;
+    const chooseDestination = async () => {
+      destination().value = "control-1";
+      flushSync(() => destination().dispatchEvent(new Event("change", { bubbles: true })));
+      await settle();
+    };
+    await click("Merge into…", sourceRow()!);
+    check(!Array.from(destination().options).some(option => option.value === "control-0"), "Merge chooser offered its own source");
+    await chooseDestination();
+    await click("Cancel", mergeDialog());
+    check(sourceRow()?.contains(document.activeElement) && targetRow(), "Cancelling a merge lost the source action or changed the registry");
+    await click("Merge into…", sourceRow()!);
+    await chooseDestination();
+    await click("Merge controls", mergeDialog());
+    check(!sourceRow() && document.activeElement === targetRow(), "Merge did not focus the surviving control");
+    check(targetRow()?.textContent?.includes("4 linked attack paths"), "Merge lost links from a second threat");
+    flushSync(() => latest.undo()); await settle();
+    check(sourceRow()?.textContent?.includes("2 linked attack paths") && targetRow()?.textContent?.includes("2 linked attack paths"), "Undo failed to restore the original links");
+
+    for (const name of ["Display validation A", "Display validation B"]) {
+      const damage = newDamage({ title: "Delayed status", impact: { safety: 0, financial: 0, operational: 0, privacy: null } });
+      await latest!.importProject(newProject({ name, items: [newItem({ assets: [newAsset({ damageScenarios: [damage] })] })] }));
+    }
+    flushSync(() => latest.setView("dashboard")); await settle();
+    await change("Search analyses", "Display validation");
+    await change("Show analyses", "attention");
+    const projectRows = () => Array.from(host.querySelectorAll<HTMLElement>(".project-row"));
+    check(projectRows().length === 2, "Needs attention missed projects with incomplete impacts and no paths");
+    const nextProjectId = projectRows()[1].dataset.projectId;
+    await click("Review impact ratings (1 scenario)", projectRows()[0]);
+    check(document.activeElement?.getAttribute("aria-label") === "Privacy impact", "Home did not focus the missing impact category");
+    rate("Privacy", "0");
+    await click("Save", damageDialog());
+    flushSync(() => latest.setView("dashboard")); await settle();
+    check(projectRows().length === 1 && projectRows()[0].dataset.projectId === nextProjectId, "Home lost the filtered queue after an assessment");
+    check(document.activeElement === projectRows()[0].querySelector(".review-action-impact"), "Resolving a project's last impact lost the next project's action");
     return true;
   } finally {
     flushSync(() => root.unmount());

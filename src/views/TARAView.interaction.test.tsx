@@ -22,6 +22,7 @@ vi.mock("react", async (original) => ({
   useCallback: <T,>(callback: T) => callback,
   useMemo: <T,>(factory: () => T) => factory(),
   useEffect: () => {},
+  useLayoutEffect: () => {},
 }));
 vi.mock("../lib/store", async (original) => ({
   ...(await original<typeof import("../lib/store")>()),

@@ -46,6 +46,16 @@ export function findControl(project: Pick<Project, "controls">, id: string): Con
   return project.controls?.find((control) => control.id === id);
 }
 
+/** Resolve a control id recorded on sealed evidence to the current registry entry. */
+export function currentControlIds(project: Pick<Project, "controls">): Map<string, string> {
+  const ids = new Map<string, string>();
+  for (const control of project.controls ?? []) {
+    ids.set(control.id, control.id);
+    for (const previous of control.mergedIds ?? []) if (!ids.has(previous)) ids.set(previous, control.id);
+  }
+  return ids;
+}
+
 export function findControlByTitle(project: Pick<Project, "controls">, title: string): Control | undefined {
   const key = normalizeControlTitle(title);
   return project.controls?.find((control) => normalizeControlTitle(control.title) === key);
@@ -202,7 +212,7 @@ function remapEvidence(project: Project, from: string, to: string): void {
   }
 }
 
-/** Folds `sourceId` into `targetId`: links move (a threat that had both keeps the target's), status follows the merge rule, empty fields fill in, the source is removed. */
+/** Folds `sourceId` into `targetId`: links move with their combined path scope, status follows the merge rule, empty fields fill in, the source is removed. */
 export function mergeControls(project: Project, sourceId: string, targetId: string): boolean {
   if (sourceId === targetId) return false;
   const source = findControl(project, sourceId);
@@ -210,10 +220,19 @@ export function mergeControls(project: Project, sourceId: string, targetId: stri
   if (!source || !target) return false;
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
     const links = threat.controlLinks ?? [];
-    if (!links.some((link) => link.controlId === sourceId)) continue;
-    threat.controlLinks = links.some((link) => link.controlId === targetId)
-      ? links.filter((link) => link.controlId !== sourceId)
-      : links.map((link) => (link.controlId === sourceId ? { ...link, controlId: targetId } : link));
+    const sourceLink = links.find(link => link.controlId === sourceId);
+    if (!sourceLink) continue;
+    const targetLink = links.find(link => link.controlId === targetId);
+    if (!targetLink) {
+      threat.controlLinks = links.map(link => link === sourceLink ? { ...link, controlId: targetId } : link);
+      continue;
+    }
+    // An unscoped link already covers the whole threat. Two explicit scopes cover their union.
+    const combined: ControlLink = { controlId: targetId };
+    if (targetLink.attackPathIds?.length && sourceLink.attackPathIds?.length) {
+      combined.attackPathIds = [...new Set([...targetLink.attackPathIds, ...sourceLink.attackPathIds])];
+    }
+    threat.controlLinks = links.filter(link => link !== sourceLink).map(link => link === targetLink ? combined : link);
   }
   target.status = mergedStatus([target.status, source.status]);
   if (!target.description?.trim()) target.description = source.description;
