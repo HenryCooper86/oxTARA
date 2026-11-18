@@ -1,3 +1,4 @@
+import { recordRef } from "./record-refs";
 import { evidenceFingerprint } from "./evidence";
 import { asilOf, asilRank, damageAsil, nowIso, uid } from "./engine";
 import type {
@@ -128,8 +129,22 @@ export function allSafetyGoals(project: Project): Array<SafetyGoal & { itemId: s
   })));
 }
 
-export function findSafetyGoal(project: Project, goalId: string | undefined): (SafetyGoal & { itemId: string; itemName: string }) | undefined {
-  return goalId ? allSafetyGoals(project).find((goal) => goal.id === goalId) : undefined;
+export function safetyGoalLabel(goal: SafetyGoal): string {
+  return `${goal.title.trim() || "Untitled safety goal"} · ${ASIL_META[goal.asil].label} · ${goal.id}`;
+}
+
+/** An event can cite a goal before its own ratings are complete. The goal belongs to the event's item. */
+export function eventSafetyGoal(project: Project, event: HazardousEvent) {
+  if (event.safetyGoalId) {
+    const item = project.items.find(item => item.id === event.itemId);
+    const goal = item?.safetyGoals?.find(candidate => candidate.id === event.safetyGoalId);
+    if (!goal) return { label: `Goal missing from this item · ${event.safetyGoalId}` };
+    const alignment = safetyGoalAlignment(goal, event);
+    const note = alignment === "pending" ? " · Alignment pending" : alignment === "conflict" ? " · ASIL conflict" : "";
+    return { goal, alignment, label: safetyGoalLabel(goal) + note };
+  }
+  if (!classificationRatingsComplete(event.classification)) return { label: "Assessment required" };
+  return { label: effectiveAsil(event) === "QM" ? "Not required" : "Missing" };
 }
 
 /** References must resolve within the event's item and, when selected, its asset. */
@@ -178,11 +193,52 @@ export function newHazardousEvent(partial: Partial<HazardousEvent> & Pick<Hazard
   };
 }
 
+export function damageWithinEventScope(event: HazardousEvent, source: { itemId?: string; assetId?: string }): boolean {
+  return source.itemId === event.itemId && (!event.assetId || source.assetId === event.assetId);
+}
+
+export interface EventDamageLink {
+  id: string;
+  label: string;
+  status: "linked" | "missing" | "outside";
+}
+
+/** Resolve each event's saved links in its own scope. Multiple events can cite the same evidence. */
+export function safetyDamageTrace(project: Project) {
+  const byEvent = new Map<string, EventDamageLink[]>();
+  const linkedSources = new Map<string, string>();
+  let invalidLinkCount = 0;
+  const events = project.functionalSafety?.hazardousEvents ?? [];
+  if (events.some(event => event.linkedDamageScenarioIds.length)) {
+    const sources = new Map<string, { itemId: string; assetId: string; label: string }>();
+    for (const item of project.items) for (const asset of item.assets) for (const damage of asset.damageScenarios) {
+      sources.set(damage.id, { itemId: item.id, assetId: asset.id, label: `${recordRef(project, damage.id) ?? damage.id} · ${damage.title}` });
+    }
+    for (const event of events) {
+      const links: EventDamageLink[] = [];
+      for (const id of new Set(event.linkedDamageScenarioIds)) {
+        const source = sources.get(id);
+        if (source && damageWithinEventScope(event, source)) {
+          linkedSources.set(id, source.label);
+          links.push({ id, label: source.label, status: "linked" });
+        } else {
+          invalidLinkCount++;
+          links.push(source
+            ? { id, label: `Outside event scope · ${source.label}`, status: "outside" }
+            : { id, label: `Missing damage scenario · ${id}`, status: "missing" });
+        }
+      }
+      byEvent.set(event.id, links);
+    }
+  }
+  return { byEvent, linkedSources, invalidLinkCount };
+}
+
 export function legacyHaraCandidates(project: Project): HazardousEvent[] {
-  const existingDamageIds = new Set(functionalSafetyState(project).hazardousEvents.flatMap((event) => event.linkedDamageScenarioIds));
+  const { linkedSources } = safetyDamageTrace(project);
   const candidates: HazardousEvent[] = [];
   for (const item of project.items) for (const asset of item.assets) for (const damage of asset.damageScenarios) {
-    if (existingDamageIds.has(damage.id)) continue;
+    if (linkedSources.has(damage.id)) continue;
     const hara = damage.hara;
     const safetyImpact = damage.impact.safety;
     candidates.push(newHazardousEvent({
@@ -216,7 +272,7 @@ export function legacyHaraCandidates(project: Project): HazardousEvent[] {
   return candidates;
 }
 
-export function safetySummary(project: Project): SafetySummary {
+export function safetySummary(project: Project, trace = safetyDamageTrace(project)): SafetySummary {
   const events = functionalSafetyState(project).hazardousEvents;
   const asilCounts: Record<Asil, number> = { QM: 0, A: 0, B: 0, C: 0, D: 0 };
   for (const event of events) {
@@ -227,7 +283,7 @@ export function safetySummary(project: Project): SafetySummary {
     acceptedCount: events.filter((event) => event.classification.decision.status === "accepted").length,
     pendingCount: events.filter((event) => event.classification.decision.status === "pending").length,
     goalCount: allSafetyGoals(project).length,
-    linkedCyberDamageCount: new Set(events.flatMap((event) => event.linkedDamageScenarioIds)).size,
+    linkedCyberDamageCount: trace.linkedSources.size,
     asilCounts,
   };
 }

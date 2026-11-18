@@ -11,10 +11,9 @@ import { approvalEnvelopeProblem, MAX_TEAM_APPROVALS } from "./team-approval";
 // - Structure is strict, content is lenient. Empty lists, absent optional fields,
 //   empty strings and null HARA ratings are incomplete work, not corruption: they
 //   import unchanged and stay unassessed. Nothing is coerced to a "valid" value.
-// - Referential integrity is only enforced where the app itself refuses to write a
-//   dangling reference (hazardous events, via safety.ts's eventReferencesComplete).
-//   Dangling attack-path/control links are legitimate history: the engine keeps the
-//   path unassessed and the storage migration prunes the links.
+// - Review submissions require complete hazardous-event references. Local working copies
+//   can retain a missing damage ID so an engineer can repair evidence deleted during editing.
+//   An event must still have its item, selected asset and goal, and live damage must be in scope.
 // - Legacy per-threat `mitigations` ARE consumed core input: the shapes the folding
 //   migration supports are validated (including status and record-id collisions with
 //   the tree), while its designed tolerances — dropping blank entries, re-minting
@@ -351,6 +350,7 @@ function validateHazardousEvent(event: unknown, index: number, eventIds: Set<str
     if (typeof event[key] !== "string") return `Hazardous event ${event.id} is missing a ${what}.`;
   }
   if (!isStringList(event.linkedDamageScenarioIds)) return `Hazardous event ${event.id} has no damage scenario links list.`;
+  if (event.linkedDamageScenarioIds.some(id => !id.trim())) return `Hazardous event ${event.id} has an empty damage scenario link.`;
   const goal = optionalLinkProblem(`Hazardous event ${event.id}`, event.safetyGoalId, "safety goal");
   if (goal) return goal;
   for (const [key, what] of [["createdAt", "creation date"], ["updatedAt", "last-update date"]] as const) {
@@ -770,6 +770,8 @@ function continuousAssuranceProblem(state: unknown): string | null {
   return `The project's continuous-assurance history is invalid: ${reason.charAt(0).toLowerCase() + reason.slice(1)}`;
 }
 
+export type ProjectValidationPurpose = "review" | "working-copy";
+
 /**
  * Deep validation of a project candidate at an untrusted boundary: the raw object
  * `project-file.ts`'s `locate` found, or an in-process `Project` (which the signature
@@ -777,7 +779,7 @@ function continuousAssuranceProblem(state: unknown): string | null {
  * rule the file breaks as an actionable sentence, or null when the project is
  * structurally sound — including when it is legitimately incomplete.
  */
-export function validateImportedProject(candidate: unknown): string | null {
+export function validateImportedProject(candidate: unknown, purpose: ProjectValidationPurpose = "review"): string | null {
   if (!isRecord(candidate)) return "The project must be an object.";
   if (typeof candidate.id !== "string" || candidate.id.trim() === "") return "The project is missing a valid id.";
   if (typeof candidate.name !== "string") return "The project is missing a name.";
@@ -900,15 +902,18 @@ export function validateImportedProject(candidate: unknown): string | null {
       const problem = validateHazardousEvent(event, index, eventIds);
       if (problem) return problem;
     }
-    // Referential integrity for hazardous events, reusing the same completeness rule the
-    // editor enforces: the item (and, when selected, the asset, linked damage scenarios
-    // and safety goal) must exist. Runs after the tree above is proven well-formed.
-    // Every record the helper reads has been validated by this point, so the cast is safe.
     const project = candidate as unknown as Project;
-    for (const event of hazardousEvents ?? []) {
-      if (!eventReferencesComplete(project, event)) {
-        return `Hazardous event ${event.id} links to records that are missing from its item.`;
+    for (const event of project.functionalSafety?.hazardousEvents ?? []) {
+      if (eventReferencesComplete(project, event)) continue;
+      // Preserve the event as received. Only an absent damage ID is recoverable in
+      // a working copy. References to live records must still match their type and scope.
+      const existingLinks = event.linkedDamageScenarioIds.filter(id => refIds.has(id) || goalIds.has(id) || eventIds.has(id));
+      if (existingLinks.length < event.linkedDamageScenarioIds.length
+        && eventReferencesComplete(project, { ...event, linkedDamageScenarioIds: existingLinks })) {
+        if (purpose === "working-copy") continue;
+        return `Hazardous event ${event.id} has missing damage evidence. Import the project as a working copy and repair the links in Functional safety before review.`;
       }
+      return `Hazardous event ${event.id} links to records that are missing from its item.`;
     }
   }
 

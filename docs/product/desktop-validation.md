@@ -25,6 +25,8 @@ The runner prints the path to a synthetic `review-response.json`. In the Open di
 
 The scenarios cover creating a populated training assessment, editing, saving, closing and reopening; JSON export/import and Word file creation; application-level cancellation and replacement decisions; a real filesystem write obstruction and retry; recoverable Trash and post-restore editing; a fresh process reopening persisted work; and corruption of a primary file with recovery from its valid backup. The native close scenario changes a feasibility factor while another remains unrated, checks that the edit is still pending on disk, and sends a window-close request. A fresh process resumes the assessment through Home and checks the value and keyboard focus.
 
+The working-copy exchange check removes a cited damage scenario from a synthetic package, imports the package, and restarts the desktop application. It checks the stored and reopened event against the original event, including the missing evidence ID.
+
 All scenarios use native storage. The unattended project import and export checks inject file selection at the existing import/export boundary. The optional review handoff uses the operating system’s Open dialog and reads the selected file through Tauri. The Word check verifies a nonempty ZIP-format output, not visual report fidelity.
 
 This is an instrumented debug executable with bundled frontend assets. It does not establish release-installer correctness, code-signing/notarization, OS shutdown, crash or power-loss recovery, multiple-process coordination, native dialog cancellation, or accessibility with a real screen reader. Those remain acceptance checks.

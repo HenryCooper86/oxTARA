@@ -17,7 +17,7 @@ import { isTreated, readinessPolicyOf, readinessPolicySummary, treatingControls,
 import { ANNEX_MAPPING_QUALIFIER, annexMapping, annexMappingMarkdown } from "./annex-mapping";
 import { COVERAGE_QUALIFIER, coverageMarkdown, standardsCoverage } from "./standards-coverage";
 import { NARRATIVE_FRESHNESS_DETAIL, reportAssuranceCase, reportNarrativeView, reportPublicationState, reportTreatmentSummary, priorityRisks, treatmentDecisionRows, treatmentPathLabel } from "./reporting";
-import { classificationRatingsComplete, safetyFingerprint } from "./safety";
+import { classificationRatingsComplete, eventSafetyGoal, safetyDamageTrace, safetyFingerprint } from "./safety";
 import { feasibilityMethodOf } from "./feasibility-method";
 
 // ---------- labels ----------
@@ -814,6 +814,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   push("## 6. Functional safety HARA and cybersecurity interface (ISO 26262)");
   push();
   if (haraEvents.length) {
+    const damageTrace = safetyDamageTrace(p);
     // An approval is only current while the stored baseline still matches the safety
     // payload (`safetyFingerprint`); a drifted approval prints as draft, the same rule
     // as the report-level status above, rather than blessing stale safety content.
@@ -828,13 +829,12 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
     for (const event of haraEvents) {
       const ratingsComplete = classificationRatingsComplete(event.classification);
       const asil = event.classification.assignedAsil ?? event.classification.calculatedAsil;
-      const goal = p.items.flatMap((item) => item.safetyGoals ?? []).find((candidate) => candidate.id === event.safetyGoalId);
+      const goal = eventSafetyGoal(p, event);
       // Incomplete ratings (any of S/E/C unset) must not print the QM placeholder as if
       // it were a verdict: an unclassified event is not rated and its goal requirement
       // is not yet decidable. Complete zero ratings are a real QM decision.
       const asilCell = !ratingsComplete ? "Not rated" : asil === "QM" ? "QM" : `ASIL ${asil}`;
-      const goalCell = !ratingsComplete ? "Assessment required" : goal ? esc(goal.title) : asil === "QM" ? "Not required" : "Missing";
-      push(`| ${esc(event.title)} | ${haraRating("S", event.classification.severity)} | ${haraRating("E", event.classification.exposure)} | ${haraRating("C", event.classification.controllability)} | **${asilCell}** | ${event.classification.decision.status} | ${goalCell} | ${event.linkedDamageScenarioIds.length} |`);
+      push(`| ${esc(event.title)} | ${haraRating("S", event.classification.severity)} | ${haraRating("E", event.classification.exposure)} | ${haraRating("C", event.classification.controllability)} | **${asilCell}** | ${event.classification.decision.status} | ${markdownReportText(goal.label)} | ${damageTrace.byEvent.get(event.id)?.map(link => markdownReportText(link.label)).join(", ") || "None linked"} |`);
     }
     push();
     push("Cybersecurity damage-scenario links preserve cross-domain traceability but do not determine ASIL. This report is an engineering work product, not certification evidence by itself.");

@@ -38,7 +38,7 @@ import { ANNEX_MAPPING_QUALIFIER, ANNEX_MAPPING_STATE_LABELS, annexMapping } fro
 import { COVERAGE_QUALIFIER, COVERAGE_STATE_LABELS, standardsCoverage } from "./standards-coverage";
 import { NARRATIVE_FRESHNESS_DETAIL, REPORT_EDITIONS, reportAssuranceCase, reportNarrativeView, reportPublicationState, reportTreatmentSummary, priorityRisks, treatmentDecisionRows, treatmentPathLabel } from "./reporting";
 import { feasibilityMethodOf } from "./feasibility-method";
-import { classificationRatingsComplete, safetyFingerprint } from "./safety";
+import { classificationRatingsComplete, eventSafetyGoal, safetyDamageTrace, safetyFingerprint } from "./safety";
 import { isDefaultRiskModel, riskModelOf } from "./risk-model";
 import { readinessPolicyOf, readinessPolicySummary, treatingControls } from "./readiness-policy";
 import { CAL_QUALIFIER, CAL_TABLE, pendingTreatmentNote, TREATMENT_LABELS } from "./treatment";
@@ -246,6 +246,7 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
 
   blocks.push({ kind: "heading", level: 1, text: "6. Functional safety HARA and cybersecurity interface (ISO 26262)" });
   if (haraEvents.length) {
+    const damageTrace = safetyDamageTrace(project);
     blocks.push({
       kind: "paragraph",
       runs: [
@@ -269,14 +270,14 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
       rows: haraEvents.map((event) => {
         const ratingsComplete = classificationRatingsComplete(event.classification);
         const asil = event.classification.assignedAsil ?? event.classification.calculatedAsil;
-        const goal = project.items.flatMap((item) => item.safetyGoals ?? []).find((candidate) => candidate.id === event.safetyGoalId);
+        const goal = eventSafetyGoal(project, event);
         // Incomplete ratings (any of S/E/C unset) must not print the QM placeholder as
         // if it were a verdict: an unclassified event is not rated and its goal
         // requirement is not yet decidable. Complete zero ratings are a real QM decision.
         return [
           flat(event.title), haraRating("S", event.classification.severity), haraRating("E", event.classification.exposure), haraRating("C", event.classification.controllability),
           !ratingsComplete ? "Not rated" : asil === "QM" ? "QM" : `ASIL ${asil}`, event.classification.decision.status,
-          !ratingsComplete ? "Assessment required" : goal ? flat(goal.title) : asil === "QM" ? "Not required" : "Missing", event.linkedDamageScenarioIds.length,
+          flat(goal.label), damageTrace.byEvent.get(event.id)?.map(link => flat(link.label)).join(", ") || "None linked",
         ];
       }),
     });

@@ -265,26 +265,53 @@ describe("generateReportDocx handoff reliability", () => {
     expect(document).toContain(cell("Attack feasibility method") + cell("max of the five metrics"));
   });
 
+  it("exports the damage reference for the selected same-named source and identifies a deleted link", () => {
+    const asset = makeAsset({ damageScenarios: ["one", "two"].map(id => makeDamage({ id, title: "Display timing" })) });
+    const item = makeItem({ assets: [asset] });
+    const project = withRecordRefs(makeProject({ items: [item] }));
+    const event = newHazardousEvent({ title: "Service review", itemId: item.id, linkedDamageScenarioIds: ["two", "retired"] });
+    project.functionalSafety = { ...functionalSafetyState(project), hazardousEvents: [event] };
+    const labels = "DS-002 · Display timing, Missing damage scenario · retired";
+    expect(documentOf(project)).toContain(cell("Assessment required") + cell(labels));
+    expect(generateReport(project, "max")).toContain(`| Assessment required | ${labels} |`);
+  });
+
+  it("retains the exact safety goal for an unrated event and rejects a goal from another item", () => {
+    const goal = { id: "sg-display", title: "Keep the service display legible", description: "", asil: "B" as const };
+    const item = makeItem({ safetyGoals: [goal] });
+    const other = makeItem({ safetyGoals: [{ ...goal, id: "sg-other-display" }] });
+    const project = makeProject({ items: [item, other] });
+    const event = newHazardousEvent({ itemId: item.id, safetyGoalId: goal.id });
+    project.functionalSafety = { ...functionalSafetyState(project), hazardousEvents: [event] };
+    const goalText = "Keep the service display legible · ASIL B · sg-display · Alignment pending";
+    expect(documentOf(project)).toContain(cell("Not rated") + cell("pending") + cell(goalText));
+    expect(generateReport(project, "max")).toContain(`| **Not rated** | pending | ${goalText} |`);
+    Object.assign(event.classification, { severity: 0, exposure: 0, controllability: 0 });
+    event.safetyGoalId = "sg-other-display";
+    expect(documentOf(project)).toContain(cell("QM") + cell("pending") + cell("Goal missing from this item · sg-other-display"));
+    expect(generateReport(project, "max")).toContain("| **QM** | pending | Goal missing from this item · sg-other-display |");
+  });
+
   it("renders incomplete HARA classifications as not rated, never a placeholder QM verdict", () => {
     const project = richProject();
     const event = newHazardousEvent({ itemId: project.items[0].id, title: "Unintended braking" });
     expect(event.classification.severity).toBeNull();
     project.functionalSafety = { ...functionalSafetyState(project), hazardousEvents: [event] };
     let document = documentOf(project);
-    expect(document).toContain(cell("Unintended braking") + cell("—") + cell("—") + cell("—") + cell("Not rated") + cell("pending") + cell("Assessment required") + cell(0));
+    expect(document).toContain(cell("Unintended braking") + cell("—") + cell("—") + cell("—") + cell("Not rated") + cell("pending") + cell("Assessment required") + cell("None linked"));
     expect(document).not.toContain("Snull");
     event.classification.severity = 2;
     document = documentOf(project);
-    expect(document).toContain(cell("Unintended braking") + cell("S2") + cell("—") + cell("—") + cell("Not rated") + cell("pending") + cell("Assessment required") + cell(0));
+    expect(document).toContain(cell("Unintended braking") + cell("S2") + cell("—") + cell("—") + cell("Not rated") + cell("pending") + cell("Assessment required") + cell("None linked"));
     expect(document).not.toContain("Snull");
     // Complete zero ratings are a real QM decision, not a placeholder.
     Object.assign(event.classification, { severity: 0, exposure: 0, controllability: 0 });
     document = documentOf(project);
-    expect(document).toContain(cell("Unintended braking") + cell("S0") + cell("E0") + cell("C0") + cell("QM") + cell("pending") + cell("Not required") + cell(0));
+    expect(document).toContain(cell("Unintended braking") + cell("S0") + cell("E0") + cell("C0") + cell("QM") + cell("pending") + cell("Not required") + cell("None linked"));
     // Complete non-QM ratings without a safety goal flag the missing goal.
     Object.assign(event.classification, { severity: 3, exposure: 4, controllability: 3, calculatedAsil: "D" });
     document = documentOf(project);
-    expect(document).toContain(cell("Unintended braking") + cell("S3") + cell("E4") + cell("C3") + cell("ASIL D") + cell("pending") + cell("Missing") + cell(0));
+    expect(document).toContain(cell("Unintended braking") + cell("S3") + cell("E4") + cell("C3") + cell("ASIL D") + cell("pending") + cell("Missing") + cell("None linked"));
   });
 
   it("prints the HARA approval as draft once the safety baseline drifts", () => {

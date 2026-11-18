@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { exportProjectByIdFlow, exportProjectFlow, importProjectFlow } from "./project-exchange";
+import { functionalSafetyState, newHazardousEvent } from "./safety";
 import { projectMeta } from "./engine";
 import { makeProject, makeThreat } from "./__fixtures__/project";
 import type { AppContext } from "./commands";
@@ -76,6 +77,21 @@ describe("importProjectFlow", () => {
     expect(messages).toEqual(['Replace the existing project "Gateway"? Its current contents will be overwritten.']);
     expect(imported).toHaveLength(1);
     expect(toasts).toEqual(["Project replaced", "The file stated no feasibility method; this device's default was recorded on the project"]);
+  });
+
+  it("identifies missing damage links before replacement and after a successful import", async () => {
+    const project = makeProject({ feasibilityMethod: "max" });
+    const event = newHazardousEvent({ itemId: project.items[0].id, linkedDamageScenarioIds: ["retired"] });
+    project.functionalSafety = { ...functionalSafetyState(project), hazardousEvents: [event] };
+    const { app, toasts, imported } = fakeApp({ projects: [projectMeta(project, "max")] });
+    const notice = "Functional safety has 1 missing damage link. Open Event reference integrity to review.";
+    const messages: string[] = [];
+    await expect(importProjectFlow(app, { pick: file(project), confirm: message => { messages.push(message); return false; } })).resolves.toBe("cancelled");
+    expect(imported).toHaveLength(0);
+    expect(messages[0]).toContain(notice);
+    await expect(importProjectFlow(app, { pick: file(project), confirm: () => true })).resolves.toBe("replaced");
+    expect(imported[0].functionalSafety?.hazardousEvents[0].linkedDamageScenarioIds).toEqual(["retired"]);
+    expect(toasts).toContain(notice);
   });
 
   it("writes nothing and says so when the replacement is declined", async () => {

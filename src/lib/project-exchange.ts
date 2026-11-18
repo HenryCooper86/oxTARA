@@ -5,6 +5,7 @@ import { pickTextFile, saveTextFile } from "./file-exchange";
 // store.tsx never imports this module (commands.ts is project-exchange's only runtime
 // importer), so reaching back for the shared bounded-error formatter opens no cycle.
 import { persistenceErrorMessage } from "./store";
+import { safetyDamageTrace } from "./safety";
 import type { AppContext } from "./commands";
 import type { Project } from "./types";
 
@@ -26,13 +27,17 @@ export async function importProjectFlow(app: AppContext, deps: ImportDeps = {}):
   const confirm = deps.confirm ?? defaultConfirm;
   const picked = await pick("oxTARA project", ["json"]);
   if (!picked) return "cancelled";
-  const parsed = parseProjectFile(picked.text);
+  const parsed = parseProjectFile(picked.text, "working-copy");
   if (!parsed.ok) {
     app.toast(parsed.error, "error");
     return "invalid";
   }
   const existing = app.projects.find((meta) => meta.id === parsed.project.id);
-  if (existing && !confirm(`Replace the existing project "${existing.name}"? Its current contents will be overwritten.`)) {
+  const { invalidLinkCount } = safetyDamageTrace(parsed.project);
+  const repairNote = invalidLinkCount
+    ? `Functional safety has ${invalidLinkCount} missing damage link${invalidLinkCount === 1 ? "" : "s"}. Open Event reference integrity to review.`
+    : "";
+  if (existing && !confirm(`Replace the existing project "${existing.name}"? Its current contents will be overwritten.${repairNote ? "\n\n" + repairNote : ""}`)) {
     app.toast("Import cancelled", "info");
     return "cancelled";
   }
@@ -51,6 +56,7 @@ export async function importProjectFlow(app: AppContext, deps: ImportDeps = {}):
   }
   if (!stored) return "failed"; // persistProject already toasted the storage error
   app.toast(existing ? "Project replaced" : "Project imported", "success");
+  if (repairNote) app.toast(repairNote, "info");
   if (parsed.methodSource === "none") {
     // A bare legacy file never stated how its feasibility was judged. The storage
     // boundary stamps this device's default method onto it as it persists

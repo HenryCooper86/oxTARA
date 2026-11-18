@@ -351,6 +351,33 @@ try {
     await currentIs(project.id, "Restored and saved");
     await call("save");
   });
+  await check("reopen a working copy with missing HARA damage evidence through native storage", async () => {
+    await call("exportFiles");
+    const exchangeFile = path.join(root, "export.json");
+    const bundle = JSON.parse(await readFile(exchangeFile, "utf8"));
+    const event = bundle.project.functionalSafety.hazardousEvents[0];
+    const damageId = event.linkedDamageScenarioIds[0];
+    const item = bundle.project.items.find(entry => entry.id === event.itemId);
+    const asset = item.assets.find(entry => entry.id === event.assetId);
+    assert.ok(asset.damageScenarios.some(entry => entry.id === damageId));
+    asset.damageScenarios = asset.damageScenarios.filter(entry => entry.id !== damageId);
+    await writeFile(exchangeFile, JSON.stringify(bundle));
+    assert.equal(await call("importExport", true), "replaced");
+    await until("working copy loaded with deleted damage", async () => {
+      const current = (await call("snapshot")).current;
+      return current?.items.find(entry => entry.id === item.id)?.assets.find(entry => entry.id === asset.id)?.damageScenarios.length === asset.damageScenarios.length;
+    });
+    await call("save");
+    const stored = JSON.parse(await readFile(projectPath(project.id), "utf8")).data;
+    assert.deepEqual(stored.functionalSafety.hazardousEvents, bundle.project.functionalSafety.hazardousEvents);
+    await closeNativeWindow();
+    await stop();
+    await launch("missing-damage-reopened");
+    await call("open", project.id);
+    const reopened = await currentIs(project.id);
+    assert.deepEqual(reopened.functionalSafety.hazardousEvents, stored.functionalSafety.hazardousEvents);
+    assert.deepEqual(reopened.items.find(entry => entry.id === item.id).assets.find(entry => entry.id === asset.id).damageScenarios, asset.damageScenarios);
+  });
   report.passed = true;
 } catch (error) {
   report.passed = false;

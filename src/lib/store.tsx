@@ -2071,7 +2071,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           saveTimer, currentRef, deletedIds,
           clearTimer: (id) => window.clearTimeout(id),
           captureFeasibilityMethod: (project) => withFeasibilityMethod(project, feasibilityMethodRef.current),
-          validatePrepared: validateImportedProject,
+          validatePrepared: project => validateImportedProject(project, "working-copy"),
           persistProject, refreshProjects, clearHistory, applyCurrent, setView,
           shouldOpen: () => seq === openSeq.current,
           finishReplacement: (project) => { void persistProject(project); },

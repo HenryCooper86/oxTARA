@@ -12,6 +12,7 @@
 import type { View } from "./store";
 import type { ArchElement, Asset, DamageScenario, HazardousEvent, Item, Project } from "./types";
 import { assuranceState, goalsWithThreatTrace } from "./assurance";
+import { ASIL_META } from "./safety";
 import { markdownReportText } from "./markdown-report-text";
 import { fuzzyRank } from "./fuzzy";
 import { CHANGE_IMPACT_STATUS_LABELS, TEST_EVIDENCE_OUTCOME_LABELS, VEX_STATUS_LABELS } from "./continuous-assurance";
@@ -28,6 +29,7 @@ export type SearchKind =
   | "element"
   | "flow"
   | "hazardousEvent"
+  | "safetyGoal"
   | "goal"
   | "claim"
   | "component"
@@ -52,7 +54,7 @@ export type SearchKind =
 // two can never drift apart either.
 export const SEARCH_KINDS = [
   "item", "asset", "damage", "threat", "attackPath", "control",
-  "element", "flow", "hazardousEvent", "goal", "claim",
+  "element", "flow", "hazardousEvent", "safetyGoal", "goal", "claim",
   "component", "vulnerability", "vexStatement", "testEvidence", "changeImpact",
   "attackKnowledge", "importRecord", "monitor", "monitorFinding", "integration",
 ] as const satisfies readonly SearchKind[];
@@ -117,6 +119,7 @@ export const SEARCH_KIND_LABELS: Record<SearchKind, string> = {
   element: "Architecture elements",
   flow: "Flows",
   hazardousEvent: "Hazardous events",
+  safetyGoal: "Safety goals",
   goal: "Cybersecurity goals",
   claim: "Cybersecurity claims",
   component: "BOM components",
@@ -225,6 +228,11 @@ export function collectSearchHits(project: Project): SearchHit[] {
   for (const event of project.functionalSafety?.hazardousEvents ?? []) {
     const itemName = project.items.find((item) => item.id === event.itemId)?.name ?? "Unknown item";
     hits.push(hazardousEventSearchHit(event, itemName));
+  }
+
+  for (const item of project.items) for (const goal of item.safetyGoals ?? []) {
+    hits.push({ kind: "safetyGoal", id: goal.id, label: goal.title.trim() || "Untitled safety goal",
+      context: `${item.name} · ${ASIL_META[goal.asil].label}`, itemId: item.id, view: "safety" });
   }
 
   const { goals, claims } = assuranceState(project);

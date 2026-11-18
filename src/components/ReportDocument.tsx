@@ -37,8 +37,9 @@ import {
   ASIL_META,
   classificationRatingsComplete,
   effectiveAsil,
-  findSafetyGoal,
+  eventSafetyGoal,
   functionalSafetyState,
+  safetyDamageTrace,
   safetyFingerprint,
   safetyReadiness,
   safetySummary,
@@ -132,7 +133,8 @@ export function ReportDocument({
   const showAssurance = studio.audience === "audit";
   const showSupplier = studio.audience === "supplier";
   const functionalSafety = functionalSafetyState(project);
-  const safety = safetySummary(project);
+  const damageTrace = safetyDamageTrace(project);
+  const safety = safetySummary(project, damageTrace);
   const safetyGate = safetyReadiness(project);
   // An approved functional-safety baseline reads "approved" on the sheet only while
   // the HARA content still matches it; after drift the stored decision is retained
@@ -470,39 +472,44 @@ export function ReportDocument({
           <div><b>{safety.eventCount}</b><span>Hazardous events</span></div>
           <div><b>{safety.acceptedCount}</b><span>Accepted ASIL decisions</span></div>
           <div><b>{safety.goalCount}</b><span>Safety goals</span></div>
-          <div><b>{safety.linkedCyberDamageCount}</b><span>Cyber damage links</span></div>
+          <div><b>{safety.linkedCyberDamageCount}</b><span>Linked damage scenarios</span></div>
           <p>{safety.eventCount
             ? `${functionalSafety.standardVersion} revision R${functionalSafety.revision} is ${effectiveSafetyStatus}. Concept readiness is ${safetyGate.score}%. Cybersecurity links record possible causal paths but do not determine ASIL.`
             : "No formal HARA hazardous events are recorded. The functional-safety interface remains unassessed."}</p>
           <ClaimMarker id="C-004" active={selectedClaimId === "C-004"} onSelect={onSelectClaim} />
         </div>
         {safety.eventCount > 0 && (
-          <table className="report-safety-table">
-            <thead><tr><th>Hazardous event</th><th>S / E / C</th><th>ASIL</th><th>Safety goal</th><th>Decision</th></tr></thead>
-            <tbody>
-              {functionalSafety.hazardousEvents.slice(0, showEngineering ? undefined : 5).map((event) => {
-                const goal = findSafetyGoal(project, event.safetyGoalId);
-                // Null is an unselected rating, not a recorded zero: print "—" for the
-                // rating and "Not rated" for the ASIL, so the QM placeholder an unrated
-                // event carries internally never reads on the sheet as a classification
-                // an engineer made (same rule as the readiness check labels).
-                const rated = classificationRatingsComplete(event.classification);
-                return (
-                  <tr key={event.id}>
-                    <td><b>{event.title}</b><small>{event.operationalSituation || "Operational situation not recorded"}</small></td>
-                    <td><code>S{event.classification.severity ?? "—"} · E{event.classification.exposure ?? "—"} · C{event.classification.controllability ?? "—"}</code></td>
-                    <td>{rated
-                      ? <span className={`report-asil-band asil-${effectiveAsil(event).toLowerCase()}`}>{ASIL_META[effectiveAsil(event)].label}</span>
-                      : <span className="report-asil-band asil-unrated">Not rated</span>}</td>
-                    <td>{goal ? <><b>{goal.title}</b><small>{ASIL_META[goal.asil].label}</small></> : rated
-                      ? <small>{effectiveAsil(event) === "QM" ? "Not required" : "Missing"}</small>
-                      : <small>Assessment required</small>}</td>
-                    <td><span className={`report-safety-decision ${event.classification.decision.status}`}>{event.classification.decision.status}</span></td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <div className="report-safety-table-wrap" role="region" aria-label="Hazardous events and damage evidence" tabIndex={0}>
+            <table className="report-safety-table">
+              <thead><tr><th>Hazardous event</th><th>S / E / C</th><th>ASIL</th><th>Safety goal</th><th>Decision</th></tr></thead>
+              <tbody>
+                {functionalSafety.hazardousEvents.slice(0, showEngineering ? undefined : 5).map((event) => {
+                  const goal = eventSafetyGoal(project, event);
+                  // Null is an unselected rating, not a recorded zero: print "—" for the
+                  // rating and "Not rated" for the ASIL, so the QM placeholder an unrated
+                  // event carries internally never reads on the sheet as a classification
+                  // an engineer made (same rule as the readiness check labels).
+                  const rated = classificationRatingsComplete(event.classification);
+                  return (
+                    <tr key={event.id}>
+                      <td><b>{event.title}</b><small>{event.operationalSituation || "Operational situation not recorded"}</small>
+                        <small>TARA damage evidence</small>
+                        {event.linkedDamageScenarioIds.length ? <ul aria-label="TARA damage evidence">
+                          {damageTrace.byEvent.get(event.id)?.map(link => <li key={link.id}>{link.label}</li>)}
+                        </ul> : <small>None linked</small>}
+                      </td>
+                      <td><code>S{event.classification.severity ?? "—"} · E{event.classification.exposure ?? "—"} · C{event.classification.controllability ?? "—"}</code></td>
+                      <td>{rated
+                        ? <span className={`report-asil-band asil-${effectiveAsil(event).toLowerCase()}`}>{ASIL_META[effectiveAsil(event)].label}</span>
+                        : <span className="report-asil-band asil-unrated">Not rated</span>}</td>
+                      <td className="report-safety-goal">{goal.label}</td>
+                      <td><span className={`report-safety-decision ${event.classification.decision.status}`}>{event.classification.decision.status}</span></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
         <p className="report-safety-disclaimer">This report preserves analysis inputs, traceability and review decisions. It is not an ISO 26262 certification or a substitute for responsible functional-safety judgement.</p>
       </section>

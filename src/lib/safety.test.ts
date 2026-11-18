@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   classificationComplete, eventDefinitionComplete, functionalSafetyState,
-  legacyHaraCandidates, newHazardousEvent, safetyFingerprint, safetyGoalAlignment, safetyReadiness, safetySummary,
+  safetyDamageTrace, legacyHaraCandidates, newHazardousEvent, safetyFingerprint, safetyGoalAlignment, safetyReadiness, safetySummary,
 } from "./safety";
 import { makeAsset, makeDamage, makeItem, makeProject } from "./__fixtures__/project";
 import type { HaraClassification } from "./types";
@@ -169,6 +169,30 @@ describe("safetyReadiness", () => {
 });
 
 describe("safetySummary", () => {
+  it("counts distinct in-scope damage records while retaining each event's unresolved references", () => {
+    const a = makeAsset({ damageScenarios: [makeDamage({ id: "main", title: "Display timing" })] });
+    const b = makeAsset({ damageScenarios: [makeDamage({ id: "other", title: "Display timing" })] });
+    const item = makeItem({ assets: [a, b] });
+    const project = makeProject({ items: [item] });
+    const event = newHazardousEvent({ itemId: item.id, assetId: a.id, linkedDamageScenarioIds: ["main", "main", "other", "retired"] });
+    const second = newHazardousEvent({ itemId: item.id, linkedDamageScenarioIds: ["main"] });
+    project.functionalSafety = { ...functionalSafetyState(project), hazardousEvents: [event, second] };
+
+    const trace = safetyDamageTrace(project);
+    expect(trace.byEvent.get(event.id)).toEqual([
+      { id: "main", status: "linked", label: "main · Display timing" },
+      { id: "other", status: "outside", label: "Outside event scope · other · Display timing" },
+      { id: "retired", status: "missing", label: "Missing damage scenario · retired" },
+    ]);
+    expect(trace.invalidLinkCount).toBe(2);
+    expect(safetySummary(project).linkedCyberDamageCount).toBe(1);
+    expect(legacyHaraCandidates(project).map(candidate => candidate.linkedDamageScenarioIds)).toEqual([["other"]]);
+    second.linkedDamageScenarioIds.push("other");
+    expect(safetySummary(project).linkedCyberDamageCount).toBe(2);
+    expect(safetyDamageTrace(project).invalidLinkCount).toBe(2);
+    expect(legacyHaraCandidates(project)).toEqual([]);
+  });
+
   it("reports zero pending classifications for a project with no events", () => {
     expect(safetySummary(makeProject()).pendingCount).toBe(0);
   });

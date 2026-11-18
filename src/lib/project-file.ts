@@ -2,7 +2,7 @@
 // to read one back. No DOM, no Tauri; the dialogs live in file-exchange.ts.
 import { reportExport, reportStudioState } from "./reporting";
 import { slugify } from "./download";
-import { displayValue, isRecord, validateImportedProject } from "./project-validate";
+import { displayValue, isRecord, validateImportedProject, type ProjectValidationPurpose } from "./project-validate";
 import { isFeasibilityMethod } from "./feasibility-method";
 import type { FeasibilityMethod, Project } from "./types";
 
@@ -60,7 +60,7 @@ function resolveFeasibilityMethod(
   return { methodSource: "none" };
 }
 
-export function parseProjectFile(text: string): ParsedProjectFile {
+export function parseProjectFile(text: string, purpose: ProjectValidationPurpose = "review"): ParsedProjectFile {
   let root: unknown;
   try {
     root = JSON.parse(text);
@@ -72,7 +72,7 @@ export function parseProjectFile(text: string): ParsedProjectFile {
   // Core records are checked deeply (project-validate.ts) before a caller can hand this
   // project to the store, so a malformed core record can neither replace an existing
   // project nor reach a later screen. Protected subsystems keep their own boundaries.
-  const structural = validateImportedProject(located.candidate);
+  const structural = validateImportedProject(located.candidate, purpose);
   if (structural) return { ok: false, error: structural };
   const method = resolveFeasibilityMethod(located.candidate, root as Record<string, unknown>, located.shape);
   if ("error" in method) return { ok: false, error: method.error };

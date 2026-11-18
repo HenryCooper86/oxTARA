@@ -192,10 +192,15 @@
 .report-path-table th:nth-child(11) { width: 84px; }
 .report-rationale { white-space: pre-wrap; }
 .report-safety-summary { display: grid; grid-template-columns: repeat(4,1fr) auto; align-items: center; gap: 9px 15px; padding: 14px; background: var(--report-safety-bg); border: 1px solid var(--report-safety-border); border-radius: var(--radius-md); }.report-safety-summary > div { display: flex; flex-direction: column; }.report-safety-summary b { color: var(--report-safety-ink); font-size: var(--text-lg-size); }.report-safety-summary span { color: var(--report-safety-caption); font-size: var(--text-print-2xs-size); }.report-safety-summary p { grid-column: 1 / 5; margin: 0; color: var(--report-safety-copy); font-size: var(--text-print-xs-size); }.report-safety-summary > .report-claim-marker { grid-column: 5; grid-row: 1 / 3; }
+@media screen {
+  .report-safety-table-wrap { max-width: 100%; overflow-x: auto; }
+  .report-safety-table-wrap .report-safety-table { min-width: 560px; }
+}
 .report-safety-table { width: 100%; margin-top: 12px; border-collapse: collapse; table-layout: fixed; }
 .report-safety-table th { padding: 7px 8px; color: var(--report-caption); text-align: left; text-transform: uppercase; letter-spacing: .45px; background: var(--report-table-head-bg); border-bottom: 1px solid var(--report-table-head-line); font-size: var(--text-print-2xs-size); }
 .report-safety-table th:nth-child(2) { width: 80px; }.report-safety-table th:nth-child(3) { width: 65px; }.report-safety-table th:nth-child(5) { width: 70px; }
 .report-safety-table td { padding: 8px; color: var(--report-table-body-ink); border-bottom: 1px solid var(--report-table-body-line); vertical-align: top; font-size: var(--text-print-xs-size); }
+.report-safety-goal { overflow-wrap: anywhere; }
 .report-safety-table td b, .report-safety-table td small { display: block; }.report-safety-table td b { color: var(--report-label-strong); font-size: var(--text-print-xs-size); }.report-safety-table td small { margin-top: 2px; color: var(--report-faint); font-size: var(--text-print-2xs-size); }.report-safety-table code { color: var(--report-brand-strong); font: var(--text-print-2xs-size) var(--font-mono); white-space: nowrap; }
 .report-asil-band, .report-safety-decision { display: inline-flex; padding: 2px 6px; border-radius: var(--radius-full); color: var(--report-band-default-fg); background: var(--report-band-default-bg); border: 1px solid var(--report-band-default-border); font-size: var(--text-print-2xs-size); font-weight: 700; text-transform: uppercase; white-space: nowrap; }
 .report-asil-band.asil-c { color: var(--report-swatch-amber-fg); background: var(--report-swatch-amber-bg); border-color: var(--report-swatch-amber-border); }.report-asil-band.asil-d { color: var(--report-swatch-red-fg); background: var(--report-swatch-red-bg); border-color: var(--report-swatch-red-border); }.report-asil-band.asil-a, .report-asil-band.asil-b { color: var(--report-swatch-blue-fg); background: var(--report-swatch-blue-bg); border-color: var(--report-swatch-blue-border); }
@@ -215,7 +220,7 @@
 /* A claim whose linked goal was deleted: a severed trace, not an absent one. Reads as a
    finding on the sheet rather than as ordinary muted metadata. */
 .report-claim-row small.is-severed { color: var(--report-swatch-red-fg); font-weight: 600; }
-.report-goal-row ul { margin: 4px 0 0; padding-inline-start: 1.2em; overflow-wrap: anywhere; color: var(--report-body); font-size: var(--text-print-xs-size); }
+.report-goal-row ul, .report-safety-table ul { margin: 4px 0 0; padding-inline-start: 1.2em; overflow-wrap: anywhere; color: var(--report-body); font-size: var(--text-print-xs-size); }
 .report-goal-meta { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 .report-cal-badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; background: var(--report-claim-bg); border: 1px solid var(--report-claim-border); border-radius: var(--radius-full); }
 .report-cal-badge b, .report-cal-badge small { color: var(--report-brand-strong); font-size: var(--text-print-2xs-size); }

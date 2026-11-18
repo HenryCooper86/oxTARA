@@ -1036,21 +1036,21 @@ describe("generateReport handoff reliability", () => {
     // All ratings unset: dashes for the inputs, and the ASIL/goal cells must not borrow
     // the QM placeholder as if a verdict existed.
     let md = generateReport(project, "max");
-    expect(md).toContain("| Unintended braking | — | — | — | **Not rated** | pending | Assessment required | 0 |");
+    expect(md).toContain("| Unintended braking | — | — | — | **Not rated** | pending | Assessment required | None linked |");
     expect(md).not.toContain("Snull");
     // Mixed-null (severity selected, E/C unset) is still incomplete.
     event.classification.severity = 2;
     md = generateReport(project, "max");
-    expect(md).toContain("| Unintended braking | S2 | — | — | **Not rated** | pending | Assessment required | 0 |");
+    expect(md).toContain("| Unintended braking | S2 | — | — | **Not rated** | pending | Assessment required | None linked |");
     expect(md).not.toContain("Snull");
     // Complete zero ratings are a real QM decision, not a placeholder.
     Object.assign(event.classification, { severity: 0, exposure: 0, controllability: 0 });
     md = generateReport(project, "max");
-    expect(md).toContain("| Unintended braking | S0 | E0 | C0 | **QM** | pending | Not required | 0 |");
+    expect(md).toContain("| Unintended braking | S0 | E0 | C0 | **QM** | pending | Not required | None linked |");
     // Complete non-QM ratings without a safety goal flag the missing goal.
     Object.assign(event.classification, { severity: 3, exposure: 4, controllability: 3, calculatedAsil: "D" });
     md = generateReport(project, "max");
-    expect(md).toContain("| Unintended braking | S3 | E4 | C3 | **ASIL D** | pending | Missing | 0 |");
+    expect(md).toContain("| Unintended braking | S3 | E4 | C3 | **ASIL D** | pending | Missing | None linked |");
   });
 
   it("prints the HARA approval as draft once the safety baseline drifts", () => {

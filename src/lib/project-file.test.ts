@@ -3,6 +3,8 @@ import { parseProjectFile, projectPackage, projectPackageFilename } from "./proj
 import { makeAttackPath, makeAsset, makeControl, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import { reportExport, reportStudioState } from "./reporting";
+import { eventReferencesComplete, newHazardousEvent, safetyReadiness, safetySummary, functionalSafetyState } from "./safety";
+import { createReviewSnapshot } from "./team-review-snapshot";
 import type { Asset, HazardousEvent } from "./types";
 
 const project = () => makeProject({ id: "prj-file-1", name: "Gateway TARA", items: [makeItem({ id: "itm-1", assets: [makeAsset({ id: "ast-1" })] })] });
@@ -278,6 +280,42 @@ describe("parseProjectFile — hazardous events", () => {
     rejectedBy(JSON.stringify({ ...project(), ...withFunctionalSafety([danglingItem]) }), "hev-1");
     const danglingDamage = hazardousEvent({ linkedDamageScenarioIds: ["dmg-gone"] });
     rejectedBy(JSON.stringify({ ...project(), ...withFunctionalSafety([danglingDamage]) }), "hev-1");
+  });
+
+  it("round-trips a deleted damage ID as a blocking finding in a working copy", () => {
+    const p = project();
+    p.feasibilityMethod = "max";
+    const asset = p.items[0].assets[0];
+    asset.damageScenarios.push(makeDamage({ id: "live", title: "Display timing" }), makeDamage({ id: "retired", title: "Display timing" }));
+    const event = newHazardousEvent({ itemId: "itm-1", assetId: asset.id, linkedDamageScenarioIds: ["live", "retired"] });
+    p.functionalSafety = { ...functionalSafetyState(p), hazardousEvents: [event] };
+    asset.damageScenarios.pop();
+
+    const text = projectPackage(p, "max");
+    const file = parseProjectFile(text, "working-copy");
+    expect(file.ok).toBe(true);
+    if (!file.ok) return;
+    expect(file.project.functionalSafety?.hazardousEvents[0]).toEqual(JSON.parse(JSON.stringify(event)));
+    expect(eventReferencesComplete(file.project, event)).toBe(false);
+    expect(safetySummary(file.project).linkedCyberDamageCount).toBe(1);
+    expect(safetyReadiness(file.project).checks.find(check => check.id === "event-references")).toMatchObject({ state: "blocking", eventIds: [event.id] });
+    expect(parseProjectFile(text)).toMatchObject({ ok: false, error: expect.stringContaining("repair the links in Functional safety") });
+    expect(() => createReviewSnapshot(file.project)).toThrow(event.id);
+    file.project.functionalSafety!.hazardousEvents[0].linkedDamageScenarioIds = ["live"];
+    expect(parseProjectFile(projectPackage(file.project, "max")).ok).toBe(true);
+    expect(() => createReviewSnapshot(file.project)).not.toThrow();
+  });
+
+  it.each([
+    { itemId: "missing-item" }, { assetId: "missing-asset" }, { safetyGoalId: "missing-goal" },
+    { linkedDamageScenarioIds: ["retired", "outside"] }, { linkedDamageScenarioIds: ["retired", "ast-1"] },
+    { linkedDamageScenarioIds: [" "] }, { classification: { severity: 4 } },
+  ])("refuses invalid scope or malformed records even in a working copy (%j)", change => {
+    const p = project();
+    p.items[0].assets.push(makeAsset({ damageScenarios: [makeDamage({ id: "outside" })] }));
+    const event = hazardousEvent({ assetId: "ast-1", linkedDamageScenarioIds: ["retired"], ...change });
+    const file = parseProjectFile(JSON.stringify({ ...p, ...withFunctionalSafety([event]) }), "working-copy");
+    expect(file).toMatchObject({ ok: false, error: expect.stringContaining(event.id) });
   });
 
   it("accepts an event that resolves within its item and selected asset", () => {

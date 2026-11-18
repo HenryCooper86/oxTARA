@@ -52,7 +52,7 @@ export function GlobalSearch({ project, onSelect, onClose }: {
         <>
           <span className="gsearch-option-label">{hit.ref && <code className="record-ref">{hit.ref}</code>}{hit.ref ? " " : ""}{hit.label}</span>
           <span className="gsearch-option-context">
-            {(hit.kind === "goal" || hit.kind === "claim" || hit.id === query.trim()) && <><code>{hit.id}</code> · </>}
+            {(hit.kind === "goal" || hit.kind === "claim" || hit.kind === "safetyGoal" || hit.id === query.trim()) && <><code>{hit.id}</code> · </>}
             {hit.context}
           </span>
         </>

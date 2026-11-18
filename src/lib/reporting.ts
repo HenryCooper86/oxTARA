@@ -23,7 +23,9 @@ import { standardsCoverage, type CoverageRow } from "./standards-coverage";
 import {
   classificationRatingsComplete,
   effectiveAsil,
+  eventSafetyGoal,
   functionalSafetyState,
+  safetyDamageTrace,
   safetyFingerprint,
   safetyReadiness,
   safetySummary,
@@ -205,6 +207,10 @@ function analysisFingerprintPayload(project: Project, method: FeasibilityMethod)
           ? { incompleteRiskReportingVersion: 1 } : {}),
       // Earlier assurance claims omitted the source scenarios behind coverage gaps.
       ...(uncoveredGoalThreatIds(project, method).length ? { goalCoverageSourcesVersion: 1 } : {}),
+      // Safety reports now identify the damage sources behind each HARA event.
+      ...(project.functionalSafety?.hazardousEvents?.some(event => event.linkedDamageScenarioIds.length)
+        ? { safetyDamageEvidence: Array.from(safetyDamageTrace(project).byEvent) } : {}),
+      ...(project.functionalSafety?.hazardousEvents?.some(event => event.safetyGoalId) ? { safetyGoalTraceVersion: 1 } : {}),
       ...(brokenGoalLinks ? { goalLinkIntegrityVersion: 1 } : {}),
       architecture: project.architecture,
       functionalSafety: project.functionalSafety,
@@ -291,6 +297,7 @@ export function reportFingerprint(project: Project, method: FeasibilityMethod): 
   const report: Record<string, unknown> = {};
   // Earlier assurance tables omitted record IDs and reviewer attribution.
   if (project.assurance?.goals?.length || project.assurance?.claims?.length) report.assuranceTableFormat = 1;
+  if (project.functionalSafety?.hazardousEvents?.length) report.safetyDamageTableFormat = 1;
   if (project.reportStudio) {
     // The stored template identity is what prints; REPORT_TEMPLATE's live values
     // are hashed separately below as the generation semantics.
@@ -905,9 +912,20 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
   // do not move with `model.acceptableMax`.
   const aboveThreshold = risks.filter((risk) => risk.risk !== null && !isRiskAcceptable(risk.risk, model));
   const partialFinding = partialTreatmentFinding(risks, model.acceptableMax);
-  const functionalSafety = safetySummary(project);
+  const safetyTrace = safetyDamageTrace(project);
+  const functionalSafety = safetySummary(project, safetyTrace);
   const safetyEvents = functionalSafetyState(project).hazardousEvents;
-  const safetyRefs: ReportSourceRef[] = safetyEvents.map((event) => ({ kind: "hazardousEvent", id: event.id, label: `${event.title} (${classificationRatingsComplete(event.classification) ? effectiveAsil(event) : "Not rated"})` }));
+  const citedSafetyGoals = new Map<string, ReportSourceRef>();
+  const safetyRefs: ReportSourceRef[] = safetyEvents.map(event => {
+    const invalid = safetyTrace.byEvent.get(event.id)?.some(link => link.status !== "linked");
+    const rating = classificationRatingsComplete(event.classification) ? effectiveAsil(event) : "Not rated";
+    const { goal } = eventSafetyGoal(project, event);
+    if (goal) citedSafetyGoals.set(goal.id, { kind: "safetyGoal", id: goal.id, label: goal.title.trim() || "Untitled safety goal" });
+    const note = event.safetyGoalId && !goal ? " · Check safety goal link" : "";
+    return { kind: "hazardousEvent", id: event.id, label: `${event.title} (${rating})${invalid ? " · Check damage links" : ""}${note}` };
+  });
+  safetyRefs.push(...citedSafetyGoals.values());
+  for (const [id, label] of safetyTrace.linkedSources) safetyRefs.push({ kind: "damage", id, label });
   const architecture = project.architecture;
   const evidence = evidenceCounts(project);
   const treatmentRows = treatmentDecisionRows(project, effectiveMethod);
@@ -967,7 +985,7 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
       id: "C-004",
       title: "Security–safety interface",
       statement: functionalSafety.eventCount
-        ? `${functionalSafety.eventCount} HARA hazardous event${functionalSafety.eventCount === 1 ? " is" : "s are"} recorded, ${functionalSafety.acceptedCount} classification${functionalSafety.acceptedCount === 1 ? " is" : "s are"} accepted, and ${functionalSafety.linkedCyberDamageCount} cybersecurity damage scenario${functionalSafety.linkedCyberDamageCount === 1 ? " is" : "s are"} cross-linked.`
+        ? `${functionalSafety.eventCount} HARA hazardous event${functionalSafety.eventCount === 1 ? " is" : "s are"} recorded, ${functionalSafety.acceptedCount} classification${functionalSafety.acceptedCount === 1 ? " is" : "s are"} accepted, and ${functionalSafety.linkedCyberDamageCount} cybersecurity damage scenario${functionalSafety.linkedCyberDamageCount === 1 ? " is" : "s are"} cross-linked.${safetyTrace.invalidLinkCount ? ` ${safetyTrace.invalidLinkCount} damage link${safetyTrace.invalidLinkCount === 1 ? " needs" : "s need"} review.` : ""}`
         : "No formal HARA hazardous events are recorded; the functional-safety interface is not yet assessed.",
       kind: "safety",
       confidence: "deterministic",

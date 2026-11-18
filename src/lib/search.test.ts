@@ -53,7 +53,9 @@ function fullProject(): {
     damageScenarios: [damage],
     threatScenarios: [threat],
   });
-  const item = makeItem({ name: "Central Gateway", assets: [asset] });
+  const item = makeItem({ name: "Central Gateway", assets: [asset], safetyGoals: [
+    { id: "sg_display", title: "Keep the service display legible", description: "", asil: "B" },
+  ] });
 
   const project = makeProject({
     controls: [control],
@@ -174,6 +176,7 @@ describe("searchProject", () => {
       element: "Telematics Processor",
       flow: "OTA Update Channel",
       hazardousEvent: "Loss of braking torque request",
+      safetyGoal: "Keep the service display legible",
       goal: "Reject unsigned firmware images",
       claim: "Pen test found no signature bypass",
       component: "OpenSSL 3.2.1",
@@ -286,6 +289,7 @@ describe("searchProject", () => {
     expect(byKind.get("threat")).toMatchObject({ itemId: item.id, assetId: asset.id, threatId: threat.id });
     expect(byKind.get("attackPath")).toMatchObject({ itemId: item.id, assetId: asset.id, threatId: threat.id });
     expect(byKind.get("hazardousEvent")).toMatchObject({ itemId: item.id });
+    expect(byKind.get("safetyGoal")).toMatchObject({ id: "sg_display", view: "safety", itemId: item.id, context: "Central Gateway · ASIL B" });
 
     // Architecture, the assurance case, and now registry controls (project-wide, not scoped
     // to any one threat) aren't scoped to a single item — no ancestor ids to carry.

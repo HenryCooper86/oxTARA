@@ -150,15 +150,24 @@ describe("reportFingerprint", () => {
   });
 
   it("requires a new baseline for the expanded assurance tables only when the project contains assurance records", () => {
-    // Both baselines were captured with the previous report renderer.
+    // Captured with the pre-assurance-table renderer, with HARA removed to isolate this change.
     const project = JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
-    project.reportStudio = { ...reportStudioState(project), status: "approved", baselineFingerprint: "fp1-0de5f1f5f263aa95" };
+    delete project.functionalSafety;
+    project.reportStudio = { ...reportStudioState(project), status: "approved", baselineFingerprint: "fp1-dc49e9241f3eb59d" };
     expect(reportPublicationState(project, "max").status).toBe("approved");
     project.assurance = { goals: [], claims: [{
       id: "review", statement: "Display timing checked", rationale: "Workshop notes", status: "accepted", decidedBy: "Workshop reviewer",
     }] };
-    project.reportStudio.baselineFingerprint = "fp1-62d278a58b71499c";
+    project.reportStudio.baselineFingerprint = "fp1-75a530b4cfaecab0";
     expect(reportPublicationState(project, "max").status).toBe("draft");
+  });
+
+  it("requires a new baseline for a HARA report approved with counts alone", () => {
+    const project = JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
+    project.reportStudio = { ...reportStudioState(project), status: "approved", baselineFingerprint: "fp1-0de5f1f5f263aa95" };
+    expect(reportPublicationState(project, "max")).toEqual({ status: "draft", baselineCurrent: false });
+    project.reportStudio.baselineFingerprint = reportFingerprint(project, "max");
+    expect(reportPublicationState(project, "max").status).toBe("approved");
   });
 
   it("demotes an approved baseline when the project's risk model changes", () => {
