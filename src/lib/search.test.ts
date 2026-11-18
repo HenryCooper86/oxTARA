@@ -420,6 +420,14 @@ describe("searchProject", () => {
     expect(hit?.context).toBe("Central Gateway › Gateway ECU Firmware › Spoofed UDS diagnostic session");
   });
 
+  it("resolves sparsely populated assurance records from older imports", () => {
+    const project = makeProject();
+    project.assurance = JSON.parse('{"goals":[{"id":"g"}],"claims":[{"id":"c","goalId":"g"}]}');
+    const hits = collectSearchHits(project);
+    expect(hits.find(hit => hit.id === "g")).toMatchObject({ label: "Untitled goal", context: "0 threat scenarios linked" });
+    expect(hits.find(hit => hit.id === "c")).toMatchObject({ label: "Untitled claim", context: "Untitled goal" });
+  });
+
   // M3: the fallback strings a blank/missing field falls back to, each
   // pinned directly rather than left to incidentally pass through some
   // other assertion.
@@ -550,6 +558,34 @@ describe("search by record reference", () => {
     expect(ranked[0]).toBe(path);
     const byPrefix = rankSearchHits(hits, "ds-");
     expect(byPrefix[0].kind).toBe("damage");
+  });
+
+  it("ranks the exact ID ahead of a matching title and keeps same-ID hits from different kinds", () => {
+    const goal = newGoal({ id: "goal_a", statement: "claim_2" });
+    const first = newClaim({ id: "other", statement: "Workshop review" });
+    const second = newClaim({ id: "claim_2", statement: first.statement, goalId: goal.id });
+    const project = makeProject({ assurance: { goals: [goal], claims: [first, second] } });
+    const hits = collectSearchHits(project);
+    expect(rankSearchHits(hits, "  claim_2  ")[0]).toMatchObject({ id: second.id, kind: "claim" });
+    expect(rankSearchHits(hits, "claim_2").map(hit => hit.id)).toEqual([second.id, goal.id]);
+    const shared = hits.map(hit => hit.id === goal.id ? { ...hit, id: second.id } : hit);
+    expect(rankSearchHits(shared, second.id).map(hit => hit.kind)).toEqual(["goal", "claim"]);
+  });
+
+  it("keeps an exact display reference first when an imported record uses the same ID", () => {
+    const path: SearchHit = { id: "timing-path", ref: "AP-001", kind: "attackPath", view: "tara", label: "Timing check", context: "" };
+    const claim: SearchHit = { id: "AP-001", kind: "claim", view: "assurance", label: "Observation", context: "" };
+    const another = { ...path, id: "later-path", ref: "AP-010" };
+    expect(rankSearchHits([claim, another, path], "AP-001")).toEqual([path, claim, another]);
+  });
+
+  it("finds IDs copied from Markdown source while preferring a literal imported ID", () => {
+    const claim = newClaim({ id: "claim_2", statement: "Second review" });
+    const escaped = String.raw`claim\_2`;
+    const project = makeProject({ assurance: { goals: [], claims: [claim] } });
+    expect(searchProject(project, escaped)[0]?.id).toBe(claim.id);
+    project.assurance!.claims.push(newClaim({ id: escaped, statement: "Imported review" }));
+    expect(searchProject(project, escaped)[0]?.id).toBe(escaped);
   });
 
   it("does not treat a bare two-letter query as a reference", () => {

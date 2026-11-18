@@ -121,6 +121,25 @@ describe("validateImportedProject architecture record fields", () => {
   });
 });
 
+describe("assurance claim history on import", () => {
+  const archived = { status: "rejected", statement: "Display timing verified", rationale: "" };
+  function check(history: unknown) {
+    return validateImportedProject({ ...makeProject(), assurance: {
+      goals: [], claims: [{ id: "display", decisionHistory: history }],
+    } });
+  }
+  it("accepts legacy claims and prior decisions with missing attribution", () => {
+    expect(check(undefined)).toBeNull();
+    expect(check([archived])).toBeNull();
+  });
+  it("identifies unreadable history entries at import", () => {
+    expect(check("rejected")).toMatch(/list of previous decisions/);
+    expect(check([{ ...archived, status: "draft" }])).toMatch(/previous decision 1/);
+    expect(check([{ ...archived, rationale: [] }])).toMatch(/rationale as text/);
+    expect(check([{ ...archived, decidedBy: {} }])).toMatch(/reviewer must be text/);
+  });
+});
+
 describe("validateImportedProject continuous assurance", () => {
   const T0 = "2026-08-25T10:00:00.000Z";
 

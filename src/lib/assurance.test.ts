@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   acceptClaim, assuranceReadiness, assuranceState, assuranceSummary, claimComplete, consumeAssuranceSelection,
-  goalComplete, newClaim, newGoal, shouldConsumeAssuranceSelection,
+  goalThreatTrace, newClaim, newGoal, returnClaimToDraft, shouldConsumeAssuranceSelection,
 } from "./assurance";
 import { attackPathRisk, projectReadiness } from "./engine";
 import { reportClaims, reportReadiness } from "./reporting";
 import { residualRisk, treatmentSummary } from "./treatment";
 import {
-  FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL,
+  FEAS, IMPACT, LENIENT_RISK_MODEL, makeAssessedScenarioItem, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat, STRICT_RISK_MODEL,
 } from "./__fixtures__/project";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import { ensureProjectControls } from "./controls";
@@ -68,11 +68,11 @@ describe("assuranceState — normalization of stored records", () => {
     expect(goal.securityProperties.includes("integrity")).toBe(false);
   });
 
-  it("gives a stored goal with no threatScenarioIds array an empty one, so goalComplete answers instead of throwing", () => {
+  it("gives a stored goal with no threatScenarioIds array an empty one, so its completeness check answers instead of throwing", () => {
     const project = makeProject({ assurance: { goals: [malformedGoal({ statement: "S", securityProperties: [] })], claims: [] } });
     const goal = assuranceState(project).goals[0];
     expect(goal.threatScenarioIds).toEqual([]);
-    expect(goalComplete(goal)).toBe(false);
+    expect(goalThreatTrace(goal, new Map([["thr_1", "Workshop scenario"]])).complete).toBe(false);
   });
 
   it("gives a stored goal with no statement an empty string, and preserves every field it did carry", () => {
@@ -274,25 +274,25 @@ describe("pending-selection hand-off between the two assurance panels", () => {
   });
 });
 
-describe("goalComplete", () => {
+describe("goal definition and scenario links", () => {
   it("is false when the statement is empty", () => {
     const goal = newGoal({ statement: "", threatScenarioIds: ["thr_1"] });
-    expect(goalComplete(goal)).toBe(false);
+    expect(goalThreatTrace(goal, new Map([["thr_1", "Workshop scenario"]])).complete).toBe(false);
   });
 
   it("is false when the statement is whitespace only", () => {
     const goal = newGoal({ statement: "   ", threatScenarioIds: ["thr_1"] });
-    expect(goalComplete(goal)).toBe(false);
+    expect(goalThreatTrace(goal, new Map([["thr_1", "Workshop scenario"]])).complete).toBe(false);
   });
 
   it("is false when no threat scenario is linked", () => {
     const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: [] });
-    expect(goalComplete(goal)).toBe(false);
+    expect(goalThreatTrace(goal, new Map([["thr_1", "Workshop scenario"]])).complete).toBe(false);
   });
 
   it("is true when a real statement and at least one linked threat scenario are present", () => {
     const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: ["thr_1"] });
-    expect(goalComplete(goal)).toBe(true);
+    expect(goalThreatTrace(goal, new Map([["thr_1", "Workshop scenario"]])).complete).toBe(true);
   });
 });
 
@@ -373,6 +373,39 @@ describe("acceptClaim", () => {
     expect(result.claim.status).toBe("accepted");
     expect(result.claim.decidedBy).toBe("J. Rivera");
     expect(result.claim.decidedAt).toBeTruthy();
+  });
+});
+
+describe("claim revisions", () => {
+  it("preserves reviewed wording and attribution when a decision is reopened", () => {
+    const original = newClaim({ statement: "Display timing reviewed", rationale: "Workshop notes",
+      goalId: "display", status: "accepted", decidedBy: "First reviewer", decidedAt: "2026-11-12" });
+    expect(acceptClaim(original, "Second reviewer").claim).toBe(original);
+    const draft = returnClaimToDraft(original);
+    expect(returnClaimToDraft(draft)).toBe(draft);
+    expect(draft.decidedBy).toBeUndefined();
+    expect(draft.decidedAt).toBeUndefined();
+    const revised = acceptClaim({ ...draft, statement: "Timing recorded", rationale: "Second review", goalId: "new-goal" }, "Second reviewer").claim;
+    expect(revised.status).toBe("accepted");
+    expect(revised.decidedBy).toBe("Second reviewer");
+    const { id: _id, ...previous } = original;
+    expect(revised.decisionHistory).toEqual([previous]);
+    expect(original.decisionHistory).toBeUndefined();
+  });
+
+  it("retains an undated rejection and requires reopening before acceptance", () => {
+    const claim = newClaim({ statement: "Timing recorded", rationale: "Workshop notes", status: "rejected" });
+    expect(acceptClaim(claim).accepted).toBe(false);
+    const draft = returnClaimToDraft(claim);
+    expect(draft.decisionHistory?.[0]).toMatchObject({ status: "rejected", decidedAt: undefined });
+    const accepted = acceptClaim(draft, "Reviewer").claim;
+    expect(returnClaimToDraft(accepted).decisionHistory?.map(d => d.status)).toEqual(["rejected", "accepted"]);
+  });
+
+  it("requires a statement before acceptance, including on construction", () => {
+    const claim = newClaim({ statement: "  ", rationale: "Workshop notes", status: "accepted" });
+    expect(claim.status).toBe("draft");
+    expect(acceptClaim(claim).reason).toMatch(/statement/);
   });
 });
 
@@ -468,6 +501,21 @@ describe("assuranceReadiness", () => {
     expect(strict?.refIds).toEqual([asset.threatScenarios[0].id]);
   });
 
+  it("blocks a missing scenario link even when another link resolves and a claim supports the goal", () => {
+    const goal = newGoal({ statement: "Maintain display timing", threatScenarioIds: ["display", "retired"] });
+    const claim = newClaim({ goalId: goal.id, statement: "Timing reviewed", rationale: "Workshop observations" });
+    const project = makeProject({ items: [makeAssessedScenarioItem("display")], assurance: { goals: [goal], claims: [claim] } });
+    const check = () => assuranceReadiness(project, "max").checks.find(c => c.id === "goal-definition");
+    expect(check()).toMatchObject({ state: "blocking", refIds: [goal.id], detail: expect.stringContaining("1 missing scenario link") });
+    expect(reportReadiness(project, "max").checks.find(c => c.id === "assurance-case")?.sourceRefs).toContainEqual(
+      { kind: "cybersecurityGoal", id: goal.id, label: goal.statement },
+    );
+    goal.threatScenarioIds = ["retired"];
+    expect(check()?.state).toBe("blocking");
+    goal.threatScenarioIds = ["display"];
+    expect(check()?.state).toBe("passed");
+  });
+
   it("blocks goal definition when a goal is incomplete, independent of coverage or claims", () => {
     const goal = newGoal({ statement: "", threatScenarioIds: [] });
     const claim = newClaim({
@@ -496,7 +544,7 @@ describe("assuranceReadiness", () => {
   it("warns, but does not block, once an attack vector is chosen and CAL determination is left unfinished", () => {
     const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: ["thr_1"], attackVector: "network" });
     const claim = newClaim({ goalId: goal.id, statement: "Bench testing confirms the behaviour.", rationale: "Verified against three firmware samples." });
-    const project = makeProject({ assurance: { goals: [goal], claims: [claim] } });
+    const project = makeProject({ items: [makeAssessedScenarioItem("thr_1")], assurance: { goals: [goal], claims: [claim] } });
     const readiness = assuranceReadiness(project, "max");
     const cal = readiness.checks.find((check) => check.id === "goal-cal");
     expect(cal?.state).toBe("warning");
@@ -513,7 +561,7 @@ describe("assuranceReadiness", () => {
     // finish (no cal) should warn — see goalsMissingCal's comment in assurance.ts.
     const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: ["thr_1"] });
     const claim = newClaim({ goalId: goal.id, statement: "Bench testing confirms the behaviour.", rationale: "Verified against three firmware samples." });
-    const project = makeProject({ assurance: { goals: [goal], claims: [claim] } });
+    const project = makeProject({ items: [makeAssessedScenarioItem("thr_1")], assurance: { goals: [goal], claims: [claim] } });
     const readiness = assuranceReadiness(project, "max");
     const cal = readiness.checks.find((check) => check.id === "goal-cal");
     expect(cal?.state).toBe("passed");
@@ -522,7 +570,7 @@ describe("assuranceReadiness", () => {
 
   it("does not warn on goal-cal for a goal that is already incomplete — that gap belongs to goal-definition", () => {
     const goal = newGoal({ statement: "", threatScenarioIds: [], attackVector: "network" });
-    const project = makeProject({ assurance: { goals: [goal], claims: [] } });
+    const project = makeProject({ items: [makeAssessedScenarioItem("thr_1")], assurance: { goals: [goal], claims: [] } });
     const cal = assuranceReadiness(project, "max").checks.find((check) => check.id === "goal-cal");
     expect(cal?.state).toBe("passed");
   });
@@ -530,7 +578,7 @@ describe("assuranceReadiness", () => {
   it("does not warn on goal-cal once the goal has a CAL set", () => {
     const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: ["thr_1"], attackVector: "network", cal: "CAL2" });
     const claim = newClaim({ goalId: goal.id, statement: "Bench testing confirms the behaviour.", rationale: "Verified against three firmware samples." });
-    const project = makeProject({ assurance: { goals: [goal], claims: [claim] } });
+    const project = makeProject({ items: [makeAssessedScenarioItem("thr_1")], assurance: { goals: [goal], claims: [claim] } });
     const readiness = assuranceReadiness(project, "max");
     const cal = readiness.checks.find((check) => check.id === "goal-cal");
     expect(cal?.state).toBe("passed");
@@ -542,7 +590,7 @@ describe("assuranceReadiness", () => {
     // either (that check requires CAL determination to have started) -- this is
     // purely a claim-coverage test.
     const goal = newGoal({ statement: "The gateway shall reject unsigned firmware.", threatScenarioIds: ["thr_1"] });
-    const project = makeProject({ assurance: { goals: [goal], claims: [] } });
+    const project = makeProject({ items: [makeAssessedScenarioItem("thr_1")], assurance: { goals: [goal], claims: [] } });
     const readiness = assuranceReadiness(project, "max");
     const claimCoverage = readiness.checks.find((check) => check.id === "goal-claim-coverage");
     expect(claimCoverage?.state).toBe("blocking");

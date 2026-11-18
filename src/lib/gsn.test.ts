@@ -91,6 +91,18 @@ describe("buildAssuranceArgument", () => {
     expect(hasText(root, "undeveloped", "Draft claim not yet accepted")).toBe(true);
   });
 
+  it("identifies live and missing scenario links and keeps a rejected claim visible as rejected", () => {
+    const { project, threat } = priorityProject();
+    project.assurance = { goals: [{ id: "g", statement: "Maintain timing", securityProperties: [],
+      threatScenarioIds: [threat.id, "retired-scenario"], createdAt: "2026-11-18" }],
+      claims: [{ id: "c", goalId: "g", statement: "Earlier timing claim", rationale: "Workshop notes", status: "rejected" }] };
+    const { root } = buildAssuranceArgument(project, "max");
+    const goal = flatten(root).find(n => n.text === "Cybersecurity goal: Maintain timing")!;
+    expect(hasText(goal, "context", threat.id)).toBe(true);
+    expect(hasText(goal, "undeveloped", "Missing scenario · retired-scenario")).toBe(true);
+    expect(hasText(goal, "undeveloped", "Rejected claim — Earlier timing claim")).toBe(true);
+  });
+
   it("states plainly when all recorded threats are assessed within the threshold", () => {
     const { project, threat } = priorityProject();
     threat.attackPaths[0].feasibility = FEAS(1);

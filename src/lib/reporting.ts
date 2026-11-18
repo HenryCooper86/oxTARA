@@ -33,6 +33,7 @@ import {
   type AssuranceReadinessCheck,
   type AssuranceSummary,
   assuranceReadiness,
+  goalsWithThreatTrace,
   uncoveredGoalThreatIds,
   assuranceState,
   assuranceSummary,
@@ -43,6 +44,7 @@ import type {
   AiEvidenceProviderTrace,
   AiSettings,
   Cal,
+  ClaimDecision,
   CybersecurityClaim,
   CybersecurityGoal,
   FeasibilityMethod,
@@ -128,6 +130,33 @@ export interface PriorityRiskRow {
   treatmentState: "covered" | "gap" | "acceptable" | "assessment";
 }
 
+/** A previous decision identifies the goal by the ID saved with the decision.
+ * Its current wording may have changed since the reviewer signed. */
+export function reportAssuranceCase(project: Project, audience: ReportAudience) {
+  const { goals, claims } = assuranceState(project);
+  const goalsById = new Map(goals.map(goal => [goal.id, goal]));
+  function row(claimId: string, claim: ClaimDecision | CybersecurityClaim, historical: boolean) {
+    const goal = claim.goalId ? goalsById.get(claim.goalId) : undefined;
+    const missingGoal = !!claim.goalId && !goal && !historical;
+    let linkedGoal = claim.goalId;
+    if (goal && !historical) linkedGoal = `${goal.statement.trim() || "Untitled goal"} · ${goal.id}`;
+    if (missingGoal) linkedGoal = `Missing goal (deleted) · ${claim.goalId}`;
+    const decision = claim.status === "draft"
+      ? "Decision pending"
+      : `${claim.decidedBy?.trim() || "Reviewer unrecorded"} · ${claim.decidedAt?.trim() || "Date unrecorded"}`;
+    return {
+      claimId, statement: claim.statement.trim() || "Untitled claim", status: claim.status,
+      rationale: claim.rationale.trim() || "Not recorded", linkedGoal, missingGoal, decision,
+    };
+  }
+  const sections = [{ title: "Cybersecurity claims", rows: claims.map(claim => row(claim.id, claim, false)) }];
+  if (audience === "audit") {
+    const previous = claims.flatMap(claim => (claim.decisionHistory ?? []).slice().reverse().map(decision => row(claim.id, decision, true)));
+    if (previous.length) sections.push({ title: "Previous claim decisions", rows: previous });
+  }
+  return { goals: goalsWithThreatTrace(project, goals), claimCount: claims.length, sections };
+}
+
 export function reportStudioState(project: Project): ReportStudioState {
   return {
     audience: project.reportStudio?.audience ?? "engineering",
@@ -158,6 +187,7 @@ function analysisFingerprintPayload(project: Project, method: FeasibilityMethod)
   const policy = readinessPolicyOf(project);
   const assurance = project.continuousAssurance;
   const governance = project.governance;
+  const brokenGoalLinks = goalsWithThreatTrace(project, assuranceState(project).goals).some(goal => goal.trace.missingIds.length);
   return {
     project: {
       id: project.id,
@@ -175,6 +205,7 @@ function analysisFingerprintPayload(project: Project, method: FeasibilityMethod)
           ? { incompleteRiskReportingVersion: 1 } : {}),
       // Earlier assurance claims omitted the source scenarios behind coverage gaps.
       ...(uncoveredGoalThreatIds(project, method).length ? { goalCoverageSourcesVersion: 1 } : {}),
+      ...(brokenGoalLinks ? { goalLinkIntegrityVersion: 1 } : {}),
       architecture: project.architecture,
       functionalSafety: project.functionalSafety,
       // The versioned safety fingerprint, not just the raw records: HARA semantics can
@@ -258,6 +289,8 @@ export function reportFingerprint(project: Project, method: FeasibilityMethod): 
   // state an approval stores is already the state it hashed (see `setWorkflowStatus`
   // in Reports.tsx).
   const report: Record<string, unknown> = {};
+  // Earlier assurance tables omitted record IDs and reviewer attribution.
+  if (project.assurance?.goals?.length || project.assurance?.claims?.length) report.assuranceTableFormat = 1;
   if (project.reportStudio) {
     // The stored template identity is what prints; REPORT_TEMPLATE's live values
     // are hashed separately below as the generation semantics.
@@ -888,6 +921,14 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
   const coverageCheck = assuranceGate.checks.find(check => check.id === "goal-coverage");
   const uncoveredThreats = coverageCheck?.refIds.length ? assuranceCheckRefs(project, coverageCheck) : [];
   const uncoveredThreatCount = uncoveredThreats.length;
+  const goalsWithoutClaim = new Set(assuranceGate.checks.find(check => check.id === "goal-claim-coverage")?.refIds);
+  const tracedGoals = goalsWithThreatTrace(project, assurance.goals);
+  const brokenGoalCount = tracedGoals.filter(goal => goal.trace.missingIds.length).length;
+  const goalRefs = tracedGoals.map(goal => ({
+    kind: "cybersecurityGoal" as const,
+    id: goal.id,
+    label: (goal.statement.trim() || "Untitled cybersecurity goal") + (goal.trace.missingIds.length ? " · Missing scenario link" : "") + (goalsWithoutClaim.has(goal.id) ? " · No supporting claim" : ""),
+  }));
   return [
     {
       id: "C-001",
@@ -972,13 +1013,13 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
       id: "C-009",
       title: "Assurance coverage",
       statement: assuranceCounts.goalCount || assuranceCounts.claimCount
-        ? `${assuranceCounts.goalCount} cybersecurity goal${assuranceCounts.goalCount === 1 ? "" : "s"} and ${assuranceCounts.claimCount} cybersecurity claim${assuranceCounts.claimCount === 1 ? "" : "s"} are recorded (clauses 9.4–9.5). ${uncoveredThreatCount ? `${uncoveredThreatCount} threat scenario${uncoveredThreatCount === 1 ? "" : "s"} above the acceptable risk threshold still lack${uncoveredThreatCount === 1 ? "s" : ""} a covering goal` : "Every threat scenario above the acceptable risk threshold is covered by a goal"}, and ${assuranceCounts.goalsWithoutClaimCount ? `${assuranceCounts.goalsWithoutClaimCount} goal${assuranceCounts.goalsWithoutClaimCount === 1 ? "" : "s"} still lack${assuranceCounts.goalsWithoutClaimCount === 1 ? "s" : ""} a supporting claim` : "every goal carries a supporting claim"}. ${assuranceCounts.acceptedClaimCount} of ${assuranceCounts.claimCount} claim${assuranceCounts.claimCount === 1 ? "" : "s"} ${assuranceCounts.claimCount === 1 ? "is" : "are"} accepted.`
+        ? `${assuranceCounts.goalCount} cybersecurity goal${assuranceCounts.goalCount === 1 ? "" : "s"} and ${assuranceCounts.claimCount} cybersecurity claim${assuranceCounts.claimCount === 1 ? "" : "s"} are recorded (clauses 9.4–9.5). ${uncoveredThreatCount ? `${uncoveredThreatCount} threat scenario${uncoveredThreatCount === 1 ? "" : "s"} above the acceptable risk threshold still lack${uncoveredThreatCount === 1 ? "s" : ""} a covering goal` : "Every threat scenario above the acceptable risk threshold is covered by a goal"}, and ${assuranceCounts.goalsWithoutClaimCount ? `${assuranceCounts.goalsWithoutClaimCount} goal${assuranceCounts.goalsWithoutClaimCount === 1 ? "" : "s"} still lack${assuranceCounts.goalsWithoutClaimCount === 1 ? "s" : ""} a supporting claim` : "every goal carries a supporting claim"}.${brokenGoalCount ? ` ${brokenGoalCount} goal${brokenGoalCount === 1 ? " has" : "s have"} missing scenario links.` : ""} ${assuranceCounts.acceptedClaimCount} of ${assuranceCounts.claimCount} claim${assuranceCounts.claimCount === 1 ? "" : "s"} ${assuranceCounts.claimCount === 1 ? "is" : "are"} accepted.`
         : `No cybersecurity goals or claims are recorded; the assurance case (ISO/SAE 21434 clauses 9.4–9.5) has not yet been started.${coverageCheck?.refIds.length ? ` ${coverageCheck.detail}` : ""}`,
       kind: "assurance",
       confidence: "deterministic",
       sourceRefs: [
         ...uncoveredThreats,
-        ...assurance.goals.map((goal) => ({ kind: "cybersecurityGoal" as const, id: goal.id, label: goal.statement.trim() || "Untitled cybersecurity goal" })),
+        ...goalRefs,
         ...assurance.claims.map((claim) => ({ kind: "cybersecurityClaim" as const, id: claim.id, label: claim.statement.trim() || "Untitled cybersecurity claim" })),
       ],
     },

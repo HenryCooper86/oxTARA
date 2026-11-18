@@ -10,7 +10,7 @@
 import { assessmentGap, attackPathRisk, isRiskAcceptable } from "./engine";
 import { activeControls, CONTROL_STATUS_LABELS, isImplemented } from "./controls";
 import { evidenceForControl, validControlEvidence } from "./control-evidence";
-import { assuranceState } from "./assurance";
+import { assuranceState, goalsWithThreatTrace } from "./assurance";
 import { riskModelOf } from "./risk-model";
 import { recordedResidualRisk, treatmentComplete } from "./treatment";
 import { feasibilityMethodOf } from "./feasibility-method";
@@ -159,18 +159,24 @@ export function buildAssuranceArgument(project: Project, method: FeasibilityMeth
   const goalBranch: GsnNode[] = [];
   if (assurance.goals.length) {
     goalBranch.push({ id: mint("strategy"), kind: "strategy", text: `Argument over the ${assurance.goals.length} recorded cybersecurity goal${assurance.goals.length === 1 ? "" : "s"} (clauses 9.4–9.5), each supported by its claims`, children: [] });
-    for (const goal of assurance.goals) {
+    for (const goal of goalsWithThreatTrace(project, assurance.goals)) {
       const claims = assurance.claims.filter((claim) => claim.goalId === goal.id);
-      goalBranch.push({
-        id: mint("goal"),
-        kind: "goal",
-        text: `Cybersecurity goal: ${goal.statement}`,
-        children: claims.length
-          ? claims.map((claim) => claim.status === "accepted"
-            ? { id: mint("context"), kind: "context", text: `Claim accepted by ${claim.decidedBy ?? "unknown"} — ${claim.statement} (${claim.rationale})`, children: [] }
-            : { id: mint("undeveloped"), kind: "undeveloped", text: `Draft claim not yet accepted — ${claim.statement}`, children: [] })
-          : [{ id: mint("undeveloped"), kind: "undeveloped", text: "No claim recorded for this goal", children: [] }],
+      const goalId = mint("goal");
+      const children = goal.trace.links.map((link): GsnNode => {
+        const kind = link.missing ? "undeveloped" : "context";
+        return { id: mint(kind), kind, text: link.label, children: [] };
       });
+      if (!children.length) children.push({ id: mint("undeveloped"), kind: "undeveloped", text: "No threat scenario linked to this goal", children: [] });
+      for (const claim of claims) {
+        if (claim.status === "accepted") {
+          children.push({ id: mint("context"), kind: "context", text: `Claim accepted by ${claim.decidedBy ?? "unknown"} — ${claim.statement} (${claim.rationale})`, children: [] });
+        } else {
+          const decision = claim.status === "rejected" ? "Rejected claim" : "Draft claim not yet accepted";
+          children.push({ id: mint("undeveloped"), kind: "undeveloped", text: `${decision} — ${claim.statement}`, children: [] });
+        }
+      }
+      if (!claims.length) children.push({ id: mint("undeveloped"), kind: "undeveloped", text: "No claim recorded for this goal", children: [] });
+      goalBranch.push({ id: goalId, kind: "goal", text: `Cybersecurity goal: ${goal.statement}`, children });
     }
   }
 

@@ -215,6 +215,7 @@
 /* A claim whose linked goal was deleted: a severed trace, not an absent one. Reads as a
    finding on the sheet rather than as ordinary muted metadata. */
 .report-claim-row small.is-severed { color: var(--report-swatch-red-fg); font-weight: 600; }
+.report-goal-row ul { margin: 4px 0 0; padding-inline-start: 1.2em; overflow-wrap: anywhere; color: var(--report-body); font-size: var(--text-print-xs-size); }
 .report-goal-meta { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 .report-cal-badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; background: var(--report-claim-bg); border: 1px solid var(--report-claim-border); border-radius: var(--radius-full); }
 .report-cal-badge b, .report-cal-badge small { color: var(--report-brand-strong); font-size: var(--text-print-2xs-size); }
@@ -222,6 +223,8 @@
 .report-cal-badge.is-unset { background: var(--report-band-default-bg); border-color: var(--report-band-default-border); }.report-cal-badge.is-unset small { color: var(--report-slate); }
 .report-completeness { flex: 0 0 auto; padding: 1px 6px; color: var(--report-swatch-amber-fg); background: var(--report-swatch-amber-bg); border: 1px solid var(--report-swatch-amber-border); border-radius: var(--radius-sm); font-size: var(--text-print-2xs-size); text-transform: uppercase; }
 .report-completeness.is-complete { color: var(--report-swatch-green-fg); background: var(--report-swatch-green-bg); border-color: var(--report-swatch-green-border); }
+.report-claim-row { overflow-wrap: anywhere; }
+.report-claim-rationale { margin: 4px 0; white-space: pre-wrap; color: var(--report-body); font-size: var(--text-print-xs-size); }
 .report-claim-status { flex: 0 0 auto; align-self: flex-start; padding: 1px 6px; border-radius: var(--radius-full); font-size: var(--text-print-2xs-size); text-transform: uppercase; color: var(--report-swatch-amber-fg); background: var(--report-swatch-amber-bg); border: 1px solid var(--report-swatch-amber-border); }
 .report-claim-status.accepted { color: var(--report-swatch-green-fg); background: var(--report-swatch-green-bg); border-color: var(--report-swatch-green-border); }
 .report-claim-status.rejected { color: var(--report-swatch-red-fg); background: var(--report-swatch-red-bg); border-color: var(--report-swatch-red-border); }

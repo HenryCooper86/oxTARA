@@ -13,14 +13,16 @@
 // suggestion, field hint — repeats that qualifier (Annex E is informative) rather than
 // presenting the value as certified.
 import React, { useEffect, useState } from "react";
+import { GoalClaims } from "./GoalClaims";
+import { useRecordHeading } from "./use-record-heading";
 import { useApp } from "../../lib/store";
-import { assuranceReadiness, assuranceState, consumeAssuranceSelection, goalComplete, newGoal } from "../../lib/assurance";
+import { assuranceReadiness, assuranceState, consumeAssuranceSelection, goalsWithThreatTrace, newGoal } from "../../lib/assurance";
 import { CAL_QUALIFIER, calOf } from "../../lib/treatment";
 import { ATTACK_VECTOR_LABELS, SEC_PROP_LABELS, assetMaxImpact, impactValue, nowIso, threatRisk } from "../../lib/engine";
 import { recordRef } from "../../lib/record-refs";
 import { riskModelOf } from "../../lib/risk-model";
 import type {
-  Asset, AssuranceState, AttackVector, Cal, CybersecurityGoal, Item, Project, RiskValue, SecProp, FeasibilityMethod, ThreatScenario } from "../../lib/types";
+  Asset, AssuranceState, AttackVector, Cal, CybersecurityClaim, CybersecurityGoal, Item, Project, RiskValue, SecProp, FeasibilityMethod, ThreatScenario } from "../../lib/types";
 import { Banner, Button, EmptyState, Field, IconBtn, Modal, Pill, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
 import { IconBadgeCheck, IconCheck, IconPlus, IconTrash, IconWarning } from "../icons";
 
@@ -119,18 +121,21 @@ function GoalCoverageDialog({ uncovered, initialThreatId, goals, onLink, onCreat
 export function GoalsPanel({ project }: { project: Project }) {
   const app = useApp();
   const state = assuranceState(project);
+  const goals = goalsWithThreatTrace(project, state.goals);
   const readiness = assuranceReadiness(project, app.feasibilityMethod);
   const [coverageThreatId, setCoverageThreatId] = useState<string | null>(null);
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
+  const { heading, requestFocus } = useRecordHeading(selectedGoalId);
 
   const threatEntries = collectThreatEntries(project, app.feasibilityMethod);
   const uncoveredThreatIds = new Set(readiness.checks.find((c) => c.id === "goal-coverage")?.refIds ?? []);
   const uncoveredThreats = threatEntries.filter((entry) => uncoveredThreatIds.has(entry.threat.id));
 
+  // Use the latest selection when mount effects replay after a report or search link opens.
   useEffect(() => {
-    if (!state.goals.some((g) => g.id === selectedGoalId)) setSelectedGoalId(state.goals[0]?.id ?? null);
+    setSelectedGoalId(current => state.goals.some(entry => entry.id === current) ? current : state.goals[0]?.id ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.goals.map((g) => g.id).join(","), selectedGoalId]);
+  }, [state.goals.map(entry => entry.id).join(",")]);
 
   // Applies a pending search hit of kind "goal". Declared after the reconcile
   // effect above so its setSelectedGoalId call -- if any -- is the one that
@@ -158,7 +163,10 @@ export function GoalsPanel({ project }: { project: Project }) {
     const threatId = consumeAssuranceSelection(app.pendingSelection, "threat", app.consumePendingSelection);
     if (threatId && uncoveredThreatIds.has(threatId)) setCoverageThreatId(threatId);
     const id = consumeAssuranceSelection(app.pendingSelection, "goal", app.consumePendingSelection);
-    if (id) setSelectedGoalId(id);
+    if (id) {
+      setSelectedGoalId(id);
+      requestFocus(id);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [app.pendingSelection]);
 
@@ -209,7 +217,7 @@ export function GoalsPanel({ project }: { project: Project }) {
     mutateAssurance((s) => { s.goals = s.goals.filter((g) => g.id !== id); }, "Delete cybersecurity goal");
   };
 
-  const selected = state.goals.find((g) => g.id === selectedGoalId) ?? null;
+  const selected = goals.find((g) => g.id === selectedGoalId) ?? null;
 
   return (
     <>
@@ -237,8 +245,8 @@ export function GoalsPanel({ project }: { project: Project }) {
             />
           ) : (
             <div className="assurance-record-list">
-              {state.goals.map((goal) => {
-                const complete = goalComplete(goal);
+              {goals.map((goal) => {
+                const complete = goal.trace.complete;
                 return (
                   <button
                     key={goal.id}
@@ -249,11 +257,11 @@ export function GoalsPanel({ project }: { project: Project }) {
                   >
                     <span className="assurance-record-row-copy">
                       <b>{goal.statement.trim() || "Untitled goal"}</b>
-                      <small>{goal.threatScenarioIds.length} threat{goal.threatScenarioIds.length === 1 ? "" : "s"} linked{goal.owner ? ` · ${goal.owner}` : ""}</small>
+                      <small>{goal.trace.summary}{goal.owner ? ` · ${goal.owner}` : ""}</small>
                     </span>
                     <span className="assurance-record-row-meta">
                       {goal.cal && <CalBadge cal={goal.cal} />}
-                      <span className={`assurance-record-dot ${complete ? "dot-complete" : ""}`} title={complete ? "Statement and linked threat recorded" : "Needs a statement and at least one linked threat"} />
+                      <span className={`assurance-record-dot ${complete ? "dot-complete" : ""}`} title={complete ? "Statement and linked threats recorded" : "Goal needs attention"} />
                     </span>
                   </button>
                 );
@@ -276,7 +284,9 @@ export function GoalsPanel({ project }: { project: Project }) {
         ) : (
           <GoalEditor
             key={selected.id}
+            headingRef={heading}
             goal={selected}
+            claims={state.claims}
             threatEntries={threatEntries}
             uncoveredThreatIds={uncoveredThreatIds}
             onDelete={() => removeGoal(selected.id)}
@@ -290,13 +300,16 @@ export function GoalsPanel({ project }: { project: Project }) {
   );
 }
 
-function GoalEditor({ goal, threatEntries, uncoveredThreatIds, onDelete, mutateAssurance }: {
-  goal: CybersecurityGoal;
+function GoalEditor({ headingRef, goal, claims, threatEntries, uncoveredThreatIds, onDelete, mutateAssurance }: {
+  headingRef: React.RefObject<HTMLHeadingElement | null>;
+  goal: ReturnType<typeof goalsWithThreatTrace>[number];
+  claims: CybersecurityClaim[];
   threatEntries: ThreatEntry[];
   uncoveredThreatIds: Set<string>;
   onDelete: () => void;
   mutateAssurance: (mutate: (s: AssuranceState) => void, label: string) => void;
 }) {
+  const referenceId = React.useId();
   const mutateGoal = (mutate: (g: CybersecurityGoal) => void, label: string) => {
     mutateAssurance((s) => {
       const target = s.goals.find((g) => g.id === goal.id);
@@ -320,20 +333,20 @@ function GoalEditor({ goal, threatEntries, uncoveredThreatIds, onDelete, mutateA
     }, "Edit goal threat coverage");
   };
 
-  const complete = goalComplete(goal);
+  const complete = goal.trace.complete;
   const linkedThreats = threatEntries.filter((entry) => goal.threatScenarioIds.includes(entry.threat.id));
-  const maxImpact = linkedThreats.length && linkedThreats.every((entry) => entry.risk !== null) ? Math.max(...linkedThreats.map((entry) => threatImpactValue(entry.asset, entry.threat))) : null;
+  const maxImpact = !goal.trace.missingIds.length && linkedThreats.length && linkedThreats.every((entry) => entry.risk !== null) ? Math.max(...linkedThreats.map((entry) => threatImpactValue(entry.asset, entry.threat))) : null;
   const suggestedCal = maxImpact !== null && goal.attackVector ? calOf(maxImpact, goal.attackVector) : null;
 
   return (
     <div className="assurance-record-editor-scroll">
       <div className="assurance-record-heading">
-        <span>Cybersecurity goal · clause 9.4</span>
-        <h3>{goal.statement.trim() || "Untitled cybersecurity goal"}</h3>
+        <span id={referenceId}>Cybersecurity goal · clause 9.4 · <code>{goal.id}</code></span>
+        <h3 ref={headingRef} tabIndex={-1} aria-describedby={referenceId}>{goal.statement.trim() || "Untitled cybersecurity goal"}</h3>
         <div className="row justify-between">
           <div className="row-wrap">
             {goal.cal && <CalBadge cal={goal.cal} />}
-            <Pill tone={complete ? "success" : "warn"}>{complete ? "Complete" : "Needs statement and a linked threat"}</Pill>
+            <Pill tone={complete ? "success" : "warn"}>{goal.trace.missingIds.length ? "Missing scenario link" : complete ? "Complete" : "Needs statement and a linked threat"}</Pill>
           </div>
           <IconBtn danger icon={<IconTrash size={15} />} title="Delete goal" onClick={onDelete} />
         </div>
@@ -367,8 +380,18 @@ function GoalEditor({ goal, threatEntries, uncoveredThreatIds, onDelete, mutateA
         </div>
       </section>
 
+      <GoalClaims goal={goal} claims={claims} mutateAssurance={mutateAssurance} />
+
       <section className="assurance-record-section">
         <div className="assurance-record-section-title"><span>02</span><div><b>Linked threat scenarios</b><small>Every threat scenario above the acceptable risk threshold should be covered by at least one goal.</small></div></div>
+        {goal.trace.missingIds.map(id => (
+          <div className="row-wrap mb-8" key={id}>
+            <span className="small">Missing scenario · <code>{id}</code></span>
+            <Button size="sm" variant="subtle" ariaLabel={`Remove missing link ${id}`} onClick={() =>
+              mutateGoal(g => { g.threatScenarioIds = g.threatScenarioIds.filter(link => link !== id); }, "Remove missing goal scenario link")
+            }>Remove missing link</Button>
+          </div>
+        ))}
         {threatEntries.length === 0 ? (
           <p className="muted small">No threat scenarios exist yet — build the TARA first.</p>
         ) : (

@@ -91,6 +91,14 @@ export function makeItem(over: Partial<Item> = {}): Item {
   return { ...newItem(), ...over };
 }
 
+/** Item with one low-risk assessed scenario for testing assurance links in isolation. */
+export function makeAssessedScenarioItem(id: string): Item {
+  return makeItem({ assets: [makeAsset({
+    damageScenarios: [makeDamage()],
+    threatScenarios: [makeThreat({ id, title: "Display timing", attackPaths: [makeAttackPath({ feasibility: FEAS(1) })] })],
+  })] });
+}
+
 /** A project with one item and one asset; pass `items` to override. */
 export function makeProject(over: Partial<Project> = {}): Project {
   return {

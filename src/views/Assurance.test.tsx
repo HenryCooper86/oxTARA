@@ -14,7 +14,7 @@ import { Assurance } from "./Assurance";
 import { goalRowDomId } from "../components/assurance/GoalsPanel";
 import { claimRowDomId } from "../components/assurance/ClaimsPanel";
 import { newClaim, newGoal } from "../lib/assurance";
-import { makeProject } from "../lib/__fixtures__/project";
+import { makeAssessedScenarioItem, makeProject } from "../lib/__fixtures__/project";
 import type { SearchHit } from "../lib/search";
 import type { CybersecurityClaim, CybersecurityGoal, Project } from "../lib/types";
 // The panels' own source text, for the source-level guards at the bottom — Vite's `?raw`
@@ -86,7 +86,7 @@ describe("Assurance — the readiness pill over the publication-gate list", () =
 
   it('reads "Ready" when every check passes', () => {
     const goal = completeGoal("The gateway shall reject unsigned firmware.");
-    const project = makeProject({ assurance: { goals: [goal], claims: [supportingClaim(goal.id, "Bench testing confirms it.")] } });
+    const project = makeProject({ items: [makeAssessedScenarioItem("thr_1")], assurance: { goals: [goal], claims: [supportingClaim(goal.id, "Bench testing confirms it.")] } });
     expect(readinessPill(renderAssurance(project))).toEqual({ tone: "success", label: "Ready" });
   });
 
@@ -97,7 +97,7 @@ describe("Assurance — the readiness pill over the publication-gate list", () =
   // check list showing a warning icon, while the metric strip 30px away said otherwise.
   it('reads "Needs attention", not "Ready", while an advisory check is failing', () => {
     const goal = completeGoal("The gateway shall reject unsigned firmware.", { attackVector: "network" });
-    const project = makeProject({ assurance: { goals: [goal], claims: [supportingClaim(goal.id, "Bench testing confirms it.")] } });
+    const project = makeProject({ items: [makeAssessedScenarioItem("thr_1")], assurance: { goals: [goal], claims: [supportingClaim(goal.id, "Bench testing confirms it.")] } });
     const pill = readinessPill(renderAssurance(project));
     expect(pill).toEqual({ tone: "warn", label: "Needs attention" });
     // The pill and the titlebar's readiness meta must agree — they are the same label.
@@ -106,7 +106,7 @@ describe("Assurance — the readiness pill over the publication-gate list", () =
 
   it("counts the blocking checks when there are any, in preference to any label", () => {
     const goal = completeGoal("The gateway shall reject unsigned firmware.");
-    const project = makeProject({ assurance: { goals: [goal], claims: [] } });
+    const project = makeProject({ items: [makeAssessedScenarioItem("thr_1")], assurance: { goals: [goal], claims: [] } });
     expect(readinessPill(renderAssurance(project))).toEqual({ tone: "danger", label: "1 blocked" });
   });
 

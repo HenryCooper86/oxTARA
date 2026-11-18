@@ -10,12 +10,13 @@ import { controlEvidenceSummary, reportEvidenceLabel } from "./control-evidence"
 import { recordRef } from "./record-refs";
 import { RISK_LABELS, RISK_NAMES } from "./risk-labels";
 import { DEFAULT_RISK_MODEL, isDefaultRiskModel, riskModelOf } from "./risk-model";
+import { markdownReportText } from "./markdown-report-text";
 import { uid } from "./uid";
 import { CAL_TABLE, TREATMENT_LABELS, pendingTreatmentNote, treatmentSummary } from "./treatment";
 import { isTreated, readinessPolicyOf, readinessPolicySummary, treatingControls, treatmentPolicyHint } from "./readiness-policy";
 import { ANNEX_MAPPING_QUALIFIER, annexMapping, annexMappingMarkdown } from "./annex-mapping";
 import { COVERAGE_QUALIFIER, coverageMarkdown, standardsCoverage } from "./standards-coverage";
-import { NARRATIVE_FRESHNESS_DETAIL, reportNarrativeView, reportPublicationState, reportTreatmentSummary, priorityRisks, treatmentDecisionRows, treatmentPathLabel } from "./reporting";
+import { NARRATIVE_FRESHNESS_DETAIL, reportAssuranceCase, reportNarrativeView, reportPublicationState, reportTreatmentSummary, priorityRisks, treatmentDecisionRows, treatmentPathLabel } from "./reporting";
 import { classificationRatingsComplete, safetyFingerprint } from "./safety";
 import { feasibilityMethodOf } from "./feasibility-method";
 
@@ -565,13 +566,6 @@ function esc(s: string): string {
   return s.replace(/\|/g, "\\|").replace(/\n/g, " ");
 }
 
-// Evidence notes are free text. Keep markup and line breaks inside the control entry.
-function markdownEvidenceText(text: string): string {
-  return text.replace(/[\r\n]+/g, " ")
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/[\\`*_[\]~|]/g, "\\$&");
-}
-
 export function generateReport(p: Project, method: FeasibilityMethod): string {
   // The project's stored feasibility method, when set, is the analysis's own choice and
   // outranks the device default the caller passed; resolving once here keeps every number
@@ -664,7 +658,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   const gaps = incompleteAssessmentRefs(p);
   if (gaps.length) {
     push("### Outstanding assessments");
-    for (const gap of gaps) push(`- ${markdownEvidenceText(gap.label)}`);
+    for (const gap of gaps) push(`- ${markdownReportText(gap.label)}`);
     push();
   }
   push("## 3. Item analysis");
@@ -729,7 +723,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
           resolved.forEach(({ control }) => {
             const owner = control.owner?.trim() ? ` · ${esc(control.owner.trim())}` : "";
             const summary = controlEvidenceSummary(p, control.id);
-            const evidence = summary.count ? ` · evidence: ${markdownEvidenceText(reportEvidenceLabel(summary, p.reportStudio?.audience))}` : "";
+            const evidence = summary.count ? ` · evidence: ${markdownReportText(reportEvidenceLabel(summary, p.reportStudio?.audience))}` : "";
             push(`- [${recordRef(p, control.id) ?? "—"}] ${esc(control.title)} — ${CONTROL_STATUS_LABELS[control.status]}${owner}${evidence}`);
           });
         }
@@ -768,9 +762,8 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   push();
   push("## 5. Cybersecurity assurance case (ISO/SAE 21434 clauses 9.4–9.5)");
   push();
-  const goals = p.assurance?.goals ?? [];
-  const claims = p.assurance?.claims ?? [];
-  push(`${goals.length} cybersecurity goal(s) and ${claims.length} cybersecurity claim(s) are recorded.`);
+  const { goals, claimCount, sections } = reportAssuranceCase(p, reportStudio?.audience ?? "engineering");
+  push(`${goals.length} cybersecurity goal(s) and ${claimCount} cybersecurity claim(s) are recorded.`);
   push();
   push("### Cybersecurity goals");
   push();
@@ -780,30 +773,25 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
     push("| Goal | CAL | Linked threats | Owner |");
     push("|---|---|---|---|");
     for (const goal of goals) {
-      push(`| ${esc(goal.statement || "Untitled goal")} | ${goal.cal ? `${goal.cal} (Annex E)` : "—"} | ${goal.threatScenarioIds.length} | ${esc(goal.owner || "—")} |`);
+      push(`| ${markdownReportText(`${goal.statement.trim() || "Untitled goal"} · ${goal.id}`)} | ${goal.cal ? `${goal.cal} (Annex E)` : "—"} | ${markdownReportText(goal.trace.links.map(link => link.label).join(", ") || "No scenarios linked")} | ${esc(goal.owner || "—")} |`);
     }
   }
   push();
-  push("### Cybersecurity claims");
-  push();
-  if (claims.length === 0) {
-    push("_No cybersecurity claims are recorded._");
-  } else {
-    push("| Claim | Status | Supports goal | Rationale |");
-    push("|---|---|---|---|");
-    for (const claim of claims) {
-      // Three-way, not two-way: a claim still carrying a `goalId` that no longer resolves
-      // has a severed trace, which must not print as "—" (never linked). No readiness
-      // check catches a severed link, so this cell is the only signal an auditor reading
-      // the exported report gets. Same distinction as ClaimsPanel and ReportDocument.
-      const goal = claim.goalId ? goals.find((g) => g.id === claim.goalId) : undefined;
-      const supports = goal
-        ? esc(goal.statement || "Untitled goal")
-        : claim.goalId ? "⚠ Missing goal (deleted)" : "—";
-      push(`| ${esc(claim.statement || "Untitled claim")} | ${CLAIM_STATUS_LABELS[claim.status]} | ${supports} | ${esc(claim.rationale || "—")} |`);
+  for (const section of sections) {
+    push(`### ${section.title}`);
+    push();
+    if (!section.rows.length) {
+      push("_No cybersecurity claims are recorded._");
+    } else {
+      push("| Claim | Status | Linked goal | Rationale | Decision record |");
+      push("|---|---|---|---|---|");
+      for (const row of section.rows) {
+        const cells = [row.statement, CLAIM_STATUS_LABELS[row.status], row.linkedGoal ?? "—", row.rationale, `${row.claimId} · ${row.decision}`];
+        push(`| ${cells.map(markdownReportText).join(" | ")} |`);
+      }
     }
+    push();
   }
-  push();
   push("### Risk treatment decisions");
   push();
   // Same shared population as Report Studio's document and the JSON export

@@ -36,7 +36,7 @@ import {
 import { recordRef } from "./record-refs";
 import { ANNEX_MAPPING_QUALIFIER, ANNEX_MAPPING_STATE_LABELS, annexMapping } from "./annex-mapping";
 import { COVERAGE_QUALIFIER, COVERAGE_STATE_LABELS, standardsCoverage } from "./standards-coverage";
-import { NARRATIVE_FRESHNESS_DETAIL, REPORT_EDITIONS, reportNarrativeView, reportPublicationState, reportTreatmentSummary, priorityRisks, treatmentDecisionRows, treatmentPathLabel } from "./reporting";
+import { NARRATIVE_FRESHNESS_DETAIL, REPORT_EDITIONS, reportAssuranceCase, reportNarrativeView, reportPublicationState, reportTreatmentSummary, priorityRisks, treatmentDecisionRows, treatmentPathLabel } from "./reporting";
 import { feasibilityMethodOf } from "./feasibility-method";
 import { classificationRatingsComplete, safetyFingerprint } from "./safety";
 import { isDefaultRiskModel, riskModelOf } from "./risk-model";
@@ -203,25 +203,26 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
   });
 
   blocks.push({ kind: "heading", level: 1, text: "5. Cybersecurity assurance case (ISO/SAE 21434 clauses 9.4–9.5)" });
-  const goals = project.assurance?.goals ?? [];
-  const claims = project.assurance?.claims ?? [];
-  blocks.push({ kind: "paragraph", runs: runs(`${goals.length} cybersecurity goal(s) and ${claims.length} cybersecurity claim(s) are recorded.`) });
+  const { goals, claimCount, sections } = reportAssuranceCase(project, reportStudio?.audience ?? "engineering");
+  blocks.push({ kind: "paragraph", runs: runs(`${goals.length} cybersecurity goal(s) and ${claimCount} cybersecurity claim(s) are recorded.`) });
   blocks.push({ kind: "heading", level: 2, text: "Cybersecurity goals" });
   blocks.push({
     kind: "table",
     headers: ["Goal", "CAL", "Linked threats", "Owner"],
-    rows: goals.map((goal) => [flat(goal.statement) || "Untitled goal", goal.cal ? `${goal.cal} (Annex E)` : "—", goal.threatScenarioIds.length, goal.owner || "—"]),
+    rows: goals.map((goal) => [`${flat(goal.statement) || "Untitled goal"} · ${goal.id}`, goal.cal ? `${goal.cal} (Annex E)` : "—", flat(goal.trace.links.map(link => link.label).join(", ")) || "No scenarios linked", goal.owner || "—"]),
   });
-  blocks.push({ kind: "heading", level: 2, text: "Cybersecurity claims" });
-  blocks.push({
-    kind: "table",
-    headers: ["Claim", "Status", "Supports goal", "Rationale"],
-    rows: claims.map((claim) => {
-      const goal = claim.goalId ? goals.find((g) => g.id === claim.goalId) : undefined;
-      const supports = goal ? flat(goal.statement) || "Untitled goal" : claim.goalId ? "⚠ Missing goal (deleted)" : "—";
-      return [flat(claim.statement) || "Untitled claim", CLAIM_STATUS_LABELS[claim.status], supports, flat(claim.rationale) || "—"];
-    }),
-  });
+  for (const section of sections) {
+    blocks.push({ kind: "heading", level: 2, text: section.title });
+    if (!section.rows.length) blocks.push({ kind: "paragraph", runs: runs("No cybersecurity claims are recorded.") });
+    else blocks.push({
+      kind: "table",
+      headers: ["Claim", "Status", "Linked goal", "Rationale", "Decision record"],
+      rows: section.rows.map(row => [
+        flat(row.statement), CLAIM_STATUS_LABELS[row.status], flat(row.linkedGoal) || "—",
+        flat(row.rationale), flat(`${row.claimId} · ${row.decision}`),
+      ]),
+    });
+  }
   blocks.push({ kind: "heading", level: 2, text: "Risk treatment decisions" });
   // Same shared population as the Markdown report, Report Studio's document and the
   // JSON export (`treatmentDecisionRows`): the recorded option, the complete rationale

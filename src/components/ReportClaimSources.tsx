@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { markdownReportText } from "../lib/markdown-report-text";
 import { parseRecordRefQuery, recordRef, recordRefMatches } from "../lib/record-refs";
 import type { Project, ReportSourceRef } from "../lib/types";
 
@@ -22,7 +23,7 @@ export function ReportClaimSources({ project, sources, initialPosition, onOpen }
   const matching = needle ? sources.filter(source => {
     const ref = recordRef(project, source.id);
     return (ref && refQuery && recordRefMatches(ref, refQuery))
-      || [source.label, source.id, ref].some(value => value?.toLocaleLowerCase().includes(needle));
+      || [source.label, source.id, ref, markdownReportText(source.id)].some(value => value?.toLocaleLowerCase().includes(needle));
   }) : sources;
 
   const remaining = matching.length - previewLimit;

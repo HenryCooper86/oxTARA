@@ -46,6 +46,24 @@ function richProject(): Project {
 }
 
 describe("generateReportDocx", () => {
+  it("hands off claim evidence and attribution and includes previous decisions in the assurance edition", () => {
+    const project = makeProject({ assurance: { goals: [], claims: [{
+      id: "display-review", statement: "Display timing confirmed", status: "accepted",
+      rationale: "Current workshop observations", decidedBy: "Current reviewer", decidedAt: "2026-11-13T10:00:00Z",
+      decisionHistory: [{ statement: "Earlier timing check", status: "rejected", rationale: "Earlier observations" }],
+    }] } });
+    for (const render of [documentOf, (p: Project) => generateReport(p, "max")]) {
+      project.reportStudio = { ...reportStudioState(project), audience: "engineering" };
+      const current = render(project);
+      for (const value of ["display-review", "Current workshop observations", "Current reviewer", "2026-11-13T10:00:00Z"]) expect(current).toContain(value);
+      expect(current).not.toContain("Earlier timing check");
+      project.reportStudio.audience = "audit";
+      const [active, previous] = render(project).split("Previous claim decisions");
+      expect(active).not.toContain("Earlier observations");
+      for (const value of ["display-review", "Earlier timing check", "Earlier observations", "Reviewer unrecorded", "Date unrecorded"]) expect(previous).toContain(value);
+    }
+  });
+
   it("prints draft instead of an old approval when the report baseline changes", () => {
     const project = richProject();
     project.reportStudio = { ...reportStudioState(project), status: "approved" };

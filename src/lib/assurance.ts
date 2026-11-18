@@ -7,14 +7,14 @@
 // nothing in `engine.ts` may import from here (see the Phase 3 plan's constraint on not
 // adding a second import cycle).
 import { attackPathRisk, isRiskAcceptable, nowIso, uid } from "./engine";
+import { recordRef } from "./record-refs";
 import { riskModelOf } from "./risk-model";
 import { pendingTreatmentNote, treatmentComplete } from "./treatment";
 import { feasibilityMethodOf } from "./feasibility-method";
-// Type-only, so nothing is imported at runtime and no import cycle is created (search.ts
-// does not import this module, but the type-only form makes that impossible to regress).
+// Search uses assuranceState to read older imports. Keep the reverse dependency type-only.
 import type { SearchHit } from "./search";
 import type {
-  AssuranceState, CybersecurityClaim, CybersecurityClaimStatus, CybersecurityGoal, Project,
+  AssuranceState, CybersecurityClaim, CybersecurityGoal, Project,
   FeasibilityMethod,
 } from "./types";
 
@@ -155,25 +155,32 @@ export function newGoal(partial: Partial<CybersecurityGoal> = {}): Cybersecurity
   };
 }
 
-/**
- * A claim cannot be `accepted` without a non-blank rationale — enforced here, in the
- * model, not only by the (later) UI. A caller that asks for `status: "accepted"` with
- * no real rationale gets back a claim held at "draft" instead.
- */
+export function claimAcceptanceProblem(statement: string, rationale: string): string | undefined {
+  if (!statement.trim()) return "Enter a statement before accepting this claim.";
+  if (!rationale.trim()) return "Enter a rationale before accepting this claim.";
+}
+
 export function newClaim(partial: Partial<CybersecurityClaim> = {}): CybersecurityClaim {
-  const rationale = partial.rationale ?? "";
-  const requestedStatus: CybersecurityClaimStatus = partial.status ?? "draft";
-  const status: CybersecurityClaimStatus = requestedStatus === "accepted" && rationale.trim().length === 0
-    ? "draft"
-    : requestedStatus;
+  const { statement = "", rationale = "", status = "draft" } = partial;
   return {
+    ...partial,
     id: partial.id ?? uid("claim"),
-    statement: partial.statement ?? "",
-    goalId: partial.goalId,
+    statement,
     rationale,
-    status,
-    decidedBy: partial.decidedBy,
-    decidedAt: partial.decidedAt,
+    status: status === "accepted" && claimAcceptanceProblem(statement, rationale) ? "draft" : status,
+  };
+}
+
+/** Keep each superseded decision together with the exact text and goal link it covered. */
+export function returnClaimToDraft(claim: CybersecurityClaim): CybersecurityClaim {
+  if (claim.status === "draft") return claim;
+  const { statement, rationale, goalId, decidedBy, decidedAt, status } = claim;
+  return {
+    ...claim,
+    decisionHistory: [...(claim.decisionHistory ?? []), { statement, rationale, goalId, status, decidedBy, decidedAt }],
+    status: "draft",
+    decidedBy: undefined,
+    decidedAt: undefined,
   };
 }
 
@@ -183,31 +190,16 @@ export interface ClaimAcceptanceResult {
   reason?: string;
 }
 
-/**
- * The actual acceptance guard. `newClaim`'s downgrade only holds at construction time —
- * once a claim exists, the app changes its status through `mutateProject`, not through
- * `newClaim` again, so nothing on that path stops `claim.status = "accepted"` on a claim
- * with no rationale. `acceptClaim` is the guard that sits where acceptance actually
- * happens: it refuses to accept a claim with a blank or whitespace-only rationale and
- * reports why, instead of silently doing nothing.
- */
 export function acceptClaim(claim: CybersecurityClaim, decidedBy?: string): ClaimAcceptanceResult {
-  if (claim.rationale.trim().length === 0) {
-    return {
-      claim,
-      accepted: false,
-      reason: "A cybersecurity claim cannot be accepted without a rationale.",
-    };
-  }
-  return {
-    claim: {
-      ...claim,
-      status: "accepted",
-      decidedBy: decidedBy ?? claim.decidedBy,
-      decidedAt: nowIso(),
-    },
-    accepted: true,
+  const reason = claim.status === "rejected"
+    ? "Return this claim to draft before recording another decision."
+    : claimAcceptanceProblem(claim.statement, claim.rationale);
+  if (reason) return { claim, accepted: false, reason };
+  if (claim.status === "accepted") return { claim, accepted: true };
+  const accepted: CybersecurityClaim = {
+    ...claim, status: "accepted", decidedBy: (decidedBy ?? claim.decidedBy)?.trim() || undefined, decidedAt: nowIso(),
   };
+  return { claim: accepted, accepted: true };
 }
 
 /**
@@ -237,7 +229,7 @@ export function acceptClaim(claim: CybersecurityClaim, decidedBy?: string): Clai
  *
  * A claim with no `goalId` supports nothing: it never claimed to.
  */
-function claimSupportsGoal(claim: CybersecurityClaim): boolean {
+export function claimSupportsGoal(claim: CybersecurityClaim): boolean {
   return claim.status !== "rejected";
 }
 
@@ -251,9 +243,32 @@ function supportedGoalIds(claims: CybersecurityClaim[]): Set<string> {
   return ids;
 }
 
-/** A goal is complete once it has a real statement and covers at least one threat scenario. */
-export function goalComplete(goal: CybersecurityGoal): boolean {
-  return goal.statement.trim().length > 0 && goal.threatScenarioIds.length > 0;
+export function goalThreatTrace(goal: CybersecurityGoal, labels: ReadonlyMap<string, string>) {
+  const ids = [...new Set(goal.threatScenarioIds)];
+  const links = ids.map(id => ({ id, label: labels.get(id) ?? `Missing scenario · ${id}`, missing: !labels.has(id) }));
+  const missingIds = links.filter(link => link.missing).map(link => link.id);
+  const linkedCount = ids.length - missingIds.length;
+  return {
+    links,
+    missingIds,
+    summary: `${linkedCount} threat scenario${linkedCount === 1 ? "" : "s"} linked${missingIds.length ? ` · ${missingIds.length} missing` : ""}`,
+    complete: !!goal.statement.trim() && linkedCount > 0 && !missingIds.length,
+  };
+}
+
+/** Resolve stored IDs against live scenarios, retaining missing IDs for repair and export. */
+export function goalsWithThreatTrace(project: Project, goals: CybersecurityGoal[]) {
+  const labels = new Map<string, string>();
+  if (goals.length) {
+    for (const item of project.items) {
+      for (const asset of item.assets) {
+        for (const threat of asset.threatScenarios) {
+          labels.set(threat.id, `${recordRef(project, threat.id) ?? threat.id} · ${threat.title.trim() || "Untitled scenario"}`);
+        }
+      }
+    }
+  }
+  return goals.map(goal => ({ ...goal, trace: goalThreatTrace(goal, labels) }));
 }
 
 /** A claim is complete once it has a real statement and a real rationale. */
@@ -324,11 +339,13 @@ export function assuranceReadiness(project: Project, method: FeasibilityMethod):
 
   const uncoveredThreatIds = uncoveredGoalThreatIds(project, method, state.goals);
 
-  const incompleteGoals = state.goals.filter((goal) => !goalComplete(goal));
+  const goals = goalsWithThreatTrace(project, state.goals);
+  const incompleteGoals = goals.filter(goal => !goal.trace.complete);
+  const missingLinkCount = incompleteGoals.reduce((sum, goal) => sum + goal.trace.missingIds.length, 0);
 
   // CAL is deliberately never auto-written (see the doc comments on `calOf` and
   // `CAL_TABLE` in treatment.ts) -- an engineer must set it explicitly, so a goal can be
-  // fully complete by `goalComplete`'s own definition (statement + linked threat) and
+  // complete with a statement and intact scenario links and
   // still have no CAL. That gap doesn't belong in "goal-definition" (which gates the
   // structural minimum every goal needs) and it isn't an integrity failure like a
   // severed link -- it's a workflow step still open on an otherwise-usable goal, which
@@ -347,7 +364,7 @@ export function assuranceReadiness(project: Project, method: FeasibilityMethod):
   // Scoping to "started, not finished" keeps the same signal (a goal an engineer is actively
   // determining CAL for, left half done) without dinging a team that deliberately hasn't
   // started CAL on a goal at all.
-  const goalsMissingCal = state.goals.filter((goal) => goalComplete(goal) && !!goal.attackVector && !goal.cal);
+  const goalsMissingCal = goals.filter((goal) => goal.trace.complete && !!goal.attackVector && !goal.cal);
 
   const claimedGoalIds = supportedGoalIds(state.claims);
   const goalsWithoutClaim = state.goals.filter((goal) => !claimedGoalIds.has(goal.id));
@@ -433,7 +450,7 @@ export function assuranceReadiness(project: Project, method: FeasibilityMethod):
       id: "goal-definition",
       label: "Goal definition completeness",
       detail: incompleteGoals.length
-        ? `${incompleteGoals.length} cybersecurity goal${incompleteGoals.length === 1 ? " needs" : "s need"} a statement and at least one linked threat scenario.`
+        ? `${incompleteGoals.length} cybersecurity goal${incompleteGoals.length === 1 ? " needs" : "s need"} a statement and links to existing threat scenarios.${missingLinkCount ? ` Review ${missingLinkCount} missing scenario link${missingLinkCount === 1 ? "" : "s"}.` : ""}`
         : "Every cybersecurity goal has a statement and at least one linked threat scenario.",
       state: incompleteGoals.length ? "blocking" : "passed",
       refIds: incompleteGoals.map((goal) => goal.id),

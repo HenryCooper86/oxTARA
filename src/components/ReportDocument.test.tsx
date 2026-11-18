@@ -91,7 +91,7 @@ function projectWithClaimLinkStates(): Project {
 describe("ReportDocument — cybersecurity claim goal links", () => {
   it("names the goal a claim supports when the link resolves", () => {
     expect(renderReport(projectWithClaimLinkStates()))
-      .toContain("Supports: The gateway shall reject unsigned firmware.");
+      .toContain("Linked goal · The gateway shall reject unsigned firmware.");
   });
 
   it("reports a claim with no goalId as never linked", () => {
@@ -102,7 +102,7 @@ describe("ReportDocument — cybersecurity claim goal links", () => {
   it("reports a claim whose goal was deleted as a severed link, not as never linked", () => {
     const html = renderReport(projectWithClaimLinkStates());
     // The orphan must produce its own label...
-    expect(html).toContain("the linked cybersecurity goal has been deleted");
+    expect(html).toContain("Missing goal (deleted) · goal_deleted_by_an_engineer");
     // ...and must NOT be absorbed into the "never linked" wording, which is the defect:
     // three claims, exactly one of which never had a goal.
     expect(occurrences(html, "No linked goal")).toBe(1);
@@ -119,6 +119,23 @@ describe("ReportDocument — cybersecurity claim goal links", () => {
     expect(label(orphanRow)).not.toBe(label(unlinkedRow));
     expect(label(orphanRow)).toContain("deleted");
     expect(label(unlinkedRow)).toContain("No linked goal");
+  });
+
+  it("prints current and superseded decisions under separate headings with their evidence", () => {
+    const project = projectWithClaimLinkStates();
+    const claim = project.assurance!.claims[0];
+    claim.decidedBy = "Prospective reviewer";
+    claim.decisionHistory = [{
+      status: "rejected", statement: "Earlier display review", rationale: "Old workshop notes",
+      decidedBy: "Previous reviewer", decidedAt: "2026-11-12T09:00:00Z", goalId: "previous-goal",
+    }];
+    const html = renderReport(project);
+    const [current, previous] = html.split("<h3>Previous claim decisions</h3>");
+    expect(current).toContain("Bench tested.");
+    expect(current).toContain("Decision pending");
+    expect(current).not.toContain("Prospective reviewer");
+    expect(current).not.toContain("Previous reviewer");
+    for (const value of [claim.id, "Earlier display review", "Old workshop notes", "Previous reviewer", "2026-11-12T09:00:00Z", "previous-goal", ">Rejected<"]) expect(previous).toContain(value);
   });
 
   it("still renders every claim row regardless of link state (linked, severed or never linked)", () => {

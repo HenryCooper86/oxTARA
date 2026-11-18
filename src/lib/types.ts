@@ -911,14 +911,22 @@ export interface CybersecurityGoal {
 
 export type CybersecurityClaimStatus = "draft" | "accepted" | "rejected";
 
-export interface CybersecurityClaim {
-  id: string;
+interface ClaimContent {
   statement: string;
   goalId?: string;
   rationale: string;
-  status: CybersecurityClaimStatus;
   decidedBy?: string;
   decidedAt?: string;
+}
+
+export interface ClaimDecision extends ClaimContent {
+  status: "accepted" | "rejected";
+}
+
+export interface CybersecurityClaim extends ClaimContent {
+  id: string;
+  status: CybersecurityClaimStatus;
+  decisionHistory?: ClaimDecision[];
 }
 
 export interface AssuranceState {

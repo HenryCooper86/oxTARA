@@ -39,7 +39,7 @@ export function GlobalSearch({ project, onSelect, onClose }: {
       items={ranked}
       query={query}
       onQueryChange={setQuery}
-      placeholder="Search threats, components, CVEs, knowledge, findings…"
+      placeholder="Search by name, context, reference, or record ID…"
       listboxId="global-search-listbox"
       listboxLabel="Search results"
       emptyMessage="No matching results"
@@ -51,7 +51,10 @@ export function GlobalSearch({ project, onSelect, onClose }: {
       renderOption={(hit) => (
         <>
           <span className="gsearch-option-label">{hit.ref && <code className="record-ref">{hit.ref}</code>}{hit.ref ? " " : ""}{hit.label}</span>
-          <span className="gsearch-option-context">{hit.context}</span>
+          <span className="gsearch-option-context">
+            {(hit.kind === "goal" || hit.kind === "claim" || hit.id === query.trim()) && <><code>{hit.id}</code> · </>}
+            {hit.context}
+          </span>
         </>
       )}
     />

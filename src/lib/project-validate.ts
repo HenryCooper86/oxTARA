@@ -663,6 +663,23 @@ function assuranceProblem(assurance: unknown): string | null {
       const problem = optionalStringProblem(`Assurance claim ${claim.id}`, claim[key], key);
       if (problem) return problem;
     }
+    if (claim.decisionHistory !== undefined) {
+      const owner = `Assurance claim ${claim.id}`;
+      if (!Array.isArray(claim.decisionHistory)) return `${owner} must have a list of previous decisions.`;
+      for (const [i, decision] of claim.decisionHistory.entries()) {
+        const entry = `${owner}, previous decision ${i + 1}`;
+        if (!isRecord(decision) || (decision.status !== "accepted" && decision.status !== "rejected")) {
+          return `${entry} must record an accepted or rejected decision.`;
+        }
+        if (typeof decision.statement !== "string" || typeof decision.rationale !== "string") {
+          return `${entry} must record the statement and rationale as text.`;
+        }
+        const problem = optionalLinkProblem(entry, decision.goalId, "goal")
+          ?? optionalStringProblem(entry, decision.decidedBy, "reviewer")
+          ?? optionalStringProblem(entry, decision.decidedAt, "decision date");
+        if (problem) return problem;
+      }
+    }
   }
   return optionalStringProblem("The assurance case", assurance.updatedAt, "last-update date");
 }

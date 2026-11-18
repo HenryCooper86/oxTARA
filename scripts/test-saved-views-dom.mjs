@@ -90,6 +90,8 @@ try {
     import { CanvasSavedViewSelector } from ${JSON.stringify(path.join(repoRoot, "src/components/canvas/CanvasSavedViewSelector.tsx"))};
     import { ArchitectureCanvas } from ${JSON.stringify(path.join(repoRoot, "src/components/ArchitectureCanvas.tsx"))};
     import { Modal } from ${JSON.stringify(path.join(repoRoot, "src/components/ui/modal.tsx"))};
+    import { Assurance } from ${JSON.stringify(path.join(repoRoot, "src/views/Assurance.tsx"))};
+    import { newClaim, newGoal } from ${JSON.stringify(path.join(repoRoot, "src/lib/assurance.ts"))};
     import { ArchitectureRoute } from ${JSON.stringify(path.join(repoRoot, "src/views/Architecture.tsx"))};
     import { dispatchShellShortcut } from ${JSON.stringify(path.join(repoRoot, "src/components/Shell.tsx"))};
     import { newProject } from ${JSON.stringify(path.join(repoRoot, "src/lib/engine.ts"))};
@@ -791,7 +793,7 @@ try {
     let liveApp;
     function ProjectSaveProbe() {
       liveApp = useApp();
-      return <span>{liveApp.current?.name ?? "No analysis"}</span>;
+      return liveApp.view === "assurance" ? <Assurance /> : <span>{liveApp.current?.name ?? "No analysis"}</span>;
     }
     const projectRoot = createRoot(projectHost);
     flushSync(() => projectRoot.render(<StrictMode><AppProvider><ProjectSaveProbe /></AppProvider></StrictMode>));
@@ -805,6 +807,24 @@ try {
     flushSync(() => liveApp.mutateProject((project) => { project.name = "Before pagehide"; }));
     window.dispatchEvent(new Event("pagehide"));
     const pagehideSaved = storedName() === "Before pagehide";
+    const goals = ["first", "second"].map(id => newGoal({ id, statement: "Display timing" }));
+    const claims = goals.map(goal => newClaim({ id: "review-" + goal.id, statement: "Workshop notes", goalId: goal.id }));
+    flushSync(() => {
+      liveApp.mutateProject(project => { project.assurance = { goals, claims }; });
+      liveApp.setPendingSelection({ kind: "goal", view: "assurance", id: "second", label: "Display timing", context: "" });
+      liveApp.setView("assurance");
+    });
+    const activeRow = () => projectHost.querySelector(".assurance-record-row.active")?.id;
+    await modalTick();
+    const openedGoal = activeRow();
+    const linked = projectHost.querySelector('[aria-label="Claims linked to goal"] li button');
+    flushSync(() => linked?.click());
+    await modalTick();
+    const openedClaim = activeRow();
+    const returnToGoal = [...projectHost.querySelectorAll("button")].find(button => button.textContent === "Open linked goal");
+    flushSync(() => returnToGoal?.click());
+    await modalTick();
+    const returnedGoal = activeRow();
     flushSync(() => projectRoot.unmount());
 
     let onboarding;
@@ -814,6 +834,7 @@ try {
     document.getElementById("result").textContent = JSON.stringify({
       onboarding,
       threatReading,
+      claimNavigation: [openedGoal, openedClaim, returnedGoal],
       projectShutdown: { beforeUnloadWasPending, beforeUnloadSaved, pagehideSaved },
       removeCalls,
       focusAfterCancel,
@@ -928,6 +949,11 @@ try {
   if (result.onboarding !== true) throw new Error(`Onboarding interaction failure: ${JSON.stringify(result.onboarding)}`);
 
   if (result.threatReading !== true) throw new Error(`Threat reading interaction failure: ${JSON.stringify(result.threatReading)}`);
+
+  const expectedNavigation = ["assurance-goal-row-second", "assurance-claim-row-review-second", "assurance-goal-row-second"];
+  if (JSON.stringify(result.claimNavigation) !== JSON.stringify(expectedNavigation)) {
+    throw new Error(`Linked claim navigation mismatch: ${JSON.stringify(result.claimNavigation)}`);
+  }
 
   const expectedLabels = [
     "Apply saved view Alpha", "Update saved view Alpha", "Rename saved view Alpha", "Duplicate saved view Alpha", "Remove saved view Alpha",

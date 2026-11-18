@@ -1,7 +1,7 @@
 // Project-wide search (⌘F) — spec §4.3. `searchProject` flattens every one of
 // the original project records plus Phase 5/6 assurance records into one
 // `SearchHit[]`, then ranks
-// them against `query` in two strictly ordered tiers (see `rankSearchHits`).
+// them against `query` by ID, reference, name and context (see `rankSearchHits`).
 //
 // Every optional slice of `Project` (`architecture`, `functionalSafety`,
 // `assurance`) is read through `?? []`/`?.`, never assumed present — a
@@ -11,6 +11,8 @@
 // pin that `searchProject` doesn't throw on one (search.test.ts).
 import type { View } from "./store";
 import type { ArchElement, Asset, DamageScenario, HazardousEvent, Item, Project } from "./types";
+import { assuranceState, goalsWithThreatTrace } from "./assurance";
+import { markdownReportText } from "./markdown-report-text";
 import { fuzzyRank } from "./fuzzy";
 import { CHANGE_IMPACT_STATUS_LABELS, TEST_EVIDENCE_OUTCOME_LABELS, VEX_STATUS_LABELS } from "./continuous-assurance";
 import { controlUsage } from "./controls";
@@ -225,17 +227,16 @@ export function collectSearchHits(project: Project): SearchHit[] {
     hits.push(hazardousEventSearchHit(event, itemName));
   }
 
-  const goals = project.assurance?.goals ?? [];
-  for (const goal of goals) {
-    const linked = goal.threatScenarioIds.length;
+  const { goals, claims } = assuranceState(project);
+  for (const goal of goalsWithThreatTrace(project, goals)) {
     hits.push({
       kind: "goal", id: goal.id,
       label: goal.statement.trim() || "Untitled goal",
-      context: `${linked} threat scenario${linked === 1 ? "" : "s"} linked`,
+      context: goal.trace.summary,
       view: "assurance",
     });
   }
-  for (const claim of project.assurance?.claims ?? []) {
+  for (const claim of claims) {
     const linkedGoal = claim.goalId ? goals.find((goal) => goal.id === claim.goalId) : undefined;
     const context = linkedGoal
       ? (linkedGoal.statement.trim() || "Untitled goal")
@@ -323,16 +324,9 @@ export function collectSearchHits(project: Project): SearchHit[] {
   return hits;
 }
 
-/**
- * Ranks an already-collected hit list against `query`, in up to three
- * strictly ordered tiers: when `query` parses as a record reference
- * (`parseRecordRefQuery`, e.g. "ap-1"), every hit whose own `ref` matches it
- * (`recordRefMatches`) comes first (tier 0, sorted by `ref` itself with
- * numeric collation, so "AP-2" sorts before "AP-10"); then every REMAINING
- * hit whose own `label` matches (tier 1, ranked by `fuzzyRank` against
- * `label` alone); then every hit still remaining whose `label + " " +
- * context` matches (tier 2, ranked the same way against that wider key) —
- * every tier sorts strictly below the one before it, regardless of score.
+/** A complete display reference keeps priority if an imported ID shares its spelling.
+ * Exact IDs from a handoff then rank ahead of reference prefixes, names and breadcrumbs.
+ * Literal IDs take precedence when an imported ID resembles Markdown-escaped text.
  *
  * Composed from two separate `fuzzyRank` calls rather than hand-rolling
  * `fuzzyScore` comparisons directly, for two reasons: it reuses fuzzyRank's
@@ -357,12 +351,19 @@ export function collectSearchHits(project: Project): SearchHit[] {
  */
 export function rankSearchHits(hits: SearchHit[], query: string): SearchHit[] {
   if (query.length === 0) return [...hits];
+  const key = query.trim();
+  let byId = hits.filter(hit => hit.id === key);
+  if (!byId.length && /[\\&]/.test(key)) {
+    byId = hits.filter(hit => markdownReportText(hit.id) === key);
+  }
   const refQuery = parseRecordRefQuery(query);
   const byRef = refQuery
     ? hits.filter((hit) => hit.ref !== undefined && recordRefMatches(hit.ref, refQuery))
         .sort((a, b) => a.ref!.localeCompare(b.ref!, undefined, { numeric: true }))
     : [];
-  const seen = new Set(byRef);
+  const exactRefs = byRef.filter(hit => hit.ref === refQuery);
+  const identifiers = [...new Set([...exactRefs, ...byId, ...byRef])];
+  const seen = new Set(identifiers);
   const rest = hits.filter((hit) => !seen.has(hit));
   const byLabel = fuzzyRank(query, rest, (hit) => hit.label);
   for (const hit of byLabel) seen.add(hit);
@@ -370,7 +371,7 @@ export function rankSearchHits(hits: SearchHit[], query: string): SearchHit[] {
   // context strings only to discard them afterwards. Filtering first keeps
   // the relative order used to break ties among the remaining hits.
   const byContext = fuzzyRank(query, rest.filter((hit) => !seen.has(hit)), (hit) => `${hit.label} ${hit.context}`);
-  return [...byRef, ...byLabel, ...byContext];
+  return [...identifiers, ...byLabel, ...byContext];
 }
 
 /**

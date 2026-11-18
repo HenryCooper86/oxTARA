@@ -26,7 +26,7 @@ export function TextInput({ className = "", ...props }: React.InputHTMLAttribute
   return <input className={`input ${className}`} {...props} />;
 }
 
-export function TextArea({ className = "", ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+export function TextArea({ className = "", ...props }: React.ComponentPropsWithRef<"textarea">) {
   return <textarea className={`input textarea ${className}`} {...props} />;
 }
 

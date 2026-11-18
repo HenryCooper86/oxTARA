@@ -149,6 +149,18 @@ describe("reportFingerprint", () => {
     expect(reportPublicationState(legacy, "max")).toEqual({ status: "draft", baselineCurrent: false });
   });
 
+  it("requires a new baseline for the expanded assurance tables only when the project contains assurance records", () => {
+    // Both baselines were captured with the previous report renderer.
+    const project = JSON.parse(JSON.stringify(prePhase3Fixture)) as Project;
+    project.reportStudio = { ...reportStudioState(project), status: "approved", baselineFingerprint: "fp1-0de5f1f5f263aa95" };
+    expect(reportPublicationState(project, "max").status).toBe("approved");
+    project.assurance = { goals: [], claims: [{
+      id: "review", statement: "Display timing checked", rationale: "Workshop notes", status: "accepted", decidedBy: "Workshop reviewer",
+    }] };
+    project.reportStudio.baselineFingerprint = "fp1-62d278a58b71499c";
+    expect(reportPublicationState(project, "max").status).toBe("draft");
+  });
+
   it("demotes an approved baseline when the project's risk model changes", () => {
     const project = completeProject();
     project.reportStudio = { ...reportStudioState(project), status: "approved" };
@@ -866,6 +878,18 @@ describe("reportClaims", () => {
       expect(reportClaim.sourceRefs.some((ref) => ref.kind === "cybersecurityClaim" && ref.id === claim.id)).toBe(true);
     });
 
+    it("marks the exact unsupported goal when two goals share a statement", () => {
+      const supported = newGoal({ statement: "Display timing" });
+      const unsupported = newGoal({ statement: supported.statement });
+      const project = completeProject();
+      project.assurance = { goals: [supported, unsupported], claims: [
+        newClaim({ goalId: supported.id, statement: "Display timing reviewed" }),
+        newClaim({ goalId: unsupported.id, statement: "Earlier observation", status: "rejected" }),
+      ] };
+      const sources = reportClaims(project, "max").find(claim => claim.id === "C-009")!.sourceRefs;
+      expect(sources.filter(ref => ref.label.includes("No supporting claim")).map(ref => ref.id)).toEqual([unsupported.id]);
+    });
+
     it("names an uncovered threat and an unclaimed goal in the statement", () => {
       const project = completeProject();
       // A goal that links to no threat scenario at all — so the one high/critical threat
@@ -1165,7 +1189,7 @@ describe("generateReport — a cybersecurity claim whose goal was deleted", () =
 
   it("names the goal when the link resolves", () => {
     const md = generateReport(projectWithClaimLinkStates(), "max");
-    expect(supportsCell(md, "Linked claim")).toBe("The gateway shall reject unsigned firmware.");
+    expect(supportsCell(md, "Linked claim")).toMatch(/^The gateway shall reject unsigned firmware\. · .+/);
   });
 
   it("prints an em dash only for a claim that never had a goal", () => {

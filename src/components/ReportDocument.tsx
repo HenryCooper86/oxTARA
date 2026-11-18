@@ -19,13 +19,13 @@ import {
 } from "../lib/engine";
 import {
   REPORT_EDITIONS,
+  reportAssuranceCase,
   REPORT_TEMPLATE,
   treatmentDecisionRows,
   partialTreatmentFinding,
   type PriorityRiskRow,
   type ReportReadiness,
 } from "../lib/reporting";
-import { assuranceState, goalComplete } from "../lib/assurance";
 import { CONTROL_STATUS_LABELS, controlsOf, controlUsage, isImplemented } from "../lib/controls";
 import { controlEvidenceSummary, reportEvidenceLabel } from "../lib/control-evidence";
 import { recordRef } from "../lib/record-refs";
@@ -145,7 +145,7 @@ export function ReportDocument({
     : functionalSafety.status === "approved" && !safetyApprovedCurrent
       ? "draft — analysis changed since the approved baseline"
       : functionalSafety.status;
-  const assurance = assuranceState(project);
+  const assurance = showAssurance ? reportAssuranceCase(project, studio.audience) : null;
   const treatmentRows = treatmentDecisionRows(project, method);
   const refOf = (id: string) => recordRef(project, id);
   const usage = controlUsage(project);
@@ -528,14 +528,14 @@ export function ReportDocument({
         </section>
       )}
 
-      {showAssurance && (
+      {assurance && (
         <section className="report-paper-section report-page-break">
           <div className="report-section-heading">
             <span>07 · Assurance case</span>
             <h2>Cybersecurity goals and claims</h2>
           </div>
           <div className="report-evidence-summary">
-            <p>{assurance.goals.length} cybersecurity goal{assurance.goals.length === 1 ? "" : "s"} and {assurance.claims.length} cybersecurity claim{assurance.claims.length === 1 ? "" : "s"} are recorded, arguing coverage of the priority threat scenarios in section 03.</p>
+            <p>{assurance.goals.length} cybersecurity goal{assurance.goals.length === 1 ? "" : "s"} and {assurance.claimCount} cybersecurity claim{assurance.claimCount === 1 ? "" : "s"} are recorded, arguing coverage of the priority threat scenarios in section 03.</p>
             <ClaimMarker id="C-009" active={selectedClaimId === "C-009"} onSelect={onSelectClaim} />
           </div>
 
@@ -544,44 +544,38 @@ export function ReportDocument({
             {assurance.goals.length ? assurance.goals.map((goal) => (
               <div className="report-goal-row" key={goal.id}>
                 <div>
-                  <b>{goal.statement.trim() || "Untitled goal"}</b>
-                  <small>{goal.threatScenarioIds.length} threat scenario{goal.threatScenarioIds.length === 1 ? "" : "s"} linked{goal.owner ? ` · ${goal.owner}` : ""}</small>
+                  <b>{goal.statement.trim() || "Untitled goal"} · {goal.id}</b>
+                  <small>{goal.trace.summary}{goal.owner ? ` · ${goal.owner}` : ""}</small>
+                  {goal.trace.links.length > 0 && <ul aria-label="Linked threat scenarios">
+                    {goal.trace.links.map(link => <li key={link.id}>{link.label}</li>)}
+                  </ul>}
                 </div>
                 <div className="report-goal-meta">
                   {goal.cal ? <CalBadge cal={goal.cal} /> : <span className="report-cal-badge is-unset"><small>CAL not set</small></span>}
-                  <span className={`report-completeness ${goalComplete(goal) ? "is-complete" : ""}`}>{goalComplete(goal) ? "Complete" : "Incomplete"}</span>
+                  <span className={`report-completeness ${goal.trace.complete ? "is-complete" : ""}`}>{goal.trace.complete ? "Complete" : "Incomplete"}</span>
                 </div>
               </div>
             )) : <p className="report-empty-note">No cybersecurity goals are recorded.</p>}
           </div>
 
-          <div className="report-assurance-subhead"><h3>Cybersecurity claims · clause 9.5</h3></div>
-          <div className="report-claim-list">
-            {assurance.claims.length ? assurance.claims.map((claim) => {
-              // Three-way, not two-way. A claim whose goal was deleted still *has* a
-              // goalId; collapsing that into "No linked goal" prints a severed trace as
-              // one that was never made — in the artifact an OEM signs off on. No
-              // readiness check catches a severed link, so this label is the only signal.
-              // Same distinction as ClaimsPanel's own list row.
-              const goal = claim.goalId ? assurance.goals.find((g) => g.id === claim.goalId) : undefined;
-              const severed = !goal && !!claim.goalId;
-              return (
-                <div className="report-claim-row" key={claim.id}>
+          {assurance.sections.map(section => <React.Fragment key={section.title}>
+            <div className="report-assurance-subhead"><h3>{section.title}{section.title === "Cybersecurity claims" && " · clause 9.5"}</h3></div>
+            <div className="report-claim-list">
+              {section.rows.length ? section.rows.map((row, index) => (
+                <div className="report-claim-row" key={`${row.claimId}-${index}`}>
                   <div>
-                    <b>{claim.statement.trim() || "Untitled claim"}</b>
-                    <small className={severed ? "is-severed" : undefined}>
-                      {goal
-                        ? `Supports: ${goal.statement.trim() || "Untitled goal"}`
-                        : severed
-                          ? "Supported goal is missing — the linked cybersecurity goal has been deleted"
-                          : "No linked goal"}
+                    <b>{row.statement}</b>
+                    <small className={row.missingGoal ? "is-severed" : undefined}>
+                      {row.linkedGoal ? `Linked goal · ${row.linkedGoal}` : "No linked goal"}
                     </small>
+                    <p className="report-claim-rationale"><strong>Rationale</strong> {row.rationale}</p>
+                    <small>{row.claimId} · {row.decision}</small>
                   </div>
-                  <span className={`report-claim-status ${claim.status}`}>{CLAIM_STATUS_LABELS[claim.status]}</span>
+                  <span className={`report-claim-status ${row.status}`}>{CLAIM_STATUS_LABELS[row.status]}</span>
                 </div>
-              );
-            }) : <p className="report-empty-note">No cybersecurity claims are recorded.</p>}
-          </div>
+              )) : <p className="report-empty-note">No cybersecurity claims are recorded.</p>}
+            </div>
+          </React.Fragment>)}
 
           <div className="report-assurance-subhead"><h3>CAL determination table (ISO/SAE 21434:2021 Annex E)</h3></div>
           <p className="report-cal-note">Cell values follow ISO/SAE 21434:2021 Annex E (informative), Table E.1 example CAL determination, verified against the standard text on 2026-09-08. Rendered directly from the single exported <code>CAL_TABLE</code> constant.</p>
