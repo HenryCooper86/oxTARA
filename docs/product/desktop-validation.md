@@ -33,6 +33,8 @@ All scenarios use native storage. The unattended project import and export check
 
 This is an instrumented debug executable with bundled frontend assets. It does not establish release-installer correctness, code-signing/notarization, OS shutdown, crash or power-loss recovery, multiple-process coordination, or accessibility with a real screen reader. Those remain acceptance checks.
 
+On 2026-11-18, the macOS desktop test bundle opened a synthetic UTF-16 tab-separated register through the native Open dialog. The preview showed the original spreadsheet row and its multiline Unicode rationale. After import, save, quit and relaunch, the rationale matched the source text, all five feasibility factors were unrated, and the record had no treatment decision. This pilot used isolated storage on macOS. Windows file-picker acceptance remains open.
+
 ## Isolation
 
 - Normal builds omit the embedded driver, native test command, data-root override, and frontend test bridge. CI inspects the production JavaScript output for the bridge markers.

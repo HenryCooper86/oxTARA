@@ -307,14 +307,19 @@ where
                     let backup_bytes = std::fs::read(&backup)
                         .map_err(|e| format!("cannot read recovery backup: {e}"))?;
                     atomic_replace(path, &backup_bytes)?;
+                    let filename = path.file_name().and_then(|name| name.to_str()).unwrap_or("stored data");
+                    let subject = if filename.ends_with(".tara.json") {
+                        data.get("name").and_then(|name| name.as_str())
+                            .map(|name| format!("{name} ({filename})"))
+                            .unwrap_or_else(|| filename.to_owned())
+                    } else {
+                        filename.to_owned()
+                    };
                     Ok(StoredLoadResult {
                         data,
                         recovered: true,
                         warning: Some(format!(
-                            "Recovered {} from its last valid backup. The primary copy failed validation: {primary_error}",
-                            path.file_name()
-                                .and_then(|name| name.to_str())
-                                .unwrap_or("stored data")
+                            "Recovered {subject} from its last valid backup. The primary copy failed validation: {primary_error}"
                         )),
                     })
                 }
@@ -534,6 +539,20 @@ fn list_project_data(app: AppHandle) -> Result<StoredProjectList, String> {
         }
     }
     Ok(StoredProjectList { projects, warnings })
+}
+
+#[tauri::command(async)]
+fn stored_project_exists(app: AppHandle, id: String) -> Result<bool, String> {
+    let path = project_file(&app, &id)?;
+    for candidate in [&path, &backup_file(&path)] {
+        if candidate
+            .try_exists()
+            .map_err(|error| format!("Cannot check project storage: {error}"))?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 #[tauri::command(async)]
@@ -1557,6 +1576,7 @@ pub fn run() {
             save_settings,
             list_project_data,
             load_project,
+            stored_project_exists,
             save_project,
             project_trash::trash_project,
             project_trash::list_trashed_projects,
@@ -1759,7 +1779,10 @@ mod storage_tests {
 
         let recovered = read_with_recovery(&path, &validate).unwrap();
         assert!(recovered.recovered);
-        assert!(recovered.warning.unwrap().contains("Recovered"));
+        assert!(recovered
+            .warning
+            .unwrap()
+            .contains("Recovered First (prj_test.tara.json)"));
         assert_eq!(recovered.data["name"], "First");
         assert_eq!(
             read_validated(&path, &validate).unwrap()["name"],

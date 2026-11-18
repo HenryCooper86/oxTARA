@@ -385,11 +385,23 @@ try {
     const saved = JSON.parse(await readFile(projectPath(project.id), "utf8"));
     await native("save_project", { id: project.id, meta: saved.meta, data: saved.data });
     await native("save_project", { id: project.id, meta: saved.meta, data: saved.data });
+    await stop();
     await writeFile(projectPath(project.id), "{broken primary");
-    const recovered = await native("load_project", { id: project.id });
-    assert.equal(recovered.recovered, true);
-    assert.ok(recovered.warning);
-    assert.equal(recovered.data.description, "Restored and saved");
+    const unreadable = projectPath("desktop-unreadable");
+    await writeFile(unreadable, "{unreadable project");
+    await launch("recovery-on-home");
+    await until("Home identifies the recovered assessment", () => active.client.execute(
+      "return document.querySelector('[aria-labelledby=recovery-heading] details')?.textContent.includes(arguments[0])", [project.name]));
+    await until("Home lists the unreadable file", () => active.client.execute(
+      "return document.querySelector('[aria-labelledby=list-issue-heading] details')?.textContent.includes('desktop-unreadable.tara.json')"));
+    assert.equal(await readFile(unreadable, "utf8"), "{unreadable project");
+    assert.equal(JSON.parse(await readFile(projectPath(project.id), "utf8")).data.description, "Restored and saved");
+    await rm(unreadable);
+    await button("Retry loading analyses");
+    await until("retry clears the read error", () => active.client.execute("return !document.getElementById('list-issue-heading')"));
+    await button("Mark recovery reviewed");
+    await until("reviewed recovery returns focus to Home", () => active.client.execute(
+      "return !document.getElementById('recovery-heading') && document.activeElement === document.querySelector('.dashboard-page h1')"));
     await call("open", project.id);
     await currentIs(project.id, "Restored and saved");
     await call("save");

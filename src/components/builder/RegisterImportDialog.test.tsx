@@ -17,7 +17,7 @@ const grid = [
 function render(sheets: WorkbookSheet[] = [{ name: "Register", grid }]) {
   return renderToStaticMarkup(
     <AppProvider>
-      <RegisterImportDialog fileName="register.xlsx" sheets={sheets} project={project} onClose={() => {}} onImported={() => {}} />
+      <RegisterImportDialog file={{ name: "register.xlsx", sheets }} project={project} onClose={() => {}} onImported={() => {}} onOpenComparison={() => {}} />
     </AppProvider>,
   );
 }
@@ -41,12 +41,41 @@ describe("RegisterImportDialog", () => {
     expect(markup).toContain("Import 1 new row");
   });
 
+  it("shows original source rows and keeps the rationale aligned after a supplier cover", () => {
+    const markup = render([{ name: "Supplier", grid: [
+      ["Revision C"], [], ["Threat", "Path", "Rationale"], [], ["Display timing", "Observation", "Bench run"],
+    ] }]);
+    expect(markup).toContain("Column headings on row 3");
+    expect(markup).toContain('<th scope="row">5</th>');
+    expect(markup).toContain("<td>Bench run</td>");
+    expect(markup).toContain("Import 1 new row");
+  });
+
+  it("shows the possible header rows before enabling import when a label is ambiguous", () => {
+    const markup = render([{ name: "Supplier", grid: [["Revision C"], ["Scenario", "Revision note"], ["Threat"], ["Display timing"]] }]);
+    expect(markup).toContain("Header row");
+    expect(markup).toContain("Row 3 · Threat");
+    expect(markup).not.toContain("new row</button>");
+  });
+
   it("waits for a choice when both the current and previous sheets contain register headers", () => {
     const markup = render([{ name: "Previous review", grid }, { name: "Current review", grid }]);
     expect(markup).toContain("Choose a worksheet");
     expect(markup).toContain("Previous review");
     expect(markup).toContain("Current review");
     expect(markup).not.toContain("Import 1 new row");
+  });
+
+  it("selects the risk register when a review workbook also contains an annotated comparison", () => {
+    const review = { name: "Returned notes", grid: [
+      ["Threat", "Checkpoint ID", "Baseline value", "Current value", "Decision flagged for review"],
+      ["Discuss today", "other-analysis", "Old", "New", "Yes"],
+    ] };
+    expect(render([review, { name: "Risk register", grid }])).toContain("Import 1 new row");
+    const standalone = render([review]);
+    expect(standalone).toContain("checkpoint is unavailable");
+    expect(standalone).not.toContain("Open full comparison");
+    expect(standalone).not.toContain("Import 1 new row");
   });
 
   it("warns when the file carries refused columns", () => {
@@ -56,7 +85,7 @@ describe("RegisterImportDialog", () => {
   it("renders the error state for an unparseable grid without a footer import button", () => {
     const markup = renderToStaticMarkup(
       <AppProvider>
-        <RegisterImportDialog fileName="odd.csv" sheets={[{ name: "odd.csv", grid: [["Item", "Asset"], ["A", "B"]] }]} project={project} onClose={() => {}} onImported={() => {}} />
+        <RegisterImportDialog file={{ name: "odd.csv", text: "Item,Asset\nA,B", separator: "," }} project={project} onClose={() => {}} onImported={() => {}} onOpenComparison={() => {}} />
       </AppProvider>,
     );
     expect(markup).toContain("no threat column");

@@ -12,6 +12,7 @@ function fakeApp(over: Partial<AppContext> = {}) {
   const imported: Project[] = [];
   const app = {
     projects: [],
+    storedProjectExists: async () => false,
     feasibilityMethod: "max",
     toast: (message: string) => { toasts.push(message); },
     importProject: async (project: Project) => { imported.push(project); return project; },
@@ -36,6 +37,25 @@ describe("importProjectFlow", () => {
     await expect(importProjectFlow(app, { pick: async () => ({ name: "notes.json", text: "{}" }) })).resolves.toBe("invalid");
     expect(toasts).toEqual(["The file does not contain an oxTARA project."]);
     expect(imported).toEqual([]);
+  });
+
+  it("requires the replacement decision for an unreadable project absent from the portfolio", async () => {
+    const project = makeProject({ id: "hidden-id", name: "Incoming working copy" });
+    const { app, imported } = fakeApp({ storedProjectExists: async id => id === project.id });
+    const result = await importProjectFlow(app, { pick: file(project), confirm: message => {
+      expect(message).toContain('stored project with ID "hidden-id"');
+      return false;
+    } });
+    expect(result).toBe("cancelled");
+    expect(imported).toEqual([]);
+    expect(await importProjectFlow(app, { pick: file(project), confirm: () => true })).toBe("replaced");
+  });
+
+  it("leaves the destination alone when its existence cannot be checked", async () => {
+    const { app, imported, toasts } = fakeApp({ storedProjectExists: async () => { throw Error("Storage offline"); } });
+    expect(await importProjectFlow(app, { pick: file(makeProject()) })).toBe("failed");
+    expect(imported).toEqual([]);
+    expect(toasts[0]).toContain("Storage offline");
   });
 
   it("imports a project whose id is new without asking", async () => {

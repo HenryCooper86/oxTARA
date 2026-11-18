@@ -4,15 +4,23 @@
 // UTF-8 BOM oxTARA's own export prepends so a re-import reads back cleanly.
 
 export type CsvCell = string;
+export type ColumnSeparator = "," | ";" | "\t";
+interface CsvOptions {
+  keepBlankRows?: boolean;
+  separator?: ColumnSeparator;
+}
 
 /**
  * Parses CSV text into records. Every field is a string (numbers stay strings; the import
  * layer decides what types mean). A final record without a trailing newline is kept; a
  * trailing newline does not create an empty record; an entirely empty input is `[]`.
  */
-export function parseCsv(text: string): CsvCell[][] {
+export function parseCsv(text: string, options: CsvOptions = {}): CsvCell[][] {
+  return Array.from(csvRecords(text, options));
+}
+
+export function* csvRecords(text: string, { keepBlankRows = false, separator = "," }: CsvOptions = {}): Generator<CsvCell[]> {
   const source = text.replace(/^\uFEFF/, "");
-  const records: CsvCell[][] = [];
   let field = "";
   let record: CsvCell[] = [];
   let inQuotes = false;
@@ -29,13 +37,10 @@ export function parseCsv(text: string): CsvCell[][] {
   };
   const endRecord = () => {
     const lastFieldWasQuoted = endField();
-    // A record of one empty, unquoted field is the blank line between records — dropped.
-    if (record.length === 1 && record[0] === "" && !lastFieldWasQuoted) {
-      record = [];
-      return;
-    }
-    records.push(record);
+    const completed = record;
     record = [];
+    if (!keepBlankRows && completed.length === 1 && completed[0] === "" && !lastFieldWasQuoted) return null;
+    return completed;
   };
   for (let i = 0; i < source.length; i++) {
     const char = source[i];
@@ -57,13 +62,14 @@ export function parseCsv(text: string): CsvCell[][] {
       fieldWasQuoted = true;
       continue;
     }
-    if (char === ",") {
+    if (char === separator) {
       endField();
       continue;
     }
     if (char === "\n" || char === "\r") {
       if (char === "\r" && source[i + 1] === "\n") i++;
-      endRecord();
+      const completed = endRecord();
+      if (completed) yield completed;
       continue;
     }
     field += char;
@@ -71,6 +77,8 @@ export function parseCsv(text: string): CsvCell[][] {
   if (inQuotes) throw new Error("unterminated quoted field in CSV");
   // `fieldWasQuoted` still holds the final field's flag here (no endField ran yet), so a
   // file whose last line is exactly `""` flushes its record instead of vanishing.
-  if (field !== "" || record.length > 0 || fieldWasQuoted) endRecord();
-  return records;
+  if (field !== "" || record.length > 0 || fieldWasQuoted) {
+    const completed = endRecord();
+    if (completed) yield completed;
+  }
 }

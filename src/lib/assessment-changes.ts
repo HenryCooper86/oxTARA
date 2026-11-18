@@ -8,6 +8,7 @@ import type { Asset, AttackPath, Project, ProjectBaseline, TestEvidenceRecord } 
 export type AssessmentChangeState = "added" | "changed" | "removed";
 export interface AssessmentChange {
   id: string;
+  recordId: string;
   state: AssessmentChangeState;
   label: string;
   context: string;
@@ -194,7 +195,7 @@ export function compareAssessmentBaseline(project: Project, baseline: ProjectBas
       : assessmentFieldChanges(group, previous?.groups[group], current?.groups[group]));
     if (decisionChanged) details.push(...assessmentFieldChanges("Treatment decision", previous?.decision, current?.decision));
     changes.push({
-      id, state: !previous ? "added" : !current ? "removed" : "changed",
+      id, recordId: record.target.id, state: !previous ? "added" : !current ? "removed" : "changed",
       label: record.target.label, context: record.target.context,
       fields: matched ? [...groups, ...(decisionChanged ? ["Treatment decision"] : [])] : [], details,
       decisionNeedsReview: matched && groups.length > 0 && record.hasDecision && !decisionChanged,

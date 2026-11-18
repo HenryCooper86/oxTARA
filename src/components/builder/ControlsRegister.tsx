@@ -164,7 +164,7 @@ export function ControlsRegister({ project, method, onOpen, focus }: {
     <section className="controls-register" aria-label="Controls register">
       <div className="controls-register-actions">
         <Button variant="subtle" size="sm" icon={<IconPlus size={15} />} onClick={() => setAddingControl(true)}>New control</Button>
-        <RegisterExportButtons register="Controls" projectName={project.name} hasRows={visible.length > 0}
+        <RegisterExportButtons name="Controls register" projectName={project.name} hasRows={visible.length > 0}
           csv={() => controlsRegisterCsv(visible)} xlsx={() => controlsRegisterXlsx(visible)} />
       </div>
       <div className="register-summary" aria-label="Controls overview">

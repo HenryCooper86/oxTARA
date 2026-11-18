@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { attackPathRisk, generateReport, newProject } from "./engine";
 import { buildRiskRegister, riskRegisterCsv, riskRegisterXlsx } from "./risk-register";
-import { applyRegisterImport, parseRegisterGrid, planRegisterImport } from "./register-import";
+import { applyRegisterImport, comparisonWorksheet, hasRegisterHeader, worksheetHeadings, parseRegisterGrid, planRegisterImport, readRegisterFile } from "./register-import";
 import { withRecordRefs } from "./record-refs";
 import { parseCsv } from "./csv";
 import { parseProjectFile, projectPackage } from "./project-file";
@@ -14,6 +14,120 @@ import type { Project } from "./types";
 function gridOf(rows: (string | number | null)[][]): (string | number | boolean | null)[][] {
   return rows;
 }
+
+describe("returned baseline comparisons", () => {
+  const header = ["Threat", " Current value ", "Baseline value", "DECISION FLAGGED FOR REVIEW", "Checkpoint", "Checkpoint ID"];
+  const row = ["Review note", "Current", "Previous", "No", "Release review", "checkpoint-1"];
+
+  it("recognizes reordered columns even when a reviewer adds a threat annotation", () => {
+    const grid = [header, row, [], row];
+    expect(comparisonWorksheet(grid)).toEqual({ checkpointId: "checkpoint-1" });
+    expect(hasRegisterHeader(grid)).toBe(false);
+    expect(() => parseRegisterGrid(grid)).toThrow(/baseline changes/);
+  });
+
+  it("keeps sheets with mixed, missing or ambiguous checkpoint IDs read-only", () => {
+    for (const grid of [
+      [header, row, [...row.slice(0, -1), "checkpoint-2"]],
+      [header, row, row.slice(0, -1)],
+      [header.slice(0, -1), row.slice(0, -1)],
+      [[...header, "Checkpoint ID"], [...row, "checkpoint-2"]],
+      [header],
+    ]) {
+      expect(comparisonWorksheet(grid)).toEqual({ checkpointId: null });
+      expect(hasRegisterHeader(grid)).toBe(false);
+      expect(() => parseRegisterGrid(grid)).toThrow(/baseline changes/);
+    }
+  });
+
+  it("still accepts a supplier register with its own baseline and current values", () => {
+    const grid = [["Threat", "Current value", "Baseline value"], ["Display state", "2", "1"]];
+    expect(comparisonWorksheet(grid)).toBeNull();
+    expect(hasRegisterHeader(grid)).toBe(true);
+    expect(parseRegisterGrid(grid).rows[0].threat).toBe("Display state");
+  });
+});
+
+describe("delimited supplier files", () => {
+  function readText(source: string, name = "supplier.csv", bytes = new TextEncoder().encode(source)) {
+    const file = readRegisterFile({ name, bytes });
+    if (!("text" in file)) throw new Error("Expected delimited text");
+    return file;
+  }
+
+  it.each([",", ";", "\t"])("keeps the source row, exact reference and quoted multiline rationale using %j", separator => {
+    const fields = ["Item", "Threat", "Path", "Record ref", "Feasibility rationale"];
+    const rationale = 'Measured 2,5; 量\nBench "B"\tcomplete';
+    const data = ["Supplier", "Continuity", "Observation", "AP-007", rationale]
+      .map(cell => '"' + cell.replace(/"/g, '""') + '"');
+    const file = readText(["Review notes", "", fields.join(separator), data.join(separator)].join("\r\n"));
+    expect(file.separator).toBe(separator);
+    const grid = parseCsv(file.text, { separator: file.separator, keepBlankRows: true });
+    const { rows, headerIndex } = parseRegisterGrid(grid);
+    expect(headerIndex).toBe(2);
+    expect(rows).toMatchObject([{ ref: "AP-007", threat: "Continuity", rationale }]);
+  });
+
+  it("uses a stated separator and retains its source row", () => {
+    const file = readText('"sep=;"\r\nThreat;Path\nContinuity;Observation');
+    expect(file.separator).toBe(";");
+    const parsed = parseRegisterGrid(parseCsv(file.text, { separator: file.separator, keepBlankRows: true }));
+    expect(parsed.headerIndex).toBe(1);
+    expect(parsed.rows[0].path).toBe("Observation");
+  });
+
+  it("honors a comparison heading even when the cover looks like a comma register", () => {
+    const file = readText("Item,Threat\nThreat;Checkpoint ID;Baseline value;Current value;Decision flagged for review\nNote;id-1;Old;New;Yes");
+    expect(file.separator).toBe(";");
+    expect(comparisonWorksheet(parseCsv(file.text, { separator: file.separator }))).toEqual({ checkpointId: "id-1" });
+  });
+
+  it.each([false, true])("decodes BOM-marked UTF-16 (big endian %j) without replacing supplier names", bigEndian => {
+    const source = "Threat\tPath\n显示\t実測";
+    const marked = "\uFEFF" + source;
+    const bytes = new Uint8Array(marked.length * 2);
+    const view = new DataView(bytes.buffer);
+    for (let i = 0; i < marked.length; i++) view.setUint16(i * 2, marked.charCodeAt(i), !bigEndian);
+    const file = readText("", "supplier.TSV", bytes);
+    expect(file).toMatchObject({ text: source, separator: "\t" });
+  });
+
+  it("reports malformed quotes in the chosen format and rejects undecodable bytes", () => {
+    const file = readText('Threat;Path\nContinuity;"unterminated');
+    expect(file.separator).toBe(";");
+    expect(() => parseCsv(file.text, { separator: file.separator })).toThrow(/unterminated/);
+    expect(() => readText("", "invalid.csv", Uint8Array.of(0xc3, 0x28))).toThrow(/UTF-8 text or an Excel workbook/);
+  });
+});
+
+describe("supplier worksheet headings", () => {
+  it("maps the original columns and keeps data aligned beneath titles, blanks and revision notes", () => {
+    const grid = parseCsv('Supplier review\nRevision,C\n\nAsset,Threat,Path,Rationale\n\nDisplay,Continuity,Observation,Bench run', { keepBlankRows: true });
+    expect(worksheetHeadings(grid).selected).toBe(3);
+    expect(hasRegisterHeader(grid)).toBe(true);
+    const preview = parseRegisterGrid(grid, { useGenericRationale: true });
+    expect(preview.rows).toHaveLength(1);
+    expect(preview.skipped).toHaveLength(0);
+    expect(preview.rows[0]).toMatchObject({ asset: "Display", threat: "Continuity", path: "Observation", rationale: "Bench run" });
+    expect(grid[preview.headerIndex + preview.rows[0].index + 1][preview.rationaleColumn!.index]).toBe("Bench run");
+  });
+
+  it("asks for the heading when a lone scenario label below a title could be metadata", () => {
+    const grid = [["Review"], ["Scenario", "Document classification"], ["Threat"], ["Continuity"]];
+    expect(worksheetHeadings(grid)).toEqual({ selected: null, candidates: [1, 2] });
+    expect(() => parseRegisterGrid(grid)).toThrow(/no threat column/);
+    expect(parseRegisterGrid(grid, { headerIndex: 2 }).rows.map(row => row.threat)).toEqual(["Continuity"]);
+    expect(parseRegisterGrid([["Threat"], ["Scenario"], ["Continuity"]]).rows.map(row => row.threat)).toEqual(["Scenario", "Continuity"]);
+  });
+
+  it("preserves the read-only checkpoint route under a title and blank row", () => {
+    const grid = [["Asset", "Scenario"], [], ["Threat", "Checkpoint ID", "Baseline value", "Current value", "Decision flagged for review"],
+      ["Reviewer note", "checkpoint-1", "Previous", "Revised", "Yes"]];
+    expect(comparisonWorksheet(grid)).toEqual({ checkpointId: "checkpoint-1" });
+    expect(hasRegisterHeader(grid)).toBe(false);
+    expect(() => parseRegisterGrid(grid)).toThrow(/baseline changes/);
+  });
+});
 
 describe("parseRegisterGrid", () => {
   it("locates oxTARA's own export headers and common synonyms", () => {

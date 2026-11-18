@@ -14,8 +14,9 @@
 //     matched record is never edited except by gaining a genuinely new attack path.
 import { newAsset, newAttackPath, newItem, newThreat, STRIDE_LABELS } from "./engine";
 import type { Asset, AttackPath, Item, StrideCat, ThreatScenario, Project } from "./types";
+import { csvRecords, type ColumnSeparator } from "./csv";
 import { columnLetter } from "./xlsx";
-import type { SheetCell } from "./xlsx-reader";
+import { readWorkbookSheets, type SheetCell, type WorkbookSheet } from "./xlsx-reader";
 
 export interface RegisterImportRow {
   index: number;
@@ -90,9 +91,113 @@ const strideOf = (label: string | undefined): StrideCat | undefined => {
   return (Object.keys(STRIDE_LABELS) as StrideCat[]).find((category) => STRIDE_LABELS[category].toLocaleLowerCase() === normalized);
 };
 
-/** A worksheet can supply register rows when its header identifies a threat column. */
+function isComparisonHeader(headers: string[]): boolean {
+  return headers.includes("baseline value") && headers.includes("current value")
+    && (headers.includes("checkpoint") || headers.includes("checkpoint id"))
+    && (headers.includes("decision flagged for review") || headers.includes("decisions to revisit only"));
+}
+
+const supportingHeaders = new Set([
+  ...Object.entries(COLUMN_ALIASES).filter(([key]) => key !== "threat").flatMap(([, aliases]) => aliases),
+  ...IGNORED_COLUMNS.flatMap(column => column.aliases),
+]);
+
+export type RegisterImportFile = { name: string; sheets: WorkbookSheet[] } | {
+  name: string; text: string; separator: ColumnSeparator;
+};
+
+/** Prefer a comparison signature or a corroborated register heading over a lone
+ * "Scenario" in a cover note. For equally specific headings, prefer the earlier row. */
+function detectSeparator(source: string, preferred: ColumnSeparator): ColumnSeparator {
+  let best = { separator: preferred, strength: 0, index: Infinity };
+  const mayContainComparison = /baseline value/i.test(source) && /current value/i.test(source);
+  for (const separator of new Set<ColumnSeparator>([preferred, ",", ";", "\t"])) {
+    if (!source.includes(separator)) continue;
+    let index = 0;
+    try {
+      for (const row of csvRecords(source, { separator, keepBlankRows: true })) {
+        const headers = row.map(normalizeHeader);
+        if (isComparisonHeader(headers)) return separator;
+        if (row.length > 1 && headers.some(name => COLUMN_ALIASES.threat.includes(name))) {
+          const strength = headers.some(name => supportingHeaders.has(name)) ? 2 : 1;
+          if (strength > best.strength || (strength === best.strength && index < best.index)) {
+            best = { separator, strength, index };
+          }
+        }
+        if (!mayContainComparison && best.strength === 2 && index >= best.index) break;
+        index++;
+      }
+    } catch {
+      // The preview reports quoting errors using the selected separator.
+    }
+    if (!mayContainComparison && best.strength === 2 && best.index === 0) break;
+  }
+  return best.separator;
+}
+
+export function readRegisterFile({ name, bytes }: { name: string; bytes: Uint8Array }): RegisterImportFile {
+  if (/\.xlsx$/i.test(name)) return { name, sheets: readWorkbookSheets(bytes) };
+  const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le"
+    : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "utf-8";
+  let source: string;
+  try {
+    source = new TextDecoder(encoding, { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error("Save the register as UTF-8 text or an Excel workbook, then try again.");
+  }
+  const declaration = /^(?:"sep=([,;\t])"|sep=([,;\t]))(?=\r|\n|$)/i.exec(source);
+  if (declaration) {
+    // Keep the line ending so the preview retains the source row numbers.
+    return { name, text: source.slice(declaration[0].length), separator: (declaration[1] ?? declaration[2]) as ColumnSeparator };
+  }
+  return { name, text: source, separator: detectSeparator(source, /\.tsv$/i.test(name) ? "\t" : ",") };
+}
+
+/** Keep a normal register's data intact. Below a title, a lone word such as
+ * "Scenario" may be a revision note, so let the engineer identify that header. */
+export function worksheetHeadings(grid: SheetCell[][]) {
+  const candidates: number[] = [];
+  let firstContent = -1;
+  let supportedHeader: number | null = null;
+  for (let i = 0; i < grid.length; i++) {
+    const headers = grid[i].map(normalizeHeader);
+    // Comparison exports remain read-only even when the cover uses register terminology.
+    if (isComparisonHeader(headers)) return { selected: i, candidates: [i] };
+    if (supportedHeader !== null || !headers.some(Boolean)) continue;
+    if (firstContent < 0) firstContent = i;
+    if (!headers.some(name => COLUMN_ALIASES.threat.includes(name))) continue;
+    candidates.push(i);
+    if (headers.some(name => supportingHeaders.has(name))) supportedHeader = i;
+  }
+  if (supportedHeader !== null) {
+    if (candidates.length > 1 && candidates[0] === firstContent) return { selected: null, candidates };
+    return { selected: supportedHeader, candidates: [supportedHeader] };
+  }
+  if (candidates[0] === firstContent) return { selected: firstContent, candidates: [firstContent] };
+  return { selected: null, candidates };
+}
+
+/** An annotated field comparison can also contain a column named "Threat". */
+export function comparisonWorksheet(grid: SheetCell[][], headerIndex = worksheetHeadings(grid).selected) {
+  if (headerIndex === null) return null;
+  const headers = (grid[headerIndex] ?? []).map(normalizeHeader);
+  if (!isComparisonHeader(headers)) return null;
+  const idColumn = headers.indexOf("checkpoint id");
+  if (idColumn < 0 || headers.lastIndexOf("checkpoint id") !== idColumn) return { checkpointId: null };
+  let checkpointId: string | null = null;
+  for (let index = headerIndex + 1; index < grid.length; index++) {
+    const row = grid[index];
+    if (!row.some(cell => text(cell))) continue;
+    const id = text(row[idColumn]);
+    if (!id || (checkpointId !== null && id !== checkpointId)) return { checkpointId: null };
+    checkpointId = id;
+  }
+  return { checkpointId };
+}
+
 export function hasRegisterHeader(grid: SheetCell[][]): boolean {
-  return grid[0]?.some((cell) => COLUMN_ALIASES.threat.includes(normalizeHeader(cell))) ?? false;
+  const { selected } = worksheetHeadings(grid);
+  return selected !== null && !isComparisonHeader(grid[selected].map(normalizeHeader));
 }
 
 function text(cell: SheetCell | undefined): string | undefined {
@@ -106,8 +211,14 @@ function text(cell: SheetCell | undefined): string | undefined {
  * recognized-but-unimportable ones produce one warning each; rows without a threat are
  * returned as `skipped` (there is nothing to hang them on).
  */
-export function parseRegisterGrid(grid: SheetCell[][], { useGenericRationale = false } = {}) {
-  const header = grid[0] ?? [];
+export function parseRegisterGrid(grid: SheetCell[][], { useGenericRationale = false, headerIndex = worksheetHeadings(grid).selected }: {
+  useGenericRationale?: boolean; headerIndex?: number | null;
+} = {}) {
+  if (headerIndex === null) throw new Error("no threat column identified — expected a header like “Threat scenario”, “Threat” or “Scenario”");
+  const header = grid[headerIndex] ?? [];
+  if (isComparisonHeader(header.map(normalizeHeader))) {
+    throw new Error("This worksheet lists baseline changes. Open Changes since baseline to review the checkpoint.");
+  }
   const index = new Map<string, number>();
   header.forEach((cell, position) => {
     const name = normalizeHeader(cell);
@@ -141,7 +252,8 @@ export function parseRegisterGrid(grid: SheetCell[][], { useGenericRationale = f
   }
   const rows: RegisterImportRow[] = [];
   const skipped: RegisterImportRow[] = [];
-  grid.slice(1).forEach((gridRow, rowIndex) => {
+  grid.slice(headerIndex + 1).forEach((gridRow, rowIndex) => {
+    if (!gridRow.some(cell => text(cell))) return;
     const cell = (column: number | undefined) => (column === undefined ? null : gridRow[column] ?? null);
     const threat = text(cell(columns.threat));
     const row: RegisterImportRow = {
@@ -172,7 +284,7 @@ export function parseRegisterGrid(grid: SheetCell[][], { useGenericRationale = f
     }
     rows.push(row);
   });
-  return { rows, skipped, warnings, rationaleColumn, unusedColumns };
+  return { rows, skipped, warnings, rationaleColumn, unusedColumns, headerIndex };
 }
 
 /** Preview needs only the editable hierarchy. Sealed evidence, reports and other project

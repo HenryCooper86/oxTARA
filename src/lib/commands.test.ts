@@ -40,7 +40,8 @@ function stubApp(overrides: Partial<AppContext> = {}): AppContext {
   const app: AppContext = {
     view: "dashboard",
     setView: (v) => { app.view = v; },
-    projects: [],
+    storedProjectExists: async () => false,
+    projects: [], projectListStatus: "ready", projectListWarnings: [], projectRecoveries: [], acknowledgeProjectRecoveries: () => {},
     refreshProjects: async () => {},
     current: null,
     defaultRiskModel: null,

@@ -1,5 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { compareAssessmentBaseline, filterAssessmentChanges } from "../../lib/assessment-changes";
+import { baselineChangesCsv, baselineChangesXlsx } from "../../lib/assessment-change-export";
+import { RegisterExportButtons } from "./RegisterExportButtons";
 import { formatDate } from "../../lib/engine";
 import { buildRiskRegister } from "../../lib/risk-register";
 import { useApp } from "../../lib/store";
@@ -21,13 +23,13 @@ export interface ComparisonPosition {
   expandedIds: string[];
 }
 
-export function AssessmentChanges({ project, method, onOpen, resume }: {
-  project: Project; method: FeasibilityMethod; resume?: ComparisonPosition;
+export function AssessmentChanges({ project, method, onOpen, resume, initialCheckpointId }: {
+  project: Project; method: FeasibilityMethod; resume?: ComparisonPosition; initialCheckpointId?: string;
   onOpen: (target: SearchHit, origin: ComparisonPosition) => void;
 }) {
   const app = useApp();
   const baselines = useMemo(() => [...(project.governance?.baselines ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [project.governance?.baselines]);
-  const [baselineId, setBaselineId] = useState(resume?.baselineId ?? "");
+  const [baselineId, setBaselineId] = useState(resume?.baselineId ?? initialCheckpointId ?? "");
   const [onlyDecisions, setOnlyDecisions] = useState(resume?.onlyDecisions ?? false);
   const [query, setQuery] = useState(resume?.query ?? "");
   const baseline = baselines.find((entry) => entry.id === baselineId) ?? baselines[0];
@@ -36,6 +38,7 @@ export function AssessmentChanges({ project, method, onOpen, resume }: {
   const changes = result?.changes ?? [];
   const decisions = changes.filter((change) => change.decisionNeedsReview).length;
   const visible = useMemo(() => filterAssessmentChanges(result?.changes ?? [], query, onlyDecisions), [result, query, onlyDecisions]);
+  const comparisonExport = { projectName: project.name, baseline, matching: visible, total: changes.length, query, onlyDecisions };
   const pages = useRegisterPage(visible.length, () => {
     if (!resume) return 0;
     const index = visible.findIndex(change => change.id === resume.changeId);
@@ -65,13 +68,17 @@ export function AssessmentChanges({ project, method, onOpen, resume }: {
     });
   }
   useLayoutEffect(() => {
-    if (!resume || !panelRef.current) return;
+    if (!panelRef.current) return;
+    if (!resume) {
+      if (initialCheckpointId) (search.current ?? panelRef.current.querySelector<HTMLSelectElement>("select"))?.focus();
+      return;
+    }
     const cards = Array.from(panelRef.current.querySelectorAll<HTMLElement>("[data-change-id]"));
     const source = cards.find(card => card.dataset.changeId === resume.changeId)
       ?? cards.find(card => Number(card.dataset.changeIndex) >= resume.index) ?? cards[cards.length - 1];
     const action = source?.querySelector<HTMLButtonElement>(resume.sourceAction === "decision" ? ".change-decision-action" : ".change-record-action");
     (action ?? source?.querySelector<HTMLElement>("button, summary") ?? (resume.query ? search.current : null) ?? panelRef.current.querySelector<HTMLSelectElement>("select"))?.focus();
-  }, [resume]);
+  }, [resume, initialCheckpointId]);
 
   function openSource(target: SearchHit, changeId: string, index: number, sourceAction: ComparisonPosition["sourceAction"]) {
     if (!baseline || !panelRef.current) return;
@@ -99,9 +106,13 @@ export function AssessmentChanges({ project, method, onOpen, resume }: {
           <div><b>{changes.filter((change) => change.state === "removed").length}</b><span>Removed records</span></div>
           <div><b>{decisions}</b><span>Decisions to revisit</span></div>
         </div>
-        <div className="register-search"><IconSearch size={16} /><input ref={search} className="input" type="search"
+        <div className="register-toolbar">
+          <div className="register-search"><IconSearch size={16} /><input ref={search} className="input" type="search"
           aria-label="Search baseline changes" placeholder="Record reference, title, field, or value…" value={query}
           onChange={event => changeQuery(event.target.value)} /></div>
+          <RegisterExportButtons name="Baseline changes" projectName={project.name} hasRows={visible.length > 0}
+            csv={() => baselineChangesCsv(comparisonExport)} xlsx={() => baselineChangesXlsx(comparisonExport)} />
+        </div>
         <p className="register-result-note" role="status">{visible.length} of {changes.length} changed records · {baseline.name}</p>
         <RegisterPages pages={pages} label="Change page" />
         <div className="assessment-change-list" key={baseline.id}>

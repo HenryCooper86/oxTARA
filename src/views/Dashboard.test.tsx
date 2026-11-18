@@ -8,14 +8,17 @@ import { FEAS, IMPACT, makeAsset, makeAttackPath, makeControl, makeDamage, makeI
 import { DEFAULT_RISK_MODEL } from "../lib/risk-model";
 import type { ProjectMeta } from "../lib/types";
 
-const holder = vi.hoisted(() => ({ projects: [] as ProjectMeta[] }));
+type Listing = "ready" | "partial" | "unavailable" | "loading";
+const holder = vi.hoisted(() => ({ projects: [] as ProjectMeta[], status: "ready" as Listing, recoveries: [] as string[] }));
 beforeEach(() => {
+  holder.status = "ready";
+  holder.recoveries = [];
   holder.projects = [{ id: "prj-1", name: "Gateway TARA", updatedAt: "2026-09-07T00:00:00Z", itemCount: 1, description: "", vehicleType: "Passenger car" }];
 });
 
 vi.mock("../lib/store", () => ({
   useApp: () => ({
-    projects: holder.projects,
+    projects: holder.projects, projectListStatus: holder.status, projectListWarnings: [], projectRecoveries: holder.recoveries,
     current: null,
     feasibilityMethod: "max",
     createProject: async () => null,
@@ -40,6 +43,23 @@ describe("Dashboard file exchange controls", () => {
 });
 
 describe("Project portfolio", () => {
+  it.each(["unavailable", "partial", "loading"] as const)("reserves first-use instructions for a confirmed empty portfolio (%s)", status => {
+    holder.projects = [];
+    holder.status = status;
+    const html = renderToStaticMarkup(<Dashboard />);
+    expect(html).not.toContain("Start your first analysis");
+    expect(html).not.toContain("No matching analyses");
+    if (status !== "loading") expect(html).toContain("Retry loading analyses");
+  });
+
+  it("keeps recovery details accessible beside the current portfolio", () => {
+    holder.recoveries = ["Recovered Gateway TARA from its last valid backup."];
+    const html = renderToStaticMarkup(<Dashboard />);
+    expect(html).toContain(holder.recoveries[0]);
+    expect(html).toContain("Mark recovery reviewed");
+    expect(html).toContain('aria-label="Open Gateway TARA"');
+  });
+
   it("offers record-level actions only for known outstanding work", () => {
     expect(renderToStaticMarkup(<Dashboard />)).not.toContain("Review next decision");
     Object.assign(holder.projects[0], { pendingDecisionCount: 2, unassessedThreatCount: 1 });

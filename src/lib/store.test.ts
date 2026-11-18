@@ -1813,7 +1813,7 @@ describe("continuousAssuranceLoadWarning", () => {
       .map((line) => line.split("//")[0])
       .join("\n");
     const body = codeOnly.match(
-      /const loadProject = useCallback\(async \(id: string\): Promise<Project \| null> => \{[\s\S]*?\}, \[notifyStorageWarning\]\);/,
+      /const loadProject = useCallback\(async \(id: string\): Promise<Project \| null> => \{[\s\S]*?\}, \[notifyStorageWarning, recordProjectRecovery\]\);/,
     );
     expect(body, "could not find loadProject's useCallback body in store.tsx").not.toBeNull();
     const wiring = body?.[0].indexOf("notifyStorageWarning(continuousAssuranceLoadWarning(project))") ?? -1;

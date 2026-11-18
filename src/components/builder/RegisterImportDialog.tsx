@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { useApp } from "../../lib/store";
-import { applyRegisterImport, hasRegisterHeader, parseRegisterGrid, planRegisterImport, type ImportRecordKind, type ImportSelections, type RegisterImportPlan } from "../../lib/register-import";
+import { applyRegisterImport, comparisonWorksheet, hasRegisterHeader, worksheetHeadings, parseRegisterGrid, planRegisterImport, type ImportRecordKind, type ImportSelections, type RegisterImportPlan, type RegisterImportFile } from "../../lib/register-import";
+import { parseCsv, type ColumnSeparator } from "../../lib/csv";
 import type { WorkbookSheet } from "../../lib/xlsx-reader";
 import type { Project } from "../../lib/types";
 import { Button, Field, Select } from "../ui";
@@ -19,19 +20,22 @@ function outcomeOf(plan: RegisterImportPlan["rows"][number]): string {
 }
 
 /**
- * The preview-and-apply step of register import (RiskRegister.tsx picks the file and parses
- * it to a grid; this dialog owns every judgement the import makes visible). Import is one
+ * The preview-and-apply step of register import (RiskRegister.tsx opens the source file;
+ * this dialog previews the selected worksheet or text separator). Import is one
  * undo-able mutation; risk and treatment columns were already refused at parse time, and the
  * plan shown here is exactly what `applyRegisterImport` performs.
  */
-export function RegisterImportDialog({ fileName, sheets, project, onClose, onImported }: {
-  fileName: string;
-  sheets: WorkbookSheet[];
+export function RegisterImportDialog({ file, project, onClose, onImported, onOpenComparison }: {
+  file: RegisterImportFile;
   project: Project;
   onClose: () => void;
   onImported: (recordIds: string[]) => void;
+  onOpenComparison: (checkpointId: string) => void;
 }) {
   const app = useApp();
+  const fileName = file.name;
+  const sheets = "sheets" in file ? file.sheets : [];
+  const [separator, setSeparator] = useState<ColumnSeparator>("separator" in file ? file.separator : ",");
   const [sheetName, setSheetName] = useState(() => {
     if (sheets.length === 1) return sheets[0].name;
     const candidates = sheets.filter((sheet) => hasRegisterHeader(sheet.grid));
@@ -39,15 +43,36 @@ export function RegisterImportDialog({ fileName, sheets, project, onClose, onImp
   });
   const [useGenericRationale, setUseGenericRationale] = useState(false);
   const [selections, setSelections] = useState<ImportSelections>({});
-  const grid = sheets.find((sheet) => sheet.name === sheetName)?.grid;
-  const parsed = useMemo(() => {
-    if (!grid) return null;
+  const table = useMemo(() => {
+    if ("sheets" in file) return { grid: file.sheets.find(sheet => sheet.name === sheetName)?.grid };
     try {
-      return { ok: true as const, value: parseRegisterGrid(grid, { useGenericRationale }) };
+      return { grid: parseCsv(file.text, { keepBlankRows: true, separator }) };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) };
+    }
+  }, [file, sheetName, separator]);
+  const grid = table.grid;
+  const headings = useMemo(() => grid ? worksheetHeadings(grid) : null, [grid]);
+  const [chosenHeader, setChosenHeader] = useState<number | null>(null);
+  const headerIndex = chosenHeader ?? headings?.selected ?? null;
+  const chooseHeader = headings?.selected === null && headings.candidates.length > 0;
+  const comparison = useMemo(() => grid ? comparisonWorksheet(grid, headerIndex) : null, [grid, headerIndex]);
+  const checkpoint = comparison?.checkpointId
+    ? project.governance?.baselines.find(entry => entry.id === comparison.checkpointId && entry.snapshot.id === project.id)
+    : undefined;
+  function resetColumnChoices() {
+    setChosenHeader(null);
+    setUseGenericRationale(false);
+    setSelections({});
+  }
+  const parsed = useMemo(() => {
+    if (!grid || comparison) return null;
+    try {
+      return { ok: true as const, value: parseRegisterGrid(grid, { useGenericRationale, headerIndex }) };
     } catch (error) {
       return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
     }
-  }, [grid, useGenericRationale]);
+  }, [grid, useGenericRationale, comparison, headerIndex]);
   const plan = useMemo(() => (parsed?.ok ? planRegisterImport(project, parsed.value.rows, selections) : null), [parsed, project, selections]);
 
   const repeated = plan?.rows.filter((row) => row.alreadyInFile).length ?? 0;
@@ -83,18 +108,41 @@ export function RegisterImportDialog({ fileName, sheets, project, onClose, onImp
 
   return (
     <Modal open title="Import register rows" onClose={onClose} width={720} footer={
-      newRows > 0 ? (
+      checkpoint ? <>
+        <Button variant="ghost" onClick={onClose}>Close</Button>
+        <Button variant="primary" onClick={() => onOpenComparison(checkpoint.id)}>Open full comparison</Button>
+      </> : newRows > 0 ? (
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button variant="primary" onClick={apply}>Import {newRows} new row{newRows === 1 ? "" : "s"}</Button>
         </>
       ) : <Button variant="subtle" onClick={onClose}>Close</Button>
     }>
+      {"text" in file && !comparison && <Field label="Column separator">
+        <Select value={separator} onChange={event => {
+          setSeparator(event.target.value as ColumnSeparator);
+          resetColumnChoices();
+        }} options={[{ value: ",", label: "Comma" }, { value: ";", label: "Semicolon" }, { value: "\t", label: "Tab" }]} />
+      </Field>}
       {sheets.length > 1 && <Field label="Worksheet">
-        <Select value={sheetName} onChange={(event) => { setSheetName(event.target.value); setUseGenericRationale(false); setSelections({}); }}
+        <Select value={sheetName} onChange={(event) => { setSheetName(event.target.value); resetColumnChoices(); }}
           options={[{ value: "", label: "Choose a worksheet…" }, ...sheets.map(({ name }) => ({ value: name, label: name }))]} />
       </Field>}
-      {!parsed || !grid ? <p>Choose the worksheet from <b>{fileName}</b> that you want to preview.</p> : !parsed.ok ? (
+      {grid && chooseHeader &&
+        <Field label="Header row"><Select value={headerIndex ?? ""} onChange={event => {
+          setChosenHeader(event.target.value === "" ? null : Number(event.target.value));
+          setUseGenericRationale(false);
+          setSelections({});
+        }} options={[{ value: "", label: "Choose the column headings…" }, ...headings.candidates.map(index => ({
+          value: String(index), label: `Row ${index + 1} · ${grid[index].filter(cell => String(cell ?? "").trim()).join(" · ")}`,
+        }))]} /></Field>}
+      {headerIndex !== null && headerIndex > 0 && !chooseHeader &&
+        <p className="register-import-note">Column headings on row {headerIndex + 1}. Rows above the headings are skipped.</p>}
+      {comparison ? <div className="register-import">
+        <p><b>{fileName}</b> contains baseline comparison fields for review.</p>
+        {checkpoint ? <p>Open <b>{checkpoint.name}</b> to compare this checkpoint with the current analysis. Spreadsheet edits stay in the file.</p>
+          : <p>{comparison.checkpointId ? "This checkpoint is unavailable in the current analysis. Open the analysis that supplied the spreadsheet to review it." : "The rows do not identify a single checkpoint. Select a checkpoint in Changes since baseline to review it."}</p>}
+      </div> : table.error ? <p className="register-import-error" role="alert"><IconWarning size={16} /> {table.error}</p> : !parsed || !grid ? <p>Choose the worksheet from <b>{fileName}</b> that you want to preview.</p> : headerIndex === null && chooseHeader ? <p>Choose the row containing the column headings to preview this worksheet.</p> : !parsed.ok ? (
         <p className="register-import-error" role="alert"><IconWarning size={16} /> {parsed.error}</p>
       ) : !plan ? null : (
         <div className="register-import">
@@ -128,17 +176,18 @@ export function RegisterImportDialog({ fileName, sheets, project, onClose, onImp
               <ul>{parsed.value.unusedColumns.map((column) => <li key={column}>{column}</li>)}</ul>
             </details>
           )}
-          <ImportPreview onChoose={chooseMatch} key={sheetName} plan={plan} grid={grid} rationaleColumn={parsed.value.rationaleColumn} />
+          <ImportPreview onChoose={chooseMatch} key={`${sheetName}/${separator}/${headerIndex}`} plan={plan} grid={grid} headerIndex={parsed.value.headerIndex} rationaleColumn={parsed.value.rationaleColumn} />
         </div>
       )}
     </Modal>
   );
 }
 
-function ImportPreview({ plan, grid, rationaleColumn, onChoose }: {
+function ImportPreview({ plan, grid, headerIndex, rationaleColumn, onChoose }: {
   onChoose: (rowIndex: number, kind: ImportRecordKind, id: string) => void;
   plan: RegisterImportPlan;
   grid: WorkbookSheet["grid"];
+  headerIndex: number;
   rationaleColumn: ReturnType<typeof parseRegisterGrid>["rationaleColumn"];
 }) {
   const [selectedPage, setPage] = useState(0);
@@ -148,20 +197,21 @@ function ImportPreview({ plan, grid, rationaleColumn, onChoose }: {
     <div className="table-wrap register-import-table" tabIndex={0} role="region" aria-label="Import preview">
       <table className="table">
         <thead>
-          <tr><th>Item</th><th>Asset</th><th>Threat</th><th>Attack path</th>{rationaleColumn && <th>{rationaleColumn.name} from file</th>}<th>Outcome</th></tr>
+          <tr><th>Source row</th><th>Item</th><th>Asset</th><th>Threat</th><th>Attack path</th>{rationaleColumn && <th>{rationaleColumn.name} from file</th>}<th>Outcome</th></tr>
         </thead>
         <tbody>
           {plan.rows.slice(page * PREVIEW_ROWS, (page + 1) * PREVIEW_ROWS).map((row) => (
             <tr key={row.row.index}>
+              <th scope="row">{headerIndex + row.row.index + 2}</th>
               <td>{row.row.item}</td>
               <td>{row.row.asset}</td>
               <td>{row.row.threat}</td>
               <td>{row.row.path ?? "—"}</td>
-              {rationaleColumn && <td>{String(grid[row.row.index + 1][rationaleColumn.index] ?? "").trim() || "—"}</td>}
+              {rationaleColumn && <td>{String(grid[headerIndex + 1 + row.row.index][rationaleColumn.index] ?? "").trim() || "—"}</td>}
               <td>{row.choices.map(choice => <label className="register-import-match" key={choice.kind}>
                 {recordLabels[choice.kind]} match
                 {choice.options.length === 0 ? <Button variant="subtle" size="sm"
-                  onClick={() => onChoose(row.row.index, choice.kind, "")}>Use worksheet name</Button> : <Select value={choice.selectedId} aria-label={`Choose ${recordLabels[choice.kind]} for data row ${row.row.index + 1}`}
+                  onClick={() => onChoose(row.row.index, choice.kind, "")}>Use worksheet name</Button> : <Select value={choice.selectedId} aria-label={`Choose ${recordLabels[choice.kind]} for source row ${headerIndex + row.row.index + 2}`}
                   options={[{ value: "", label: "Choose a match…" }, ...choice.options]}
                   onChange={event => onChoose(row.row.index, choice.kind, event.target.value)} />}
               </label>)}{outcomeOf(row)}{row.projectLocation && <small className="register-import-location">Project location · {row.projectLocation}</small>}</td>

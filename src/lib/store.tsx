@@ -182,17 +182,9 @@ export function capturedLegacyMethod(
   return value;
 }
 
-/** LS_PROJECTS with the one shape guarantee the web store relies on: valid
- *  JSON of the wrong shape (manual edit, another writer) is a corrupted
- *  store, not a list — treat it as empty rather than throwing out of every
- *  caller's map/find. */
+/** Reading the list must distinguish a new workspace from an unreadable one.
+ * Writes use the same check so a broken container is never replaced by an empty list. */
 function lsLoadProjects(): Project[] {
-  const parsed = lsLoad<unknown>(LS_PROJECTS, []);
-  return Array.isArray(parsed) ? (parsed as Project[]) : [];
-}
-
-/** Mutations must not turn a corrupt container into an empty, writable store. */
-function lsLoadProjectsForWrite(): Project[] {
   const raw = localStorage.getItem(LS_PROJECTS);
   if (raw === null) return [];
   let parsed: unknown;
@@ -215,7 +207,12 @@ interface AppCtx {
   view: View;
   setView: (v: View) => void;
   projects: ProjectMeta[];
+  projectListStatus: "loading" | "ready" | "partial" | "unavailable";
+  projectListWarnings: string[];
+  projectRecoveries: string[];
+  acknowledgeProjectRecoveries: () => void;
   refreshProjects: () => Promise<void>;
+  storedProjectExists: (id: string) => Promise<boolean>;
   current: Project | null;
   openProject: (id: string, review?: HomeReview) => Promise<void>;
   closeProject: () => Promise<void>;
@@ -1209,19 +1206,13 @@ export function deriveProjectMetas(
 // ---- web fallback (plain browser dev): store projects in localStorage ----
 function webStore() {
   return {
-    // Shares deriveProjectMetas with the Tauri path rather than repeating the map+sort:
-    // this call sits OUTSIDE refreshProjects' try, so without the same per-project
-    // isolation one unreadable localStorage project threw out of refreshProjects as an
-    // unhandled rejection with setProjects never called.
-    list: (fallback: FeasibilityMethod): ProjectMeta[] =>
-      deriveProjectMetas(lsLoadProjects(), fallback),
     load: (id: string): Project | null => {
       const all = lsLoadProjects();
-      return all.find((p) => p.id === id) ?? null;
+      return all.find((p) => p?.id === id) ?? null;
     },
     save: (p: Project) => {
-      const all = lsLoadProjectsForWrite();
-      const idx = all.findIndex((x) => x.id === p.id);
+      const all = lsLoadProjects();
+      const idx = all.findIndex((x) => x?.id === p.id);
       if (idx >= 0) all[idx] = p;
       else all.push(p);
       // Project writes must report storage failure, including during browser unload.
@@ -1229,7 +1220,7 @@ function webStore() {
     },
     remove: (id: string) => {
       // Like save(): a failed delete must surface, not silently keep the project.
-      localStorage.setItem(LS_PROJECTS, JSON.stringify(lsLoadProjectsForWrite().filter((x) => x.id !== id)));
+      localStorage.setItem(LS_PROJECTS, JSON.stringify(lsLoadProjects().filter((x) => x?.id !== id)));
     },
   };
 }
@@ -1283,7 +1274,13 @@ export function rebaseLoadedSettings(normalized: AiSettings, patches: Partial<Ai
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [view, setView] = useState<View>("dashboard");
-  const [projects, setProjects] = useState<ProjectMeta[]>([]);
+  const [listing, setListing] = useState<Pick<AppCtx, "projects" | "projectListStatus" | "projectListWarnings">>({
+    projects: [], projectListStatus: "loading", projectListWarnings: [],
+  });
+  const [projectRecoveries, setProjectRecoveries] = useState<string[]>([]);
+  const recordProjectRecovery = useCallback((warning: string) => {
+    setProjectRecoveries(previous => previous.includes(warning) ? previous : [...previous, warning]);
+  }, []);
   const [current, setCurrent] = useState<Project | null>(null);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [settings, setSettings] = useState<AiSettings>(() => {
@@ -1576,34 +1573,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // last the list reverts to rows derived under the previous fallback -- the
     // stale-row portfolio sum, reached by a race instead of by staleness.
     const seq = ++refreshSeq.current;
-    const publish = (next: ProjectMeta[]) => { if (seq === refreshSeq.current) setProjects(next); };
     // Frozen legacy capture, not the mutable future-project default: unstamped
     // legacy rows must not re-rate because the user toggled the default.
     const fallback = legacyFeasibilityMethodRef.current;
-    if (isTauri()) {
-      try {
-        // Derive meta here rather than trusting a stored blob (the `list_projects`
-        // command that returned one has been removed).
-        // highRiskCount, criticalRiskCount, openTreatmentCount, readinessScore and
-        // nextAction are all functions of the feasibility method -- per project now,
-        // each row under its own stored method with `fallback` only for legacy
-        // projects that predate the field (see deriveProjectMetas). Recomputing in
-        // Rust would mean a second implementation of the risk math; this keeps one,
-        // and matches the browser fallback below.
-        const stored = await invoke<StoredProjectList>("list_project_data");
-        publish(deriveProjectMetas(stored.projects, fallback, (project, error) => {
-          const identity = project.name || project.id || "Unknown project";
-          notifyStorageWarning(persistenceErrorMessage(`${identity} could not be loaded`, error));
-        }));
-        stored.warnings.forEach((warning) => notifyStorageWarning(warning, warning.startsWith("Recovered ")));
-        return;
-      } catch (error) {
-        notifyStorageWarning(persistenceErrorMessage("Projects could not be loaded", error));
-        return;
+    try {
+      const stored = isTauri()
+        ? await invoke<StoredProjectList>("list_project_data")
+        : { projects: lsLoadProjects(), warnings: [] };
+      const warnings: string[] = [];
+      for (const warning of stored.warnings) {
+        // Enumeration repairs the primary file. Even a superseded read can be
+        // the only one that observes a recovery before the next read succeeds.
+        if (warning.startsWith("Recovered ")) {
+          recordProjectRecovery(warning);
+          notifyStorageWarning(warning, true);
+        } else warnings.push(warning);
       }
+      if (seq !== refreshSeq.current) return;
+      const next = deriveProjectMetas(stored.projects, fallback, (project, error) => {
+        const name = project?.name || project?.id || "Unknown project";
+        warnings.push(persistenceErrorMessage(`${name} could not be loaded`, error));
+      });
+      setListing({ projects: next, projectListStatus: warnings.length ? "partial" : "ready", projectListWarnings: warnings });
+    } catch (error) {
+      if (seq !== refreshSeq.current) return;
+      const warning = persistenceErrorMessage("Projects could not be loaded", error);
+      setListing(previous => ({ ...previous, projectListStatus: "unavailable", projectListWarnings: [warning] }));
     }
-    publish(webStore().list(fallback));
-  }, [notifyStorageWarning]);
+  }, [notifyStorageWarning, recordProjectRecovery]);
 
   useEffect(() => {
     if (isTauri()) {
@@ -1985,6 +1982,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // Re-arm only when the open project changes; runs themselves must not retrigger it.
   }, [current?.id]);
 
+  const storedProjectExists = useCallback(async (id: string) => isTauri()
+    ? invoke<boolean>("stored_project_exists", { id })
+    : lsLoadProjects().some(project => project?.id === id), []);
+
   const loadProject = useCallback(async (id: string): Promise<Project | null> => {
     // Load-boundary stamp, mirroring writeProject: a legacy local project that
     // predates the per-project field captures the FROZEN legacy default the
@@ -1992,27 +1993,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // immediately re-persists below) is what the next save keeps — the default
     // it was last rated under, not whatever the future-project default is
     // today. Projects that already store a method pass through untouched.
-    let stored: Project | null;
-    if (isTauri()) {
-      try {
+    try {
+      let stored: Project | null;
+      if (isTauri()) {
         const result = await invoke<StoredLoadResult<Project>>("load_project", { id });
+        if (result.recovered && result.warning) recordProjectRecovery(result.warning);
         notifyStorageWarning(result.warning, result.recovered);
         stored = result.data;
-      } catch (error) {
-        notifyStorageWarning(persistenceErrorMessage("Project could not be opened", error));
-        return null;
+      } else {
+        stored = webStore().load(id);
       }
-    } else {
-      stored = webStore().load(id);
+      if (!stored) return null;
+      const project = withFeasibilityMethod(ensureProtectedProjectState(stored), legacyFeasibilityMethodRef.current);
+      notifyStorageWarning(continuousAssuranceLoadWarning(project));
+      return project;
+    } catch (error) {
+      notifyStorageWarning(persistenceErrorMessage("Project could not be opened", error));
+      return null;
     }
-    if (!stored) return null;
-    const project = withFeasibilityMethod(ensureProtectedProjectState(stored), legacyFeasibilityMethodRef.current);
-    // A current-schema continuous-assurance chain that fails verification still
-    // opens, but not invisibly: one bounded, de-duplicated warning names the
-    // reason at the boundary where the tampering is first seen.
-    notifyStorageWarning(continuousAssuranceLoadWarning(project));
-    return project;
-  }, [notifyStorageWarning]);
+  }, [notifyStorageWarning, recordProjectRecovery]);
 
   const openProject = useCallback(async (id: string, review?: HomeReview) => {
     if (trashBusyIds.current.has(id)) return;
@@ -2225,7 +2224,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const ctx: AppCtx = {
     view, setView: navigate,
-    projects, refreshProjects,
+    ...listing, projectRecoveries, acknowledgeProjectRecoveries: () => setProjectRecoveries([]), refreshProjects, storedProjectExists,
     current, openProject, closeProject, createProject, defaultRiskModel, setDefaultRiskModel, controlLibrary, saveControlToLibrary, removeControlFromLibrary, clearControlLibrary, deleteProject, listTrashedProjects, restoreTrashedProject, purgeTrashedProject, loadProject, importProject,
     updateProject, updateCanvasSavedViews, previewCanvasCommand, executeCanvasCommand, mutateProject, importTeamApproval, commitGovernance, commitContinuousAssurance, undo, redo, canUndo, canRedo, saveNow, saveState,
     settings, updateSettings, saveSettingsNow,

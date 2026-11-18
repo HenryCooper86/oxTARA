@@ -291,3 +291,41 @@ describe("navigation while an import is refreshing the portfolio", () => {
     if (destination === "settings") expect(render()).toMatchObject({ current: { id: original!.id }, view: "settings" });
   });
 });
+
+describe("project list recovery", () => {
+  it("distinguishes unreadable, partially readable and empty browser storage and preserves the last good list", async () => {
+    const key = "tara-agent.projects.v1";
+    const healthy = newProject({ name: "Healthy review" });
+    memory.set(key, JSON.stringify([null, healthy]));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await render().refreshProjects();
+    expect(render().projectListStatus).toBe("partial");
+    expect(render().projects.map(p => p.id)).toEqual([healthy.id]);
+    expect(render().projectListWarnings[0]).toContain("Unknown project");
+    expect(await render().loadProject(healthy.id)).toMatchObject({ id: healthy.id });
+    memory.set(key, "{broken");
+    await render().refreshProjects();
+    expect(render().projectListStatus).toBe("unavailable");
+    expect(render().projects.map(p => p.id)).toEqual([healthy.id]);
+    expect(memory.get(key)).toBe("{broken");
+    memory.set(key, "[]");
+    await render().refreshProjects();
+    expect(render()).toMatchObject({ projectListStatus: "ready", projects: [], projectListWarnings: [] });
+  });
+
+  it("retains a backup recovery from a superseded read without publishing its stale list or errors", async () => {
+    Object.assign(window, { __TAURI_INTERNALS__: {} });
+    let resolveRead!: (result: unknown) => void;
+    harness.invoke.mockImplementationOnce(() => new Promise(resolve => { resolveRead = resolve; }));
+    const older = render().refreshProjects();
+    await render().refreshProjects();
+    const recovery = "Recovered Workshop from its last valid backup.";
+    resolveRead({ projects: [newProject({ name: "Earlier list" })], warnings: [recovery, "Earlier read error"] });
+    await older;
+    expect(render()).toMatchObject({ projectListStatus: "ready", projects: [], projectListWarnings: [], projectRecoveries: [recovery] });
+    await render().refreshProjects();
+    expect(render().projectRecoveries).toEqual([recovery]);
+    render().acknowledgeProjectRecoveries();
+    expect(render().projectRecoveries).toEqual([]);
+  });
+});

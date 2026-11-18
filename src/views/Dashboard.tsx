@@ -69,6 +69,27 @@ export function Dashboard({ position, onPositionChange }: {
     return merged;
   }, [currentProject, storedProjects, feasibilityMethod]);
 
+  const firstUse = app.projectListStatus === "ready" && projects.length === 0;
+  const unavailable = app.projectListStatus === "unavailable";
+  const listIssue = unavailable || app.projectListStatus === "partial";
+  const [retrying, setRetrying] = useState(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const restoreListFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!restoreListFocus.current || retrying) return;
+    restoreListFocus.current = false;
+    if (document.activeElement === document.body) {
+      const next = dashboardRef.current?.querySelector<HTMLButtonElement>(".portfolio-storage button");
+      (next ?? headingRef.current)?.focus();
+    }
+  }, [retrying, listIssue, app.projectRecoveries]);
+  async function retryList() {
+    if (retrying) return;
+    restoreListFocus.current = true;
+    setRetrying(true);
+    try { await app.refreshProjects(); }
+    finally { setRetrying(false); }
+  }
   const totals = useMemo(() => portfolioSummary(projects), [projects]);
   const visibleProjects = useMemo(() => filterPortfolio(projects, query, filter), [projects, query, filter]);
   useLayoutEffect(() => {
@@ -150,10 +171,9 @@ export function Dashboard({ position, onPositionChange }: {
     <div ref={dashboardRef} className="dashboard-page">
       <header className="workspace-heading">
         <div>
-          <h1>{projects.length ? "Analysis overview" : "Start your first analysis"}</h1>
-          <p>{projects.length
-            ? "Review open risks and continue your assessments."
-            : "A focused workspace for understanding and managing automotive cyber risk."}</p>
+          <h1 ref={headingRef} tabIndex={-1}>{firstUse ? "Start your first analysis" : "Analysis overview"}</h1>
+          <p>{firstUse ? "A focused workspace for understanding and managing automotive cyber risk."
+            : app.projectListStatus === "loading" ? "Loading your analyses…" : "Review open risks and continue your assessments."}</p>
         </div>
         <div className="row gap-8">
           <Button variant="ghost" icon={<IconTrash size={15} />} ariaLabel="Open Trash" onClick={() => setShowTrash(true)}>Trash</Button>
@@ -164,7 +184,25 @@ export function Dashboard({ position, onPositionChange }: {
         </div>
       </header>
 
-      {projects.length === 0 && (
+      {listIssue && <section className="portfolio-attention portfolio-storage" aria-labelledby="list-issue-heading">
+        <IconWarning size={18} aria-hidden="true" />
+        <div><h2 id="list-issue-heading">{unavailable ? "Analysis list unavailable" : "Some analyses could not be listed"}</h2>
+          <p>{unavailable ? (projects.length ? "Showing the last available analyses. Retry to update the list and its totals." : "Local storage could not be read. Retry after storage access is restored.")
+            : "Portfolio totals cover only the analyses shown. Check the storage details for the affected records."}</p>
+          <details><summary>Storage details</summary><ul>{app.projectListWarnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul></details>
+          <Button variant="subtle" size="sm" disabled={retrying} onClick={() => void retryList()}>{retrying ? "Retrying…" : "Retry loading analyses"}</Button>
+        </div>
+      </section>}
+      {app.projectRecoveries.length > 0 && <section className="portfolio-attention portfolio-storage" aria-labelledby="recovery-heading">
+        <IconWarning size={18} aria-hidden="true" />
+        <div><h2 id="recovery-heading">Analyses recovered from backup</h2>
+          <p>Check the latest edits in each recovered analysis before continuing your review.</p>
+          <details><summary>Recovery details</summary><ul>{app.projectRecoveries.map(warning => <li key={warning}>{warning}</li>)}</ul></details>
+          <Button variant="subtle" size="sm" onClick={() => { restoreListFocus.current = true; app.acknowledgeProjectRecoveries(); }}>Mark recovery reviewed</Button>
+        </div>
+      </section>}
+
+      {firstUse && (
         <section className="first-use-choices" aria-label="Choose how to start">
           <div className="first-use-choice">
             <h2>Explore a worked example</h2>
@@ -207,16 +245,16 @@ export function Dashboard({ position, onPositionChange }: {
         </section>
       )}
       {projects.length > 0 && <p className="small muted portfolio-scope">
-        All assessments, regardless of list filters. Training examples are excluded from these totals.
+        {unavailable ? "Last available portfolio totals." : listIssue ? "Totals for readable assessments." : "All assessments, regardless of list filters."} Training examples are excluded from these totals.
         {totals.incomplete > 0 && " Some counts are not calculated; ‘At least’ shows only the known subtotal. Open the affected analysis to review it."}
       </p>}
 
-      <div className="section-heading">
+      {(firstUse || projects.length > 0) && <div className="section-heading">
         <div>
-          <h2>{projects.length ? "Your analyses" : "A clear path through your first assessment"}</h2>
+          <h2>{firstUse ? "A clear path through your first assessment" : "Your analyses"}</h2>
         </div>
         {projects.length > 0 && <span className="small muted" role="status">{visibleProjects.length} of {projects.length} shown</span>}
-      </div>
+      </div>}
 
       {projects.length > 0 && <div ref={filtersRef} className="portfolio-filters" role="search" aria-label="Find an analysis">
         <label>Search analyses<TextInput type="search" aria-label="Search analyses" placeholder="Name, vehicle or context…" value={query} onChange={event => setQuery(event.target.value)} /></label>
@@ -227,7 +265,7 @@ export function Dashboard({ position, onPositionChange }: {
         {(query || filter !== "all") && <Button variant="ghost" size="sm" onClick={resetFilters}>Clear filters</Button>}
       </div>}
 
-      {projects.length === 0 ? (
+      {firstUse ? (
         <section className="getting-started" aria-label="Getting started">
           <ol className="workspace-steps">
             {[
@@ -244,7 +282,7 @@ export function Dashboard({ position, onPositionChange }: {
           </ol>
           <div className="workspace-start-note"><IconShield size={15} /><span>Saved locally. Built-in guidance is available without an API key.</span></div>
         </section>
-      ) : visibleProjects.length === 0 ? (
+      ) : projects.length === 0 ? null : visibleProjects.length === 0 ? (
         <div className="portfolio-empty"><h3>No matching analyses</h3><p>Try a different name or show all analyses.</p><Button variant="subtle" onClick={resetFilters}>Show all analyses</Button></div>
       ) : (
         <ul className="project-list" aria-label="Your analyses">

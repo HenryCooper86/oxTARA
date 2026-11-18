@@ -7,8 +7,8 @@ import { Button } from "../ui";
 
 type Format = "csv" | "xlsx";
 
-export function RegisterExportButtons({ register, projectName, hasRows, csv, xlsx }: {
-  register: "Controls" | "Risk"; projectName: string; hasRows: boolean;
+export function RegisterExportButtons({ name, projectName, hasRows, csv, xlsx }: {
+  name: "Controls register" | "Risk register" | "Baseline changes"; projectName: string; hasRows: boolean;
   csv: () => string; xlsx: () => Uint8Array;
 }) {
   const app = useApp();
@@ -33,13 +33,13 @@ export function RegisterExportButtons({ register, projectName, hasRows, csv, xls
     opener.current = button instanceof HTMLButtonElement && button === document.activeElement ? button : null;
     setFormat(kind);
     try {
-      const filename = `${slugify(projectName)}-${register.toLowerCase()}-register.${kind}`;
+      const filename = `${slugify(projectName)}-${slugify(name.toLowerCase())}.${kind}`;
       const written = kind === "csv"
         ? await saveTextFile(filename, "\uFEFF" + csv(), kind, "CSV")
         : await saveBinaryFile(filename, xlsx(), kind, "Excel workbook");
-      if (written) app.toast(`${register} register exported`, "success");
+      if (written) app.toast(`${name} exported`, "success");
     } catch (error) {
-      app.toast(persistenceErrorMessage(`${register} register export failed`, error), "error");
+      app.toast(persistenceErrorMessage(`${name} export failed`, error), "error");
     } finally {
       inFlight.current = false;
       setFormat(null);

@@ -33,11 +33,19 @@ export async function importProjectFlow(app: AppContext, deps: ImportDeps = {}):
     return "invalid";
   }
   const existing = app.projects.find((meta) => meta.id === parsed.project.id);
+  let replacing: boolean;
+  try {
+    replacing = !!existing || await app.storedProjectExists(parsed.project.id);
+  } catch (error) {
+    app.toast(persistenceErrorMessage("Could not check the import destination", error), "error");
+    return "failed";
+  }
+  const destination = existing ? `the existing project "${existing.name}"` : `the stored project with ID "${parsed.project.id}"`;
   const { invalidLinkCount } = safetyDamageTrace(parsed.project);
   const repairNote = invalidLinkCount
     ? `Functional safety has ${invalidLinkCount} missing damage link${invalidLinkCount === 1 ? "" : "s"}. Open Event reference integrity to review.`
     : "";
-  if (existing && !confirm(`Replace the existing project "${existing.name}"? Its current contents will be overwritten.${repairNote ? "\n\n" + repairNote : ""}`)) {
+  if (replacing && !confirm(`Replace ${destination}? Its current contents will be overwritten.${repairNote ? "\n\n" + repairNote : ""}`)) {
     app.toast("Import cancelled", "info");
     return "cancelled";
   }
@@ -55,7 +63,7 @@ export async function importProjectFlow(app: AppContext, deps: ImportDeps = {}):
     return "failed";
   }
   if (!stored) return "failed"; // persistProject already toasted the storage error
-  app.toast(existing ? "Project replaced" : "Project imported", "success");
+  app.toast(replacing ? "Project replaced" : "Project imported", "success");
   if (repairNote) app.toast(repairNote, "info");
   if (parsed.methodSource === "none") {
     // A bare legacy file never stated how its feasibility was judged. The storage
@@ -64,7 +72,7 @@ export async function importProjectFlow(app: AppContext, deps: ImportDeps = {}):
     // must not be silent, or the import would change judgments without a trace.
     app.toast("The file stated no feasibility method; this device's default was recorded on the project", "info");
   }
-  return existing ? "replaced" : "imported";
+  return replacing ? "replaced" : "imported";
 }
 
 export async function exportProjectFlow(app: AppContext, project: Project, deps: ExportDeps = {}): Promise<boolean> {

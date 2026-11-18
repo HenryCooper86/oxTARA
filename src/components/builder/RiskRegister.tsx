@@ -5,8 +5,7 @@ import { RISK_NAMES } from "../../lib/engine";
 import { RegisterPages, useRegisterPage } from "./RegisterPages";
 import { RegisterExportButtons } from "./RegisterExportButtons";
 import { pickBinaryFile } from "../../lib/file-exchange";
-import { parseCsv } from "../../lib/csv";
-import { readWorkbookSheets, type WorkbookSheet } from "../../lib/xlsx-reader";
+import { readRegisterFile, type RegisterImportFile } from "../../lib/register-import";
 import { RegisterImportDialog } from "./RegisterImportDialog";
 import { ReviewResponsePanel } from "./ReviewResponsePanel";
 import { IconUpload } from "../icons";
@@ -28,7 +27,7 @@ interface ReviewDraftPosition {
   index: number;
   summary?: { findingsKey: string; draft: ReviewNarrativeDraft };
 }
-type SourceListFocus = { mode: "changes"; origin?: ComparisonPosition } | { mode: "review"; origin?: ReviewDraftPosition };
+type SourceListFocus = { mode: "changes"; checkpointId?: string; origin?: ComparisonPosition } | { mode: "review"; origin?: ReviewDraftPosition };
 export type RegisterFocus = { mode: "register"; filter?: RegisterFilter; resume?: RegisterReviewPosition }
   | { mode: "response"; origin?: ReviewResponseOrigin }
   | { mode: "controls"; id?: string; origin?: ControlReviewPosition; parent?: SourceListFocus }
@@ -110,7 +109,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
   }
   const counts = rows.reduce((result, row) => { result[row.status]++; return result; }, { assessment: 0, treatment: 0, recorded: 0, acceptable: 0 });
 
-  const [importFile, setImportFile] = useState<{ name: string; sheets: WorkbookSheet[] } | null>(null);
+  const [importFile, setImportFile] = useState<RegisterImportFile | null>(null);
   const [importError, setImportError] = useState("");
   const importRequest = useRef(0);
   // A read can finish after another file was picked or the engineer left this tab.
@@ -119,12 +118,9 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
     const request = ++importRequest.current;
     setImportError("");
     try {
-      const picked = await pickBinaryFile("Risk register (CSV or Excel)", ["csv", "xlsx"]);
+      const picked = await pickBinaryFile("Risk register (CSV, tab-separated text or Excel)", ["csv", "tsv", "txt", "xlsx"]);
       if (!picked || request !== importRequest.current) return;
-      const sheets = picked.name.toLowerCase().endsWith(".csv")
-        ? [{ name: picked.name, grid: parseCsv(new TextDecoder().decode(picked.bytes)) }]
-        : readWorkbookSheets(picked.bytes);
-      setImportFile({ name: picked.name, sheets });
+      setImportFile(readRegisterFile(picked));
     } catch (error) {
       if (request === importRequest.current) setImportError(persistenceErrorMessage("Could not read the register file", error));
     }
@@ -137,7 +133,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
         {mode === "register" && (
           <>
             <Button variant="ghost" size="sm" icon={<IconUpload size={15} />} onClick={() => void pickImport()}>Import rows…</Button>
-            <RegisterExportButtons register="Risk" projectName={project.name} hasRows={visible.length > 0}
+            <RegisterExportButtons name="Risk register" projectName={project.name} hasRows={visible.length > 0}
               csv={() => riskRegisterCsv(visible)} xlsx={() => riskRegisterXlsx(visible)} />
           </>
         )}
@@ -154,7 +150,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
       {mode === "register" && importError && <p className="register-import-error" role="alert">{importError} Choose Import rows… to try again.</p>}
       {mode === "response" ? <ReviewResponsePanel project={project}
         onOpen={(target) => onOpen(target, { action: "reviewResponse", projectId: project.id, pathId: target.id })} />
-        : mode === "changes" ? <AssessmentChanges project={project} method={method} onOpen={onOpen} resume={focus?.mode === "changes" ? focus.origin : parentList?.mode === "changes" ? parentList.origin : undefined} />
+        : mode === "changes" ? <AssessmentChanges initialCheckpointId={focus?.mode === "changes" ? focus.checkpointId : undefined} project={project} method={method} onOpen={onOpen} resume={focus?.mode === "changes" ? focus.origin : parentList?.mode === "changes" ? parentList.origin : undefined} />
         : mode === "controls" ? <ControlsRegister project={project} method={method} onOpen={onOpen} focus={focus?.mode === "controls" ? focus : undefined} />
         : mode === "review" ? <ReviewDraftPanel project={project} method={method} onOpen={onOpen} resume={focus?.mode === "review" ? focus.origin : parentList?.mode === "review" ? parentList.origin : undefined} /> : <>
       <div className="register-summary" aria-label="Register overview">
@@ -221,7 +217,8 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
       <RegisterPages pages={pages} label="Assessment page" footer />
       <p className="register-footnote">One row per attack path; threats without paths remain visible. “Decision recorded” means an option and rationale exist, not that the residual risk is accepted. Residual risk appears only when explicit ratings are recorded.</p>
       </>}
-      {importFile && <RegisterImportDialog fileName={importFile.name} sheets={importFile.sheets} project={project}
+      {importFile && <RegisterImportDialog file={importFile} project={project}
+        onOpenComparison={checkpointId => { setImportFile(null); onReturnToList({ mode: "changes", checkpointId }); }}
         onImported={recordIds => onImportReview({ projectId: project.id, fileName: importFile.name, recordIds, selectedId: recordIds[0] })}
         onClose={() => setImportFile(null)} />}
     </section>
