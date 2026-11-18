@@ -216,7 +216,7 @@ describe("engineering edition detail tables", () => {
     project.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment = { option: "reduce", rationale: "  ", residualFeasibility: FEAS(1) };
     const html = renderEngineering(project);
     const table = html.match(/<table class="report-treatment-table">[\s\S]*?<\/table>/)?.[0] ?? "";
-    for (const detail of ["Reduce", "Decision incomplete", "Decider not recorded", "Date not recorded", "Not rated"]) expect(table).toContain(detail);
+    for (const detail of ["Reduce", "Decision incomplete", "Decider not recorded", "Date not recorded", "Residual · Decision incomplete"]) expect(table).toContain(detail);
   });
 
   it("keeps a rated decision and an undecided path distinct on a multi-path handoff", () => {

@@ -1,7 +1,7 @@
-import { attackPathRisk, pathImpactSources, isRiskAcceptable, RISK_NAMES, STRIDE_LABELS, assessmentGap as findAssessmentGap, hasRationale, validImpact, validFeasibility } from "./engine";
+import { attackPathRisk, pathImpactSources, isRiskAcceptable, RISK_NAMES, STRIDE_LABELS, assessmentGap as findAssessmentGap, hasRationale } from "./engine";
 import { recordRef, parseRecordRefQuery, recordRefMatches } from "./record-refs";
 import { riskModelOf } from "./risk-model";
-import { recordedResidualRisk, treatmentComplete, TREATMENT_LABELS } from "./treatment";
+import { recordedResidualAssessment, treatmentComplete, TREATMENT_LABELS } from "./treatment";
 import { buildXlsx } from "./xlsx";
 import { feasibilityMethodOf } from "./feasibility-method";
 import { damageSearchHit, type SearchHit } from "./search";
@@ -9,7 +9,7 @@ import type { FeasibilityMethod, Project, RiskValue } from "./types";
 
 export type RegisterStatus = "assessment" | "treatment" | "recorded" | "acceptable";
 export type RegisterRiskFilter = "all" | "unassessed" | "1" | "2" | "3" | "4" | "5";
-export type RegisterFilter = RegisterStatus | "all";
+export type RegisterFilter = RegisterStatus | "all" | "residual-review";
 export interface RegisterReviewPosition {
   action: "decision" | "record" | { rationaleId: string };
   projectId: string;
@@ -47,8 +47,19 @@ export interface RiskRegisterRow {
   impactRationale: string;
   feasibilityRationale: string;
   decision: string;
+  decisionAction: "Review decision" | "Complete decision" | "Record decision" | null;
+  decisionRationale: string;
+  decidedBy: string;
+  decidedAt: string;
   target: SearchHit;
 }
+function decisionAction(status: RegisterStatus, hasTreatment: boolean): RiskRegisterRow["decisionAction"] {
+  if (status === "assessment") return null;
+  if (status === "recorded") return "Review decision";
+  if (hasTreatment) return "Complete decision";
+  return status === "treatment" ? "Record decision" : null;
+}
+
 /** A read-only projection; missing evidence never becomes a calculated low risk. */
 export function buildRiskRegister(project: Project, method: FeasibilityMethod): RiskRegisterRow[] {
   method = feasibilityMethodOf(project, method); // stored method wins; `method` is a fallback
@@ -63,10 +74,7 @@ export function buildRiskRegister(project: Project, method: FeasibilityMethod): 
       const assessmentGap = findAssessmentGap(asset, path);
       const risk = path && !assessmentGap ? attackPathRisk(asset, path, method, model) : null;
       const complete = path ? treatmentComplete(path) : false;
-      const residualRatings = path?.treatment;
-      const hasResidual = !!(residualRatings?.residualImpact || residualRatings?.residualFeasibility);
-      const validResidual = (!residualRatings?.residualImpact || validImpact(residualRatings.residualImpact))
-        && (!residualRatings?.residualFeasibility || validFeasibility(residualRatings.residualFeasibility));
+      const residual = recordedResidualAssessment(asset, path, method, model);
       const acceptable = risk !== null && isRiskAcceptable(risk, model);
       const status: RegisterStatus = risk === null ? "assessment" : complete ? "recorded" : acceptable ? "acceptable" : "treatment";
       const rationaleGaps: RationaleGap[] = [];
@@ -79,8 +87,7 @@ export function buildRiskRegister(project: Project, method: FeasibilityMethod): 
         ref: (path ? recordRef(project, path.id) : undefined) ?? threatRef, threatRef,
         stride: STRIDE_LABELS[threat.stride],
         impactBasis: assessmentGap ?? (path?.damageScenarioId ? sourceLabels[0] : `Asset maximum · ${sourceLabels.join(", ")}`),
-        risk, residual: path ? recordedResidualRisk(asset, path, method, model) : null,
-        residualNote: !validResidual ? "Ratings need review" : hasResidual && !complete ? "Decision incomplete" : "Not rated",
+        risk, residual: residual.risk, residualNote: residual.note,
         acceptable, status, assessmentGap,
         rationaleGaps,
         missingImpactSources,
@@ -89,6 +96,10 @@ export function buildRiskRegister(project: Project, method: FeasibilityMethod): 
           : sources[0]?.impactRationale?.trim() ?? "",
         feasibilityRationale: path?.feasibilityRationale?.trim() ?? "",
         decision: path?.treatment ? TREATMENT_LABELS[path.treatment.option] : "Not recorded",
+        decisionAction: decisionAction(status, !!path?.treatment),
+        decisionRationale: path?.treatment?.rationale ?? "",
+        decidedBy: path?.treatment?.decidedBy ?? "",
+        decidedAt: path?.treatment?.decidedAt ?? "",
         target: { kind: path ? "attackPath" : "threat", id: path?.id ?? threat.id, label: path?.title ?? threat.title,
           context: `${item.name} › ${asset.name} › ${threat.title}`, view: "tara", itemId: item.id, assetId: asset.id, threatId: threat.id },
       });
@@ -102,7 +113,7 @@ export function filterRiskRegister(rows: RiskRegisterRow[], query: string, filte
   const normalized = query.trim().toLocaleLowerCase();
   // "ap-1" is a reference query and must find AP-001 even though it is not a substring of it.
   const refQuery = parseRecordRefQuery(query);
-  return rows.filter((row) => (filter === "all" || row.status === filter)
+  return rows.filter((row) => (filter === "all" || row.status === filter || (filter === "residual-review" && row.status === "recorded" && row.residual === null))
     && (riskFilter === "all" || (riskFilter === "unassessed" ? row.risk === null : row.risk === Number(riskFilter)))
     && (!needsRationale || row.rationaleGaps.length > 0)
     && ((refQuery !== null && [row.ref, row.threatRef].some((ref) => ref !== "" && recordRefMatches(ref, refQuery)))
@@ -116,30 +127,27 @@ export function csvCell(value: string | number): string {
   return '"' + text.replace(/"/g, '""') + '"';
 }
 
-/** Quote every field and neutralize spreadsheet formulas in user-authored text. */
+function registerExportRow(row: RiskRegisterRow, initial: string | number, residual: string | number) {
+  return [row.item, row.asset, row.threat, row.target.kind === "attackPath" ? row.path : "", row.ref, row.threatRef, row.stride,
+    initial, residual, REGISTER_STATUS_LABELS[row.status], row.decision, row.impactBasis, row.feasibilityRationale, row.impactRationale,
+    row.method, row.target.itemId ?? "", row.target.assetId ?? "", row.target.threatId ?? "", row.target.id,
+    row.decisionRationale, row.decidedBy, row.decidedAt];
+}
+
 export function riskRegisterCsv(rows: RiskRegisterRow[]): string {
-  const headers = ["Item", "Asset", "Threat", "Attack path", "Record ref", "Threat ref", "STRIDE", "Initial risk", "Residual risk", "Review status", "Treatment", "Impact basis", "Feasibility rationale", "Impact rationale", "Feasibility method", "Item ID", "Asset ID", "Threat ID", "Record ID"];
-  const values = rows.map((row) => [row.item, row.asset, row.threat, row.target.kind === "attackPath" ? row.path : "", row.ref, row.threatRef, row.stride,
+  const headers = RISK_REGISTER_COLUMNS.map((column) => column.header);
+  const values = rows.map((row) => registerExportRow(row,
     row.risk === null ? "Needs assessment" : `${row.risk} — ${RISK_NAMES[row.risk]}`,
-    row.residual === null ? row.residualNote : `${row.residual} — ${RISK_NAMES[row.residual]}`,
-    REGISTER_STATUS_LABELS[row.status], row.decision, row.impactBasis, row.feasibilityRationale, row.impactRationale, row.method,
-    row.target.itemId ?? "", row.target.assetId ?? "", row.target.threatId ?? "", row.target.id]);
+    row.residual === null ? row.residualNote : `${row.residual} — ${RISK_NAMES[row.residual]}`));
   return [headers, ...values].map((row) => row.map(csvCell).join(",")).join("\r\n");
 }
 
-/** The Excel edition of the register: the CSV's headers and filtered rows, with risk values
- *  as sortable numbers instead of the `"4 — high"` composite and wrapped rationale columns.
- *  Cell types are typed (never `=`-parsed), so no formula neutralization is needed here. */
+/** The workbook keeps assessed risk values numeric for sorting. */
 export function riskRegisterXlsx(rows: RiskRegisterRow[]): Uint8Array {
   return buildXlsx([{
     name: "Risk register",
     columns: RISK_REGISTER_COLUMNS,
-    rows: rows.map((row) => [
-      row.item, row.asset, row.threat, row.target.kind === "attackPath" ? row.path : "", row.ref, row.threatRef, row.stride,
-      row.risk ?? "Needs assessment", row.residual ?? row.residualNote,
-      REGISTER_STATUS_LABELS[row.status], row.decision, row.impactBasis, row.feasibilityRationale, row.impactRationale, row.method,
-      row.target.itemId ?? "", row.target.assetId ?? "", row.target.threatId ?? "", row.target.id,
-    ]),
+    rows: rows.map((row) => registerExportRow(row, row.risk ?? "Needs assessment", row.residual ?? row.residualNote)),
   }]);
 }
 
@@ -149,4 +157,5 @@ const RISK_REGISTER_COLUMNS = [
   { header: "Initial risk" }, { header: "Residual risk" }, { header: "Review status" }, { header: "Treatment" },
   { header: "Impact basis", wrap: true }, { header: "Feasibility rationale", wrap: true }, { header: "Impact rationale", wrap: true },
   { header: "Feasibility method" }, { header: "Item ID" }, { header: "Asset ID" }, { header: "Threat ID" }, { header: "Record ID" },
+  { header: "Decision rationale", wrap: true }, { header: "Decided by" }, { header: "Decided at" },
 ];

@@ -1021,6 +1021,33 @@ describe("reportExport", () => {
     expect(bundle.treatmentDecisions[0].initialRisk).toBe(5);
   });
 
+  it("retains saved decisions after reassessment without counting them as required", () => {
+    const project = completeProject();
+    const paths = project.items[0].assets[0].threatScenarios[0].attackPaths;
+    const path = paths[0];
+    path.feasibility = FEAS(4);
+    path.treatment = { option: "retain", rationale: "Reviewed the bench result.", decidedBy: "Bench reviewer", residualFeasibility: FEAS(1) };
+    paths.push(makeAttackPath({ feasibility: FEAS(1) }));
+    expect(reportExport(project, "max").treatmentDecisions.map(row => row.pathId)).toEqual([path.id]);
+
+    project.riskModel = LENIENT_RISK_MODEL;
+    const within = reportExport(project, "max");
+    expect(within.treatmentDecisions).toEqual([]);
+    expect(within.additionalTreatmentDecisions).toHaveLength(1);
+    expect(within.additionalTreatmentDecisions[0]).toMatchObject({ pathId: path.id, initialRisk: 4, thresholdStatus: "within-threshold", residualRisk: 2, rationale: path.treatment.rationale });
+    expect(within.readiness.checks.find(check => check.id === "treatment-decisions")?.state).toBe("passed");
+    expect(within.claims.find(claim => claim.id === "C-008")?.sourceRefs).toEqual([]);
+
+    path.feasibility.equipment = null;
+    const reopened = reportExport(project, "max");
+    expect(reopened.treatmentDecisions).toEqual([]);
+    expect(reopened.additionalTreatmentDecisions).toHaveLength(1);
+    expect(reopened.additionalTreatmentDecisions[0]).toMatchObject({ pathId: path.id, initialRisk: null, thresholdStatus: "unassessed", residualNote: "Initial assessment incomplete", decidedBy: "Bench reviewer" });
+    expect(reopened.additionalTreatmentDecisions[0]).not.toHaveProperty("residualRisk");
+    expect(reopened.readiness.checks.find(check => check.id === "treatment-decisions")?.state).toBe("warning");
+    expect(generateReport(project, "max")).toContain("| Needs assessment | Retain | Yes | Reviewed the bench result. | Bench reviewer | — | Initial assessment incomplete |");
+  });
+
   it("renders the CAL table from the exported CAL_TABLE constant, not a hand-copied duplicate", () => {
     const bundle = reportExport(completeProject(), "max");
     expect(bundle.calTable.table).toBe(CAL_TABLE);

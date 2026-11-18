@@ -75,7 +75,7 @@ const COLUMN_ALIASES: Record<keyof Omit<RegisterImportRow, "index" | "warnings">
 
 const IGNORED_COLUMNS: { aliases: string[]; warning: string }[] = [
   { aliases: ["initial risk", "risk", "risk value", "residual risk", "impact", "impact value", "attack feasibility"], warning: "Risk and rating columns are not imported — oxTARA computes risk from recorded evidence." },
-  { aliases: ["treatment", "treatment decision", "review status", "decision"], warning: "Treatment and review columns are not imported — record decisions in oxTARA with a rationale." },
+  { aliases: ["treatment", "treatment decision", "review status", "decision", "decision rationale", "decided by", "decided at"], warning: "Treatment and review columns are not imported — record decisions in oxTARA with a rationale." },
 ];
 
 function normalizeHeader(cell: SheetCell): string {

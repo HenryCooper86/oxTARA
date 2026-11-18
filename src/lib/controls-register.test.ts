@@ -69,7 +69,7 @@ describe("controls register", () => {
     const shared = rows.find((r) => r.id === "ctl-shared")!;
     shared.owner = "=cmd()";
     const [header, first] = controlsRegisterCsv([shared]).split("\r\n");
-    expect(header).toBe('"Ref","Control","Status","Owner","Threats","Highest threat risk","Linked attack paths","Evidence","Evidence records","Description","Control ID"');
+    expect(header).toBe('"Ref","Control","Status","Owner","Threats","Highest threat risk","Linked attack paths","Evidence","Evidence records","Description","Control ID","Latest evidence ID","Tested build"');
     expect(first).toContain(`"'=cmd()"`);
     expect(first).toContain('"TS-001; TS-002"');
   });
@@ -110,14 +110,18 @@ describe("controls register — evidence", () => {
     expect(rows.find((r) => r.id === "ctl-2")?.evidence).toEqual({ count: 0, passed: 0, failed: 0 });
   });
 
-  it("shows the evidence label and record count in the CSV export", () => {
+  it("exports the latest evidence ID and tested build with the outcome and record count", () => {
     const project = projectWithEvidence([
       evidence({ id: "e1", executedAt: "2026-09-01T00:00:00.000Z", outcome: "failed" }),
-      evidence({ id: "e2", executedAt: "2026-09-02T00:00:00.000Z", outcome: "passed", title: "Pen test" }),
+      evidence({ id: "e2", executedAt: "2026-09-02T00:00:00.000Z", outcome: "passed", testedBuild: "R2 candidate 7" }),
     ]);
     const row = buildControlsRegister(project, "max").find((r) => r.id === "ctl-1")!;
     const [, first] = controlsRegisterCsv([row]).split("\r\n");
     expect(first).toContain('"2 · Passed","2"');
+    expect(first).toContain('"ctl-1","e2","R2 candidate 7"');
+    const sheet = readZipParts(controlsRegisterXlsx([row])).get("xl/worksheets/sheet1.xml")!;
+    expect(sheetCell(sheet, "L2").text).toBe("e2");
+    expect(sheetCell(sheet, "M2").text).toBe("R2 candidate 7");
   });
 });
 

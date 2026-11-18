@@ -149,7 +149,8 @@ describe("ControlsRegister — evidence", () => {
     const html = renderToStaticMarkup(<TestEvidenceList {...props} />);
     expect(html).toContain('id="continuous-evidence-bench-17"');
     expect(html).toContain("is-search-target");
-    expect(html).toContain(">prototype-p1</small>");
+    expect(html).toContain("Current inventory · prototype-p1</small>");
+    expect(html).toContain("Tested build · Not recorded");
     expect(html).toContain(">Limited to the prototype.</p>");
     expect(html).toContain("<dt>Artifact URI</dt><dd>artifact://bench/17</dd>");
     expect(html).toContain("<dt>Artifact hash</dt><dd>sha256:fixture</dd>");

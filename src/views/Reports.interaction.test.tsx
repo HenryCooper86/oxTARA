@@ -8,7 +8,7 @@
 import type { ReactElement } from "react";
 import type * as ReactModule from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { makeAsset, makeItem, makeProject, makeThreat } from "../lib/__fixtures__/project";
+import { makeAsset, makeAttackPath, makeItem, makeProject, makeThreat } from "../lib/__fixtures__/project";
 import { newClaim, newGoal } from "../lib/assurance";
 import { ReportClaimSources } from "../components/ReportClaimSources";
 import { DEFAULT_AI_SETTINGS } from "../lib/providers";
@@ -92,10 +92,10 @@ function collect(node: unknown, out: AnyElement[] = []): AnyElement[] {
 }
 
 /** One render pass: the hook-slot cursor resets, the slots (state and refs) persist. */
-function renderReports(): ReactElement {
+function renderReports(props?: Parameters<typeof Reports>[0]): ReactElement {
   harness.cursor = 0;
   harness.effects = [];
-  return Reports() as ReactElement;
+  return Reports(props) as ReactElement;
 }
 
 /** The prop ReportExportDialog's format buttons invoke — `exportSelected` itself. */
@@ -159,6 +159,20 @@ describe("Reports actionable checks", () => {
     expect(harness.setPendingSelection).toHaveBeenCalledWith(expect.objectContaining({
       id: second.id, assetId: asset.id, intent: "assessment",
     }));
+    expect(harness.setView).toHaveBeenCalledWith("tara");
+  });
+
+  it.each(["treatment", "assessment"] as const)("remembers the exact report row when opening its %s", (intent) => {
+    const paths = [makeAttackPath({ title: "Display check" }), makeAttackPath({ title: "Display check" })];
+    const asset = makeAsset({ threatScenarios: [makeThreat({ attackPaths: paths })] });
+    const project = makeProject({ items: [makeItem({ assets: [asset] })] });
+    harness.project = project;
+    const remember = vi.fn();
+    const preview = collect(renderReports({ onTracePosition: remember })).find(element => typeof element.props.onOpenTreatment === "function")!;
+    const open = preview.props.onOpenTreatment as (ref: { kind: string; id: string; label: string }, intent: string) => void;
+    open({ kind: "attackPath", id: paths[1].id, label: paths[1].title }, intent);
+    expect(harness.setPendingSelection).toHaveBeenCalledWith(expect.objectContaining({ id: paths[1].id, assetId: asset.id, intent }));
+    expect(remember).toHaveBeenCalledWith({ projectId: project.id, treatmentPathId: paths[1].id });
     expect(harness.setView).toHaveBeenCalledWith("tara");
   });
 

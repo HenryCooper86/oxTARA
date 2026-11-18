@@ -136,17 +136,23 @@ describe("reviewing the basis of a returned decision", () => {
     const current = projectWithDecision(true);
     const returned = structuredClone(current);
     current.riskModel = STRICT_RISK_MODEL;
+    returned.feasibilityMethod = "average";
     const proposed = returned.items[0].assets[0].threatScenarios[0].attackPaths[0];
     proposed.treatment!.residualFeasibility = FEAS(1);
     expect(buildRiskRegister(returned, "average").find(row => row.target.id === proposed.id)?.residual).toBe(2);
     const change = reviewResponseDiff(current, returned).decisions[0];
     expect(change.replacesResidualRatings).toBe(false);
+    expect(change.returnedResidual?.risk).toBe(2);
     expect(change.residual).toEqual({ current: null, proposed: 5, currentRated: false, proposedRated: true });
     const adopted = structuredClone(current);
     applyReviewerDecisions(adopted, returned, [proposed.id]);
     expect(buildRiskRegister(adopted, "average").find(row => row.target.id === proposed.id)?.residual).toBe(change.residual?.proposed);
     current.items[0].assets[0].threatScenarios[0].attackPaths[0].feasibility.equipment = null;
-    expect(reviewResponseDiff(current, returned).decisions[0].residual?.proposed).toBeNull();
+    const reopened = reviewResponseDiff(current, returned).decisions[0];
+    expect(reopened.residual?.proposed).toBeNull();
+    expect(reopened.returnedResidual?.risk).toBe(2);
+    delete returned.feasibilityMethod;
+    expect(reviewResponseDiff(current, returned, "max").decisions[0].returnedResidual).toEqual({ risk: null, note: "Feasibility method not recorded" });
   });
 
   it("flags a change to a recorded zero even when the calculated risk stays the same", () => {
@@ -157,6 +163,30 @@ describe("reviewing the basis of a returned decision", () => {
     const change = reviewResponseDiff(current, returned).decisions[0];
     expect(change.replacesResidualRatings).toBe(true);
     expect(change.residual?.current).toBe(change.residual?.proposed);
+  });
+
+  it("identifies non-adoptable differences in their own copies, even with identical path names", () => {
+    const current = projectWithDecision(true);
+    const paths = current.items[0].assets[0].threatScenarios[0].attackPaths;
+    const localOnly = makeAttackPath({ title: "Display label", treatment: { option: "reduce", rationale: "Local bench result" } });
+    paths.push(localOnly);
+    const returned = structuredClone(current);
+    const returnedPaths = returned.items[0].assets[0].threatScenarios[0].attackPaths;
+    delete returnedPaths[0].treatment;
+    returnedPaths[1].treatment = { option: "share", rationale: " ", decidedBy: "Bench reviewer" };
+    const incomingOnly = makeAttackPath({ title: localOnly.title, treatment: { option: "retain", rationale: "Returned bench result" } });
+    returnedPaths[2] = incomingOnly;
+    const diff = reviewResponseDiff(withRecordRefs(current), withRecordRefs(returned));
+    expect(diff.decisions).toEqual([]);
+    expect(diff.followUp).toHaveLength(4);
+    expect(diff.followUp).toEqual(expect.arrayContaining([
+      expect.objectContaining({ pathId: paths[0].id, reason: "local-decision-only", returned: expect.objectContaining({ decision: null }) }),
+      expect.objectContaining({ pathId: paths[1].id, reason: "missing-rationale", returned: expect.objectContaining({ decidedBy: "Bench reviewer" }) }),
+      expect.objectContaining({ pathId: localOnly.id, reason: "missing-returned-path", local: expect.objectContaining({ target: expect.objectContaining({ id: localOnly.id, ref: "AP-003" }) }), returned: null }),
+      expect.objectContaining({ pathId: incomingOnly.id, reason: "missing-local-path", local: null, returned: expect.objectContaining({ target: expect.objectContaining({ id: incomingOnly.id, ref: "AP-003" }) }) }),
+    ]));
+    expect(applyReviewerDecisions(current, returned, diff.followUp.map(row => row.pathId))).toBe(0);
+    expect(reviewResponseDiff(current, current).followUp).toEqual([]);
   });
 
   it("never offers to erase a local decision or adopt a blank rationale or a different project's decision", () => {

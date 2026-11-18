@@ -37,14 +37,21 @@ export function residualRisk(asset: Asset, path: AttackPath, method: Feasibility
   return feasibility === null ? null : riskValue(feasibility, impact, model);
 }
 
-/** Persisted residual results require explicit ratings and a complete engineering decision. */
+/** A saved decision can retain ratings even when the initial assessment needs repair. */
+export function recordedResidualAssessment(asset: Asset, path: AttackPath | null, method: FeasibilityMethod, model: RiskModel = DEFAULT_RISK_MODEL) {
+  const decision = path?.treatment;
+  if (!path || (!decision?.residualImpact && !decision?.residualFeasibility)) return { risk: null, note: "Not rated" };
+  if ((decision.residualImpact && !validImpact(decision.residualImpact))
+    || (decision.residualFeasibility && !validFeasibility(decision.residualFeasibility))) {
+    return { risk: null, note: "Ratings need review" };
+  }
+  if (!treatmentComplete(path)) return { risk: null, note: "Decision incomplete" };
+  const risk = residualRisk(asset, path, method, model);
+  return { risk, note: risk === null ? "Initial assessment incomplete" : "" };
+}
+
 export function recordedResidualRisk(asset: Asset, path: AttackPath, method: FeasibilityMethod, model: RiskModel = DEFAULT_RISK_MODEL): RiskValue | null {
-  const decision = path.treatment;
-  if (!decision || !treatmentComplete(path) || assessmentGap(asset, path)) return null;
-  if (!decision.residualImpact && !decision.residualFeasibility) return null;
-  if (decision.residualImpact && !validImpact(decision.residualImpact)) return null;
-  if (decision.residualFeasibility && !validFeasibility(decision.residualFeasibility)) return null;
-  return residualRisk(asset, path, method, model);
+  return recordedResidualAssessment(asset, path, method, model).risk;
 }
 
 /** True once a decision is recorded with a non-blank rationale, for any treatment option. */
@@ -74,9 +81,8 @@ export interface TreatmentSummary {
  * The threshold is `isRiskAcceptable` itself, never a re-derived literal: this count
  * drives `projectReadiness`'s treatment-decision gate (engine.ts), the Assurance tab
  * count and the TREATMENT metric strip, while `treatmentDecisionRows` (reporting.ts)
- * and `TreatmentPanel` select the same population by calling `isRiskAcceptable`
- * directly. A literal here would make that agreement a coincidence rather than a fact —
- * see the "same population" test in treatment.test.ts.
+ * selects the same required paths. The treatment editor also shows recorded decisions
+ * on assessed paths that now fall within the threshold.
  *
  * Granularity is the attack path, not the threat: risk is computed per path
  * (`attackPathRisk`), so that is where the decision belongs — matching where Task 1 put

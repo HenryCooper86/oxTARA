@@ -1501,6 +1501,8 @@
 .review-response-row p { margin: 2px 0 0; color: var(--text-secondary); font-size: var(--text-xs-size); }
 .review-response-row p span { color: var(--text-tertiary); }
 .review-response-check { display: flex; align-items: center; gap: 8px; }
+.review-copy-comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--space-3); }
+.review-response-followup > .review-response-list { margin-top: var(--space-2); }
 .review-response-actions { display: flex; justify-content: flex-end; }
 .review-response-empty { padding: 14px; text-align: center; border: 1px dashed var(--border-default); border-radius: var(--radius-sm); color: var(--text-secondary); font-size: var(--text-xs-size); }
 

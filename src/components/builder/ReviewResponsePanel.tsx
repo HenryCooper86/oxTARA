@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 import { useApp } from "../../lib/store";
 import { pickTextFile } from "../../lib/file-exchange";
 import { parseProjectFile } from "../../lib/project-file";
-import { applyReviewerDecisions, reviewResponseDiff, type ReviewerDecisionChange } from "../../lib/review-exchange";
+import { applyReviewerDecisions, reviewResponseDiff, type ReviewerDecisionChange, type ReviewFollowUp } from "../../lib/review-exchange";
 import { RISK_NAMES } from "../../lib/risk-labels";
 import type { Project, RiskValue } from "../../lib/types";
 import type { SearchHit } from "../../lib/search";
@@ -14,6 +14,7 @@ interface ReviewFile {
   name: string;
   selected: Set<string>;
   expanded: Set<string>;
+  showFollowUp: boolean;
 }
 
 type ReviewFileState = [ReviewFile | null, React.Dispatch<React.SetStateAction<ReviewFile | null>>];
@@ -28,6 +29,25 @@ export function ReviewResponseWorkspace({ children }: { children: React.ReactNod
 function residualLabel(value: RiskValue | null, hasRatings: boolean) {
   if (value === null) return hasRatings ? "Needs assessment" : "Not rated";
   return `${RISK_NAMES[value]} (${value})`;
+}
+
+const followUpReasons: Record<ReviewFollowUp["reason"], string> = {
+  "missing-local-path": "Path only in the returned copy",
+  "missing-returned-path": "Path only in this analysis",
+  "missing-rationale": "Returned decision needs a rationale",
+  "local-decision-only": "Decision only in this analysis",
+};
+
+function DecisionCopy({ copy, label }: { copy: ReviewFollowUp["local"]; label: string }) {
+  if (!copy) return null;
+  const { target } = copy;
+  const attribution = [copy.decidedBy?.trim() && `Decided by ${copy.decidedBy.trim()}`, copy.decidedAt?.trim()].filter(Boolean).join(" · ");
+  return <div>
+    <b>{label}</b>
+    <p>{[target.ref, target.label].filter(Boolean).join(" ")} · {target.context}</p>
+    <p>{copy.decision ?? "No decision recorded"}</p>
+    {attribution && <small>{attribution}</small>}
+  </div>;
 }
 
 /** Preview and selectively adopt treatment decisions from a returned project file. */
@@ -65,7 +85,7 @@ export function ReviewResponsePanel({ project, onOpen }: {
         return;
       }
       setFile({
-        returned: parsed.project, name: picked.name, expanded: new Set(),
+        returned: parsed.project, name: picked.name, expanded: new Set(), showFollowUp: !comparison.decisions.length,
         selected: new Set(comparison.decisions.filter((decision) => !decision.basisChanged && !decision.replacesResidualRatings).map((decision) => decision.selectionKey)),
       });
     } catch {
@@ -112,8 +132,8 @@ export function ReviewResponsePanel({ project, onOpen }: {
       {diff && <div className="row row-wrap gap-8"><p className="review-response-summary">
         <b>{file?.name}</b> · {diff.decisions.length} decision{diff.decisions.length === 1 ? "" : "s"} available.
         {diff.otherChanges > 0 && ` Supporting information differs on ${diff.otherChanges} assessment record${diff.otherChanges === 1 ? "" : "s"}.`}
-        {diff.incomplete > 0 && ` Missing rationale on ${diff.incomplete} returned decision(s).`}
-        {diff.missingPaths > 0 && ` Decisions on paths missing from this analysis: ${diff.missingPaths}.`}
+        {diff.incomplete > 0 && ` Missing rationale on ${diff.incomplete} returned decision${diff.incomplete === 1 ? "" : "s"}.`}
+        {diff.missingPaths > 0 && ` ${diff.missingPaths} returned decision${diff.missingPaths === 1 ? " has" : "s have"} no matching local path.`}
       </p><Button variant="subtle" size="sm" disabled={loading} onClick={(event) => {
         event.currentTarget.closest("section")?.querySelector<HTMLButtonElement>(".review-response-head button")?.focus();
         setFile(null);
@@ -135,6 +155,8 @@ export function ReviewResponsePanel({ project, onOpen }: {
                   {decision.replacesResidualRatings && <Pill tone="warn">{decision.residual?.proposedRated ? "Replaces recorded residual ratings" : "Clears recorded residual ratings"}</Pill>}
                   <p><span>Now:</span> {decision.before ?? "No decision recorded"}</p>
                   <p><span>Reviewer:</span> {decision.after}</p>
+                  {decision.returnedResidual && <p><span>Residual risk in returned copy</span> · {decision.returnedResidual.risk === null
+                    ? decision.returnedResidual.note : residualLabel(decision.returnedResidual.risk, true)}</p>}
                   {decision.residual && <p><span>Residual risk in this analysis</span> · Current {residualLabel(decision.residual.current, decision.residual.currentRated)} · If adopted {residualLabel(decision.residual.proposed, decision.residual.proposedRated)}</p>}
                   <details className="assessment-change-details" open={file?.expanded.has(decision.pathId)}
                     onToggle={(event) => setIncluded("expanded", decision.pathId, event.currentTarget.open)}>
@@ -161,8 +183,34 @@ export function ReviewResponsePanel({ project, onOpen }: {
           </div>
         </>
       )}
-      {diff && diff.decisions.length === 0 && (
-        <div className="review-response-empty"><b>No decisions to adopt</b></div>
+      {diff && file && diff.followUp.length > 0 && (
+        <details className="assessment-change-details review-response-followup" open={file.showFollowUp}
+          onToggle={event => {
+            const open = event.currentTarget.open;
+            setFile(current => current && current.returned === returned && current.showFollowUp !== open
+              ? { ...current, showFollowUp: open } : current);
+          }}>
+          <summary>Other decision differences ({diff.followUp.length})</summary>
+          <div className="review-response-list">
+            {diff.followUp.map(({ pathId, reason, local, returned: returnedCopy }) => (
+              <article className="review-response-row" key={pathId} data-response-path={pathId}>
+                <div>
+                  <b>{followUpReasons[reason]}</b>
+                  <small>Path ID · {pathId}</small>
+                  <div className="review-copy-comparison">
+                    <DecisionCopy copy={local} label="Current analysis" />
+                    <DecisionCopy copy={returnedCopy} label="Returned copy" />
+                  </div>
+                </div>
+                {local && <Button variant="ghost" size="sm" ariaLabel={`Open current record for ${[local.target.ref, local.target.label].filter(Boolean).join(" ")}`}
+                  onClick={() => onOpen(local.target)}>Open current record</Button>}
+              </article>
+            ))}
+          </div>
+        </details>
+      )}
+      {diff && !diff.decisions.length && !diff.followUp.length && (
+        <div className="review-response-empty"><b>No differing treatment decisions</b></div>
       )}
     </section>
   );

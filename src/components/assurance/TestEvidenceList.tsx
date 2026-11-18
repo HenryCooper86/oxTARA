@@ -29,6 +29,7 @@ export function TestEvidenceList({ project, records, searchTarget }: {
   return <div className="continuous-record-list">
     {records.map((record) => {
       const valid = validTestEvidence(record);
+      const build = typeof record.testedBuild === "string" ? record.testedBuild.trim() : "";
       const links = (record.controlIds ?? []).map((id) => controls.get(id) ?? id);
       return <article key={record.id} id={`continuous-evidence-${record.id}`} tabIndex={-1}
         className={`continuous-record test-evidence-record ${searchTarget === `evidence-${record.id}` ? "is-search-target" : ""}`}>
@@ -36,6 +37,7 @@ export function TestEvidenceList({ project, records, searchTarget }: {
         <div className="continuous-record-main">
           <span>{TEST_EVIDENCE_TYPE_LABELS[record.type]} · executed {formatDate(record.executedAt) || "Unknown time"}</span>
           <b>{record.title}</b>
+          <p>Tested build · {build || "Not recorded"}</p>
           <p>{record.notes || "No test notes recorded."}</p>
           <small>Evidence ID {record.id}</small>
           <details>
@@ -56,7 +58,7 @@ export function TestEvidenceList({ project, records, searchTarget }: {
         <div className="continuous-record-meta">
           <Pill tone={valid ? evidenceTone(record.outcome) : "danger"}>{valid ? TEST_EVIDENCE_OUTCOME_LABELS[record.outcome] : "Evidence needs review"}</Pill>
           {links.length > 0 && <small>{links.join(", ")}</small>}
-          <small>{record.componentIds.map((id) => components.get(id) ?? id).join(", ") || "No component linked"}</small>
+          <small>{record.componentIds.length ? `Current inventory · ${record.componentIds.map((id) => components.get(id) ?? id).join(", ")}` : "No component linked"}</small>
         </div>
       </article>;
     })}

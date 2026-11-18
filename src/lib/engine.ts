@@ -16,7 +16,7 @@ import { CAL_TABLE, TREATMENT_LABELS, pendingTreatmentNote, treatmentSummary } f
 import { isTreated, readinessPolicyOf, readinessPolicySummary, treatingControls, treatmentPolicyHint } from "./readiness-policy";
 import { ANNEX_MAPPING_QUALIFIER, annexMapping, annexMappingMarkdown } from "./annex-mapping";
 import { COVERAGE_QUALIFIER, coverageMarkdown, standardsCoverage } from "./standards-coverage";
-import { NARRATIVE_FRESHNESS_DETAIL, reportAssuranceCase, reportNarrativeView, reportPublicationState, reportTreatmentSummary, priorityRisks, treatmentDecisionRows, treatmentPathLabel } from "./reporting";
+import { NARRATIVE_FRESHNESS_DETAIL, reportAssuranceCase, reportNarrativeView, reportPublicationState, reportTreatmentSummary, priorityRisks, reportTreatmentRows, treatmentInitialRiskLabel, treatmentPathLabel } from "./reporting";
 import { classificationRatingsComplete, eventSafetyGoal, safetyDamageTrace, safetyFingerprint } from "./safety";
 import { feasibilityMethodOf } from "./feasibility-method";
 
@@ -794,12 +794,8 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   }
   push("### Risk treatment decisions");
   push();
-  // Same shared population as Report Studio's document and the JSON export
-  // (`treatmentDecisionRows`), so the handoff carries not just the option but the
-  // complete rationale and who decided, when — a decision an auditor cannot read is a
-  // decision that was never handed over.
-  const treatmentRows = treatmentDecisionRows(p, method).map((row) =>
-    `| ${esc(treatmentPathLabel(p, row))} | ${row.initialRisk} | ${row.option ? TREATMENT_LABELS[row.option] : "Undecided"} | ${row.decisionComplete ? "Yes" : "No"} | ${rationale(row.rationale)} | ${row.decidedBy?.trim() ? esc(row.decidedBy.trim()) : "—"} | ${row.decidedAt ? esc(row.decidedAt) : "—"} | ${row.residualRisk ?? "Not rated"} |`,
+  const treatmentRows = reportTreatmentRows(p, method).map((row) =>
+    `| ${esc(treatmentPathLabel(p, row))} | ${treatmentInitialRiskLabel(row)} | ${row.option ? TREATMENT_LABELS[row.option] : "Undecided"} | ${row.decisionComplete ? "Yes" : "No"} | ${rationale(row.rationale)} | ${row.decidedBy?.trim() ? esc(row.decidedBy.trim()) : "—"} | ${row.decidedAt ? esc(row.decidedAt) : "—"} | ${row.residualRisk ?? row.residualNote} |`,
   );
   if (treatmentRows.length === 0) {
     push(`_${pendingTreatmentNote(sum.threatCount > 0, gaps.length > 0) || `No attack paths currently exceed the acceptable risk threshold (risk value ≤ ${model.acceptableMax}).`}_`);

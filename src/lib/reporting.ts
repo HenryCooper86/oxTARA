@@ -40,7 +40,7 @@ import {
   assuranceState,
   assuranceSummary,
 } from "./assurance";
-import { CAL_QUALIFIER, CAL_TABLE, pendingTreatmentNote, recordedResidualRisk, treatmentComplete, treatmentSummary } from "./treatment";
+import { CAL_QUALIFIER, CAL_TABLE, pendingTreatmentNote, recordedResidualAssessment, treatmentComplete, treatmentSummary } from "./treatment";
 import type {
   AiEvidenceAssurance,
   AiEvidenceProviderTrace,
@@ -523,7 +523,7 @@ export function reportTreatmentSummary(summary: ProjectSummary, model: RiskModel
   return findings.join(" ") || `No threat scenario currently above the acceptable risk threshold (risk value > ${model.acceptableMax}).`;
 }
 
-export interface TreatmentDecisionRow {
+interface TreatmentDecisionEvidence {
   itemId: string;
   itemName: string;
   assetId: string;
@@ -532,7 +532,6 @@ export interface TreatmentDecisionRow {
   threatTitle: string;
   pathId: string;
   pathTitle: string;
-  initialRisk: RiskValue;
   /** True once the path carries a recorded `RiskTreatmentDecision` at all — distinct from
    * `decisionComplete`, which additionally requires a non-blank rationale (`treatmentComplete`). */
   hasDecision: boolean;
@@ -544,32 +543,43 @@ export interface TreatmentDecisionRow {
   decidedAt?: string;
   /** Null until explicit valid residual ratings accompany a complete decision. */
   residualRisk: RiskValue | null;
+  residualNote: string;
 }
 
-export function treatmentPathLabel(project: Project, row: TreatmentDecisionRow): string {
+type TreatmentRiskBasis =
+  | { thresholdStatus: "above-threshold"; initialRisk: RiskValue }
+  | { thresholdStatus: "within-threshold"; initialRisk: RiskValue }
+  | { thresholdStatus: "unassessed"; initialRisk: null };
+
+type ReportTreatmentRow = TreatmentDecisionEvidence & TreatmentRiskBasis;
+export type TreatmentDecisionRow = Extract<ReportTreatmentRow, { thresholdStatus: "above-threshold" }>;
+
+export function treatmentInitialRiskLabel(row: ReportTreatmentRow, includeName = false): string | number {
+  if (row.initialRisk === null) return "Needs assessment";
+  const rating = includeName ? `${row.initialRisk} · ${RISK_NAMES[row.initialRisk]}` : row.initialRisk;
+  return row.thresholdStatus === "within-threshold" ? `${rating} · Within threshold` : rating;
+}
+
+export function treatmentPathLabel(project: Project, row: ReportTreatmentRow): string {
   const ref = recordRef(project, row.pathId);
   const title = `${row.threatTitle.trim()} / ${row.pathTitle.trim()}`;
   return ref ? `[${ref}] ${title}` : title;
 }
 
-/**
- * One row per attack path whose initial risk exceeds the acceptable threshold
- * (`isRiskAcceptable`), across the whole project — the same population `treatmentSummary`
- * (treatment.ts) counts, but with the per-path detail a report table needs: which asset and
- * threat it belongs to, the recorded option and rationale (if any), and initial vs. residual
- * risk (`attackPathRisk` / `residualRisk`, both asset-first). Reused by `reportClaims`,
- * `ReportDocument` and `reportExport` so the same population is never assembled twice.
- */
-export function treatmentDecisionRows(project: Project, method: FeasibilityMethod): TreatmentDecisionRow[] {
+/** Include each required path and every other path carrying saved treatment evidence. */
+export function reportTreatmentRows(project: Project, method: FeasibilityMethod): ReportTreatmentRow[] {
   const effectiveMethod = feasibilityMethodOf(project, method);
   const model = riskModelOf(project);
-  const rows: TreatmentDecisionRow[] = [];
+  const rows: ReportTreatmentRow[] = [];
   for (const item of project.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
         for (const path of threat.attackPaths) {
           const initialRisk = attackPathRisk(asset, path, effectiveMethod, model);
-          if (initialRisk === null || isRiskAcceptable(initialRisk, model)) continue;
+          const basis: TreatmentRiskBasis = initialRisk === null ? { thresholdStatus: "unassessed", initialRisk }
+            : { thresholdStatus: isRiskAcceptable(initialRisk, model) ? "within-threshold" : "above-threshold", initialRisk };
+          if (basis.thresholdStatus !== "above-threshold" && !path.treatment) continue;
+          const residual = recordedResidualAssessment(asset, path, effectiveMethod, model);
           rows.push({
             itemId: item.id,
             itemName: item.name,
@@ -579,20 +589,26 @@ export function treatmentDecisionRows(project: Project, method: FeasibilityMetho
             threatTitle: threat.title,
             pathId: path.id,
             pathTitle: path.title,
-            initialRisk,
+            ...basis,
             hasDecision: !!path.treatment,
             decisionComplete: treatmentComplete(path),
             option: path.treatment?.option,
             rationale: path.treatment?.rationale,
             decidedBy: path.treatment?.decidedBy,
             decidedAt: path.treatment?.decidedAt,
-            residualRisk: recordedResidualRisk(asset, path, effectiveMethod, model),
+            residualRisk: residual.risk,
+            residualNote: residual.note,
           });
         }
       }
     }
   }
-  return rows.sort((a, b) => b.initialRisk - a.initialRisk || a.threatTitle.localeCompare(b.threatTitle));
+  return rows.sort((a, b) => (b.initialRisk ?? 0) - (a.initialRisk ?? 0) || a.threatTitle.localeCompare(b.threatTitle));
+}
+
+/** Population used by readiness and claim C-008. */
+export function treatmentDecisionRows(project: Project, method: FeasibilityMethod): TreatmentDecisionRow[] {
+  return reportTreatmentRows(project, method).filter(row => row.thresholdStatus === "above-threshold");
 }
 
 /**
@@ -1216,6 +1232,11 @@ export async function generateReportNarrative(
 
 // ---------- structured JSON export ----------
 
+type ExportedTreatmentRow<Basis extends TreatmentRiskBasis> = Omit<TreatmentDecisionEvidence, "residualRisk" | "residualNote"> & Basis & {
+  residualRisk?: RiskValue;
+  residualNote?: string;
+};
+
 export interface ReportExport {
   meta: {
     generatedAt: string;
@@ -1237,7 +1258,9 @@ export interface ReportExport {
     readiness: AssuranceReadiness;
   };
   /** Residual results are omitted when no validated, explicitly recorded result exists. */
-  treatmentDecisions: (Omit<TreatmentDecisionRow, "residualRisk"> & { residualRisk?: RiskValue })[];
+  treatmentDecisions: ExportedTreatmentRow<Extract<TreatmentRiskBasis, { thresholdStatus: "above-threshold" }>>[];
+  /** Saved decisions on paths outside the current required-decision count. */
+  additionalTreatmentDecisions: ExportedTreatmentRow<Exclude<TreatmentRiskBasis, { thresholdStatus: "above-threshold" }>>[];
   calTable: {
     /** Rendered from the single exported `CAL_TABLE` constant (treatment.ts) — never a
      * hand-copied duplicate. See `CAL_QUALIFIER`: the ISO/SAE 21434:2021 Annex E (informative)
@@ -1264,6 +1287,9 @@ export interface ReportExport {
 export function reportExport(project: Project, method: FeasibilityMethod): ReportExport {
   const effectiveMethod = feasibilityMethodOf(project, method);
   const state = assuranceState(project);
+  const decisions = reportTreatmentRows(project, effectiveMethod).map(({ residualRisk, residualNote, ...row }) => (
+    residualRisk === null ? { ...row, residualNote } : { ...row, residualRisk }
+  ));
   return {
     meta: {
       generatedAt: new Date().toISOString(),
@@ -1283,9 +1309,8 @@ export function reportExport(project: Project, method: FeasibilityMethod): Repor
       summary: assuranceSummary(project),
       readiness: assuranceReadiness(project, effectiveMethod),
     },
-    treatmentDecisions: treatmentDecisionRows(project, effectiveMethod).map(({ residualRisk, ...row }) =>
-      residualRisk !== null ? { ...row, residualRisk } : row,
-    ),
+    treatmentDecisions: decisions.filter(row => row.thresholdStatus === "above-threshold"),
+    additionalTreatmentDecisions: decisions.filter(row => row.thresholdStatus !== "above-threshold"),
     calTable: {
       table: CAL_TABLE,
       qualifier: CAL_QUALIFIER,

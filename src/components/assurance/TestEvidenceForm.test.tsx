@@ -153,7 +153,7 @@ describe("evidenceFormCanSeal", () => {
 
 function fullDraft(over: Partial<TestEvidenceDraft> = {}): TestEvidenceDraft {
   return {
-    title: "TLS suite", type: "integration", outcome: "passed", tool: "pytest", executedAt: "2026-03-04T09:30",
+    testedBuild: "release 2", title: "TLS suite", type: "integration", outcome: "passed", tool: "pytest", executedAt: "2026-03-04T09:30",
     artifactUri: "artifact://ci/run-1", artifactHash: "sha256:abc", componentId: "comp-1", vulnerabilityId: "vuln-1",
     notes: "n", controlIds: ["c1", "c2"], ...over,
   };
@@ -183,6 +183,7 @@ describe("evidenceFormPayload", () => {
   it("carries title, type, outcome, tool, artifact fields and notes through unchanged", () => {
     const payload = evidenceFormPayload(fullDraft());
     expect(payload.title).toBe("TLS suite");
+    expect(payload.testedBuild).toBe("release 2");
     expect(payload.type).toBe("integration");
     expect(payload.outcome).toBe("passed");
     expect(payload.tool).toBe("pytest");
@@ -196,6 +197,7 @@ describe("evidenceFormReset", () => {
   it("clears title, tool, artifact fields, linked component/vulnerability and notes", () => {
     const reset = evidenceFormReset(fullDraft(), new Set());
     expect(reset.title).toBe("");
+    expect(reset.testedBuild).toBe("");
     expect(reset.tool).toBe("");
     expect(reset.artifactUri).toBe("");
     expect(reset.artifactHash).toBe("");

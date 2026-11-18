@@ -159,7 +159,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
       <div className="register-toolbar">
         <div className="register-search"><IconSearch size={16} /><input type="search" className="input" aria-label="Search risk register" placeholder="Find an asset, threat, attack path, or ID…" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
         <Select aria-label="Filter initial risk" value={riskFilter} onChange={(event) => setRiskFilter(event.target.value as RegisterRiskFilter)} options={[{ value: "all", label: "All risk levels" }, { value: "unassessed", label: "Unassessed" }, ...Object.entries(RISK_NAMES).reverse().map(([value, label]) => ({ value, label }))]} />
-        <Select aria-label="Filter risk register" value={filter} onChange={(event) => setFilter(event.target.value as RegisterFilter)} options={[{ value: "all", label: "All review states" }, ...Object.entries(REGISTER_STATUS_LABELS).map(([value, label]) => ({ value, label }))]} />
+        <Select aria-label="Filter risk register" value={filter} onChange={(event) => setFilter(event.target.value as RegisterFilter)} options={[{ value: "all", label: "All review states" }, ...Object.entries(REGISTER_STATUS_LABELS).map(([value, label]) => ({ value, label })), { value: "residual-review", label: "Recorded decision without residual result" }]} />
         <label className="register-check"><input type="checkbox" checked={needsRationale} onChange={(event) => setNeedsRationale(event.target.checked)} />Needs rationale ({rows.filter((row) => row.rationaleGaps.length > 0).length})</label>
         {(query || filter !== "all" || riskFilter !== "all" || needsRationale) && <Button variant="subtle" size="sm" onClick={clearFilters}>Clear filters</Button>}
       </div>
@@ -184,14 +184,14 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
                 </td>
                 <td>{row.residual === null ? <span className="muted small">{row.residualNote}</span> : <RiskPill value={row.residual} />}</td>
                 <td><Pill tone={row.status === "assessment" || row.status === "treatment" ? "warn" : "default"}>{REGISTER_STATUS_LABELS[row.status]}</Pill><small>{row.assessmentGap ?? row.decision}</small>
-                  {row.risk !== null && !row.acceptable && <Button variant="ghost" size="sm" className="register-treatment-action" ariaLabel={`${row.status === "recorded" ? "Review" : "Record"} decision for ${row.path}`} onClick={() => {
+                  {row.decisionAction && <Button variant="ghost" size="sm" className="register-treatment-action" ariaLabel={`${row.decisionAction} for ${row.path}`} onClick={() => {
                     if (onTreat) {
                       onTreat(row.target, reviewPosition(row, rowIndex, "decision"));
                       return;
                     }
                     app.setPendingSelection({ ...row.target, view: "assurance" });
                     app.setView("assurance");
-                  }}>{row.status === "recorded" ? "Review decision" : "Record decision"}</Button>}
+                  }}>{row.decisionAction}</Button>}
                 </td>
               </tr>
             ))}

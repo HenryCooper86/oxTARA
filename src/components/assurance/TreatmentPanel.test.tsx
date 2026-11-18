@@ -42,9 +42,11 @@ describe("TreatmentPanel inside Analysis", () => {
     expect(html).not.toContain('class="assurance-nav"');
   });
 
-  it("does not substitute another path when the requested path no longer needs treatment", () => {
+  it("does not substitute another path when the requested path is within threshold and has no decision", () => {
     const current = project();
-    current.items[0].assets[0].threatScenarios[0].attackPaths[1].feasibility = FEAS(1);
+    const chosen = current.items[0].assets[0].threatScenarios[0].attackPaths[1];
+    chosen.feasibility = FEAS(1);
+    delete chosen.treatment;
     const html = renderToStaticMarkup(<TreatmentPanel project={current} focusPathId="chosen" />);
     expect(html).not.toContain("Preserve this recorded rationale");
     expect(html).not.toContain("First path");
@@ -305,6 +307,15 @@ describe("collectTreatmentEntries's threshold, via the nav list it feeds", () =>
     const html = renderToStaticMarkup(<TreatmentPanel project={lenientProject()} />);
     expect(html).not.toContain("No treatment required");
     expect(html).toContain("Update channel");
+  });
+
+  it("opens a recorded decision after its initial risk falls within the threshold", () => {
+    const project = { ...lenientProject(), riskModel: LENIENT_RISK_MODEL };
+    const path = project.items[0].assets[0].threatScenarios[0].attackPaths[0];
+    path.treatment = { option: "reduce", rationale: "Verify the release sample." };
+    const html = renderToStaticMarkup(<TreatmentPanel project={project} focusPathId={path.id} />);
+    expect(html).toContain("Verify the release sample.");
+    expect(html).toContain("Rate residual impact");
   });
 
   it("shows the empty-state hint and drops the path once the project raises its threshold to 4", () => {

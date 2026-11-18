@@ -22,7 +22,7 @@
 // tabs (which unmounts this panel entirely), previously discarded it with no warning. So
 // drafts live per attack path in `draftStore` below, survive this component's unmount, and
 // every path holding one is flagged in the list and in the editor heading.
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { buildRiskRegister } from "../../lib/risk-register";
 import { useApp } from "../../lib/store";
 import { FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, pathImpactSources, validFeasibility, attackFeasibility, attackPathRisk, formatDate, impactValue, isRiskAcceptable, nowIso } from "../../lib/engine";
@@ -45,7 +45,7 @@ interface TreatmentEntry {
   risk: RiskValue;
 }
 
-/** Every attack path above the acceptable threshold, in item -> asset -> threat -> path
+/** Assessed paths requiring treatment or carrying a saved decision, in item -> asset -> threat -> path
  * order — the same order the nav list groups by, so consecutive entries sharing an asset
  * or threat are always adjacent. */
 function collectTreatmentEntries(project: Project, method: FeasibilityMethod): TreatmentEntry[] {
@@ -56,7 +56,7 @@ function collectTreatmentEntries(project: Project, method: FeasibilityMethod): T
       for (const threat of asset.threatScenarios) {
         for (const path of threat.attackPaths) {
           const risk = attackPathRisk(asset, path, method, model);
-          if (risk === null || isRiskAcceptable(risk, model)) continue;
+          if (risk === null || (isRiskAcceptable(risk, model) && !path.treatment)) continue;
           out.push({ item, asset, threat, path, risk });
         }
       }
@@ -196,7 +196,7 @@ export function treatmentDraftDiffers(draft: TreatmentDraft, path: AttackPath): 
 function TreatmentEmptyState({ project, hasEntries, focused }: { project: Project; hasEntries: boolean; focused: boolean }) {
   const app = useApp();
   if (focused) return <EmptyState icon={<IconWarning size={24} />} title="Review the attack path"
-    hint="This path is missing, unassessed, or now within threshold. Return to the assessment before recording a decision." />;
+    hint="Return to the assessment to check this path. Treatment is available for assessed paths above the threshold and for reviewing saved decisions." />;
   if (hasEntries) return <EmptyState title="Select an attack path"
     hint="Choose a path from the list to record its avoid / reduce / share / retain decision." />;
 
@@ -319,7 +319,7 @@ export function TreatmentPanel({ project, focusPathId }: { project: Project; foc
                         <RiskPill value={entry.risk} showLabel={false} />
                         {residual !== null && <><IconChevronRight size={12} /><RiskPill value={residual} showLabel={false} /></>}
                       </span>
-                      <span className={`treatment-decision-dot ${complete ? "decision-complete" : "decision-pending"}`} title={complete ? "Decision recorded" : "Decision required"} />
+                      <span className={`treatment-decision-dot ${complete ? "decision-complete" : "decision-pending"}`} title={complete ? "Decision recorded" : entry.path.treatment ? "Incomplete decision" : "Decision required"} />
                     </button>
                   </React.Fragment>
                 );
@@ -336,6 +336,7 @@ export function TreatmentPanel({ project, focusPathId }: { project: Project; foc
           <TreatmentEditor
             key={selected.path.id}
             entry={selected}
+            focusHeading={focusPathId !== undefined}
             draft={draftFor(selected.path.id) ?? treatmentDraftFromPath(selected.path)}
             dirty={hasUnsavedDraft(selected)}
             onDraft={(draft) => setDraft(selected.path.id, draft)}
@@ -347,7 +348,8 @@ export function TreatmentPanel({ project, focusPathId }: { project: Project; foc
   );
 }
 
-function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
+function TreatmentEditor({ entry, focusHeading, draft, dirty, onDraft, onDiscardDraft }: {
+  focusHeading: boolean;
   entry: TreatmentEntry;
   draft: TreatmentDraft;
   dirty: boolean;
@@ -356,6 +358,8 @@ function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
 }) {
   const app = useApp();
   const { item, asset, threat, path, risk } = entry;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (focusHeading) heading.current?.focus(); }, [focusHeading, path.id]);
   const existing = path.treatment;
 
   // The draft is owned by TreatmentPanel, not by this component: state held here would be
@@ -418,11 +422,11 @@ function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
     <div className="treatment-editor-scroll">
       <div className="treatment-editor-heading">
         <span>{item.name} / {asset.name} / {threat.title}</span>
-        <h3>{path.title}</h3>
+        <h3 ref={heading} tabIndex={-1}>{path.title}</h3>
         <div className="treatment-editor-badges">
           <Pill>{path.vector}</Pill>
           <RiskPill value={risk} />
-          <Pill tone={complete ? "success" : "warn"}>{complete ? "Decision recorded" : "Needs decision"}</Pill>
+          <Pill tone={complete ? "success" : "warn"}>{complete ? "Decision recorded" : existing ? "Incomplete decision" : "Needs decision"}</Pill>
           {dirty && <Pill tone="warn">Unsaved changes</Pill>}
           {existing?.decidedAt && <span className="muted-2 small">Last recorded {formatDate(existing.decidedAt)}{existing.decidedBy ? ` by ${existing.decidedBy}` : ""}</span>}
         </div>

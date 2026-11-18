@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { newProject } from "./engine";
 import {
   addBomComponent,
+  updateBomComponent,
   addVulnerability,
   assertContinuousAssuranceTransition,
   continuousAssuranceSummary,
@@ -213,6 +214,19 @@ describe("test evidence and change impact", () => {
     expect(() => recordTestEvidence(governedWithControl(), {
       title: "Firmware signature check", type: "penetration", outcome: "passed", executedAt,
     }, "owner", T3)).toThrow(/execution time/i);
+  });
+
+  it("keeps the tested build with its sealed execution after an inventory edit", () => {
+    let project = withComponent(governedWithControl());
+    project = recordTestEvidence(project, {
+      title: "Bench display run", type: "integration", outcome: "passed", executedAt: T2,
+      componentIds: ["component-openssl"], testedBuild: "  P1 bench sample  ", controlIds: ["ctl-1"],
+    }, "owner", T2);
+    project = updateBomComponent(project, "component-openssl", { version: "R2" }, "owner", T3);
+    const record = project.continuousAssurance!.testEvidence[0];
+    expect(record.testedBuild).toBe("P1 bench sample");
+    expect(verifyContinuousAssuranceHistory(project.continuousAssurance!).valid).toBe(true);
+    expect(verifyTestEvidence({ ...record, testedBuild: "R2" })).toBe(false);
   });
 
   it("seals evidence metadata and includes the assurance chain in project baselines", () => {

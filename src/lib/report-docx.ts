@@ -36,7 +36,7 @@ import {
 import { recordRef } from "./record-refs";
 import { ANNEX_MAPPING_QUALIFIER, ANNEX_MAPPING_STATE_LABELS, annexMapping } from "./annex-mapping";
 import { COVERAGE_QUALIFIER, COVERAGE_STATE_LABELS, standardsCoverage } from "./standards-coverage";
-import { NARRATIVE_FRESHNESS_DETAIL, REPORT_EDITIONS, reportAssuranceCase, reportNarrativeView, reportPublicationState, reportTreatmentSummary, priorityRisks, treatmentDecisionRows, treatmentPathLabel } from "./reporting";
+import { NARRATIVE_FRESHNESS_DETAIL, REPORT_EDITIONS, reportAssuranceCase, reportNarrativeView, reportPublicationState, reportTreatmentSummary, priorityRisks, reportTreatmentRows, treatmentInitialRiskLabel, treatmentPathLabel } from "./reporting";
 import { feasibilityMethodOf } from "./feasibility-method";
 import { classificationRatingsComplete, eventSafetyGoal, safetyDamageTrace, safetyFingerprint } from "./safety";
 import { isDefaultRiskModel, riskModelOf } from "./risk-model";
@@ -224,18 +224,15 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
     });
   }
   blocks.push({ kind: "heading", level: 2, text: "Risk treatment decisions" });
-  // Same shared population as the Markdown report, Report Studio's document and the
-  // JSON export (`treatmentDecisionRows`): the recorded option, the complete rationale
-  // and who decided, when — a decision the reviewer cannot read was never handed over.
-  const treatmentRows: (string | number | null)[][] = treatmentDecisionRows(project, method).map((row) => [
+  const treatmentRows: (string | number | null)[][] = reportTreatmentRows(project, method).map((row) => [
     flat(treatmentPathLabel(project, row)),
-    row.initialRisk,
+    treatmentInitialRiskLabel(row),
     row.option ? TREATMENT_LABELS[row.option] : "Undecided",
     row.decisionComplete ? "Yes" : "No",
     rationale(row.rationale),
     flat(row.decidedBy) || "—",
     flat(row.decidedAt) || "—",
-    row.residualRisk ?? "Not rated",
+    row.residualRisk ?? row.residualNote,
   ]);
   if (treatmentRows.length === 0) {
     blocks.push({ kind: "paragraph", runs: runs(pendingTreatmentNote(sum.threatCount > 0, gaps.length > 0) || `No attack paths currently exceed the acceptable risk threshold (risk value ≤ ${model.acceptableMax}).`) });

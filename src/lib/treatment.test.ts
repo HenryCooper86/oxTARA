@@ -273,16 +273,9 @@ describe("treatmentSummary", () => {
 });
 
 describe("treatmentSummary and treatmentDecisionRows select the same population", () => {
-  // Three surfaces decide which attack paths require an ISO/SAE 21434 treatment decision:
-  // `treatmentSummary` (this module — drives projectReadiness's gate, the Assurance tab
-  // count and the TREATMENT metric strip), `treatmentDecisionRows` (reporting.ts — drives
-  // the report's treatment table and claim C-008) and `TreatmentPanel`'s own list. They
-  // must select exactly the same paths. `treatmentDecisionRows`'s doc comment asserts this
-  // in prose ("the same population `treatmentSummary` counts"); until `treatmentSummary`
-  // called `isRiskAcceptable` instead of re-deriving `<= 2`, that agreement rested on two
-  // independent literals happening to hold the same number. These tests hold the two
-  // implementations against each other over a population that straddles the threshold on
-  // both sides, so a divergence in either one fails here.
+  // Readiness and report claim C-008 count the same above-threshold paths under
+  // each project policy. The treatment editor can also reopen historical decisions
+  // within the current threshold, which do not enter either required-path count.
 
   /** One asset per risk level: a single damage scenario, threat and attack path each. */
   function spanningProject(): Project {

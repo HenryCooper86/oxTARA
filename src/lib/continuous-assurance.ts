@@ -144,7 +144,8 @@ export function verifyTestEvidence(record: TestEvidenceRecord): boolean {
 }
 
 export function validTestEvidence(record: TestEvidenceRecord): boolean {
-  return Number.isFinite(Date.parse(record.executedAt))
+  return (record.testedBuild === undefined || typeof record.testedBuild === "string")
+    && Number.isFinite(Date.parse(record.executedAt))
     && Number.isFinite(Date.parse(record.recordedAt))
     && verifyTestEvidence(record);
 }
@@ -174,6 +175,9 @@ export function verifyContinuousAssuranceHistory(state: ContinuousAssuranceState
   }
   if (!(state.testEvidence ?? []).every(verifyTestEvidence)) {
     return { valid: false, brokenAt: finalEntry.sequence, reason: "A test-evidence record digest does not match its contents." };
+  }
+  if (state.testEvidence?.some(record => record.testedBuild !== undefined && typeof record.testedBuild !== "string")) {
+    return { valid: false, brokenAt: finalEntry.sequence, reason: "A test-evidence build identifier must be text." };
   }
   const sealedRecords = [
     ...(state.knowledgeRevisions ?? []),
@@ -551,7 +555,7 @@ export function recordVexStatement(
 
 export function recordTestEvidence(
   project: Project,
-  input: Pick<TestEvidenceRecord, "title" | "type" | "outcome" | "executedAt"> & Partial<Pick<TestEvidenceRecord, "tool" | "artifactUri" | "artifactHash" | "notes" | "componentIds" | "vulnerabilityIds" | "threatIds" | "controlIds">>,
+  input: Pick<TestEvidenceRecord, "title" | "type" | "outcome" | "executedAt"> & Partial<Pick<TestEvidenceRecord, "testedBuild" | "tool" | "artifactUri" | "artifactHash" | "notes" | "componentIds" | "vulnerabilityIds" | "threatIds" | "controlIds">>,
   actorId?: string,
   occurredAt = new Date().toISOString(),
   evidenceId = generatedId("evidence"),
@@ -576,6 +580,7 @@ export function recordTestEvidence(
     title,
     type: input.type,
     outcome: input.outcome,
+    testedBuild: input.testedBuild?.trim() || undefined,
     tool: input.tool?.trim() || undefined,
     executedAt: input.executedAt,
     recordedAt: occurredAt,

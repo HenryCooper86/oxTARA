@@ -4,7 +4,7 @@ import { canonicalJson } from "./governance";
 import { feasibilityMethodOf } from "./feasibility-method";
 import { riskModelOf } from "./risk-model";
 import { recordRef } from "./record-refs";
-import { recordedResidualRisk, TREATMENT_LABELS } from "./treatment";
+import { recordedResidualAssessment, recordedResidualRisk, TREATMENT_LABELS } from "./treatment";
 import type { AttackPath, FeasibilityMethod, Project, RiskValue } from "./types";
 import type { SearchHit } from "./search";
 
@@ -21,6 +21,7 @@ export interface ReviewerDecisionChange {
   basisChanged: boolean;
   replacesResidualRatings: boolean;
   residual: { current: RiskValue | null; proposed: RiskValue | null; currentRated: boolean; proposedRated: boolean } | null;
+  returnedResidual: ReturnType<typeof recordedResidualAssessment> | null;
   /** A selection expires if the comparison the engineer saw changes. */
   selectionKey: string;
 }
@@ -28,12 +29,41 @@ export interface ReviewerDecisionChange {
 const sentenceOf = (treatment: AttackPath["treatment"]): string | null =>
   treatment ? `${TREATMENT_LABELS[treatment.option]} — ${treatment.rationale.trim() || "No rationale recorded"}` : null;
 
+type FollowUpReason = "missing-local-path" | "missing-returned-path" | "missing-rationale" | "local-decision-only";
+
+interface ReviewPathCopy {
+  target: SearchHit;
+  decision: string | null;
+  decidedBy?: string;
+  decidedAt?: string;
+}
+
+export interface ReviewFollowUp {
+  pathId: string;
+  reason: FollowUpReason;
+  local: ReviewPathCopy | null;
+  returned: ReviewPathCopy | null;
+}
+
+type PathRecord = { target: SearchHit; decision: AttackPath["treatment"] };
+
+function describeCopy(project: Project, record?: PathRecord): ReviewPathCopy | null {
+  if (!record) return null;
+  return {
+    target: { ...record.target, ref: recordRef(project, record.target.id) },
+    decision: sentenceOf(record.decision),
+    decidedBy: record.decision?.decidedBy,
+    decidedAt: record.decision?.decidedAt,
+  };
+}
+
 export interface ReviewResponseDiff {
   error: string | null;
   decisions: ReviewerDecisionChange[];
   otherChanges: number;
   incomplete: number;
   missingPaths: number;
+  followUp: ReviewFollowUp[];
 }
 
 function indexedRecords(project: Project) {
@@ -45,13 +75,14 @@ const location = (target: SearchHit) => ({ itemId: target.itemId, assetId: targe
 
 /** Two snapshots from the same analysis. Their differences have no implied edit chronology. */
 export function reviewResponseDiff(current: Project, returned: Project, fallbackMethod?: FeasibilityMethod): ReviewResponseDiff {
-  const result: ReviewResponseDiff = { error: null, decisions: [], otherChanges: 0, incomplete: 0, missingPaths: 0 };
+  const result: ReviewResponseDiff = { error: null, decisions: [], otherChanges: 0, incomplete: 0, missingPaths: 0, followUp: [] };
   if (current.id !== returned.id) {
     result.error = "The file belongs to a different analysis. Choose a returned copy of this analysis.";
     return result;
   }
   const method = feasibilityMethodOf(current, fallbackMethod);
   const model = riskModelOf(current);
+  const returnedModel = riskModelOf(returned);
   const here = indexedRecords(current);
   const there = indexedRecords(returned);
   for (const key of new Set([...here.keys(), ...there.keys()])) {
@@ -60,6 +91,11 @@ export function reviewResponseDiff(current: Project, returned: Project, fallback
     if (!local || !incoming) {
       result.otherChanges++;
       if (incoming?.decision?.rationale.trim()) result.missingPaths++;
+      const only = local ?? incoming;
+      if (only?.decision) result.followUp.push({
+        pathId: only.target.id, reason: local ? "missing-returned-path" : "missing-local-path",
+        local: describeCopy(current, local), returned: describeCopy(returned, incoming),
+      });
       continue;
     }
     const mine = local.decision;
@@ -68,8 +104,15 @@ export function reviewResponseDiff(current: Project, returned: Project, fallback
     const moved = canonicalJson(location(local.target)) !== canonicalJson(location(incoming.target));
     const basisChanged = moved || changedGroups.length > 0;
     if (basisChanged) result.otherChanges++;
-    if (!local.pathSource || !theirs || canonicalJson(mine) === canonicalJson(theirs)) continue;
-    if (!theirs.rationale.trim()) { result.incomplete++; continue; }
+    if (!local.pathSource || !incoming.pathSource || canonicalJson(mine) === canonicalJson(theirs)) continue;
+    if (!theirs?.rationale.trim()) {
+      if (theirs) result.incomplete++;
+      result.followUp.push({
+        pathId: local.target.id, reason: theirs ? "missing-rationale" : "local-decision-only",
+        local: describeCopy(current, local), returned: describeCopy(returned, incoming),
+      });
+      continue;
+    }
     const details = changedGroups.flatMap((group) => assessmentFieldChanges(group, local.groups[group], incoming.groups[group]));
     if (moved) details.push(...assessmentFieldChanges("Record location", location(local.target), location(incoming.target)));
     details.push(...assessmentFieldChanges("Treatment decision", mine, theirs));
@@ -83,13 +126,19 @@ export function reviewResponseDiff(current: Project, returned: Project, fallback
       proposed: recordedResidualRisk(asset, { ...path, treatment: theirs }, method, model),
       currentRated, proposedRated,
     } : null;
+    let returnedResidual: ReviewerDecisionChange["returnedResidual"] = null;
+    if (basisChanged && proposedRated) {
+      returnedResidual = returned.feasibilityMethod
+        ? recordedResidualAssessment(incoming.pathSource.asset, incoming.pathSource.path, returned.feasibilityMethod, returnedModel)
+        : { risk: null, note: "Feasibility method not recorded" };
+    }
     const target = local.target;
     result.decisions.push({
       pathId: target.id, ref: recordRef(current, target.id), pathTitle: target.label,
       threatTitle: here.get("threat/" + target.threatId)?.target.label ?? target.context,
       kind: mine ? "changed" : "added", before: sentenceOf(mine), after: sentenceOf(theirs)!,
-      target, details, basisChanged, replacesResidualRatings, residual,
-      selectionKey: canonicalJson([target.id, mine, theirs, details, residual]),
+      target, details, basisChanged, replacesResidualRatings, residual, returnedResidual,
+      selectionKey: canonicalJson([target.id, mine, theirs, details, residual, returnedResidual]),
     });
   }
   return result;

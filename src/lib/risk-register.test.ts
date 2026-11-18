@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { attackPathRisk, newAsset, newAttackPath, newDamage, newItem, newProject, newThreat } from "./engine";
 import { buildRiskRegister, filterRiskRegister, REGISTER_STATUS_LABELS, riskRegisterCsv, riskRegisterXlsx } from "./risk-register";
+import { parseCsv } from "./csv";
 import { withRecordRefs } from "./record-refs";
 import { assuranceTabForPendingSelection } from "./store";
 import { readZipParts, sheetCell, sheetHeaders } from "./ooxml-test-utils";
@@ -48,6 +49,47 @@ describe("project risk register", () => {
     expect(buildRiskRegister(projectOf(asset), "max")[0]).toMatchObject({ status: "recorded", residual: null });
     path.treatment.residualFeasibility = { elapsedTime: 1, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1 };
     expect(buildRiskRegister(projectOf(asset), "max")[0].residual).toBe(2);
+  });
+
+  it("finds recorded decisions without a residual result across initial risk levels", () => {
+    const asset = assetOf();
+    const decision = { option: "reduce" as const, rationale: "Verify the release display." };
+    const threat = asset.threatScenarios[0];
+    threat.attackPaths.push(
+      { ...newAttackPath({ title: "Release display", feasibility: high }), treatment: decision },
+      { ...newAttackPath({ title: "Workshop label", feasibility: low }), treatment: decision },
+      { ...newAttackPath({ feasibility: high }), treatment: { ...decision, residualFeasibility: low } },
+    );
+    asset.threatScenarios.push(newThreat());
+    const rows = buildRiskRegister(projectOf(asset), "max");
+    expect(filterRiskRegister(rows, "", "residual-review").map((row) => row.path)).toEqual(["Release display", "Workshop label"]);
+    expect(filterRiskRegister(rows, "label", "residual-review", "2")).toHaveLength(1);
+    expect(filterRiskRegister(rows, "", "residual-review", "unassessed")).toHaveLength(0);
+  });
+
+  it("offers to complete an existing within-threshold decision once the initial assessment is available", () => {
+    const asset = assetOf();
+    const path = asset.threatScenarios[0].attackPaths[0];
+    path.feasibility = { ...low };
+    const row = () => buildRiskRegister(projectOf(asset), "max")[0];
+    expect(row()).toMatchObject({ status: "acceptable", decisionAction: null });
+    path.treatment = { option: "reduce", rationale: "", residualFeasibility: low };
+    expect(row()).toMatchObject({ status: "acceptable", decisionAction: "Complete decision", residualNote: "Decision incomplete" });
+    path.feasibility.equipment = null;
+    path.treatment.rationale = "Reviewed the release sample.";
+    expect(row()).toMatchObject({ status: "assessment", decisionAction: null, residualNote: "Initial assessment incomplete" });
+  });
+
+  it("exports recorded decision evidence separately from assessment rationales", () => {
+    const asset = assetOf();
+    const decision = { option: "reduce" as const, rationale: 'Repeat "release" check, then sign.\nUse bench result.', decidedBy: "@reviewer", decidedAt: "2026-11-15T10:00:00Z" };
+    asset.threatScenarios[0].attackPaths[0].treatment = decision;
+    const rows = buildRiskRegister(projectOf(asset), "max");
+    const [headers, record] = parseCsv(riskRegisterCsv(rows));
+    expect(headers.slice(-3)).toEqual(["Decision rationale", "Decided by", "Decided at"]);
+    expect(record.slice(-3)).toEqual([decision.rationale, "'@reviewer", decision.decidedAt]);
+    const sheet = readZipParts(riskRegisterXlsx(rows)).get("xl/worksheets/sheet1.xml")!;
+    expect(["T2", "U2", "V2"].map((ref) => sheetCell(sheet, ref).text)).toEqual([decision.rationale, decision.decidedBy, decision.decidedAt]);
   });
 
   it("returns every path with the complete editor navigation target, without mutating the project", () => {

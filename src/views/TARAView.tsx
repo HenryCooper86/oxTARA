@@ -27,7 +27,7 @@ export function treeRowDomId(kind: "item" | "asset", id: string): string {
   return `tara-tree-${kind}-${id}`;
 }
 
-export function TARAView() {
+export function TARAView({ reportPathId }: { reportPathId?: string } = {}) {
   const app = useApp();
   const project = app.current;
   // A control search hit carries no itemId/assetId (a control is project-wide, not scoped
@@ -105,13 +105,16 @@ export function TARAView() {
   const nextDecision = useMemo(() => {
     if (!project || !activeTreatment) return null;
     const rows = buildRiskRegister(project, app.feasibilityMethod);
-    if (!rows.some((row) => row.target.id === activeTreatment.pathId && row.status === "recorded")) return null;
+    const current = rows.find((row) => row.target.id === activeTreatment.pathId);
+    if (current?.status !== "recorded") return null;
     const origin = activeTreatment.origin;
     const visible = origin ? filterRiskRegister(rows, origin.query, origin.filter, origin.riskFilter, origin.needsRationale) : rows;
-    const rowIndex = visible.findIndex((row) => row.status === "treatment");
+    const residualReview = origin?.filter === "residual-review";
+    if (residualReview && current.residual === null) return null;
+    const rowIndex = residualReview ? Math.min(origin.rowIndex, visible.length - 1) : visible.findIndex((row) => row.status === "treatment");
     if (rowIndex < 0) return null;
     const row = visible[rowIndex];
-    return { row, origin: origin && { ...origin, rowId: row.id, rowIndex } };
+    return { row, residualReview, origin: origin && { ...origin, rowId: row.id, rowIndex } };
   }, [project, activeTreatment, app.feasibilityMethod]);
   const editorRef = useRef<HTMLDivElement>(null);
 
@@ -414,6 +417,8 @@ export function TARAView() {
           />
         ) : (
           <div className="guided-editor-stack">
+            {!activeTreatment && !registerFocus && reportPathId && assetRecordSelection?.kind === "attackPath" && assetRecordSelection.id === reportPathId &&
+              <div><Button variant="subtle" size="sm" onClick={() => app.setView("reports")}>Back to report</Button></div>}
             {fromReviewResponse && <div><Button variant="subtle" size="sm" onClick={toggleRegister}>Back to review response</Button></div>}
             {registerFocus?.mode === "register" && registerFocus.resume?.projectId === project.id && (
               <div><Button variant="subtle" size="sm" onClick={toggleRegister}>Back to risk register</Button></div>
@@ -424,16 +429,17 @@ export function TARAView() {
                 <div className="analysis-treatment-toolbar">
                   <Button variant="subtle" size="sm" onClick={() => {
                     if (activeTreatment.origin) toggleRegister();
+                    else if (activeTreatment.pathId === reportPathId) app.setView("reports");
                     else {
                       setTreatmentFocus(null);
                       editorRef.current?.focus();
                     }
                   }}>
-                    {activeTreatment.origin ? "Back to risk register" : "Back to assessment"}
+                    {activeTreatment.origin ? "Back to risk register" : activeTreatment.pathId === reportPathId ? "Back to report" : "Back to assessment"}
                   </Button>
                   {nextDecision && (
                     <Button variant="subtle" size="sm" onClick={() => openTreatment(nextDecision.row.target, nextDecision.origin)}>
-                      Next decision · {nextDecision.row.path}
+                      {nextDecision.residualReview ? "Next residual review" : "Next decision"} · {nextDecision.row.path}
                     </Button>
                   )}
                   <span className="muted small">Save the decision when ready. Unsaved edits stay available during this session.</span>

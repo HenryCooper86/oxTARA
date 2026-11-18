@@ -21,7 +21,8 @@ import {
   REPORT_EDITIONS,
   reportAssuranceCase,
   REPORT_TEMPLATE,
-  treatmentDecisionRows,
+  reportTreatmentRows,
+  treatmentInitialRiskLabel,
   partialTreatmentFinding,
   type PriorityRiskRow,
   type ReportReadiness,
@@ -96,6 +97,7 @@ export function ReportDocument({
   selectedClaimId,
   onSelectClaim,
   onOpenAssessment,
+  onOpenTreatment,
 }: {
   project: Project;
   method: FeasibilityMethod;
@@ -109,6 +111,7 @@ export function ReportDocument({
   selectedClaimId: string;
   onSelectClaim: (id: string) => void;
   onOpenAssessment?: (record: ReportSourceRef) => void;
+  onOpenTreatment?: (record: ReportSourceRef, intent: "assessment" | "treatment") => void;
 }) {
   const summary = summarizeProject(project, method);
   const outstanding = incompleteAssessmentRefs(project);
@@ -148,7 +151,7 @@ export function ReportDocument({
       ? "draft — analysis changed since the approved baseline"
       : functionalSafety.status;
   const assurance = showAssurance ? reportAssuranceCase(project, studio.audience) : null;
-  const treatmentRows = treatmentDecisionRows(project, method);
+  const treatmentRows = reportTreatmentRows(project, method);
   const refOf = (id: string) => recordRef(project, id);
   const usage = controlUsage(project);
 
@@ -431,16 +434,26 @@ export function ReportDocument({
             </div>
           ) : null}
 
-          <div className="report-assurance-subhead"><h3>Risk treatment decisions</h3></div>
+          <div className="report-assurance-subhead"><h3 className="report-treatment-heading" tabIndex={-1}>Risk treatment decisions</h3></div>
           <table className="report-treatment-table">
             <thead><tr><th>Threat / attack path</th><th>Initial and residual risk</th><th>Treatment decision</th></tr></thead>
             <tbody>
-              {treatmentRows.length ? treatmentRows.map((row) => (
-                <tr key={row.pathId}>
-                  <td><b><code className="record-ref">{refOf(row.pathId) ?? "—"}</code> {row.pathTitle}</b><small>{row.threatTitle}</small></td>
+              {treatmentRows.length ? treatmentRows.map((row) => {
+                const intent = row.initialRisk === null ? "assessment" : "treatment";
+                const recordLabel = [refOf(row.pathId), row.pathTitle].filter(Boolean).join(" ");
+                const decisionAction = row.decisionComplete ? "Review decision" : row.hasDecision ? "Complete decision" : "Record decision";
+                const action = intent === "assessment" ? "Open assessment" : decisionAction;
+                return <tr key={row.pathId}>
+                  <td><b><code className="record-ref">{refOf(row.pathId) ?? "—"}</code> {row.pathTitle}</b><small>{row.threatTitle}</small>
+                    {onOpenTreatment && <button type="button" className="report-treatment-source" data-treatment-path={row.pathId}
+                      aria-label={`${action} for ${recordLabel}`}
+                      onClick={() => onOpenTreatment({ kind: "attackPath", id: row.pathId, label: recordLabel }, intent)}>
+                      {action}
+                    </button>}
+                  </td>
                   <td>
-                    <b>Initial {row.initialRisk} · {RISK_NAMES[row.initialRisk]}</b>
-                    <small>Residual · {row.residualRisk === null ? "Not rated" : `${row.residualRisk} · ${RISK_NAMES[row.residualRisk]}`}</small>
+                    <b>{row.initialRisk === null ? "Initial · " : "Initial "}{treatmentInitialRiskLabel(row, true)}</b>
+                    <small>Residual · {row.residualRisk === null ? row.residualNote : `${row.residualRisk} · ${RISK_NAMES[row.residualRisk]}`}</small>
                   </td>
                   <td>
                     {row.option ? (
@@ -452,8 +465,8 @@ export function ReportDocument({
                       </>
                     ) : <span className="report-treatment-state gap">Undecided</span>}
                   </td>
-                </tr>
-              )) : <tr><td colSpan={3}>{pendingTreatmentNote(summary.threatCount > 0, outstanding.length > 0) || "No assessed attack paths exceed the acceptable risk threshold."}</td></tr>}
+                </tr>;
+              }) : <tr><td colSpan={3}>{pendingTreatmentNote(summary.threatCount > 0, outstanding.length > 0) || "No assessed attack paths exceed the acceptable risk threshold."}</td></tr>}
             </tbody>
           </table>
           <div className="report-table-note">

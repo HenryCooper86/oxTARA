@@ -632,6 +632,8 @@ export interface TestEvidenceRecord {
   title: string;
   type: TestEvidenceType;
   outcome: TestEvidenceOutcome;
+  /** Build identifier recorded for this execution, independent of the current component inventory. */
+  testedBuild?: string;
   tool?: string;
   executedAt: string;
   recordedAt: string;

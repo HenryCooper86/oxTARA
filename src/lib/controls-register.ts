@@ -112,13 +112,18 @@ export function deleteControlConfirmText(row: ControlsRow, sealed: number): stri
   return `Delete ${row.ref} ${row.title}? ${evidencePart}`;
 }
 
+function latestEvidenceFields(summary: ControlEvidenceSummary): string[] {
+  if (!summary.latest || summary.invalid) return ["", ""];
+  return [summary.latest.id, summary.latest.testedBuild?.trim() || "Not recorded"];
+}
+
 /** Quote every field and neutralize spreadsheet formulas in user-authored text. */
 export function controlsRegisterCsv(rows: ControlsRow[]): string {
-  const headers = ["Ref", "Control", "Status", "Owner", "Threats", "Highest threat risk", "Linked attack paths", "Evidence", "Evidence records", "Description", "Control ID"];
+  const headers = ["Ref", "Control", "Status", "Owner", "Threats", "Highest threat risk", "Linked attack paths", "Evidence", "Evidence records", "Description", "Control ID", "Latest evidence ID", "Tested build"];
   const values = rows.map((row) => [row.ref, row.title, CONTROL_STATUS_LABELS[row.status], row.owner,
     row.threats.map((t) => t.ref || t.title).join("; "),
     row.maxRisk === null ? "Unassessed" : `${row.maxRisk} — ${RISK_NAMES[row.maxRisk]}`,
-    row.linkedPaths, evidenceLabel(row.evidence), row.evidence.count, row.description, row.id]);
+    row.linkedPaths, evidenceLabel(row.evidence), row.evidence.count, row.description, row.id, ...latestEvidenceFields(row.evidence)]);
   return [headers, ...values].map((row) => row.map(csvCell).join(",")).join("\r\n");
 }
 
@@ -132,12 +137,13 @@ export function controlsRegisterXlsx(rows: ControlsRow[]): Uint8Array {
       { header: "Ref" }, { header: "Control" }, { header: "Status" }, { header: "Owner" },
       { header: "Threats", wrap: true }, { header: "Highest threat risk" }, { header: "Linked attack paths" },
       { header: "Evidence" }, { header: "Evidence records" }, { header: "Description", wrap: true }, { header: "Control ID" },
+      { header: "Latest evidence ID" }, { header: "Tested build", wrap: true },
     ],
     rows: rows.map((row) => [
       row.ref, row.title, CONTROL_STATUS_LABELS[row.status], row.owner,
       row.threats.map((t) => t.ref || t.title).join("; "),
       row.maxRisk ?? "Unassessed",
-      row.linkedPaths, evidenceLabel(row.evidence), row.evidence.count, row.description, row.id,
+      row.linkedPaths, evidenceLabel(row.evidence), row.evidence.count, row.description, row.id, ...latestEvidenceFields(row.evidence),
     ]),
   }]);
 }

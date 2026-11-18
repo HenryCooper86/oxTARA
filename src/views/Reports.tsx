@@ -73,10 +73,10 @@ function GsnTreeView({ node, depth }: { node: GsnNode; depth: number }) {
   );
 }
 
-export interface ReportTracePosition extends SourceListPosition {
-  projectId: string;
-  claimId: string;
-}
+export type ReportTracePosition = { projectId: string } & (
+  | (SourceListPosition & { claimId: string })
+  | { treatmentPathId: string }
+);
 
 export function Reports({ returnTrace, onTracePosition }: {
   returnTrace?: ReportTracePosition | null;
@@ -86,7 +86,8 @@ export function Reports({ returnTrace, onTracePosition }: {
   const app = useApp();
   const project = app.current;
   const [mode, setMode] = useState<"studio" | "matrix" | "evidence" | "coverage" | "case">("studio");
-  const [selectedClaimId, setSelectedClaimId] = useState(returnTrace?.claimId ?? "C-002");
+  const claimPosition = returnTrace && "claimId" in returnTrace ? returnTrace : undefined;
+  const [selectedClaimId, setSelectedClaimId] = useState(claimPosition?.claimId ?? "C-002");
   const [evidenceSourceId, setEvidenceSourceId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   // Re-entrancy guard mirroring RiskRegister.tsx / ControlsRegister.tsx: `exporting` is
@@ -112,9 +113,19 @@ export function Reports({ returnTrace, onTracePosition }: {
   }, [project?.id]);
 
   useEffect(() => {
-    if (!returnTrace || !tracePanel.current) return;
-    tracePanel.current.open = true;
-    traceTitle.current?.focus();
+    if (!returnTrace) return;
+    if ("treatmentPathId" in returnTrace) {
+      const preview = previewRef.current;
+      if (!preview) return;
+      preview.open = true;
+      const actions = preview.querySelectorAll<HTMLButtonElement>("[data-treatment-path]");
+      const source = Array.from(actions).find(action => action.dataset.treatmentPath === returnTrace.treatmentPathId);
+      (source ?? preview.querySelector<HTMLElement>(".report-treatment-heading") ?? preview.querySelector("summary"))?.focus();
+    } else {
+      if (!tracePanel.current) return;
+      tracePanel.current.open = true;
+      traceTitle.current?.focus();
+    }
     onTracePosition?.(null);
   }, [returnTrace, onTracePosition]);
 
@@ -442,6 +453,11 @@ export function Reports({ returnTrace, onTracePosition }: {
     if (!openSource([ref], "assessment")) app.toast("This assessment record is no longer available.", "info");
   };
 
+  const openTreatmentRow = (ref: ReportSourceRef, intent: "treatment" | "assessment") => {
+    if (openSource([ref], intent)) onTracePosition?.({ projectId: project.id, treatmentPathId: ref.id });
+    else app.toast("This path is no longer available in the current assessment.", "info");
+  };
+
   const inspectClaim = (id: string) => {
     setSelectedClaimId(id);
     if (tracePanel.current) tracePanel.current.open = true;
@@ -576,7 +592,7 @@ export function Reports({ returnTrace, onTracePosition }: {
                 <div className="report-claim-kind"><span>{selectedClaim.kind}</span><b>{selectedClaim.confidence === "deterministic" ? "Deterministic" : "Reviewed AI"}</b></div>
                 <h3 ref={traceTitle} tabIndex={-1}>{selectedClaim.title}</h3>
                 <p>{selectedClaim.statement}</p>
-                <ReportClaimSources key={`${project.id}:${selectedClaim.id}`} project={project} sources={selectedClaim.sourceRefs} initialPosition={returnTrace ?? undefined} onOpen={inspectClaimSource} />
+                <ReportClaimSources key={`${project.id}:${selectedClaim.id}`} project={project} sources={selectedClaim.sourceRefs} initialPosition={claimPosition} onOpen={inspectClaimSource} />
               </div>
             )}
 
@@ -655,7 +671,7 @@ export function Reports({ returnTrace, onTracePosition }: {
               <span>{REPORT_EDITIONS[studio.audience].label} · print-ready preview</span>
             </div>
             <div className="report-paper-stage">
-              <ReportDocument project={project} method={app.feasibilityMethod} studio={reportDisplayStudio} readiness={readiness} risks={risks} narrative={narrativeView.content} narrativeAccepted={narrativeView.status === "accepted"} selectedClaimId={selectedClaimId} onSelectClaim={inspectClaim} onOpenAssessment={openAssessment} />
+              <ReportDocument project={project} method={app.feasibilityMethod} studio={reportDisplayStudio} readiness={readiness} risks={risks} narrative={narrativeView.content} narrativeAccepted={narrativeView.status === "accepted"} selectedClaimId={selectedClaimId} onSelectClaim={inspectClaim} onOpenAssessment={openAssessment} onOpenTreatment={openTreatmentRow} />
             </div>
           </section>
           </details>

@@ -64,20 +64,21 @@ function LazyView({ children }: { children: ReactNode }) {
 function Router() {
   const app = useApp();
   const [tracePosition, setTracePosition] = useState<ReportTracePosition | null>(null);
+  const reportPosition = tracePosition?.projectId === app.current?.id ? tracePosition : null;
   return (
     <Shell>
       {/* Keyed on the current view: switching views remounts the boundary, so a failed
           boundary does not keep showing the fallback after the user navigates away. */}
       <ErrorBoundary key={app.view} fallbackLabel={VIEW_LABEL[app.view]}>
         {app.view === "dashboard" && <Dashboard />}
-        {app.view === "tara" && <LazyView><TARAView /></LazyView>}
+        {app.view === "tara" && <LazyView><TARAView reportPathId={reportPosition && "treatmentPathId" in reportPosition ? reportPosition.treatmentPathId : undefined} /></LazyView>}
         {app.view === "architecture" && <LazyView><Architecture /></LazyView>}
         {app.view === "safety" && <LazyView><FunctionalSafety /></LazyView>}
         {app.view === "assurance" && <LazyView><Assurance /></LazyView>}
         {app.view === "governance" && <LazyView><Governance /></LazyView>}
         {app.view === "continuousAssurance" && <LazyView><ContinuousAssurance /></LazyView>}
         {app.view === "library" && <LazyView><Library /></LazyView>}
-        {app.view === "reports" && <LazyView><Reports key={app.current?.id} returnTrace={tracePosition?.projectId === app.current?.id ? tracePosition : null} onTracePosition={setTracePosition} /></LazyView>}
+        {app.view === "reports" && <LazyView><Reports key={app.current?.id} returnTrace={reportPosition} onTracePosition={setTracePosition} /></LazyView>}
         {app.view === "settings" && <LazyView><Settings /></LazyView>}
       </ErrorBoundary>
     </Shell>

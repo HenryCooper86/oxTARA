@@ -12,7 +12,7 @@ import { Button, Field, RecordRef, Select, TextArea, TextInput } from "../ui";
 
 export interface TestEvidenceDraft {
   title: string; type: TestEvidenceType; outcome: TestEvidenceOutcome | ""; tool: string; executedAt: string;
-  artifactUri: string; artifactHash: string; componentId: string; vulnerabilityId: string; notes: string; controlIds: string[];
+  testedBuild: string; artifactUri: string; artifactHash: string; componentId: string; vulnerabilityId: string; notes: string; controlIds: string[];
 }
 
 /** The toast the component seals with -- pinned here so the component and its test read
@@ -30,7 +30,7 @@ export function evidenceFormCanSeal(draft: Pick<TestEvidenceDraft, "title" | "ex
 export function evidenceFormPayload(draft: TestEvidenceDraft) {
   if (!draft.outcome) throw new Error("Select a test outcome.");
   return {
-    title: draft.title, type: draft.type, outcome: draft.outcome, tool: draft.tool,
+    title: draft.title, type: draft.type, outcome: draft.outcome, tool: draft.tool, testedBuild: draft.testedBuild,
     executedAt: new Date(draft.executedAt).toISOString(), artifactUri: draft.artifactUri, artifactHash: draft.artifactHash, notes: draft.notes,
     componentIds: draft.componentId ? [draft.componentId] : [],
     vulnerabilityIds: draft.vulnerabilityId ? [draft.vulnerabilityId] : [],
@@ -44,7 +44,7 @@ export function evidenceFormPayload(draft: TestEvidenceDraft) {
  *  picked themselves is a per-record choice that shouldn't carry into the next record. */
 export function evidenceFormReset(draft: TestEvidenceDraft, locked: ReadonlySet<string>): TestEvidenceDraft {
   return {
-    ...draft, title: "", outcome: "", tool: "", artifactUri: "", artifactHash: "", componentId: "", vulnerabilityId: "", notes: "",
+    ...draft, title: "", outcome: "", testedBuild: "", tool: "", artifactUri: "", artifactHash: "", componentId: "", vulnerabilityId: "", notes: "",
     controlIds: draft.controlIds.filter((id) => locked.has(id)),
   };
 }
@@ -120,7 +120,7 @@ export function TestEvidenceForm({ project, initialControlIds = [], lockedContro
   const canRecordEvidence = governance ? governanceMemberCan(governance, activeId, "recordEvidence") : false;
   const locked = new Set(lockedControlIds);
   const [draft, setDraft] = useState<TestEvidenceDraft>(() => ({
-    title: "", type: "integration", outcome: "", tool: "", executedAt: localDateTimeValue(new Date()),
+    title: "", type: "integration", outcome: "", testedBuild: "", tool: "", executedAt: localDateTimeValue(new Date()),
     artifactUri: "", artifactHash: "", componentId: "", vulnerabilityId: "", notes: "", controlIds: [...new Set(initialControlIds)],
     ...initialDraft,
   }));
@@ -173,6 +173,7 @@ export function TestEvidenceForm({ project, initialControlIds = [], lockedContro
         ) : <span className="muted small">No controls in the registry yet</span>}
       </Field>
       <Field label="Linked component"><Select value={draft.componentId} onChange={(e) => set("componentId", e.target.value)} options={[{ value: "", label: "Project-wide" }, ...(state?.components ?? []).map((c) => ({ value: c.id, label: `${c.name} ${c.version}` }))]} /></Field>
+      <Field label="Tested build or version" hint="Enter the identifier from this test run."><TextInput value={draft.testedBuild} onChange={(e) => set("testedBuild", e.target.value)} placeholder="e.g. P1 bench sample or release 2.4.1" /></Field>
       <Field label="Linked CVE"><Select value={draft.vulnerabilityId} onChange={(e) => set("vulnerabilityId", e.target.value)} options={[{ value: "", label: "No CVE link" }, ...(state?.vulnerabilities ?? []).map((v) => ({ value: v.id, label: v.cveId }))]} /></Field>
       <Field label="Artifact URI"><TextInput value={draft.artifactUri} onChange={(e) => set("artifactUri", e.target.value)} placeholder="artifact://ci/run/1842" /></Field>
       <Field label="Artifact hash"><TextInput value={draft.artifactHash} onChange={(e) => set("artifactHash", e.target.value)} placeholder="sha256:…" /></Field>

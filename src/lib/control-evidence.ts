@@ -19,7 +19,7 @@ export interface ControlEvidenceSummary {
   failed: number;
   /** Present when a record has a broken digest or an unusable execution/recording time. */
   invalid?: number;
-  latest?: { id: string; title: string; outcome: TestEvidenceOutcome; executedAt: string; notes?: string };
+  latest?: { id: string; title: string; outcome: TestEvidenceOutcome; executedAt: string; testedBuild?: string; notes?: string };
 }
 
 export interface ControlEvidenceAdvisory {
@@ -53,7 +53,7 @@ export function controlEvidenceSummary(project: Pick<Project, "continuousAssuran
     passed: validRecords.filter((record) => record.outcome === "passed").length,
     failed: validRecords.filter((record) => record.outcome === "failed").length,
     ...(invalid ? { invalid } : {}),
-    ...(latest ? { latest: { id: latest.id, title: latest.title, outcome: latest.outcome, executedAt: latest.executedAt, notes: latest.notes } } : {}),
+    ...(latest ? { latest: { id: latest.id, title: latest.title, outcome: latest.outcome, executedAt: latest.executedAt, testedBuild: latest.testedBuild, notes: latest.notes } } : {}),
   };
 }
 
@@ -81,7 +81,8 @@ export function reportEvidenceLabel(summary: ControlEvidenceSummary, audience: R
   const latest = summary.latest;
   if (!latest || summary.invalid || (audience !== "engineering" && audience !== "audit")) return label;
   const notes = typeof latest.notes === "string" ? latest.notes.trim() : "";
-  return `${label} · Latest test: ${latest.title} (${latest.executedAt}). Evidence ID ${latest.id}. ${notes || "No test notes recorded."}`;
+  const build = latest.testedBuild?.trim();
+  return `${label} · Latest test: ${latest.title} (${latest.executedAt}). Evidence ID ${latest.id}. ${build ? `Tested build · ${build}.` : "Tested build not recorded."} ${notes || "No test notes recorded."}`;
 }
 
 export function evidenceTone(outcome: TestEvidenceOutcome, summary?: ControlEvidenceSummary): "default" | "success" | "warn" | "danger" {

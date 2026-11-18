@@ -54,7 +54,7 @@
 .report-readiness-checks > button > svg:first-child { flex: 0 0 auto; }
 .report-readiness-checks .pill { align-self: flex-start; }
 .report-assessment-list { padding-inline-start: var(--space-5); }
-.report-assessment-list button { border: 0; padding: var(--space-1) 0; background: transparent; color: inherit; font: inherit; text-align: start; text-decoration: underline; text-underline-offset: .15em; overflow-wrap: anywhere; cursor: pointer; }
+.report-treatment-source, .report-assessment-list button { border: 0; padding: var(--space-1) 0; background: transparent; color: inherit; font: inherit; text-align: start; text-decoration: underline; text-underline-offset: .15em; overflow-wrap: anywhere; cursor: pointer; }
 .report-check-help { margin: var(--space-2) var(--space-1); color: var(--text-secondary); font-size: var(--text-xs-size); }
 .report-readiness-checks .report-readiness-check { width: 100%; display: grid; grid-template-columns: 17px minmax(0, 1fr); gap: var(--space-1); padding: var(--space-2) var(--space-1); text-align: left; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); }
 .report-readiness-checks .report-readiness-check:hover { color: var(--text-primary); background: var(--surface-overlay); }
@@ -355,6 +355,7 @@
      .report-assurance-subhead (the CAL heading) among the section's subheadings. */
   .report-assurance-subhead:last-of-type, .report-cal-note { break-after: avoid; }
   .report-cal-derivation-table { break-before: avoid; }
+  .report-treatment-source { display: none; }
   .report-assessment-list button { padding: 0; text-decoration: none; }
   .report-claim-marker { display: none !important; }
   .report-document-footer { break-before: avoid; }
