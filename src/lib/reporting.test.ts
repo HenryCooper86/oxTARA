@@ -431,7 +431,7 @@ describe("reportReadiness", () => {
     it("passes with nothing to cite when no path exceeds the acceptable threshold", () => {
       const gate = check(lowRiskProject(), "treatment-decisions");
       expect(gate.state).toBe("passed");
-      expect(gate.detail).toMatch(/no formal risk-treatment decision is required/);
+      expect(gate.detail).toContain("These ratings do not require a formal treatment decision.");
       expect(gate.sourceRefs).toEqual([]);
     });
 
@@ -857,7 +857,7 @@ describe("reportClaims", () => {
         })],
       });
       const claim = reportClaims(project, "max").find((c) => c.id === "C-008")!;
-      expect(claim.statement).toMatch(/not required/);
+      expect(claim.statement).toContain("These ratings do not require a formal treatment decision.");
       expect(claim.sourceRefs).toEqual([]);
     });
   });

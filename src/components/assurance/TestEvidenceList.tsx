@@ -6,7 +6,7 @@ import { formatDate } from "../../lib/engine";
 import { recordRef } from "../../lib/record-refs";
 import type { Project, TestEvidenceRecord } from "../../lib/types";
 import { IconBadgeCheck } from "../icons";
-import { Modal, Pill } from "../ui";
+import { Button, Modal, Pill } from "../ui";
 
 export function TestEvidenceList({ project, records, searchTarget }: {
   project: Project; records: TestEvidenceRecord[]; searchTarget?: string | null;
@@ -65,19 +65,24 @@ export function TestEvidenceList({ project, records, searchTarget }: {
   </div>;
 }
 
-export function ControlEvidenceButton({ project, controlId, title, summary }: {
-  project: Project; controlId: string; title: string; summary: ControlEvidenceSummary;
+export function ControlEvidenceButton({ project, controlId, title, summary, matches }: {
+  project: Project; controlId: string; title: string; summary: ControlEvidenceSummary; matches?: TestEvidenceRecord[];
 }) {
-  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<"all" | "matches" | null>(null);
   const control = [recordRef(project, controlId), title].filter(Boolean).join(" ");
-  const action = summary.count === 1 ? "View test" : "View tests";
+  const matchCount = matches?.length ?? 0;
+  const action = matchCount ? `View ${matchCount} matching test${matchCount === 1 ? "" : "s"}` : summary.count === 1 ? "View test" : "View tests";
   return <>
     <Pill tone={summary.latest ? evidenceTone(summary.latest.outcome, summary) : "default"}>{evidenceLabel(summary)}</Pill>
     {summary.count > 0 && <button type="button" className="table-row-action control-evidence-action"
       aria-label={`${action} for ${control}`}
-      aria-haspopup="dialog" onClick={() => setOpen(true)}>{action}</button>}
-    {open && createPortal(<Modal open title={`Test evidence for ${control}`} width={760} onClose={() => setOpen(false)}>
-      <TestEvidenceList project={project} records={evidenceForControl(project, controlId)} />
+      aria-haspopup="dialog" onClick={() => setView(matchCount ? "matches" : "all")}>{action}</button>}
+    {view && createPortal(<Modal open title={`Test evidence for ${control}`} width={760} onClose={() => setView(null)}>
+      {matchCount > 0 && matchCount < summary.count && <Button variant="subtle" size="sm"
+        onClick={() => setView(view === "matches" ? "all" : "matches")}>
+        {view === "matches" ? `Show all ${summary.count} tests` : `Show ${matchCount} matching test${matchCount === 1 ? "" : "s"}`}
+      </Button>}
+      <TestEvidenceList project={project} records={view === "matches" && matches?.length ? matches : evidenceForControl(project, controlId)} />
     </Modal>, document.body)}
   </>;
 }

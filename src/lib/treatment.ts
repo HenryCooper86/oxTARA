@@ -54,12 +54,26 @@ export function recordedResidualRisk(asset: Asset, path: AttackPath, method: Fea
   return recordedResidualAssessment(asset, path, method, model).risk;
 }
 
+/** Count recorded path results using the same policy as the initial assessment. */
+export function residualAboveThresholdCount(project: Project, method: FeasibilityMethod, model: RiskModel): number {
+  let count = 0;
+  for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
+    for (const path of threat.attackPaths) {
+      const risk = recordedResidualRisk(asset, path, method, model);
+      if (risk !== null && !isRiskAcceptable(risk, model)) count++;
+    }
+  }
+  return count;
+}
+
 /** True once a decision is recorded with a non-blank rationale, for any treatment option. */
 export function treatmentComplete(path: AttackPath): boolean {
   const treatment = path.treatment;
   if (!treatment) return false;
   return treatment.rationale.trim().length > 0;
 }
+
+export const INITIAL_RISKS_WITHIN_THRESHOLD = "All assessed initial path risks are within the project threshold. These ratings do not require a formal treatment decision.";
 
 /** A zero count of known decisions is conclusive only after risk is assessed. */
 export function pendingTreatmentNote(hasThreats: boolean, hasIncompleteRisk: boolean): string {

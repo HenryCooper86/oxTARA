@@ -8,7 +8,7 @@ const complete = (overrides: Partial<ProjectMeta> = {}): ProjectMeta => ({
   id: "real", name: "Gateway", description: "Diagnostic routing", vehicleType: "Passenger car",
   updatedAt: "2026-11-17", itemCount: 1, assetCount: 2, threatCount: 3, attackPathCount: 4,
   highRiskCount: 0, criticalRiskCount: 0, pendingDecisionCount: 0,
-  unassessedThreatCount: 0, aboveThresholdPathCount: 0, ...overrides,
+  unassessedThreatCount: 0, aboveThresholdPathCount: 0, residualAboveThresholdCount: 0, ...overrides,
 });
 
 describe("Portfolio clarity", () => {

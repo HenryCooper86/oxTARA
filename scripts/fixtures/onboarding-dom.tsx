@@ -107,6 +107,30 @@ export async function checkOnboarding() {
     await click("Finish practice");
     check(host.textContent?.includes("Practice finished"), "Practice did not finish");
     check(JSON.stringify(latest!.current) === practiceBefore, "Practice changed assessment records");
+    flushSync(() => latest.setView("tara")); await settle();
+    await click("Risk register");
+    await click("Controls");
+    const control = latest!.current!.controls[0];
+    const ownerLabel = `Owner of ${control.title}`;
+    await change("Search controls register", control.owner!);
+    const ownerInput = host.querySelector<HTMLInputElement>(`[aria-label="${ownerLabel}"]`)!;
+    flushSync(() => ownerInput.focus());
+    await change(ownerLabel, "R");
+    check(document.activeElement === ownerInput && ownerInput.isConnected, "Editing a filtered owner removed the field");
+    await change(ownerLabel, "Release validation");
+    flushSync(() => ownerInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    await settle();
+    check(latest!.current!.controls[0].owner === "Release validation", "Reassignment saved a partial owner");
+    check(host.querySelector(".controls-register")?.textContent?.includes("No matching controls"), "Old owner filter retained reassigned control");
+    await change("Search controls register", "Release validation");
+    await change("Filter control status", "verified");
+    const source = host.querySelector<HTMLButtonElement>(".controls-table button[data-threat-id]")!;
+    flushSync(() => source.click()); await settle();
+    await click("Back to controls register");
+    check(document.activeElement?.getAttribute("data-threat-id") === source.dataset.threatId, "Returning from threat lost the control link focus");
+    check(host.querySelector<HTMLInputElement>('[aria-label="Search controls register"]')?.value === "Release validation"
+      && host.querySelector<HTMLSelectElement>('[aria-label="Filter control status"]')?.value === "verified", "Returning from threat lost control filters");
+
     await latest!.createProject({ name: "Real work", vehicleType: "", description: "" });
     await settle();
     const realId = latest!.current!.id;

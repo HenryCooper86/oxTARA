@@ -20,7 +20,7 @@ import { continuousAssuranceSummary } from "./continuous-assurance";
 import { riskModelOf } from "./risk-model";
 import { safetyReadiness, safetySummary } from "./safety";
 import { incompleteAssessmentRefs, validFeasibility } from "./engine";
-import { pendingTreatmentNote, treatmentSummary } from "./treatment";
+import { INITIAL_RISKS_WITHIN_THRESHOLD, pendingTreatmentNote, treatmentSummary } from "./treatment";
 import { feasibilityMethodOf } from "./feasibility-method";
 import type { FeasibilityMethod, Project } from "./types";
 
@@ -142,7 +142,7 @@ export function standardsCoverage(project: Project, method: FeasibilityMethod): 
       workspace: "Treatment workbench / Risk register",
       state: treatment.required > treatment.decided ? (anyDecision ? "attention" : "missing") : pendingTreatment ? (threats.length ? "attention" : "missing") : "present",
       detail: !treatment.required
-        ? pendingTreatment || "No attack path exceeds the acceptable risk threshold; no formal decision is required."
+        ? pendingTreatment || INITIAL_RISKS_WITHIN_THRESHOLD
         : `${treatment.decided} of ${treatment.required} attack path${treatment.required === 1 ? "" : "s"} above the threshold carr${treatment.required === 1 ? "ies" : "y"} a recorded decision with a rationale.${pendingTreatment ? ` ${pendingTreatment}` : ""}`,
     },
     {

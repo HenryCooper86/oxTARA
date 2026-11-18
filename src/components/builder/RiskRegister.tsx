@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp, persistenceErrorMessage } from "../../lib/store";
 import { buildRiskRegister, filterRiskRegister, riskRegisterCsv, riskRegisterXlsx, REGISTER_STATUS_LABELS, type RegisterFilter, type RegisterRiskFilter, type RegisterReviewPosition, type RiskRegisterRow } from "../../lib/risk-register";
 import { RISK_NAMES } from "../../lib/engine";
-import { slugify } from "../../lib/download";
-import { pickBinaryFile, saveBinaryFile, saveTextFile } from "../../lib/file-exchange";
+import { RegisterExportButtons } from "./RegisterExportButtons";
+import { pickBinaryFile } from "../../lib/file-exchange";
 import { parseCsv } from "../../lib/csv";
 import { readWorkbookSheets, type WorkbookSheet } from "../../lib/xlsx-reader";
 import { RegisterImportDialog } from "./RegisterImportDialog";
@@ -13,16 +13,17 @@ import type { SearchHit } from "../../lib/search";
 import type { FeasibilityMethod, Project } from "../../lib/types";
 import { Button, Pill, RecordRef, RiskPill, Select } from "../ui";
 import { AssessmentChanges } from "./AssessmentChanges";
+import type { ControlReviewPosition } from "../../lib/controls-register";
 import { ControlsRegister } from "./ControlsRegister";
-import { IconBrain, IconDownload, IconSearch } from "../icons";
+import { IconBrain, IconSearch } from "../icons";
 import { buildProjectReview, draftProjectReviewNarrative, REVIEW_KIND_LABELS, type ReviewNarrativeDraft } from "../../lib/project-review";
 
 type ReviewResponseOrigin = { action: "reviewResponse"; projectId: string; pathId: string };
-export type RegisterFocus = { mode: "register"; resume?: RegisterReviewPosition }
-  | { mode: "response"; origin?: ReviewResponseOrigin } | { mode: "changes" | "controls" | "review"; id?: string };
+export type RegisterFocus = { mode: "register"; filter?: RegisterFilter; resume?: RegisterReviewPosition }
+  | { mode: "response"; origin?: ReviewResponseOrigin } | { mode: "controls"; id?: string; origin?: ControlReviewPosition } | { mode: "changes" | "review" };
 
 export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
-  project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit, origin?: RegisterReviewPosition | ReviewResponseOrigin) => void;
+  project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit, origin?: RegisterReviewPosition | ReviewResponseOrigin | ControlReviewPosition) => void;
   onTreat?: (target: SearchHit, origin: RegisterReviewPosition) => void;
   /** A control search target or the position from which a review started. */
   focus?: RegisterFocus;
@@ -44,11 +45,9 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
     (row?.querySelector<HTMLButtonElement>("button") ?? panel.querySelector<HTMLButtonElement>("button"))?.focus();
   }, [responsePath]);
   const [query, setQuery] = useState(resume?.query ?? "");
-  const [filter, setFilter] = useState<RegisterFilter>(resume?.filter ?? "all");
+  const [filter, setFilter] = useState<RegisterFilter>(resume?.filter ?? (focus?.mode === "register" ? focus.filter : undefined) ?? "all");
   const [riskFilter, setRiskFilter] = useState<RegisterRiskFilter>(resume?.riskFilter ?? "all");
   const [needsRationale, setNeedsRationale] = useState(resume?.needsRationale ?? false);
-  const [exporting, setExporting] = useState(false);
-  const exportInFlight = useRef(false);
   const rows = useMemo(() => buildRiskRegister(project, method), [project, method]);
   const visible = useMemo(() => filterRiskRegister(rows, query, filter, riskFilter, needsRationale), [rows, query, filter, riskFilter, needsRationale]);
   useEffect(() => {
@@ -89,43 +88,6 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
     }
   };
 
-  const exportCsv = async () => {
-    if (exportInFlight.current) return;
-    exportInFlight.current = true;
-    setExporting(true);
-    const filename = `${slugify(project.name)}-risk-register.csv`;
-    // Snapshot exactly the displayed rows before opening the asynchronous native dialog.
-    const content = "\uFEFF" + riskRegisterCsv(visible);
-    try {
-      const written = await saveTextFile(filename, content, "csv", "CSV");
-      if (written) app.toast("Risk register exported", "success");
-    } catch (error) {
-      app.toast(persistenceErrorMessage("Risk register export failed", error), "error");
-    } finally {
-      exportInFlight.current = false;
-      setExporting(false);
-    }
-  };
-
-  // The Excel edition: same visible rows, numeric risk cells, frozen header and autofilter.
-  const exportXlsx = async () => {
-    if (exportInFlight.current) return;
-    exportInFlight.current = true;
-    setExporting(true);
-    const filename = `${slugify(project.name)}-risk-register.xlsx`;
-    // Snapshot exactly the displayed rows before opening the asynchronous native dialog.
-    const bytes = riskRegisterXlsx(visible);
-    try {
-      const written = await saveBinaryFile(filename, bytes, "xlsx", "Excel workbook");
-      if (written) app.toast("Risk register exported", "success");
-    } catch (error) {
-      app.toast(persistenceErrorMessage("Risk register export failed", error), "error");
-    } finally {
-      exportInFlight.current = false;
-      setExporting(false);
-    }
-  };
-
   return (
     <section ref={registerRef} className="risk-register" aria-labelledby="risk-register-heading">
       <header className="risk-register-heading">
@@ -133,8 +95,8 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
         {mode === "register" && (
           <>
             <Button variant="ghost" size="sm" icon={<IconUpload size={15} />} onClick={() => void pickImport()}>Import rows…</Button>
-            <Button variant="subtle" size="sm" icon={<IconDownload size={15} />} disabled={!visible.length || exporting} onClick={() => void exportXlsx()}>{exporting ? "Exporting…" : "Export visible Excel"}</Button>
-            <Button variant="ghost" size="sm" icon={<IconDownload size={15} />} disabled={!visible.length || exporting} onClick={() => void exportCsv()}>CSV</Button>
+            <RegisterExportButtons register="Risk" projectName={project.name} hasRows={visible.length > 0}
+              csv={() => riskRegisterCsv(visible)} xlsx={() => riskRegisterXlsx(visible)} />
           </>
         )}
       </header>
@@ -148,7 +110,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
       {mode === "response" ? <ReviewResponsePanel project={project}
         onOpen={(target) => onOpen(target, { action: "reviewResponse", projectId: project.id, pathId: target.id })} />
         : mode === "changes" ? <AssessmentChanges project={project} method={method} onOpen={onOpen} />
-        : mode === "controls" ? <ControlsRegister project={project} method={method} onOpen={onOpen} highlightId={focus?.mode === "controls" ? focus.id : undefined} />
+        : mode === "controls" ? <ControlsRegister project={project} method={method} onOpen={onOpen} focus={focus?.mode === "controls" ? focus : undefined} />
         : mode === "review" ? <ReviewDraftPanel project={project} method={method} onOpen={onOpen} /> : <>
       <div className="register-summary" aria-label="Register overview">
         <div><b>{rows.length}</b><span>Assessment rows</span></div>
@@ -159,11 +121,11 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
       <div className="register-toolbar">
         <div className="register-search"><IconSearch size={16} /><input type="search" className="input" aria-label="Search risk register" placeholder="Find an asset, threat, attack path, or ID…" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
         <Select aria-label="Filter initial risk" value={riskFilter} onChange={(event) => setRiskFilter(event.target.value as RegisterRiskFilter)} options={[{ value: "all", label: "All risk levels" }, { value: "unassessed", label: "Unassessed" }, ...Object.entries(RISK_NAMES).reverse().map(([value, label]) => ({ value, label }))]} />
-        <Select aria-label="Filter risk register" value={filter} onChange={(event) => setFilter(event.target.value as RegisterFilter)} options={[{ value: "all", label: "All review states" }, ...Object.entries(REGISTER_STATUS_LABELS).map(([value, label]) => ({ value, label })), { value: "residual-review", label: "Recorded decision without residual result" }]} />
+        <Select aria-label="Filter risk register" value={filter} onChange={(event) => setFilter(event.target.value as RegisterFilter)} options={[{ value: "all", label: "All review states" }, ...Object.entries(REGISTER_STATUS_LABELS).map(([value, label]) => ({ value, label })), { value: "residual-review", label: "Recorded decision without residual result" }, { value: "residual-above", label: "Residual risk above threshold" }]} />
         <label className="register-check"><input type="checkbox" checked={needsRationale} onChange={(event) => setNeedsRationale(event.target.checked)} />Needs rationale ({rows.filter((row) => row.rationaleGaps.length > 0).length})</label>
         {(query || filter !== "all" || riskFilter !== "all" || needsRationale) && <Button variant="subtle" size="sm" onClick={clearFilters}>Clear filters</Button>}
       </div>
-      <div className="register-result-note"><span role="status">{visible.length} of {rows.length} rows</span><span>Feasibility: {method === "max" ? "maximum" : "average"} · Initial risk, highest first within each review state</span></div>
+      <div className="register-result-note"><span role="status">{visible.length} of {rows.length} rows</span><span>Feasibility: {method === "max" ? "maximum" : "average"} · {filter === "residual-above" ? "Residual risk, highest first" : "Initial risk, highest first within each review state"}</span></div>
       <div className="table-wrap register-table-wrap" tabIndex={0} role="region" aria-label="Risk register results">
         <table className="table register-table">
           <caption className="sr-only">Attack-path risks and assessment gaps across {project.name}</caption>

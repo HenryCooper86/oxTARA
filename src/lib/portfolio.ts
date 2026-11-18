@@ -1,8 +1,8 @@
 import type { ProjectMeta } from "./types";
 
 export type PortfolioFilter = "all" | "assessments" | "training" | "attention";
-type CountField = "itemCount" | "assetCount" | "threatCount" | "attackPathCount" | "highRiskCount" | "criticalRiskCount" | "pendingDecisionCount" | "unassessedThreatCount" | "aboveThresholdPathCount";
-const summaryFields: CountField[] = ["itemCount", "assetCount", "threatCount", "attackPathCount", "highRiskCount", "criticalRiskCount", "pendingDecisionCount", "unassessedThreatCount", "aboveThresholdPathCount"];
+type CountField = "itemCount" | "assetCount" | "threatCount" | "attackPathCount" | "highRiskCount" | "criticalRiskCount" | "pendingDecisionCount" | "unassessedThreatCount" | "aboveThresholdPathCount" | "residualAboveThresholdCount";
+const summaryFields: CountField[] = ["itemCount", "assetCount", "threatCount", "attackPathCount", "highRiskCount", "criticalRiskCount", "pendingDecisionCount", "unassessedThreatCount", "aboveThresholdPathCount", "residualAboveThresholdCount"];
 
 export const isKnownCount = (value: number | undefined): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 export const projectCountLabel = (value: number | undefined): string => isKnownCount(value) ? String(value) : "Not calculated";
@@ -33,6 +33,7 @@ export function portfolioSummary(projects: ProjectMeta[]) {
     assets: sumCounts(assessments, ["assetCount"]),
     threats: sumCounts(assessments, ["threatCount"]),
     priority: sumCounts(assessments, ["highRiskCount", "criticalRiskCount"]),
+    residual: sumCounts(assessments, ["residualAboveThresholdCount"]),
     treatment: sumCounts(assessments, ["pendingDecisionCount"]),
     unassessed: sumCounts(assessments, ["unassessedThreatCount"]),
   };
@@ -40,7 +41,7 @@ export function portfolioSummary(projects: ProjectMeta[]) {
 
 export function needsAttention(project: ProjectMeta): boolean {
   return !project.trainingExample && (incomplete(project) || [project.highRiskCount, project.criticalRiskCount,
-    project.pendingDecisionCount, project.unassessedThreatCount, project.aboveThresholdPathCount].some(positive));
+    project.pendingDecisionCount, project.unassessedThreatCount, project.aboveThresholdPathCount, project.residualAboveThresholdCount].some(positive));
 }
 
 export function filterPortfolio(projects: ProjectMeta[], query: string, filter: PortfolioFilter): ProjectMeta[] {
@@ -58,6 +59,7 @@ export function projectStatus(project: ProjectMeta): { label: string; tone: "def
   if (positive(project.highRiskCount)) return { label: `${project.highRiskCount} high risk`, tone: "warn" };
   if (positive(project.unassessedThreatCount)) return { label: `${project.unassessedThreatCount} need assessment`, tone: "warn" };
   if (positive(project.pendingDecisionCount)) return { label: `${project.pendingDecisionCount} decision${project.pendingDecisionCount === 1 ? "" : "s"} needed`, tone: "warn" };
+  if (positive(project.residualAboveThresholdCount)) return { label: `${project.residualAboveThresholdCount} residual risk${project.residualAboveThresholdCount === 1 ? "" : "s"} above threshold`, tone: "warn" };
   if (positive(project.aboveThresholdPathCount)) return { label: `${project.aboveThresholdPathCount} above threshold`, tone: "warn" };
   if (incomplete(project)) return { label: "Open to review", tone: "default" };
   if (project.threatCount === 0) return { label: "Scoping", tone: "accent" };

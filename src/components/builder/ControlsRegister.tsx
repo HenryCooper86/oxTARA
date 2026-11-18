@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useApp, persistenceErrorMessage } from "../../lib/store";
+import { useApp } from "../../lib/store";
 import { CONTROL_STATUSES, CONTROL_STATUS_LABELS, createControlByTitle, deleteControl, mergeControls } from "../../lib/controls";
-import { buildControlsRegister, controlsRegisterCsv, controlsRegisterXlsx, deleteControlConfirmText, filterControlsRegister, threatJumpHit, type ControlsRow } from "../../lib/controls-register";
+import { buildControlsRegister, controlsRegisterCsv, controlsRegisterXlsx, deleteControlConfirmText, filterControlsRegister, matchingControlTests, threatJumpHit, type ControlReviewPosition, type ControlsRow } from "../../lib/controls-register";
 import { evidenceForControl } from "../../lib/control-evidence";
-import { slugify } from "../../lib/download";
-import { saveBinaryFile, saveTextFile } from "../../lib/file-exchange";
+import { RegisterExportButtons } from "./RegisterExportButtons";
 import type { SearchHit } from "../../lib/search";
 import type { Control, ControlStatus, FeasibilityMethod, Project } from "../../lib/types";
 import { Button, Modal, Pill, RecordRef, RiskPill, Select, TextInput } from "../ui";
-import { IconDownload, IconPlus, IconSearch } from "../icons";
+import { IconPlus, IconSearch } from "../icons";
 import { ControlEvidenceButton } from "../assurance/TestEvidenceList";
 import { TestEvidenceForm } from "../assurance/TestEvidenceForm";
 
@@ -20,16 +19,30 @@ export function evidenceModalProps(row: ControlsRow): { title: string; initialCo
   return { title: `Record evidence for ${row.ref} ${row.title}`, initialControlIds: [row.id], lockedControlIds: [row.id] };
 }
 
-export function ControlsRegister({ project, method, onOpen, highlightId }: { project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit) => void; highlightId?: string }) {
+export function ControlsRegister({ project, method, onOpen, focus }: {
+  project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit, origin: ControlReviewPosition) => void;
+  focus?: { id?: string; origin?: ControlReviewPosition };
+}) {
   const app = useApp();
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<ControlStatus | "all">("all");
-  const [exporting, setExporting] = useState(false);
+  const highlightId = focus?.id;
+  const resume = focus?.origin?.projectId === project.id ? focus.origin : undefined;
+  const handledFocus = useRef<typeof focus>(undefined);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState(resume?.query ?? "");
+  const [editingOwner, setEditingOwner] = useState<string | null>(null);
+  const [status, setStatus] = useState<ControlStatus | "all">(resume?.status ?? "all");
   const [newTitle, setNewTitle] = useState<string | null>(null);
   const [evidenceFor, setEvidenceFor] = useState<ControlsRow | null>(null);
-  const exportInFlight = useRef(false);
   const rows = useMemo(() => buildControlsRegister(project, method), [project, method]);
   const visible = useMemo(() => filterControlsRegister(rows, query, status), [rows, query, status]);
+  // Keep the active input mounted while its new owner stops matching the search.
+  // Exports and totals continue to use the actual matches.
+  const editingOutsideFilter = !!editingOwner && !visible.some(row => row.id === editingOwner);
+  const displayed = useMemo(() => {
+    if (!editingOutsideFilter) return visible;
+    const matchingIds = new Set(visible.map(row => row.id));
+    return rows.filter(row => row.id === editingOwner || matchingIds.has(row.id));
+  }, [editingOutsideFilter, editingOwner, rows, visible]);
   const counts = rows.reduce((result, row) => { result[row.status]++; return result; },
     { proposed: 0, planned: 0, implemented: 0, verified: 0, rejected: 0 } as Record<ControlStatus, number>);
 
@@ -67,51 +80,29 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
     app.mutateProject((p) => { deleteControl(p, row.id); }, "Delete control");
   };
 
-  // Reveals the row a search hit named -- a control several statuses down a long register
-  // otherwise highlights off-screen with nothing on screen showing why the view jumped here.
-  // Guarded on `document` for this repo's node-environment test run, same as every other
-  // reveal effect in the app (AssetEditor.tsx's own, TARAView.tsx's tree-row scroll).
+  // A new project-search selection can arrive while this register is already filtered.
+  // Clear only filters hiding the requested row, then focus it once it is mounted.
   useEffect(() => {
-    if (!highlightId || typeof document === "undefined") return;
-    document.getElementById(`control-row-${highlightId}`)?.scrollIntoView({ block: "center" });
-  }, [highlightId]);
-
-  const exportCsv = async () => {
-    if (exportInFlight.current) return;
-    exportInFlight.current = true;
-    setExporting(true);
-    const filename = `${slugify(project.name)}-controls-register.csv`;
-    // Snapshot exactly the displayed rows before opening the asynchronous native dialog.
-    const content = "\uFEFF" + controlsRegisterCsv(visible);
-    try {
-      const written = await saveTextFile(filename, content, "csv", "CSV");
-      if (written) app.toast("Controls register exported", "success");
-    } catch (error) {
-      app.toast(persistenceErrorMessage("Controls register export failed", error), "error");
-    } finally {
-      exportInFlight.current = false;
-      setExporting(false);
+    if (!highlightId || handledFocus.current === focus) return;
+    const target = rows.find(row => row.id === highlightId);
+    if (!target) return;
+    if (status !== "all" && target.status !== status) setStatus("all");
+    if (!filterControlsRegister([target], query, "all").length) setQuery("");
+    const row = document.getElementById(`control-row-${highlightId}`);
+    if (row) {
+      handledFocus.current = focus;
+      row.focus({ preventScroll: true });
+      row.scrollIntoView({ block: "center" });
     }
-  };
+  }, [focus, highlightId, query, rows, status]);
 
-  // The Excel edition: same visible rows, numeric risk/count cells, frozen header and autofilter.
-  const exportXlsx = async () => {
-    if (exportInFlight.current) return;
-    exportInFlight.current = true;
-    setExporting(true);
-    const filename = `${slugify(project.name)}-controls-register.xlsx`;
-    // Snapshot exactly the displayed rows before opening the asynchronous native dialog.
-    const bytes = controlsRegisterXlsx(visible);
-    try {
-      const written = await saveBinaryFile(filename, bytes, "xlsx", "Excel workbook");
-      if (written) app.toast("Controls register exported", "success");
-    } catch (error) {
-      app.toast(persistenceErrorMessage("Controls register export failed", error), "error");
-    } finally {
-      exportInFlight.current = false;
-      setExporting(false);
-    }
-  };
+  useEffect(() => {
+    if (!resume) return;
+    const row = document.getElementById(`control-row-${resume.controlId}`);
+    const link = Array.from(row?.querySelectorAll<HTMLButtonElement>("button[data-threat-id]") ?? [])
+      .find(button => button.dataset.threatId === resume.threatId);
+    (link ?? searchRef.current)?.focus();
+  }, [resume]);
 
   const evidenceModal = evidenceFor ? evidenceModalProps(evidenceFor) : null;
 
@@ -129,30 +120,31 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
             <Button size="sm" onClick={createControl}>Add</Button>
           </div>
         )}
-        <Button variant="subtle" size="sm" icon={<IconDownload size={15} />} disabled={!visible.length || exporting} onClick={() => void exportXlsx()}>{exporting ? "Exporting…" : "Export visible Excel"}</Button>
-        <Button variant="ghost" size="sm" icon={<IconDownload size={15} />} disabled={!visible.length || exporting} onClick={() => void exportCsv()}>CSV</Button>
+        <RegisterExportButtons register="Controls" projectName={project.name} hasRows={visible.length > 0}
+          csv={() => controlsRegisterCsv(visible)} xlsx={() => controlsRegisterXlsx(visible)} />
       </div>
       <div className="register-summary" aria-label="Controls overview">
         {CONTROL_STATUSES.map((s) => <div key={s}><b>{counts[s]}</b><span>{CONTROL_STATUS_LABELS[s]}</span></div>)}
       </div>
       <div className="register-toolbar">
-        <div className="register-search"><IconSearch size={16} /><input type="search" className="input" aria-label="Search controls register" placeholder="Find a control, owner, threat, or reference…" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+        <div className="register-search"><IconSearch size={16} /><input ref={searchRef} type="search" className="input" aria-label="Search controls register" placeholder="Control, owner, threat, evidence ID or tested build…" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
         <Select aria-label="Filter control status" value={status} onChange={(event) => setStatus(event.target.value as ControlStatus | "all")} options={[{ value: "all", label: "All statuses" }, ...CONTROL_STATUSES.map((s) => ({ value: s, label: CONTROL_STATUS_LABELS[s] }))]} />
       </div>
-      <div className="register-result-note"><span role="status">{visible.length} of {rows.length} rows</span><span>Ordered by status, then risk highest first</span></div>
+      <div className="register-result-note"><span role="status">{visible.length} of {rows.length} rows{editingOutsideFilter && " · Editing owner outside filter"}</span><span>Ordered by status, then risk highest first</span></div>
       <div className="table-wrap register-table-wrap" tabIndex={0} role="region" aria-label="Controls register results">
         <table className="table register-table controls-table">
           <caption className="sr-only">Controls and their implementation status across {project.name}</caption>
           <thead><tr><th scope="col">Control</th><th scope="col">Threats</th><th scope="col">Highest risk</th><th scope="col">Status</th><th scope="col">Owner</th><th scope="col">Evidence</th><th scope="col">Actions</th></tr></thead>
           <tbody>
-            {visible.map((row) => (
-              <tr key={row.id} id={`control-row-${row.id}`} className={row.id === highlightId ? "is-selected" : undefined} aria-current={row.id === highlightId ? "true" : undefined}>
+            {displayed.map((row) => (
+              <tr key={row.id} id={`control-row-${row.id}`} className={row.id === highlightId ? "is-selected" : undefined} aria-current={row.id === highlightId ? "true" : undefined} tabIndex={row.id === highlightId ? -1 : undefined}>
                 <td><b><RecordRef value={row.ref} /> {row.title}</b>{row.linkedPaths > 0 && <small>{row.linkedPaths} linked attack path{row.linkedPaths === 1 ? "" : "s"}</small>}</td>
                 <td>
                   {row.threats.length ? (
                     <div className="row row-wrap gap-8">
                       {row.threats.map((t) => (
-                        <button key={t.id} className="table-row-action" onClick={() => onOpen(threatJumpHit(t))} aria-label={`Open ${t.ref} ${t.title}`}>
+                        <button key={t.id} className="table-row-action" data-threat-id={t.id}
+                          onClick={() => onOpen(threatJumpHit(t), { action: "controlThreat", projectId: project.id, controlId: row.id, threatId: t.id, query, status })} aria-label={`Open ${t.ref} ${t.title}`}>
                           <RecordRef value={t.ref} />
                         </button>
                       ))}
@@ -164,8 +156,16 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
                   onChange={(event) => editControl(row.id, (c) => { c.status = event.target.value as ControlStatus; }, "Update control status")}
                   options={CONTROL_STATUSES.map((s) => ({ value: s, label: CONTROL_STATUS_LABELS[s] }))} /></td>
                 <td><TextInput className="mitigation-owner" aria-label={`Owner of ${row.title}`} placeholder="Owner" value={row.owner}
+                  onFocus={() => setEditingOwner(row.id)}
+                  onBlur={(event) => {
+                    setEditingOwner(null);
+                    if (editingOutsideFilter && event.currentTarget.closest("tr")?.contains(event.relatedTarget)) searchRef.current?.focus();
+                  }}
+                  onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) searchRef.current?.focus(); }}
                   onChange={(event) => editControl(row.id, (c) => { c.owner = event.target.value; }, "Update control owner")} /></td>
-                <td><ControlEvidenceButton project={project} controlId={row.id} title={row.title} summary={row.evidence} /></td>
+                <td><ControlEvidenceButton project={project} controlId={row.id} title={row.title} summary={row.evidence} matches={matchingControlTests(row, query)} />
+                  {!row.evidence.invalid && row.evidence.latest?.testedBuild?.trim() && <small>Latest tested build · {row.evidence.latest.testedBuild}</small>}
+                </td>
                 <td className="row gap-8">
                   <Select aria-label={`Merge ${row.ref} ${row.title} into`} value="" onChange={(e) => mergeInto(row, e.target.value)}
                     options={[{ value: "", label: "Merge into…" }, ...rows.filter((r) => r.id !== row.id).map((r) => ({ value: r.id, label: `${r.ref} ${r.title}` }))]} />
@@ -178,7 +178,7 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
                 </td>
               </tr>
             ))}
-            {!visible.length && <tr className="table-empty-row"><td colSpan={7}><b>{rows.length ? "No matching controls" : "No controls recorded yet"}</b><p>{rows.length ? "Try another search or status." : "Add controls to a threat scenario to build your controls register."}</p>{rows.length > 0 && <Button variant="subtle" size="sm" onClick={() => { setQuery(""); setStatus("all"); }}>Clear filters</Button>}</td></tr>}
+            {!displayed.length && <tr className="table-empty-row"><td colSpan={7}><b>{rows.length ? "No matching controls" : "No controls recorded yet"}</b><p>{rows.length ? "Try another search or status." : "Add controls to a threat scenario to build your controls register."}</p>{rows.length > 0 && <Button variant="subtle" size="sm" onClick={() => { setQuery(""); setStatus("all"); }}>Clear filters</Button>}</td></tr>}
           </tbody>
         </table>
       </div>

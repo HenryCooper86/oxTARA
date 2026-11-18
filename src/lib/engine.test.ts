@@ -893,7 +893,7 @@ describe("custom risk model", () => {
     // 4. Risk treatment — both are above `strict`'s acceptable max of 1, so both are open
     expect(md).toContain("- **Critical** Connectivity / Telematics ECU / Rogue update");
     expect(md).toContain("- **Low** Connectivity / Fleet telemetry / Passive tracking");
-    expect(md).not.toContain("All assessed risks are within acceptable range");
+    expect(md).not.toContain("All assessed initial risks are within acceptable range");
     // 5. Risk treatment decisions
     expect(md).toContain("| Rogue update / Injected firmware | 5 | Undecided | No | — | — | — | Not rated |");
     expect(md).toContain("| Passive tracking / Sniffed link | 2 | Undecided | No | — | — | — | Not rated |");
@@ -911,7 +911,7 @@ describe("custom risk model", () => {
     // treatment decision is due.
     expect(md).not.toContain("- **Low** Connectivity / Telematics ECU / Rogue update");
     expect(md).not.toContain("- **None** Connectivity / Fleet telemetry / Passive tracking");
-    expect(md).toContain("All assessed risks are within acceptable range (risk value ≤ 2).");
+    expect(md).toContain("All assessed initial risks are within acceptable range (risk value ≤ 2).");
     expect(md).toContain("_No attack paths currently exceed the acceptable risk threshold (risk value ≤ 2)._");
   });
 
@@ -919,7 +919,7 @@ describe("custom risk model", () => {
     // Rated 2 by `tolerant`'s matrix and accepted by its threshold of 4, so both sentences
     // print — and print 4, not the default 2 they used to hard-code.
     const md = generateReport(makeProject({ items: itemsWith(borderAsset()), riskModel: tolerant }), "max");
-    expect(md).toContain("All assessed risks are within acceptable range (risk value ≤ 4).");
+    expect(md).toContain("All assessed initial risks are within acceptable range (risk value ≤ 4).");
     expect(md).toContain("_No attack paths currently exceed the acceptable risk threshold (risk value ≤ 4)._");
   });
 

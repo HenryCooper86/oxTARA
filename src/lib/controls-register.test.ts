@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildControlsRegister, controlsRegisterCsv, controlsRegisterXlsx, deleteControlConfirmText, filterControlsRegister, type ControlsRow } from "./controls-register";
+import { buildControlsRegister, controlsRegisterCsv, controlsRegisterXlsx, deleteControlConfirmText, filterControlsRegister, matchingControlTests, type ControlsRow } from "./controls-register";
 import { readZipParts, sheetCell, sheetHeaders } from "./ooxml-test-utils";
 import { withRecordRefs } from "./record-refs";
 import { FEAS, IMPACT, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat, sealTestEvidence, STRICT_RISK_MODEL } from "./__fixtures__/project";
@@ -110,6 +110,21 @@ describe("controls register — evidence", () => {
     expect(rows.find((r) => r.id === "ctl-2")?.evidence).toEqual({ count: 0, passed: 0, failed: 0 });
   });
 
+  it("finds a control from an earlier handoff after a newer test supersedes the result", () => {
+    const project = projectWithEvidence([
+      evidence({ id: "bench-17", executedAt: "2026-09-01T00:00:00Z", testedBuild: "P1 bench" }),
+      evidence({ id: "release-18", executedAt: "2026-09-02T00:00:00Z", testedBuild: "R2 candidate", outcome: "failed" }),
+    ]);
+    const rows = buildControlsRegister(project, "max");
+    for (const query of ["bench-17", " p1 BENCH "]) {
+      const hits = filterControlsRegister(rows, query, "all");
+      expect(hits.map(row => row.id)).toEqual(["ctl-1"]);
+      expect(matchingControlTests(hits[0], query).map(test => test.id)).toEqual(["bench-17"]);
+      expect(hits[0].evidence.latest?.id).toBe("release-18");
+    }
+    expect(filterControlsRegister(rows, "bench-17", "rejected")).toEqual([]);
+  });
+
   it("exports the latest evidence ID and tested build with the outcome and record count", () => {
     const project = projectWithEvidence([
       evidence({ id: "e1", executedAt: "2026-09-01T00:00:00.000Z", outcome: "failed" }),
@@ -129,7 +144,7 @@ describe("deleteControlConfirmText", () => {
   function row(over: Partial<ControlsRow> = {}): ControlsRow {
     return {
       id: "ctl-1", ref: "MT-001", title: "Firewall", status: "implemented", owner: "", description: "",
-      threats: [], maxRisk: null, linkedPaths: 0, evidence: { count: 0, passed: 0, failed: 0 },
+      threats: [], maxRisk: null, linkedPaths: 0, tests: [], evidence: { count: 0, passed: 0, failed: 0 },
       target: { kind: "control", id: "ctl-1", label: "Firewall", context: "Unlinked", view: "tara", ref: "MT-001" },
       ...over,
     };

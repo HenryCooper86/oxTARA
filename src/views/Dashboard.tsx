@@ -154,12 +154,13 @@ export function Dashboard() {
         </section>
       )}
 
-      {(totals.priority.value > 0 || totals.treatment.value > 0 || totals.unassessed.value > 0 || totals.incomplete > 0) && (
+      {(totals.priority.value > 0 || totals.treatment.value > 0 || totals.residual.value > 0 || totals.unassessed.value > 0 || totals.incomplete > 0) && (
         <section className="portfolio-attention" aria-label="Needs attention">
           <IconWarning size={18} aria-hidden="true" />
           <div><h2>Needs attention</h2><p>{[
             totals.priority.value > 0 ? `${countLabel(totals.priority)} high or critical risk${totals.priority.value === 1 ? "" : "s"}` : "",
             totals.treatment.value > 0 ? `${countLabel(totals.treatment)} treatment decision${totals.treatment.value === 1 ? "" : "s"} remaining` : "",
+            totals.residual.value > 0 ? `${countLabel(totals.residual)} residual risk${totals.residual.value === 1 ? "" : "s"} above threshold` : "",
             totals.unassessed.value > 0 ? `${countLabel(totals.unassessed)} threat${totals.unassessed.value === 1 ? "" : "s"} need assessment` : "",
             totals.incomplete > 0 ? `${totals.incomplete} ${totals.incomplete === 1 ? "analysis has" : "analyses have"} incomplete summaries` : "",
           ].filter(Boolean).join(" · ")}. Review the next actions below.</p></div>
@@ -222,6 +223,8 @@ export function Dashboard() {
             const readiness = project.readinessScore;
             const decisions = project.pendingDecisionCount;
             const unassessed = project.unassessedThreatCount;
+            const residuals = project.residualAboveThresholdCount;
+            const residualAction = isKnownCount(residuals) && residuals > 0 ? `Review residual risk (${residuals} above threshold)` : "";
             const decisionAction = isKnownCount(decisions) && decisions > 0 ? `Review next decision (${decisions} pending)` : "";
             const assessmentAction = isKnownCount(unassessed) && unassessed > 0 ? `Review incomplete assessment (${unassessed} threat${unassessed === 1 ? "" : "s"})` : "";
             return (
@@ -246,9 +249,10 @@ export function Dashboard() {
                 <div className="project-next">
                   <Pill tone={status.tone}>{status.tone === "danger" || status.tone === "warn" ? <IconWarning size={11} /> : <IconShield size={11} />}{status.label}</Pill>
                   <p className="next-action">{project.nextAction || "Open the analysis to find the next task."}</p>
-                  {(decisionAction || assessmentAction) && (
+                  {(decisionAction || assessmentAction || residualAction) && (
                     <div className="project-review-actions">
                       {decisionAction && <Button size="sm" variant="subtle" ariaLabel={`${decisionAction} in ${project.name}`} onClick={() => void app.openProject(project.id, "treatment")}>{decisionAction}</Button>}
+                      {residualAction && <Button size="sm" variant="subtle" ariaLabel={`${residualAction} in ${project.name}`} onClick={() => void app.openProject(project.id, "residual-above")}>{residualAction}</Button>}
                       {assessmentAction && <Button size="sm" variant="subtle" ariaLabel={`${assessmentAction} in ${project.name}`} onClick={() => void app.openProject(project.id, "assessment")}>{assessmentAction}</Button>}
                     </div>
                   )}

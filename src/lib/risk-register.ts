@@ -9,7 +9,7 @@ import type { FeasibilityMethod, Project, RiskValue } from "./types";
 
 export type RegisterStatus = "assessment" | "treatment" | "recorded" | "acceptable";
 export type RegisterRiskFilter = "all" | "unassessed" | "1" | "2" | "3" | "4" | "5";
-export type RegisterFilter = RegisterStatus | "all" | "residual-review";
+export type RegisterFilter = RegisterStatus | "all" | "residual-review" | "residual-above";
 export interface RegisterReviewPosition {
   action: "decision" | "record" | { rationaleId: string };
   projectId: string;
@@ -38,6 +38,7 @@ export interface RiskRegisterRow {
   risk: RiskValue | null;
   residual: RiskValue | null;
   residualNote: string;
+  residualAboveThreshold: boolean;
   /** `risk !== null && isRiskAcceptable(risk, model)`, against the project's own risk model. */
   acceptable: boolean;
   status: RegisterStatus;
@@ -88,6 +89,7 @@ export function buildRiskRegister(project: Project, method: FeasibilityMethod): 
         stride: STRIDE_LABELS[threat.stride],
         impactBasis: assessmentGap ?? (path?.damageScenarioId ? sourceLabels[0] : `Asset maximum · ${sourceLabels.join(", ")}`),
         risk, residual: residual.risk, residualNote: residual.note,
+        residualAboveThreshold: residual.risk !== null && !isRiskAcceptable(residual.risk, model),
         acceptable, status, assessmentGap,
         rationaleGaps,
         missingImpactSources,
@@ -113,11 +115,13 @@ export function filterRiskRegister(rows: RiskRegisterRow[], query: string, filte
   const normalized = query.trim().toLocaleLowerCase();
   // "ap-1" is a reference query and must find AP-001 even though it is not a substring of it.
   const refQuery = parseRecordRefQuery(query);
-  return rows.filter((row) => (filter === "all" || row.status === filter || (filter === "residual-review" && row.status === "recorded" && row.residual === null))
+  const visible = rows.filter((row) => (filter === "all" || row.status === filter || (filter === "residual-review" && row.status === "recorded" && row.residual === null)
+      || (filter === "residual-above" && row.residualAboveThreshold))
     && (riskFilter === "all" || (riskFilter === "unassessed" ? row.risk === null : row.risk === Number(riskFilter)))
     && (!needsRationale || row.rationaleGaps.length > 0)
     && ((refQuery !== null && [row.ref, row.threatRef].some((ref) => ref !== "" && recordRefMatches(ref, refQuery)))
       || [row.item, row.asset, row.threat, row.path, row.stride, row.target.id, row.ref, row.threatRef].some((value) => value.toLocaleLowerCase().includes(normalized))));
+  return filter === "residual-above" ? visible.sort((a, b) => (b.residual ?? 0) - (a.residual ?? 0)) : visible;
 }
 
 /** Quote a field and neutralize spreadsheet formulas in user-authored text — shared by every CSV export. */

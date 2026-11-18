@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { attackPathRisk, newAsset, newAttackPath, newDamage, newItem, newProject, newThreat } from "./engine";
+import { attackPathRisk, projectMeta, summarizeProject, newAsset, newAttackPath, newDamage, newItem, newProject, newThreat } from "./engine";
 import { buildRiskRegister, filterRiskRegister, REGISTER_STATUS_LABELS, riskRegisterCsv, riskRegisterXlsx } from "./risk-register";
+import { reportClaims, reportTreatmentSummary } from "./reporting";
+import { filterPortfolio, projectStatus } from "./portfolio";
+import { DEFAULT_RISK_MODEL } from "./risk-model";
 import { parseCsv } from "./csv";
 import { withRecordRefs } from "./record-refs";
 import { assuranceTabForPendingSelection } from "./store";
@@ -49,6 +52,33 @@ describe("project risk register", () => {
     expect(buildRiskRegister(projectOf(asset), "max")[0]).toMatchObject({ status: "recorded", residual: null });
     path.treatment.residualFeasibility = { elapsedTime: 1, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1 };
     expect(buildRiskRegister(projectOf(asset), "max")[0].residual).toBe(2);
+  });
+
+  it("carries above-threshold residual results from Home into the register and report evidence", () => {
+    const asset = assetOf();
+    const decision = { option: "retain" as const, rationale: "Review the display configuration." };
+    const mid = { ...low, equipment: 3 };
+    asset.threatScenarios[0].attackPaths = [
+      { ...newAttackPath({ title: "Workshop", feasibility: low }), treatment: { ...decision, residualFeasibility: mid } },
+      { ...newAttackPath({ title: "Release", feasibility: low }), treatment: { ...decision, residualFeasibility: high } },
+      { ...newAttackPath({ feasibility: low }), treatment: decision },
+      { ...newAttackPath({ feasibility: low }), treatment: { ...decision, rationale: "", residualFeasibility: high } },
+    ];
+    const project = projectOf(asset);
+    project.feasibilityMethod = "max";
+    const meta = projectMeta(project, "average");
+    expect(meta).toMatchObject({ aboveThresholdPathCount: 0, pendingDecisionCount: 0, residualAboveThresholdCount: 2 });
+    expect(projectStatus(meta).label).toBe("2 residual risks above threshold");
+    expect(filterPortfolio([meta], "", "attention")).toEqual([meta]);
+    const rows = filterRiskRegister(buildRiskRegister(project, "average"), "", "residual-above");
+    expect(rows.map(row => row.path)).toEqual(["Release", "Workshop"]);
+    const claim = reportClaims(project, "average").find(claim => claim.id === "C-002")!;
+    expect(claim.sourceRefs.map(ref => ref.id).sort()).toEqual(rows.map(row => row.target.id).sort());
+    expect(claim.statement).toContain("2 attack paths have recorded residual risk above the project threshold of 2");
+    expect(reportTreatmentSummary(summarizeProject(project, "average"), DEFAULT_RISK_MODEL, [])).toContain("2 attack paths");
+    project.riskModel = LENIENT_RISK_MODEL;
+    expect(projectMeta(project, "average").residualAboveThresholdCount).toBe(1);
+    expect(filterRiskRegister(buildRiskRegister(project, "average"), "", "residual-above").map(row => row.path)).toEqual(["Release"]);
   });
 
   it("finds recorded decisions without a residual result across initial risk levels", () => {

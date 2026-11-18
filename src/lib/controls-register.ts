@@ -8,14 +8,23 @@
 // unassessed last), then title, so the controls that most need attention surface first.
 import { csvCell } from "./risk-register";
 import { CONTROL_STATUS_LABELS, linkedAttackPathIds } from "./controls";
-import { controlEvidenceSummary, evidenceLabel, type ControlEvidenceSummary } from "./control-evidence";
+import { evidenceForControl, evidenceLabel, summarizeControlTests, type ControlEvidenceSummary } from "./control-evidence";
 import { threatRisk, RISK_NAMES } from "./engine";
 import { recordRef, parseRecordRefQuery, recordRefMatches } from "./record-refs";
 import { riskModelOf } from "./risk-model";
 import { buildXlsx } from "./xlsx";
 import { feasibilityMethodOf } from "./feasibility-method";
 import type { SearchHit } from "./search";
-import type { ControlStatus, FeasibilityMethod, Project, RiskValue } from "./types";
+import type { ControlStatus, FeasibilityMethod, Project, RiskValue, TestEvidenceRecord } from "./types";
+
+export interface ControlReviewPosition {
+  action: "controlThreat";
+  projectId: string;
+  controlId: string;
+  threatId: string;
+  query: string;
+  status: ControlStatus | "all";
+}
 
 export interface ControlsRowThreat {
   id: string;
@@ -39,6 +48,7 @@ export interface ControlsRow {
   maxRisk: RiskValue | null;
   linkedPaths: number;
   evidence: ControlEvidenceSummary;
+  tests: TestEvidenceRecord[];
   target: SearchHit;
 }
 
@@ -61,26 +71,40 @@ export function buildControlsRegister(project: Project, method: FeasibilityMetho
   }
   const rows = (project.controls ?? []).map((control): ControlsRow => {
     const threats = usage.get(control.id) ?? [];
+    const tests = evidenceForControl(project, control.id);
     const risks = threats.map((t) => t.risk).filter((r): r is RiskValue => r !== null);
     return {
       id: control.id, ref: recordRef(project, control.id) ?? "", title: control.title, status: control.status,
       owner: control.owner ?? "", description: control.description ?? "", threats,
       maxRisk: risks.length ? (Math.max(...risks) as RiskValue) : null,
       linkedPaths: linkedPaths.get(control.id) ?? 0,
-      evidence: controlEvidenceSummary(project, control.id),
+      evidence: summarizeControlTests(tests), tests,
       target: { kind: "control", id: control.id, label: control.title, context: threats.length ? threats.map((t) => t.ref).filter(Boolean).join(" · ") : "Unlinked", view: "tara", ref: recordRef(project, control.id) },
     };
   });
   return rows.sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || (b.maxRisk ?? 0) - (a.maxRisk ?? 0) || a.title.localeCompare(b.title));
 }
 
+export function matchingControlTests(row: ControlsRow, query: string): TestEvidenceRecord[] {
+  const term = query.trim().toLocaleLowerCase();
+  if (!term) return [];
+  return row.tests.filter(test => test.id.toLocaleLowerCase().includes(term)
+    || (!row.evidence.invalid && test.testedBuild?.toLocaleLowerCase().includes(term)));
+}
+
 export function filterControlsRegister(rows: ControlsRow[], query: string, status: ControlStatus | "all"): ControlsRow[] {
   const normalized = query.trim().toLocaleLowerCase();
   // "mt-2" is a reference query and must find MT-002 even though it is not a substring of it.
   const refQuery = parseRecordRefQuery(query);
-  return rows.filter((row) => (status === "all" || row.status === status)
-    && ((refQuery !== null && [row.ref, ...row.threats.map((t) => t.ref)].some((ref) => ref !== "" && recordRefMatches(ref, refQuery)))
-      || [row.title, row.owner, row.description, row.ref, ...row.threats.flatMap((t) => [t.title, t.ref, t.assetName, t.itemName])].some((value) => value.toLocaleLowerCase().includes(normalized))));
+  return rows.filter((row) => {
+    if (status !== "all" && row.status !== status) return false;
+    if (!normalized) return true;
+    return (refQuery !== null && [row.ref, ...row.threats.map((threat) => threat.ref)].some((ref) => ref && recordRefMatches(ref, refQuery)))
+      || [row.id, row.title, row.owner, row.description, row.ref,
+        ...row.threats.flatMap((threat) => [threat.title, threat.ref, threat.assetName, threat.itemName])]
+        .some((value) => value.toLocaleLowerCase().includes(normalized))
+      || matchingControlTests(row, normalized).length > 0;
+  });
 }
 
 /** The search hit `ControlsRegister.tsx` opens when a threat button on a control row is

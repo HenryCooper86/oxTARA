@@ -80,8 +80,8 @@ describe("ControlsRegister", () => {
 
   it("marks the row named by highlightId as selected, and no other row", () => {
     const p = project();
-    const html = renderToStaticMarkup(<ControlsRegister project={p} method="max" onOpen={() => {}} highlightId="ctl-linked" />);
-    expect(html).toContain('<tr id="control-row-ctl-linked" class="is-selected" aria-current="true">');
+    const html = renderToStaticMarkup(<ControlsRegister project={p} method="max" onOpen={() => {}} focus={{ id: "ctl-linked" }} />);
+    expect(html).toContain('<tr id="control-row-ctl-linked" class="is-selected" aria-current="true" tabindex="-1">');
     expect(html).not.toContain('<tr id="control-row-ctl-unlinked" class="is-selected"');
   });
 });

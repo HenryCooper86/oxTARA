@@ -27,22 +27,23 @@ export function treeRowDomId(kind: "item" | "asset", id: string): string {
   return `tara-tree-${kind}-${id}`;
 }
 
+function registerForSelection(hit: SearchHit | null): RegisterFocus | null {
+  if (hit?.intent === "residual-above") return { mode: "register", filter: "residual-above" };
+  if (hit?.kind === "control") return { mode: "controls", id: hit.id };
+  return null;
+}
+
 export function TARAView({ reportPathId }: { reportPathId?: string } = {}) {
   const app = useApp();
   const project = app.current;
-  // A control search hit carries no itemId/assetId (a control is project-wide, not scoped
-  // to an item or asset -- see search.ts's own collectSearchHits), so it opens the Risk
-  // register straight on the Controls tab instead of routing through the item tree at all.
-  // Seeded from the unconsumed pending hit for the same first-commit-correct reason
-  // `mountSelection` below is: a control hit that mounts this view cold must show the
-  // register open on the right tab in the very first render, not one frame later.
-  const [showRegister, setShowRegister] = useState(() => app.pendingSelection?.kind === "control");
+  // Open the requested register tab or filtered queue on the first render.
+  const [showRegister, setShowRegister] = useState(() => !!registerForSelection(app.pendingSelection));
   const [treatmentFocus, setTreatmentFocus] = useState<{ projectId: string; pathId: string; origin?: RegisterReviewPosition } | null>(() =>
     project && app.pendingSelection?.kind === "attackPath" && app.pendingSelection.intent === "treatment"
       ? { projectId: project.id, pathId: app.pendingSelection.id } : null);
   const activeTreatment = treatmentFocus?.projectId === project?.id ? treatmentFocus : null;
   const [registerFocus, setRegisterFocus] = useState<RegisterFocus | null>(
-    () => (app.pendingSelection?.kind === "control" ? { mode: "controls", id: app.pendingSelection.id } : null),
+    () => registerForSelection(app.pendingSelection),
   );
   // Seeded at mount from the *unconsumed* pending hit. `app.pendingSelection`
   // is a plain field read -- the same one the effect's dependency array below
@@ -178,16 +179,11 @@ export function TARAView({ reportPathId }: { reportPathId?: string } = {}) {
     if (projectChanged || pending) setTreatmentFocus(
       project && pending?.kind === "attackPath" && pending.intent === "treatment"
         ? { projectId: project.id, pathId: pending.id } : null);
-    // Handled before `resolveTaraSelectionOnEffect`: that function routes every hit through
-    // the item tree (falling back to the first item when the hit carries no itemId of its
-    // own), which is exactly wrong for a control -- it has no item or asset to fall back to,
-    // it opens the register instead. The echo firing right behind this one (pending back to
-    // null once `consumePendingSelection` clears it) sees `pending?.kind !== "control"` and
-    // falls through to the branch below, which is a no-op for it same as ever (projectChanged
-    // is false, so `resolved` is null) -- so this never fights that echo for the last word.
-    if (pending?.kind === "control") {
+    // Register destinations take precedence over the ordinary item-tree selection.
+    const register = registerForSelection(pending);
+    if (register) {
       setShowRegister(true);
-      setRegisterFocus({ mode: "controls", id: pending.id });
+      setRegisterFocus(register);
       return;
     }
     const resolved = resolveTaraSelectionOnEffect(pending, projectChanged, project?.items[0]?.id ?? null);
@@ -279,10 +275,11 @@ export function TARAView({ reportPathId }: { reportPathId?: string } = {}) {
   };
 
   const fromReviewResponse = registerFocus?.mode === "response" && registerFocus.origin?.projectId === project.id;
+  const fromControls = registerFocus?.mode === "controls" && registerFocus.origin?.projectId === project.id;
   const toggleRegister = () => {
     setTreatmentFocus(null);
     if (!showRegister && activeTreatment?.origin) setRegisterFocus({ mode: "register", resume: activeTreatment.origin });
-    else if (showRegister || (registerFocus?.mode !== "register" && !fromReviewResponse)) setRegisterFocus(null);
+    else if (showRegister || (registerFocus?.mode !== "register" && !fromReviewResponse && !fromControls)) setRegisterFocus(null);
     setShowRegister(!showRegister);
   };
 
@@ -404,6 +401,7 @@ export function TARAView({ reportPathId }: { reportPathId?: string } = {}) {
               projectId: project.id, action: target.kind === "damage" ? "edit-damage" : "edit-path", target, focusRationale: true,
             });
             if (origin?.action === "reviewResponse") setRegisterFocus({ mode: "response", origin });
+            else if (origin?.action === "controlThreat") setRegisterFocus({ mode: "controls", origin });
             else setRegisterFocus(origin ? { mode: "register", resume: origin } : null);
             editorRef.current?.focus();
             setShowRegister(false);
@@ -419,6 +417,7 @@ export function TARAView({ reportPathId }: { reportPathId?: string } = {}) {
           <div className="guided-editor-stack">
             {!activeTreatment && !registerFocus && reportPathId && assetRecordSelection?.kind === "attackPath" && assetRecordSelection.id === reportPathId &&
               <div><Button variant="subtle" size="sm" onClick={() => app.setView("reports")}>Back to report</Button></div>}
+            {fromControls && <div><Button variant="subtle" size="sm" onClick={toggleRegister}>Back to controls register</Button></div>}
             {fromReviewResponse && <div><Button variant="subtle" size="sm" onClick={toggleRegister}>Back to review response</Button></div>}
             {registerFocus?.mode === "register" && registerFocus.resume?.projectId === project.id && (
               <div><Button variant="subtle" size="sm" onClick={toggleRegister}>Back to risk register</Button></div>

@@ -44,7 +44,11 @@ export function evidenceForControl(project: Pick<Project, "continuousAssurance" 
 }
 
 export function controlEvidenceSummary(project: Pick<Project, "continuousAssurance" | "controls">, controlId: string): ControlEvidenceSummary {
-  const records = evidenceForControl(project, controlId);
+  return summarizeControlTests(evidenceForControl(project, controlId));
+}
+
+/** Records are in execution order returned by evidenceForControl. */
+export function summarizeControlTests(records: TestEvidenceRecord[]): ControlEvidenceSummary {
   const validRecords = records.filter(validTestEvidence);
   const invalid = records.length - validRecords.length;
   const latest = records[0];

@@ -11,8 +11,9 @@ import { DesktopClient } from "./client.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const reviewPicker = process.argv.includes("--review-picker");
+const registerPicker = process.argv.includes("--register-picker");
 const binary = await realpath(path.join(repo, "src-tauri/target/debug", process.platform === "win32" ? "tara-agent.exe" : "tara-agent"));
-const pickerBinary = process.platform === "darwin" && reviewPicker
+const pickerBinary = process.platform === "darwin" && (reviewPicker || registerPicker)
   ? await realpath(path.join(path.dirname(binary), "bundle/macos/oxTARA Desktop Tests.app/Contents/MacOS/tara-agent"))
   : binary;
 const artifacts = path.join(repo, "artifacts/desktop-tests");
@@ -150,6 +151,17 @@ async function openIncompleteFromHome() {
   `));
   return values;
 }
+function button(label, scope = "main") {
+  return until(label, () => active.client.execute(`
+    const buttons = Array.from(document.querySelector(arguments[1])?.querySelectorAll("button") ?? []);
+    const target = buttons.find(el => el.textContent.trim() === arguments[0] && !el.disabled);
+    if (!target) return false;
+    target.focus();
+    target.click();
+    return true;
+  `, [label, scope]));
+}
+
 async function currentIs(id, description) {
   return until("current project render", async () => {
     const state = await call("snapshot");
@@ -284,13 +296,6 @@ try {
       const filename = path.join(root, "review-response.json");
       await writeFile(filename, JSON.stringify(returned));
 
-      const button = (label, scope = "main") => until(label, () => active.client.execute(`
-        const buttons = Array.from(document.querySelector(arguments[1])?.querySelectorAll("button") ?? []);
-        const target = buttons.find(el => el.textContent.trim() === arguments[0] && !el.disabled);
-        if (!target) return false;
-        target.click();
-        return true;
-      `, [label, scope]));
       const row = id => `[data-response-path="${id}"]`;
       const checkbox = id => `${row(id)} input[type=checkbox]`;
       await button("Risk register");
@@ -331,6 +336,44 @@ try {
       await launch("review-reopened");
       assert.deepEqual(await openIncompleteFromHome(), ["2", "3", "1", "4", ""]);
       assert.deepEqual(paths(await currentIs(project.id)), expected);
+    });
+  }
+  if (registerPicker) {
+    await check("cancel and retry a filtered risk register CSV export with keyboard focus restored", async () => {
+      const before = (await call("snapshot")).current;
+      const filename = before.name.replace(/[^a-z0-9]+/gi, "-") + "-risk-register.csv";
+      const destination = path.join(root, filename);
+      await button("Risk register");
+      await active.client.execute(`
+        const input = document.querySelector('input[aria-label="Search risk register"]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "desktop-partial");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+      `);
+      await until("single filtered assessment", () => active.client.execute(`
+        const rows = document.querySelectorAll("tr[data-review-row]");
+        return rows.length === 1 && rows[0].textContent.includes("Workshop review");
+      `));
+      async function exportCsv(instruction) {
+        console.log(instruction);
+        await button("CSV", ".risk-register-heading");
+        await until("CSV export settled after picker", () => active.client.execute(`
+          const b = [...document.querySelectorAll(".risk-register-heading button")].find(el => el.textContent === "CSV");
+          return !!b && !b.disabled;
+        `), 180_000);
+        assert.equal(await active.client.execute("return document.activeElement?.textContent.trim()"), "CSV");
+        assert.equal(await active.client.execute(`return document.querySelector('input[aria-label="Search risk register"]').value`), "desktop-partial");
+        assert.deepEqual((await call("snapshot")).current, before);
+      }
+      await exportCsv("Cancel this first risk register Save dialog.");
+      await assert.rejects(readFile(destination), { code: "ENOENT" });
+      await exportCsv(`Save the CSV using its suggested filename in this folder: ${root}`);
+      const content = await readFile(destination, "utf8");
+      assert.ok(content.startsWith("\uFEFF"));
+      assert.ok(content.includes('"desktop-partial"') && content.includes('"Workshop review"'));
+      for (const path of before.items[0].assets[0].threatScenarios[0].attackPaths) {
+        if (path.id !== "desktop-partial") assert.ok(!content.includes(`"${path.id}"`));
+      }
     });
   }
   await stop();

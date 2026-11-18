@@ -29,6 +29,8 @@ When returning to an assessment, use **Review next decision** on Home to open th
 
 Select **Needs rationale** in the register to edit the explanation behind a rating. If several damage scenarios tie for the highest impact, the row links to each one that still needs an explanation. Save the source record and use **Back to risk register** to continue through the filtered list. The **Review draft** lists each unexplained damage scenario once, even when several paths use it.
 
+When a recorded residual risk exceeds the project threshold, Home includes the analysis in **Needs attention**. Choose **Review residual risk** to open the affected paths, highest residual risk first. The count uses the saved ratings after treatment, including on paths whose initial risk was within threshold. Select **Review decision** to inspect the rationale and ratings.
+
 For residual reassessment, choose **Recorded decision without residual result** in the risk register. Open **Review decision** to inspect the existing rationale and rate residual impact or feasibility. Save the decision and use **Next residual review** to continue when another row matches. **Back to risk register** restores your filters. CSV and Excel include the recorded decision rationale, reviewer and timestamp when available.
 
 In an engineering or audit report, **Risk treatment decisions** retains saved decisions when the initial risk falls within threshold or needs assessment again. Select the action in the report row to review, complete or record the decision. **Open assessment** takes you to the path when its initial risk needs attention. **Back to report** returns to the same row. If the report shows **Initial assessment incomplete** in the residual column, repair the initial assessment so the saved residual ratings can be evaluated.
@@ -40,6 +42,8 @@ To review a colleague’s treatment decisions from an oxTARA project package, op
 Open **Other decision differences** to find a missing rationale, a path present in only one copy, or a decision present only in your analysis. Each entry identifies the copy and the path ID. **Open current record** lets you inspect a matching local path. Adoption applies only the decisions selected above this list.
 
 When recording a test, enter the identifier from the run in **Tested build or version**. The evidence retains that identifier when the linked component changes in the inventory. In the Controls register, **View tests** shows each run and its artifact details. The spreadsheet and engineering report identify the build from the latest linked test. For older records, check the sealed notes and artifact for build information.
+
+To follow up on a Controls spreadsheet, paste its evidence ID or tested build into **Search controls register**. **View matching tests** opens the matching runs, including older results. **Show all tests** opens the control’s history. The register and spreadsheet summarize the latest run. Select a threat reference to inspect its source, then use **Back to controls register** to return to the filtered row. When reassigning a control in an owner search, type the full new owner and press Enter to return to the search.
 
 ## Proposed pilot
 

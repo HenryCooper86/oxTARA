@@ -83,7 +83,7 @@ export interface SearchHit {
   context: string;
   view: View;
   /** A shortcut can start treatment, resume assessment or focus the linked source record. */
-  intent?: "treatment" | "assessment" | "inspect";
+  intent?: "treatment" | "assessment" | "inspect" | "residual-above";
   /** Ancestor ids, present only where the record actually has that
    *  ancestor: set on every hit inside the item tree (item/asset/damage/
    *  threat/attackPath) and on hazardousEvent (itemId only, from

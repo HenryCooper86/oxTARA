@@ -8,7 +8,7 @@ import type { AiSettings, CanvasSavedView, FeasibilityMethod, Project, RiskModel
 import type { Control } from "./types";
 import { LS_CONTROL_LIBRARY, dedupeLibraryControls, libraryControlFromControl, removeLibraryControl, sanitizeLibraryControl, upsertLibraryControl, type LibraryControl } from "./control-library";
 import { newProject, projectMeta } from "./engine";
-import { buildRiskRegister } from "./risk-register";
+import { buildRiskRegister, filterRiskRegister } from "./risk-register";
 import { feasibilityMethodOf, isFeasibilityMethod, withFeasibilityMethod } from "./feasibility-method";
 import { validateImportedProject } from "./project-validate";
 import { createHistory, type History } from "./history";
@@ -217,7 +217,7 @@ interface AppCtx {
   projects: ProjectMeta[];
   refreshProjects: () => Promise<void>;
   current: Project | null;
-  openProject: (id: string, review?: "treatment" | "assessment") => Promise<void>;
+  openProject: (id: string, review?: "treatment" | "assessment" | "residual-above") => Promise<void>;
   closeProject: () => Promise<void>;
   createProject: (data: { name: string; vehicleType: string; description: string; template?: "gateway-training" }) => Promise<Project | null>;
   /** Organisation default applied to newly created analyses; null = ISO default. */
@@ -2014,7 +2014,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return project;
   }, [notifyStorageWarning]);
 
-  const openProject = useCallback(async (id: string, review?: "treatment" | "assessment") => {
+  const openProject = useCallback(async (id: string, review?: "treatment" | "assessment" | "residual-above") => {
     if (trashBusyIds.current.has(id)) return;
     // Sequence guard, same shape as refreshProjects': two rapid opens each await
     // IPC round-trips, and the older request resolving last must not reclaim the
@@ -2044,9 +2044,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     clearHistory();
     applyCurrent(p);
     if (review) {
-      const row = buildRiskRegister(p, legacyFeasibilityMethodRef.current).find((entry) => entry.status === review);
+      const rows = buildRiskRegister(p, legacyFeasibilityMethodRef.current);
+      const [row] = filterRiskRegister(rows, "", review);
       setPendingSelection(row ? { ...row.target, intent: review } : null);
-      if (!row) toast(review === "treatment" ? "This analysis has no pending treatment decisions." : "This analysis has no incomplete threat assessments.", "info");
+      if (!row) toast({
+        treatment: "This analysis has no pending treatment decisions.",
+        assessment: "This analysis has no incomplete threat assessments.",
+        "residual-above": "This analysis has no recorded residual risks above threshold.",
+      }[review], "info");
     } else {
       setPendingSelection(null);
     }

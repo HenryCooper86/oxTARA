@@ -12,7 +12,7 @@ import { RISK_LABELS, RISK_NAMES } from "./risk-labels";
 import { DEFAULT_RISK_MODEL, isDefaultRiskModel, riskModelOf } from "./risk-model";
 import { markdownReportText } from "./markdown-report-text";
 import { uid } from "./uid";
-import { CAL_TABLE, TREATMENT_LABELS, pendingTreatmentNote, treatmentSummary } from "./treatment";
+import { CAL_TABLE, TREATMENT_LABELS, pendingTreatmentNote, residualAboveThresholdCount, treatmentSummary } from "./treatment";
 import { isTreated, readinessPolicyOf, readinessPolicySummary, treatingControls, treatmentPolicyHint } from "./readiness-policy";
 import { ANNEX_MAPPING_QUALIFIER, annexMapping, annexMappingMarkdown } from "./annex-mapping";
 import { COVERAGE_QUALIFIER, coverageMarkdown, standardsCoverage } from "./standards-coverage";
@@ -366,6 +366,7 @@ export function summarizeProject(p: Project, method: FeasibilityMethod): Project
     implementedControlCount,
     riskCounts,
     unassessedThreatCount,
+    residualAboveThresholdCount: residualAboveThresholdCount(p, m, model),
     worst: worst.slice(0, 8),
     safetyGoalCount,
     safetyRelevantThreatCount,
@@ -555,6 +556,7 @@ export function projectMeta(p: Project, method: FeasibilityMethod): ProjectMeta 
     criticalRiskCount: summary.riskCounts[5] ?? 0,
     openTreatmentCount: readiness.openTreatmentCount,
     aboveThresholdPathCount: decisions.required,
+    residualAboveThresholdCount: summary.residualAboveThresholdCount,
     pendingDecisionCount: decisions.required - decisions.decided,
     readinessScore: readiness.score,
     nextAction: readiness.nextAction,
@@ -758,7 +760,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   // would silently drop every element past the first — JS discards extra arguments to
   // a fixed-arity function rather than erroring. Push straight onto `L` for a spread.
   if (open.length) L.push(...open);
-  else push(sum.threatCount === 0 ? "No threat scenarios have been assessed." : sum.unassessedThreatCount ? "Complete the unassessed scenarios before concluding on risk acceptance." : `All assessed risks are within acceptable range (risk value ≤ ${model.acceptableMax}).`);
+  else push(sum.threatCount === 0 ? "No threat scenarios have been assessed." : sum.unassessedThreatCount ? "Complete the unassessed scenarios before concluding on risk acceptance." : `All assessed initial risks are within acceptable range (risk value ≤ ${model.acceptableMax}).`);
   push();
   push("## 5. Cybersecurity assurance case (ISO/SAE 21434 clauses 9.4–9.5)");
   push();

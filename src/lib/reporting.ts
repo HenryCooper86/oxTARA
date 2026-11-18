@@ -40,7 +40,7 @@ import {
   assuranceState,
   assuranceSummary,
 } from "./assurance";
-import { CAL_QUALIFIER, CAL_TABLE, pendingTreatmentNote, recordedResidualAssessment, treatmentComplete, treatmentSummary } from "./treatment";
+import { CAL_QUALIFIER, CAL_TABLE, INITIAL_RISKS_WITHIN_THRESHOLD, pendingTreatmentNote, recordedResidualAssessment, residualAboveThresholdCount, treatmentComplete, treatmentSummary } from "./treatment";
 import type {
   AiEvidenceAssurance,
   AiEvidenceProviderTrace,
@@ -205,6 +205,8 @@ function analysisFingerprintPayload(project: Project, method: FeasibilityMethod)
       ...(incompleteAssessmentRefs(project).length ? { incompleteRiskReportingVersion: 2 }
         : !project.items.some(item => item.assets.some(asset => asset.threatScenarios.length))
           ? { incompleteRiskReportingVersion: 1 } : {}),
+      // Older handoffs could report all risks within threshold despite a higher residual result.
+      ...(residualAboveThresholdCount(project, method, riskModelOf(project)) ? { residualRiskReportingVersion: 1 } : {}),
       // Earlier assurance claims omitted the source scenarios behind coverage gaps.
       ...(uncoveredGoalThreatIds(project, method).length ? { goalCoverageSourcesVersion: 1 } : {}),
       // Safety reports now identify the damage sources behind each HARA event.
@@ -508,6 +510,11 @@ export function partialTreatmentFinding(risks: PriorityRiskRow[], acceptableMax:
   return `${count} incomplete scenario${count === 1 ? " has" : "s have"} an assessed path above the treatment threshold of ${acceptableMax}. The highest rated path among them is ${RISK_NAMES[peak.risk]} (${peak.risk}) on ${peak.label}.`;
 }
 
+export function residualThresholdFinding(summary: ProjectSummary, model: RiskModel): string {
+  const count = summary.residualAboveThresholdCount;
+  return count ? `${count} attack path${count === 1 ? " has" : "s have"} recorded residual risk above the project threshold of ${model.acceptableMax}.` : "";
+}
+
 export function reportTreatmentSummary(summary: ProjectSummary, model: RiskModel, partialRisks: PriorityRiskRow[]): string {
   const completeCount = Object.entries(summary.riskCounts).reduce((total, [risk, count]) =>
     Number(risk) > model.acceptableMax ? total + count : total, 0);
@@ -520,6 +527,8 @@ export function reportTreatmentSummary(summary: ProjectSummary, model: RiskModel
   if (summary.unassessedThreatCount) {
     findings.push(`${summary.unassessedThreatCount} threat scenario${summary.unassessedThreatCount === 1 ? " needs" : "s need"} assessment before risk posture is complete.`);
   }
+  const residual = residualThresholdFinding(summary, model);
+  if (residual) findings.push(residual);
   return findings.join(" ") || `No threat scenario currently above the acceptable risk threshold (risk value > ${model.acceptableMax}).`;
 }
 
@@ -777,7 +786,7 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
       id: "treatment-decisions",
       label: "Treatment-decision completeness",
       detail: !treatmentDecisions.required
-        ? (pendingTreatment || "No attack path exceeds the acceptable risk threshold; no formal risk-treatment decision is required.")
+        ? (pendingTreatment || INITIAL_RISKS_WITHIN_THRESHOLD)
         : (undecidedCount
           ? `${undecidedCount} of ${treatmentDecisions.required} attack path${treatmentDecisions.required === 1 ? "" : "s"} above the acceptable risk threshold ${undecidedCount === 1 ? "has" : "have"} no recorded avoid / reduce / share / retain decision with a rationale.`
           : `Every attack path above the acceptable risk threshold (${treatmentDecisions.required}) carries a recorded decision with a rationale.`) + (pendingTreatment ? ` ${pendingTreatment}` : ""),
@@ -944,7 +953,10 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
   for (const [id, label] of safetyTrace.linkedSources) safetyRefs.push({ kind: "damage", id, label });
   const architecture = project.architecture;
   const evidence = evidenceCounts(project);
-  const treatmentRows = treatmentDecisionRows(project, effectiveMethod);
+  const recordedRows = reportTreatmentRows(project, effectiveMethod);
+  const treatmentRows = recordedRows.filter(row => row.thresholdStatus === "above-threshold");
+  const residualRefs = recordedRows.filter(row => row.residualRisk !== null && !isRiskAcceptable(row.residualRisk, model))
+    .map(row => ({ kind: "attackPath" as const, id: row.pathId, label: treatmentPathLabel(project, row) }));
   const outstanding = incompleteAssessmentRefs(project);
   const pendingTreatment = pendingTreatmentNote(summary.threatCount > 0, outstanding.length > 0);
   const decidedCount = treatmentRows.filter((row) => row.decisionComplete).length;
@@ -978,14 +990,15 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
       statement: [
         aboveThreshold.length || !partialFinding ? `${aboveThreshold.length} threat scenario${aboveThreshold.length === 1 ? " is" : "s are"} above the acceptable risk threshold (risk value > ${model.acceptableMax})${aboveThreshold.length ? `; ${aboveThreshold.length === 1 ? "it requires" : "they require"} an explicit treatment decision` : ""}.` : "",
         partialFinding,
+        residualThresholdFinding(summary, model),
         summary.unassessedThreatCount ? `${summary.unassessedThreatCount} threat scenario${summary.unassessedThreatCount === 1 ? " needs" : "s need"} assessment before risk posture is complete.` : "",
       ].filter(Boolean).join(" "),
       kind: "risk",
       confidence: "deterministic",
-      sourceRefs: risks.filter((risk) => risk.risk === null || !isRiskAcceptable(risk.risk, model)).flatMap((risk): ReportSourceRef[] => [
+      sourceRefs: dedupeRefs([...residualRefs, ...risks.filter((risk) => risk.risk === null || !isRiskAcceptable(risk.risk, model)).flatMap((risk): ReportSourceRef[] => [
         { kind: "threat", id: risk.threatId, label: risk.threatTitle },
         ...(risk.knownPath && !isRiskAcceptable(risk.knownPath.risk, model) ? [{ kind: "attackPath" as const, id: risk.knownPath.id, label: risk.knownPath.label }] : []),
-      ]),
+      ])]),
     },
     {
       id: "C-003",
@@ -1038,7 +1051,7 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
       title: "Treatment-decision completeness",
       statement: treatmentRows.length
         ? `${treatmentRows.length} attack path${treatmentRows.length === 1 ? "" : "s"} exceed${treatmentRows.length === 1 ? "s" : ""} the acceptable risk threshold; ${decidedCount} of ${treatmentRows.length} carr${decidedCount === 1 ? "ies" : "y"} a recorded ISO/SAE 21434 risk-treatment decision${undecidedCount ? `, leaving ${undecidedCount} undecided` : ""}.${pendingTreatment ? ` ${pendingTreatment}` : ""}`
-        : pendingTreatment || "No attack paths currently exceed the acceptable risk threshold; a formal risk-treatment decision is not required.",
+        : pendingTreatment || INITIAL_RISKS_WITHIN_THRESHOLD,
       kind: "treatment",
       confidence: "deterministic",
       sourceRefs: [...treatmentRows.map((row) => ({ kind: "attackPath" as const, id: row.pathId, label: `${row.threatTitle} — ${row.pathTitle}` })), ...outstanding],
@@ -1090,7 +1103,8 @@ function narrativeText(project: Project, audience: ReportAudience, method: Feasi
   const safetyContext = safety.eventCount
     ? ` The functional-safety interface contains ${safety.eventCount} hazardous event${safety.eventCount === 1 ? "" : "s"}, with ${safety.acceptedCount} accepted ASIL classification${safety.acceptedCount === 1 ? "" : "s"} and ${safety.linkedCyberDamageCount} linked cybersecurity damage scenario${safety.linkedCyberDamageCount === 1 ? "" : "s"}.`
     : " No formal HARA hazardous event has been recorded, so functional-safety implications remain unassessed.";
-  const focus = (top.length ? ` The most material assessed scenarios are ${top.join(" and ")}.` : summary.unassessedThreatCount ? "" : " No high or critical threat scenarios are currently recorded.")
+  const focus = (top.length ? ` The most material assessed scenarios are ${top.join(" and ")}.` : summary.unassessedThreatCount || summary.residualAboveThresholdCount ? "" : " No high or critical threat scenarios are currently recorded.")
+    + (summary.residualAboveThresholdCount ? ` ${residualThresholdFinding(summary, model)}` : "")
     + (partialFinding ? ` ${partialFinding}` : "")
     + (summary.unassessedThreatCount ? ` ${summary.unassessedThreatCount} threat scenario(s) need assessment; risk posture remains incomplete.` : "");
   const action = gaps.length
@@ -1099,6 +1113,7 @@ function narrativeText(project: Project, audience: ReportAudience, method: Feasi
       ? (policy.treatment === "verified"
         ? " Verified controls with passing evidence cover every threat scenario above the acceptable risk threshold; residual-risk decisions still require engineering review."
         : " Mitigations are recorded for every threat scenario above the acceptable risk threshold; effectiveness evidence and residual-risk decisions still require engineering review.")
+      : summary.residualAboveThresholdCount ? " Review the recorded residual ratings and treatment rationales before release."
       : " Continue validating assumptions and monitoring architecture changes before release.";
   if (audience === "audit") {
     const readiness = afterNarrativeReview ? narrativeReadiness(project, effectiveMethod) : reportReadiness(project, effectiveMethod);

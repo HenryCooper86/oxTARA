@@ -199,7 +199,7 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
   if (open.length) blocks.push({ kind: "bullets", items: open });
   else blocks.push({
     kind: "paragraph",
-    runs: runs(sum.threatCount === 0 ? "No threat scenarios have been assessed." : sum.unassessedThreatCount ? "Complete the unassessed scenarios before concluding on risk acceptance." : `All assessed risks are within acceptable range (risk value ≤ ${model.acceptableMax}).`),
+    runs: runs(sum.threatCount === 0 ? "No threat scenarios have been assessed." : sum.unassessedThreatCount ? "Complete the unassessed scenarios before concluding on risk acceptance." : `All assessed initial risks are within acceptable range (risk value ≤ ${model.acceptableMax}).`),
   });
 
   blocks.push({ kind: "heading", level: 1, text: "5. Cybersecurity assurance case (ISO/SAE 21434 clauses 9.4–9.5)" });

@@ -24,6 +24,7 @@ import {
   reportTreatmentRows,
   treatmentInitialRiskLabel,
   partialTreatmentFinding,
+  residualThresholdFinding,
   type PriorityRiskRow,
   type ReportReadiness,
 } from "../lib/reporting";
@@ -125,11 +126,12 @@ export function ReportDocument({
   // keyed to `model`) whenever a project sets `acceptableMax` above 2.
   const needsTreatment = risks.filter((risk) => risk.risk !== null && !isRiskAcceptable(risk.risk, model));
   const partialFinding = partialTreatmentFinding(risks, model.acceptableMax);
+  const residualFinding = residualThresholdFinding(summary, model);
   const pendingSignal = summary.unassessedThreatCount ? "Assessment incomplete — resolve missing evidence"
     : `No scenario above the acceptable risk threshold (risk value > ${model.acceptableMax})`;
   const decisionSignal = needsTreatment.length
     ? `${needsTreatment.length} scenario${needsTreatment.length === 1 ? "" : "s"} above the acceptable risk threshold (risk value > ${model.acceptableMax}) ${needsTreatment.length === 1 ? "requires" : "require"} treatment review`
-    : partialFinding || pendingSignal;
+    : partialFinding || (summary.unassessedThreatCount ? pendingSignal : residualFinding || pendingSignal);
   const riskCounts = ([5, 4, 3, 2, 1] as RiskValue[]).map((risk) => ({ risk, count: summary.riskCounts[risk] ?? 0 }));
   const visibleRisks = studio.audience === "executive" ? risks.slice(0, 5) : risks;
   const showEngineering = studio.audience === "engineering" || studio.audience === "audit";
@@ -222,10 +224,11 @@ export function ReportDocument({
             </div>
           ))}
         </div>
-        <div className={`report-decision-callout ${needsTreatment.length || summary.unassessedThreatCount ? "needs-action" : "clear"}`}>
+        <div className={`report-decision-callout ${needsTreatment.length || summary.unassessedThreatCount || residualFinding ? "needs-action" : "clear"}`}>
           <div>
             <span>Decision signal</span>
             <b>{decisionSignal}</b>
+            {residualFinding && decisionSignal !== residualFinding && <p>{residualFinding}</p>}
             {needsTreatment.length > 0 && partialFinding && <p>{partialFinding}</p>}
           </div>
           <ClaimMarker id="C-002" active={selectedClaimId === "C-002"} onSelect={onSelectClaim} />
