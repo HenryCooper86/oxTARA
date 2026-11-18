@@ -251,6 +251,25 @@ function render(selection: AssetRecordSelection | null): string {
   return renderToStaticMarkup(<AssetEditor itemId="itm-1" asset={fixtureAsset()} assetRecordSelection={selection} />);
 }
 
+describe("repairing a path's damage evidence", () => {
+  it("offers a repair matching the missing evidence on the selected path", () => {
+    const asset = fixtureAsset();
+    const threat = asset.threatScenarios[0];
+    const path = threat.attackPaths[0];
+    const renderPath = () => renderToStaticMarkup(<AssetEditor itemId="itm-1" asset={asset}
+      assetRecordSelection={{ kind: "attackPath", id: path.id, threatId: threat.id }} />);
+    path.damageScenarioId = "retired-source";
+    expect(renderPath()).toContain("Repair damage link");
+    path.damageScenarioId = asset.damageScenarios[1].id;
+    asset.damageScenarios[1].impact.safety = 8;
+    expect(renderPath()).toContain("Impact needs review");
+    expect(renderPath()).toContain("Review impact · Personal data exfiltration");
+    delete path.damageScenarioId;
+    asset.damageScenarios = [];
+    expect(renderPath()).toMatch(/repair-path-impact[^>]*>[\s\S]*?Add damage scenario/);
+  });
+});
+
 describe("threat disclosure accessibility", () => {
   it("uses a named button with collapsed state and separate edit/delete controls", () => {
     const markup = render(null);

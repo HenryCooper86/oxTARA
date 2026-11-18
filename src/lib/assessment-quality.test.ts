@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { attackPathRisk, generateReport, isRiskAcceptable, summarizeProject, threatRisk } from "./engine";
-import { priorityRisks, reportClaims, reportExport, reportReadiness } from "./reporting";
+import { deterministicNarrative, priorityRisks, reportClaims, reportExport, reportReadiness } from "./reporting";
 import { generateReportDocx } from "./report-docx";
 import { readZipParts } from "./ooxml-test-utils";
 import { standardsCoverage } from "./standards-coverage";
 import { withRecordRefs } from "./record-refs";
 import { residualRisk } from "./treatment";
 import { buildRiskRegister } from "./risk-register";
-import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
+import { FEAS, IMPACT, LENIENT_RISK_MODEL, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
 
 function fixture() {
   const path = makeAttackPath({ feasibility: FEAS(5) });
@@ -66,6 +66,46 @@ describe("assessment quality across product surfaces", () => {
     threat.attackPaths.push(makeAttackPath({ damageScenarioId: "deleted" }));
     expect(threatRisk(asset, threat, "max")).toBeNull();
     expect(buildRiskRegister(project, "max").map((row) => row.risk)).toEqual([null, 5]);
+  });
+
+  it("keeps confirmed treatment work traceable while a sibling path is unrated", () => {
+    const { project, threat, path } = fixture();
+    path.title = "Workshop display timing";
+    threat.attackPaths.push(makeAttackPath({ feasibility: FEAS(4) }), makeAttackPath({ feasibility: { ...FEAS(3), equipment: null } }));
+    const p = withRecordRefs(project);
+    const peak = `Critical (5) on ${p.recordRefs!.byId[path.id]} · Workshop display timing`;
+    const finding = "1 incomplete scenario has an assessed path above the treatment threshold of 2";
+    expect(summarizeProject(p, "max")).toMatchObject({ unassessedThreatCount: 1, riskCounts: { 5: 0 } });
+    const claims = reportClaims(p, "max");
+    expect(claims.find(c => c.id === "C-002")?.sourceRefs).toContainEqual(expect.objectContaining({ kind: "attackPath", id: path.id }));
+    expect(claims.find(c => c.id === "C-007")).toMatchObject({
+      statement: "1 priority risk remains open for treatment.",
+      sourceRefs: [{ kind: "threat", id: threat.id }],
+    });
+    for (const content of [
+      claims.find(c => c.id === "C-002")!.statement,
+      deterministicNarrative(p, "executive", "max"),
+      generateReport(p, "max").split("## 2. Risk overview")[0],
+      readZipParts(generateReportDocx(p, "max")).get("word/document.xml")!.split("2. Risk overview")[0],
+    ]) {
+      expect(content).toContain(finding);
+      expect(content).toContain(peak);
+      expect(content).not.toContain("No high or critical");
+    }
+    expect(generateReport(p, "max").split("## 4. Risk treatment")[1].split("## 5.")[0]).toContain("Workshop display timing");
+  });
+
+  it("keeps a partially rated scenario pending when the observed risk is acceptable", () => {
+    const { project, threat, path } = fixture();
+    path.feasibility = FEAS(4);
+    threat.attackPaths.push(makeAttackPath({ damageScenarioId: "missing-damage" }));
+    project.riskModel = LENIENT_RISK_MODEL;
+    expect(priorityRisks(project, "max")[0]).toMatchObject({ risk: null, knownPath: { id: path.id, risk: 4 }, treatmentState: "assessment" });
+    const claims = reportClaims(project, "max");
+    expect(claims.find(c => c.id === "C-007")).toMatchObject({ sourceRefs: [] });
+    const summary = generateReport(project, "max").split("## 2. Risk overview")[0];
+    expect(summary).toContain("1 threat scenario needs assessment");
+    expect(summary).not.toContain("an assessed path above the treatment threshold");
   });
 
   it("retains valid legacy ratings and raw records while exporting the calculation version", () => {

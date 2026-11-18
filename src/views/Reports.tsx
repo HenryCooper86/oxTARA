@@ -1,6 +1,6 @@
 import { tabPanelProps } from "../lib/tab-navigation";
 import React, { useId, useEffect, useMemo, useRef, useState } from "react";
-import { EvidenceLedger } from "../components/EvidenceLedger";
+import { EvidenceLedger, EvidenceDetails } from "../components/EvidenceLedger";
 import {
   IconBrain,
   IconCheck,
@@ -10,6 +10,7 @@ import {
   IconX,
 } from "../components/icons";
 import { ReadinessPolicyEditor } from "../components/ReadinessPolicyEditor";
+import { ReportClaimSources, type SourceListPosition } from "../components/ReportClaimSources";
 import { ReportDocument } from "../components/ReportDocument";
 import { ReportExportDialog, type ReportExportFormat } from "../components/ReportExportDialog";
 import { ReportReadinessPanel } from "../components/ReportReadinessPanel";
@@ -40,7 +41,7 @@ import {
   type ReportReadinessCheck,
 } from "../lib/reporting";
 import { persistenceErrorMessage, useApp } from "../lib/store";
-import { collectSearchHits } from "../lib/search";
+import { collectSearchHits, type SearchHit } from "../lib/search";
 import { PRINT_REPORT_EVENT } from "../lib/commands";
 import { slugify } from "../lib/download";
 import { saveBinaryFile, saveTextFile } from "../lib/file-exchange";
@@ -51,7 +52,7 @@ import { GSN_QUALIFIER, buildAssuranceArgument, gsnMarkdown } from "../lib/gsn";
 import type { GsnNode } from "../lib/gsn";
 import { COVERAGE_QUALIFIER, COVERAGE_STATE_LABELS, standardsCoverage } from "../lib/standards-coverage";
 import { projectPackage, projectPackageFilename } from "../lib/project-file";
-import type { ReportAudience, ReportStudioState, ReportWorkflowStatus, RiskModel } from "../lib/types";
+import type { ReportAudience, ReportSourceRef, ReportStudioState, ReportWorkflowStatus, RiskModel } from "../lib/types";
 
 function statusLabel(status: ReportWorkflowStatus): string {
   return status === "inReview" ? "In review" : status[0].toUpperCase() + status.slice(1);
@@ -72,12 +73,21 @@ function GsnTreeView({ node, depth }: { node: GsnNode; depth: number }) {
   );
 }
 
-export function Reports() {
+export interface ReportTracePosition extends SourceListPosition {
+  projectId: string;
+  claimId: string;
+}
+
+export function Reports({ returnTrace, onTracePosition }: {
+  returnTrace?: ReportTracePosition | null;
+  onTracePosition?: (position: ReportTracePosition | null) => void;
+} = {}) {
   const tabPanelId = useId();
   const app = useApp();
   const project = app.current;
   const [mode, setMode] = useState<"studio" | "matrix" | "evidence" | "coverage" | "case">("studio");
-  const [selectedClaimId, setSelectedClaimId] = useState("C-002");
+  const [selectedClaimId, setSelectedClaimId] = useState(returnTrace?.claimId ?? "C-002");
+  const [evidenceSourceId, setEvidenceSourceId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   // Re-entrancy guard mirroring RiskRegister.tsx / ControlsRegister.tsx: `exporting` is
   // React state captured at render, so two same-tick clicks both see `false` and both
@@ -92,11 +102,21 @@ export function Reports() {
   const reviewerRef = useRef<HTMLInputElement>(null);
   const reviewControlsRef = useRef<HTMLDivElement>(null);
   const narrativeRef = useRef<HTMLDetailsElement>(null);
+  const tracePanel = useRef<HTMLDetailsElement>(null);
+  const traceTitle = useRef<HTMLHeadingElement>(null);
   const previewRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     setShowContext(false);
     setShowExport(false);
+    setEvidenceSourceId(null);
   }, [project?.id]);
+
+  useEffect(() => {
+    if (!returnTrace || !tracePanel.current) return;
+    tracePanel.current.open = true;
+    traceTitle.current?.focus();
+    onTracePosition?.(null);
+  }, [returnTrace, onTracePosition]);
 
   const summary = useMemo(() => project ? summarizeProject(project, app.feasibilityMethod) : null, [project, app.feasibilityMethod]);
   const studio = useMemo(() => project ? reportStudioState(project) : null, [project]);
@@ -404,6 +424,53 @@ export function Reports() {
     app.toast("Assessment context saved", "success");
   };
 
+  const openSource = (refs: ReportSourceRef[], intent?: SearchHit["intent"], view?: SearchHit["view"]) => {
+    const hits = collectSearchHits(project);
+    for (const ref of refs) {
+      const kind = ref.kind === "cybersecurityGoal" ? "goal" : ref.kind === "cybersecurityClaim" ? "claim" : ref.kind;
+      const hit = hits.find(entry => entry.kind === kind && entry.id === ref.id);
+      if (!hit) continue;
+      const target = { ...hit, intent, view: view ?? hit.view };
+      app.setPendingSelection(target);
+      app.setView(target.view);
+      return true;
+    }
+    return false;
+  };
+
+  const openAssessment = (ref: ReportSourceRef) => {
+    if (!openSource([ref], "assessment")) app.toast("This assessment record is no longer available.", "info");
+  };
+
+  const inspectClaim = (id: string) => {
+    setSelectedClaimId(id);
+    if (tracePanel.current) tracePanel.current.open = true;
+    requestAnimationFrame(() => traceTitle.current?.focus());
+  };
+
+  const inspectClaimSource = (ref: ReportSourceRef, position: SourceListPosition) => {
+    const rememberClaim = () => onTracePosition?.({ ...position, projectId: project.id, claimId: selectedClaimId });
+    if (ref.kind === "project" && ref.id === project.id && previewRef.current) {
+      previewRef.current.open = true;
+      previewRef.current.querySelector<HTMLElement>(".report-cover-copy h1")?.focus();
+    } else if (ref.kind === "architecture" && project.architecture) {
+      rememberClaim();
+      app.setView("architecture");
+    } else if (ref.kind === "aiEvidence" && project.aiEvidence?.some(record => record.id === ref.id)) {
+      setEvidenceSourceId(ref.id);
+    } else {
+      let intent: SearchHit["intent"] = "inspect";
+      if (selectedClaim?.id === "C-008") {
+        const outstanding = readiness.checks.find(check => check.id === "assessment-quality");
+        intent = outstanding?.sourceRefs.some(source => source.kind === ref.kind && source.id === ref.id)
+          ? "assessment" : "treatment";
+      }
+      const goalCoverage = selectedClaim?.id === "C-009" && ref.kind === "threat";
+      if (openSource([ref], intent, goalCoverage ? "assurance" : undefined)) rememberClaim();
+      else app.toast("This source is no longer available in the current assessment.", "info");
+    }
+  };
+
   const inspectCheck = (check: ReportReadinessCheck) => {
     if (check.id === "review-assignment") {
       if (requestEditableRevision()) return;
@@ -425,18 +492,13 @@ export function Reports() {
     if (check.id === "ai-review") { setMode("evidence"); return; }
     if (check.id === "architecture") { app.setView("architecture"); return; }
     if (check.id === "functional-safety") { app.setView("safety"); return; }
-    if (check.id === "assurance-case") { app.setView("assurance"); return; }
-    const hits = collectSearchHits(project);
-    const hit = check.sourceRefs.map((ref) => hits.find((entry) => entry.kind === ref.kind && entry.id === ref.id)).find(Boolean);
-    if (hit) {
-      if (hit.kind === "attackPath" && (check.id === "assessment-quality" || (check.id === "treatment-decisions" && check.state === "warning"))) {
-        app.setPendingSelection({ ...hit, intent: "assessment" });
-      } else {
-        app.setPendingSelection(check.id === "treatment-decisions" ? { ...hit, intent: "treatment" } : hit);
-      }
-      app.setView(hit.view);
+    if (check.id === "assurance-case") {
+      if (!openSource(check.sourceRefs, "inspect", "assurance")) app.setView("assurance");
       return;
     }
+    const resumeAssessment = check.id === "assessment-quality" || (check.id === "treatment-decisions" && check.state === "warning");
+    const intent = resumeAssessment ? "assessment" : check.id === "treatment-decisions" ? "treatment" : undefined;
+    if (openSource(check.sourceRefs, intent)) return;
     // Empty checks have no source record yet; start in the workspace where it is created.
     if (["assets", "paths", "assessment-quality", "treatment", "treatment-decisions", "control-evidence"].includes(check.id)) {
       app.setView("tara");
@@ -496,13 +558,13 @@ export function Reports() {
               <small>{REPORT_EDITIONS[studio.audience].purpose}</small>
             </label>
 
-            <ReportReadinessPanel readiness={readiness} onInspect={inspectCheck} />
-            <details className="report-source-review">
+            <ReportReadinessPanel readiness={readiness} onInspect={inspectCheck} onOpenAssessment={openAssessment} />
+            <details className="report-source-review" ref={tracePanel}>
               <summary>Trace claims to evidence</summary>
             <div className="report-sidebar-section">
               <span>Report claims</span>
               {claims.map((claim) => (
-                <button type="button" key={claim.id} className={selectedClaimId === claim.id ? "active" : ""} onClick={() => setSelectedClaimId(claim.id)}>
+                <button type="button" key={claim.id} className={selectedClaimId === claim.id ? "active" : ""} aria-pressed={selectedClaimId === claim.id} onClick={() => inspectClaim(claim.id)}>
                   <code>{claim.id}</code><span><b>{claim.title}</b><small>{claim.sourceRefs.length} source reference{claim.sourceRefs.length === 1 ? "" : "s"}</small></span>
                 </button>
               ))}
@@ -512,15 +574,9 @@ export function Reports() {
             {selectedClaim && (
               <div className="report-claim-inspector">
                 <div className="report-claim-kind"><span>{selectedClaim.kind}</span><b>{selectedClaim.confidence === "deterministic" ? "Deterministic" : "Reviewed AI"}</b></div>
-                <h3>{selectedClaim.title}</h3>
+                <h3 ref={traceTitle} tabIndex={-1}>{selectedClaim.title}</h3>
                 <p>{selectedClaim.statement}</p>
-                <div className="report-source-list">
-                  <span>Evidence references</span>
-                  {selectedClaim.sourceRefs.length ? selectedClaim.sourceRefs.slice(0, 12).map((ref) => (
-                    <div key={`${ref.kind}:${ref.id}`}><code>{ref.kind}</code><b>{ref.label}</b></div>
-                  )) : <small>No entity reference is available for this claim.</small>}
-                  {selectedClaim.sourceRefs.length > 12 && <small>+{selectedClaim.sourceRefs.length - 12} additional references in the report package.</small>}
-                </div>
+                <ReportClaimSources key={`${project.id}:${selectedClaim.id}`} project={project} sources={selectedClaim.sourceRefs} initialPosition={returnTrace ?? undefined} onOpen={inspectClaimSource} />
               </div>
             )}
 
@@ -599,7 +655,7 @@ export function Reports() {
               <span>{REPORT_EDITIONS[studio.audience].label} · print-ready preview</span>
             </div>
             <div className="report-paper-stage">
-              <ReportDocument project={project} method={app.feasibilityMethod} studio={reportDisplayStudio} readiness={readiness} risks={risks} narrative={narrativeView.content} narrativeAccepted={narrativeView.status === "accepted"} selectedClaimId={selectedClaimId} onSelectClaim={setSelectedClaimId} />
+              <ReportDocument project={project} method={app.feasibilityMethod} studio={reportDisplayStudio} readiness={readiness} risks={risks} narrative={narrativeView.content} narrativeAccepted={narrativeView.status === "accepted"} selectedClaimId={selectedClaimId} onSelectClaim={inspectClaim} onOpenAssessment={openAssessment} />
             </div>
           </section>
           </details>
@@ -688,6 +744,7 @@ export function Reports() {
           </div>
         </div>
       )}
+      <EvidenceDetails project={project} record={project.aiEvidence?.find(record => record.id === evidenceSourceId) ?? null} onClose={() => setEvidenceSourceId(null)} />
       <ReportExportDialog open={showExport} onClose={() => setShowExport(false)} onExport={exportSelected} busy={exporting} status={statusLabel(publication.status)} />
       <Modal open={showContext} title="Assessment context" onClose={() => setShowContext(false)}
         footer={<><Button variant="ghost" onClick={() => setShowContext(false)}>Cancel</Button><Button variant="primary" disabled={!contextDraft.trim() || reportLocked} onClick={saveContext}>Save context</Button></>}>

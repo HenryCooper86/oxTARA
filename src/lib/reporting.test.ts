@@ -843,10 +843,12 @@ describe("reportClaims", () => {
 
   describe("C-009 assurance coverage", () => {
     it("is kind 'assurance' and reports no goals or claims for a project with an empty assurance workspace", () => {
-      const claim = reportClaims(completeProject(), "max").find((c) => c.id === "C-009")!;
+      const project = completeProject();
+      const claim = reportClaims(project, "max").find((c) => c.id === "C-009")!;
       expect(claim.kind).toBe("assurance");
       expect(claim.statement).toMatch(/not yet been started/);
-      expect(claim.sourceRefs).toEqual([]);
+      expect(claim.sourceRefs).toMatchObject([{ kind: "threat", id: project.items[0].assets[0].threatScenarios[0].id }]);
+      expect(claim.statement).toContain("has no cybersecurity goal");
     });
 
     it("references every recorded goal and claim once the assurance workspace has content", () => {
@@ -873,6 +875,20 @@ describe("reportClaims", () => {
       expect(claim.statement).toContain("1 threat scenario above the acceptable risk threshold");
       expect(claim.statement).toContain("still lacks a covering goal");
       expect(claim.statement).toContain("1 goal still lacks a supporting claim");
+    });
+
+    it("keeps only the uncovered scenario in the claim sources when titles match", () => {
+      const project = completeProject();
+      const asset = project.items[0].assets[0];
+      const first = asset.threatScenarios[0];
+      const second = makeThreat({ title: first.title, attackPaths: [makeAttackPath({ feasibility: FEAS(5) })] });
+      asset.threatScenarios.push(second);
+      const goal = newGoal({ statement: "Keep display settings consistent", threatScenarioIds: [second.id] });
+      project.assurance = { goals: [goal], claims: [] };
+      const uncovered = () => reportClaims(project, "max").find(c => c.id === "C-009")!.sourceRefs.filter(ref => ref.kind === "threat");
+      expect(uncovered()).toEqual([{ kind: "threat", id: first.id, label: first.title }]);
+      goal.threatScenarioIds.push(first.id);
+      expect(uncovered()).toEqual([]);
     });
 
     // Pins the count and the label together, not the literal alone: `uncoveredThreatCount`

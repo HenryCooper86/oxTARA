@@ -151,12 +151,12 @@ export function EvidenceLedger({ project }: { project: Project }) {
   );
 }
 
-function EvidenceDetails({ project, record, onClose, onAccept, onReject }: {
+export function EvidenceDetails({ project, record, onClose, onAccept, onReject }: {
   project: Project;
   record: AiEvidenceRecord | null;
   onClose: () => void;
-  onAccept: (record: AiEvidenceRecord) => void;
-  onReject: (record: AiEvidenceRecord) => void;
+  onAccept?: (record: AiEvidenceRecord) => void;
+  onReject?: (record: AiEvidenceRecord) => void;
 }) {
   if (!record) return null;
   const status = evidenceReviewStatus(project, record);
@@ -170,9 +170,9 @@ function EvidenceDetails({ project, record, onClose, onAccept, onReject }: {
   return (
     <Modal open title="AI evidence record" onClose={onClose} width={760} footer={
       <>
-        {status === "pending" && <Button variant="ghost" icon={<IconX size={14} />} onClick={() => { onReject(record); onClose(); }}>Reject</Button>}
-        {status === "pending" && <Button variant="accent" icon={<IconCheck size={14} />} onClick={() => { onAccept(record); onClose(); }}>Accept into analysis</Button>}
-        <Button variant={status === "pending" ? "subtle" : "primary"} onClick={onClose}>Done</Button>
+        {status === "pending" && onReject && <Button variant="ghost" icon={<IconX size={14} />} onClick={() => { onReject(record); onClose(); }}>Reject</Button>}
+        {status === "pending" && onAccept && <Button variant="accent" icon={<IconCheck size={14} />} onClick={() => { onAccept(record); onClose(); }}>Accept into analysis</Button>}
+        <Button variant={status === "pending" && onAccept ? "subtle" : "primary"} onClick={onClose}>Done</Button>
       </>
     }>
       <div className="evidence-detail-head">

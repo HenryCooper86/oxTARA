@@ -17,17 +17,18 @@ import { useApp } from "../../lib/store";
 import { assuranceReadiness, assuranceState, consumeAssuranceSelection, goalComplete, newGoal } from "../../lib/assurance";
 import { CAL_QUALIFIER, calOf } from "../../lib/treatment";
 import { ATTACK_VECTOR_LABELS, SEC_PROP_LABELS, assetMaxImpact, impactValue, nowIso, threatRisk } from "../../lib/engine";
+import { recordRef } from "../../lib/record-refs";
 import { riskModelOf } from "../../lib/risk-model";
 import type {
   Asset, AssuranceState, AttackVector, Cal, CybersecurityGoal, Item, Project, RiskValue, SecProp, FeasibilityMethod, ThreatScenario } from "../../lib/types";
-import { Banner, Button, EmptyState, Field, IconBtn, Pill, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
+import { Banner, Button, EmptyState, Field, IconBtn, Modal, Pill, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
 import { IconBadgeCheck, IconCheck, IconPlus, IconTrash, IconWarning } from "../icons";
 
 const SEC_PROPS: SecProp[] = ["confidentiality", "integrity", "availability", "authenticity", "authorization", "nonRepudiation"];
 const ATTACK_VECTORS: AttackVector[] = ["network", "adjacent", "local", "physical"];
 const CAL_ORDER: Cal[] = ["CAL1", "CAL2", "CAL3", "CAL4"];
 
-interface ThreatEntry { item: Item; asset: Asset; threat: ThreatScenario; risk: RiskValue | null }
+interface ThreatEntry { ref: string; item: Item; asset: Asset; threat: ThreatScenario; risk: RiskValue | null }
 
 function collectThreatEntries(project: Project, method: FeasibilityMethod): ThreatEntry[] {
   const model = riskModelOf(project);
@@ -35,7 +36,7 @@ function collectThreatEntries(project: Project, method: FeasibilityMethod): Thre
   for (const item of project.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
-        out.push({ item, asset, threat, risk: threatRisk(asset, threat, method, model) });
+        out.push({ ref: recordRef(project, threat.id) ?? threat.id, item, asset, threat, risk: threatRisk(asset, threat, method, model) });
       }
     }
   }
@@ -70,10 +71,56 @@ function CalBadge({ cal }: { cal: Cal }) {
   );
 }
 
+function GoalCoverageDialog({ uncovered, initialThreatId, goals, onLink, onCreate, onClose }: {
+  uncovered: ThreatEntry[];
+  initialThreatId: string;
+  goals: CybersecurityGoal[];
+  onLink: (threatId: string, goalId: string) => void;
+  onCreate: (threatId: string, statement: string) => void;
+  onClose: () => void;
+}) {
+  const [threatId, setThreatId] = useState(initialThreatId);
+  const [destination, setDestination] = useState(goals.length ? "" : "new");
+  const [statement, setStatement] = useState("");
+  const selectedThreat = uncovered.find(entry => entry.threat.id === threatId);
+  const existing = goals.find(goal => destination === `goal:${goal.id}`);
+  const creating = destination === "new";
+  const link = () => {
+    if (!selectedThreat) return;
+    if (creating && statement.trim()) onCreate(threatId, statement.trim());
+    else if (existing) onLink(threatId, existing.id);
+  };
+
+  return <Modal open title="Link cybersecurity goal" onClose={onClose} footer={<>
+    <Button variant="ghost" onClick={onClose}>Cancel</Button>
+    <Button onClick={link} disabled={!selectedThreat || (creating ? !statement.trim() : !existing)}>
+      {creating ? "Create and link goal" : "Link goal"}
+    </Button>
+  </>}>
+    <Field label="Uncovered threat scenario">
+      <Select value={selectedThreat ? threatId : ""} onChange={event => setThreatId(event.target.value)} options={[
+        ...(!selectedThreat ? [{ value: "", label: "Choose an uncovered scenario" }] : []),
+        ...uncovered.map(entry => ({ value: entry.threat.id, label: `${entry.ref} · ${entry.threat.title} — ${entry.item.name} / ${entry.asset.name}` })),
+      ]} />
+    </Field>
+    {goals.length > 0 && <Field label="Covering cybersecurity goal">
+      <Select autoFocus value={destination} onChange={event => setDestination(event.target.value)} options={[
+        { value: "", label: "Choose a goal" },
+        ...goals.map(goal => ({ value: `goal:${goal.id}`, label: `${goal.statement.trim() || "Untitled goal"} · ${goal.id}` })),
+        { value: "new", label: "Create a new goal" },
+      ]} />
+    </Field>}
+    {creating && <Field label="New goal statement" hint="Describe the property the item must satisfy.">
+      <TextArea autoFocus={!goals.length} value={statement} onChange={event => setStatement(event.target.value)} />
+    </Field>}
+  </Modal>;
+}
+
 export function GoalsPanel({ project }: { project: Project }) {
   const app = useApp();
   const state = assuranceState(project);
   const readiness = assuranceReadiness(project, app.feasibilityMethod);
+  const [coverageThreatId, setCoverageThreatId] = useState<string | null>(null);
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
 
   const threatEntries = collectThreatEntries(project, app.feasibilityMethod);
@@ -108,6 +155,8 @@ export function GoalsPanel({ project }: { project: Project }) {
   // re-running once its own consume clears the value back to null) stays a
   // stable no-op, not a loop: the guard returns null and nothing is set.
   useEffect(() => {
+    const threatId = consumeAssuranceSelection(app.pendingSelection, "threat", app.consumePendingSelection);
+    if (threatId && uncoveredThreatIds.has(threatId)) setCoverageThreatId(threatId);
     const id = consumeAssuranceSelection(app.pendingSelection, "goal", app.consumePendingSelection);
     if (id) setSelectedGoalId(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -140,10 +189,20 @@ export function GoalsPanel({ project }: { project: Project }) {
     }, label);
   };
 
-  const addGoal = (threatId?: string) => {
-    const goal = newGoal({ threatScenarioIds: threatId ? [threatId] : [] });
+  const addGoal = (threatId?: string, statement = "") => {
+    const goal = newGoal({ statement, threatScenarioIds: threatId ? [threatId] : [] });
     mutateAssurance((s) => { s.goals.push(goal); }, "Add cybersecurity goal");
     setSelectedGoalId(goal.id);
+    setCoverageThreatId(null);
+  };
+
+  const linkGoal = (threatId: string, goalId: string) => {
+    mutateAssurance(s => {
+      const target = s.goals.find(entry => entry.id === goalId);
+      if (target && !target.threatScenarioIds.includes(threatId)) target.threatScenarioIds.push(threatId);
+    }, "Link cybersecurity goal to threat scenario");
+    setSelectedGoalId(goalId);
+    setCoverageThreatId(null);
   };
 
   const removeGoal = (id: string) => {
@@ -163,9 +222,10 @@ export function GoalsPanel({ project }: { project: Project }) {
           {uncoveredThreats.length > 0 && (
             <Banner tone="danger" icon={<IconWarning size={14} />}>
               <b>{uncoveredThreats.length}</b> threat scenario{uncoveredThreats.length === 1 ? "" : "s"} above the acceptable risk threshold{" "}
-              {uncoveredThreats.length === 1 ? "has" : "have"} no covering cybersecurity goal:{" "}
-              {uncoveredThreats.slice(0, 3).map((entry) => entry.threat.title).join(", ")}
-              {uncoveredThreats.length > 3 ? `, +${uncoveredThreats.length - 3} more` : ""}.
+              {uncoveredThreats.length === 1 ? "has" : "have"} no covering cybersecurity goal.
+              <div className="mt-8"><Button size="sm" variant="subtle" onClick={() => setCoverageThreatId(uncoveredThreats[0].threat.id)}>
+                Link cybersecurity goal
+              </Button></div>
             </Banner>
           )}
           {state.goals.length === 0 ? (
@@ -224,6 +284,8 @@ export function GoalsPanel({ project }: { project: Project }) {
           />
         )}
       </main>
+      {coverageThreatId && <GoalCoverageDialog key={coverageThreatId} initialThreatId={coverageThreatId} uncovered={uncoveredThreats}
+        goals={state.goals} onLink={linkGoal} onCreate={addGoal} onClose={() => setCoverageThreatId(null)} />}
     </>
   );
 }
@@ -322,7 +384,7 @@ function GoalEditor({ goal, threatEntries, uncoveredThreatIds, onDelete, mutateA
                   <label className={`goal-threat-row ${checked ? "selected" : ""}`}>
                     <input type="checkbox" checked={checked} onChange={() => toggleThreat(entry.threat.id)} />
                     <StridePill stride={entry.threat.stride} />
-                    <span className="goal-threat-row-title">{entry.threat.title}</span>
+                    <span className="goal-threat-row-title">{entry.ref} · {entry.threat.title}</span>
                     <RiskPill value={entry.risk} showLabel={false} />
                     {priority && !checked && <Pill tone="danger">Uncovered</Pill>}
                   </label>

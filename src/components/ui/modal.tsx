@@ -135,15 +135,25 @@ export function resetFocusTraps(): void {
  * for the two-traps-fighting bug this closes.
  */
 export function useFocusTrap(containerRef: React.RefObject<HTMLElement | null>, active: boolean): void {
+  const initialFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (!active) return;
-    const container = containerRef.current;
-    if (container && !container.contains(document.activeElement)) {
-      // No focusable descendant falls back to the container itself, which
-      // callers make programmatically focusable via tabIndex={-1} -- focus
-      // still moves off the page behind it either way.
-      (firstFocusable(container) ?? container).focus();
+    if (!active) {
+      initialFocus.current = null;
+      return;
     }
+    const container = containerRef.current;
+    if (!container) return;
+    const current = document.activeElement;
+    if (current instanceof HTMLElement && container.contains(current)) {
+      initialFocus.current = current;
+      return;
+    }
+    // A repeated mount effect can run after the modal's cleanup restored its opener.
+    // Restore the same field React focused during commit if it still belongs to this dialog.
+    const previous = initialFocus.current;
+    const target = previous && container.contains(previous) && isVisible(previous)
+      ? previous : firstFocusable(container) ?? container;
+    target.focus();
   }, [active, containerRef]);
 
   useEffect(() => {

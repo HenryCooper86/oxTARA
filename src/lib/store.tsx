@@ -1103,7 +1103,7 @@ export function resolveTaraSelectionOnEffect(
 export type AssetRecordKind = "damage" | "threat" | "attackPath";
 export interface AssetRecordSelection {
   focusRecord?: boolean;
-  focusUnrated?: boolean;
+  focusAssessment?: boolean;
   kind: AssetRecordKind;
   id: string;
   threatId?: string;
@@ -1135,8 +1135,8 @@ export function resolveAssetRecordSelection(pending: SearchHit | null): AssetRec
     case "threat":
     case "attackPath":
       return { kind: pending.kind, id: pending.id, threatId: pending.threatId,
-        ...(pending.kind === "damage" && pending.intent === "inspect" && { focusRecord: true }),
-        ...(pending.kind === "attackPath" && pending.intent === "assessment" && { focusUnrated: true }) };
+        ...(pending.intent === "inspect" && { focusRecord: true }),
+        ...(pending.intent === "assessment" && { focusAssessment: true }) };
     default:
       return null;
   }
@@ -1146,6 +1146,7 @@ export function resolveAssetRecordSelection(pending: SearchHit | null): AssetRec
  * selection; a normal TARA attack-path hit must not redirect into treatment. */
 export function assuranceTabForPendingSelection(hit: SearchHit | null): "goals" | "claims" | "treatment" | null {
   if (hit?.kind === "attackPath" && hit.view === "assurance") return "treatment";
+  if (hit?.kind === "threat" && hit.view === "assurance") return "goals";
   if (hit?.kind === "claim") return "claims";
   if (hit?.kind === "goal") return "goals";
   return null;

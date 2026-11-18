@@ -1,9 +1,13 @@
+import { Fragment } from "react";
+import type { ReportSourceRef } from "../lib/types";
+import { ReportAssessmentList } from "./ReportAssessmentList";
 import type { ReportReadiness, ReportReadinessCheck } from "../lib/reporting";
 import { IconCheck, IconWarning, IconX } from "./icons";
 import { Pill } from "./ui";
 
-export function ReportReadinessPanel({ readiness, onInspect }: {
+export function ReportReadinessPanel({ readiness, onInspect, onOpenAssessment }: {
   readiness: ReportReadiness;
+  onOpenAssessment: (record: ReportSourceRef) => void;
   onInspect: (check: ReportReadinessCheck) => void;
 }) {
   const renderCheck = (check: ReportReadinessCheck) => (
@@ -24,7 +28,16 @@ export function ReportReadinessPanel({ readiness, onInspect }: {
         {readiness.blockers ? `${readiness.blockers} blocking check${readiness.blockers === 1 ? "" : "s"}` : "No blocking checks"}
       </Pill>
       <p className="report-check-help">{readiness.blockers ? "Resolve these before approving. Drafts can still be exported for review." : "Review the notes and evidence before recording approval."}</p>
-      {readiness.checks.filter((check) => check.state === "blocking").map(renderCheck)}
+      {readiness.checks.filter(check => check.state === "blocking").map(check => (
+        <Fragment key={check.id}>
+          {renderCheck(check)}
+          {check.id === "assessment-quality" && check.sourceRefs.length > 1 &&
+            <details>
+              <summary>Choose an unfinished record ({check.sourceRefs.length})</summary>
+              <ReportAssessmentList records={check.sourceRefs} onOpen={onOpenAssessment} />
+            </details>}
+        </Fragment>
+      ))}
       {readiness.warnings > 0 && (
         <details className="report-review-notes">
           <summary>Review notes ({readiness.warnings})</summary>

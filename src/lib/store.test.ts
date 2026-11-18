@@ -2201,6 +2201,11 @@ describe("resolveAssetRecordSelection", () => {
 // for a pending search hit, shared by its lazy `useState` initializer and its
 // mount+update effect -- see store.tsx's own doc on this function.
 describe("assuranceTabForPendingSelection", () => {
+  it("opens goal coverage for an assurance threat citation and preserves normal threat navigation", () => {
+    expect(assuranceTabForPendingSelection(hit({ kind: "threat", id: "t1", view: "assurance" }))).toBe("goals");
+    expect(assuranceTabForPendingSelection(hit({ kind: "threat", id: "t1", view: "tara" }))).toBeNull();
+  });
+
   it("a claim hit picks the claims tab", () => {
     expect(assuranceTabForPendingSelection(hit({ kind: "claim", id: "claim-1", view: "assurance" }))).toBe("claims");
   });

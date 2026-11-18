@@ -15,7 +15,7 @@ import { CAL_TABLE, TREATMENT_LABELS, pendingTreatmentNote, treatmentSummary } f
 import { isTreated, readinessPolicyOf, readinessPolicySummary, treatingControls, treatmentPolicyHint } from "./readiness-policy";
 import { ANNEX_MAPPING_QUALIFIER, annexMapping, annexMappingMarkdown } from "./annex-mapping";
 import { COVERAGE_QUALIFIER, coverageMarkdown, standardsCoverage } from "./standards-coverage";
-import { NARRATIVE_FRESHNESS_DETAIL, reportNarrativeView, reportPublicationState, treatmentDecisionRows, treatmentPathLabel } from "./reporting";
+import { NARRATIVE_FRESHNESS_DETAIL, reportNarrativeView, reportPublicationState, reportTreatmentSummary, priorityRisks, treatmentDecisionRows, treatmentPathLabel } from "./reporting";
 import { classificationRatingsComplete, safetyFingerprint } from "./safety";
 import { feasibilityMethodOf } from "./feasibility-method";
 
@@ -218,8 +218,12 @@ export function reportPathImpact(project: Project, asset: Asset, path: AttackPat
 /** Calculation semantics are versioned independently from stored engineering records. */
 export const ASSESSMENT_MODEL_VERSION = 2;
 
+export function firstInvalidImpactCategory(impact: ImpactRating) {
+  return IMPACT_CATEGORY_LABELS.find(({ key }) => !Number.isInteger(impact[key]) || impact[key] < 0 || impact[key] > 4);
+}
+
 export function validImpact(impact: ImpactRating): boolean {
-  return IMPACT_CATEGORY_LABELS.every(({ key }) => Number.isInteger(impact[key]) && impact[key] >= 0 && impact[key] <= 4);
+  return !firstInvalidImpactCategory(impact);
 }
 
 /** A rationale counts only when it has visible text; whitespace is the same as absent. */
@@ -231,13 +235,20 @@ export function validFeasibility(metrics: InitialFeasibilityMetrics): metrics is
   return FEAS_METRIC_LABELS.every(({ key }) => metrics[key] !== null && Number.isInteger(metrics[key]) && metrics[key] >= 1 && metrics[key] <= 5);
 }
 
+export function pathDamageIssue(asset: Asset, path: AttackPath) {
+  const linked = path.damageScenarioId ? asset.damageScenarios.find(d => d.id === path.damageScenarioId) : undefined;
+  if (path.damageScenarioId && !linked) return { kind: "missing-link", label: "Linked damage scenario is missing" } as const;
+  const candidates = linked ? [linked] : asset.damageScenarios;
+  if (!candidates.length) return { kind: "no-damage", label: "No damage scenario" } as const;
+  const damage = candidates.find(d => !validImpact(d.impact));
+  if (damage) return { kind: "invalid-impact", label: "Impact ratings need review", damage } as const;
+  return null;
+}
+
 export function assessmentGap(asset: Asset, path: AttackPath | null): string | null {
   if (!path) return "No attack path";
-  const linked = path.damageScenarioId ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId) : undefined;
-  if (path.damageScenarioId && !linked) return "Linked damage scenario is missing";
-  const candidates = linked ? [linked] : asset.damageScenarios;
-  if (!candidates.length) return "No damage scenario";
-  if (candidates.some((d) => !validImpact(d.impact))) return "Impact ratings need review";
+  const issue = pathDamageIssue(asset, path);
+  if (issue) return issue.label;
   if (!validFeasibility(path.feasibility)) {
     return FEAS_METRIC_LABELS.some(({ key }) => path.feasibility[key] === null)
       ? "Feasibility ratings incomplete" : "Feasibility ratings need review";
@@ -267,12 +278,20 @@ export function attackPathRisk(asset: Asset, path: AttackPath, method: Feasibili
   return af === null ? null : riskValue(af, dmg ? impactValue(dmg.impact) : assetMaxImpact(asset), model);
 }
 
-/** A threat is fully assessed only when every path has valid impact and feasibility evidence. */
+/** Keep the strongest observed path separate from the final scenario rating. */
+export function assessThreatPaths(asset: Asset, threat: ThreatScenario, method: FeasibilityMethod, model: RiskModel) {
+  let highest: { path: AttackPath; risk: RiskValue } | null = null;
+  let complete = threat.attackPaths.length > 0;
+  for (const path of threat.attackPaths) {
+    const risk = attackPathRisk(asset, path, method, model);
+    if (risk === null) complete = false;
+    else if (!highest || risk > highest.risk) highest = { path, risk };
+  }
+  return { risk: complete && highest ? highest.risk : null, highest };
+}
+
 export function threatRisk(asset: Asset, threat: ThreatScenario, method: FeasibilityMethod, model: RiskModel = DEFAULT_RISK_MODEL): RiskValue | null {
-  if (!threat.attackPaths.length) return null;
-  const risks = threat.attackPaths.map((path) => attackPathRisk(asset, path, method, model));
-  if (risks.some((risk) => risk === null)) return null;
-  return Math.max(...risks as RiskValue[]) as RiskValue;
+  return assessThreatPaths(asset, threat, method, model).risk;
 }
 
 /**
@@ -624,19 +643,8 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   }
   push(`| **Needs assessment** | ${sum.unassessedThreatCount} | ${((sum.unassessedThreatCount / totalRisk) * 100).toFixed(1)}% |`);
   push();
-  // This finding states an obligation ("require risk treatment before release"), so its
-  // count is the project's own acceptable threshold, never a fixed high/critical band --
-  // `ACCEPTABLE_MAX_OPTIONS` goes up to 4, and a fixed `>= 4` cutoff would silently disagree
-  // with a project that raises `acceptableMax` (and with this same report's treatment table).
-  let aboveThresholdCount = 0;
-  for (const r of [5, 4, 3, 2, 1] as RiskValue[]) {
-    if (r > model.acceptableMax) aboveThresholdCount += sum.riskCounts[r] ?? 0;
-  }
-  if (aboveThresholdCount > 0) {
-    push(`> ⚠ ${aboveThresholdCount} threat scenario(s) are above the acceptable risk threshold (risk value > ${model.acceptableMax}) and require risk treatment before release.`);
-  } else {
-    push(sum.unassessedThreatCount ? `> ${sum.unassessedThreatCount} threat scenario(s) need assessment; risk posture is incomplete.` : `> No threat scenario currently above the acceptable risk threshold (risk value > ${model.acceptableMax}).`);
-  }
+  const partialRisks = sum.unassessedThreatCount ? priorityRisks(p, method).filter(row => row.knownPath) : [];
+  push(`> ${esc(reportTreatmentSummary(sum, model, partialRisks))}`);
   push();
   push("## 2. Risk overview");
   push();
@@ -745,6 +753,11 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
           );
         }
       }
+    }
+  }
+  for (const { threatTitle, knownPath } of partialRisks) {
+    if (knownPath && !isRiskAcceptable(knownPath.risk, model)) {
+      open.push(`- **${RISK_NAMES[knownPath.risk]}** ${esc(knownPath.label)} — ${esc(threatTitle)} (scenario assessment incomplete)`);
     }
   }
   // `push` (the local helper) takes exactly one string argument, so `push(...open)`

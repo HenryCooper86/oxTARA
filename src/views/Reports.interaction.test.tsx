@@ -8,7 +8,9 @@
 import type { ReactElement } from "react";
 import type * as ReactModule from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { makeProject } from "../lib/__fixtures__/project";
+import { makeAsset, makeItem, makeProject, makeThreat } from "../lib/__fixtures__/project";
+import { newClaim, newGoal } from "../lib/assurance";
+import { ReportClaimSources } from "../components/ReportClaimSources";
 import { DEFAULT_AI_SETTINGS } from "../lib/providers";
 import type { Project } from "../lib/types";
 import type * as store from "../lib/store";
@@ -147,6 +149,32 @@ describe("Reports actionable checks", () => {
     (panel.props.onInspect as (check: unknown) => void)({ id: "assets", sourceRefs: [] });
     expect(harness.setView).toHaveBeenCalledWith("tara");
   });
+  it("opens the chosen unfinished record even when another has the same title", () => {
+    const first = makeThreat({ title: "Display timing", attackPaths: [] });
+    const second = makeThreat({ title: "Display timing", attackPaths: [] });
+    const asset = makeAsset({ threatScenarios: [first, second] });
+    harness.project = makeProject({ items: [makeItem({ assets: [asset] })] });
+    const panel = collect(renderReports()).find(element => typeof element.props.onInspect === "function")!;
+    (panel.props.onOpenAssessment as (ref: unknown) => void)({ kind: "threat", id: second.id, label: second.title });
+    expect(harness.setPendingSelection).toHaveBeenCalledWith(expect.objectContaining({
+      id: second.id, assetId: asset.id, intent: "assessment",
+    }));
+    expect(harness.setView).toHaveBeenCalledWith("tara");
+  });
+
+  it("opens the exact assurance record cited by a report claim", () => {
+    const goal = newGoal({ statement: "Display timing" });
+    const claim = newClaim({ statement: "Display timing", goalId: goal.id });
+    harness.project = makeProject({ assurance: { goals: [goal], claims: [claim], updatedAt: goal.createdAt } });
+    const sources = collect(renderReports()).find(element => element.type === ReportClaimSources)!;
+    const open = sources.props.onOpen as (ref: unknown) => void;
+    open({ kind: "cybersecurityClaim", label: claim.statement, id: claim.id });
+    expect(harness.setPendingSelection).toHaveBeenLastCalledWith(expect.objectContaining({ id: claim.id, kind: "claim", view: "assurance" }));
+    open({ kind: "cybersecurityGoal", label: goal.statement, id: goal.id });
+    expect(harness.setPendingSelection).toHaveBeenLastCalledWith(expect.objectContaining({ id: goal.id, kind: "goal", view: "assurance" }));
+    expect(harness.setView).toHaveBeenCalledWith("assurance");
+  });
+
   it("opens architecture evidence from its review check", () => {
     const panel = collect(renderReports()).find((element) => typeof element.props.onInspect === "function")!;
     (panel.props.onInspect as (check: unknown) => void)({ id: "architecture", sourceRefs: [] });

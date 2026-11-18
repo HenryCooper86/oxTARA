@@ -53,6 +53,8 @@
 .report-readiness-checks > button > svg { margin-top: 2px; color: var(--status-warning-fg); }
 .report-readiness-checks > button > svg:first-child { flex: 0 0 auto; }
 .report-readiness-checks .pill { align-self: flex-start; }
+.report-assessment-list { padding-inline-start: var(--space-5); }
+.report-assessment-list button { border: 0; padding: var(--space-1) 0; background: transparent; color: inherit; font: inherit; text-align: start; text-decoration: underline; text-underline-offset: .15em; overflow-wrap: anywhere; cursor: pointer; }
 .report-check-help { margin: var(--space-2) var(--space-1); color: var(--text-secondary); font-size: var(--text-xs-size); }
 .report-readiness-checks .report-readiness-check { width: 100%; display: grid; grid-template-columns: 17px minmax(0, 1fr); gap: var(--space-1); padding: var(--space-2) var(--space-1); text-align: left; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); }
 .report-readiness-checks .report-readiness-check:hover { color: var(--text-primary); background: var(--surface-overlay); }
@@ -238,7 +240,15 @@
 .report-claim-inspector { padding: 12px; border-bottom: 1px solid var(--border-subtle); }
 .report-claim-kind { display: flex; align-items: center; justify-content: space-between; gap: 7px; }.report-claim-kind span { color: var(--accent-text); font-size: var(--text-print-xs-size); text-transform: uppercase; letter-spacing: .55px; }.report-claim-kind b { color: var(--status-success-fg); font-size: var(--text-print-xs-size); }
 .report-claim-inspector h3 { margin: 8px 0 4px; font-size: var(--text-base-size); }.report-claim-inspector > p { margin: 0; color: var(--text-secondary); font-size: var(--text-print-base-size); line-height: 1.5; }
-.report-source-list { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }.report-source-list > span { color: var(--text-tertiary); font-size: var(--text-print-xs-size); text-transform: uppercase; letter-spacing: .55px; }.report-source-list > div { min-width: 0; display: grid; grid-template-columns: 62px minmax(0,1fr); gap: 6px; padding: 5px 6px; background: var(--surface-canvas); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }.report-source-list code { color: var(--accent-text); font: var(--text-print-2xs-size) var(--font-mono); }.report-source-list b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--text-print-xs-size); }.report-source-list small { color: var(--text-tertiary); font-size: var(--text-print-xs-size); }
+.report-source-list, .report-source-list details[open] { display: flex; flex-direction: column; gap: var(--space-1); }
+.report-source-list { margin-top: var(--space-3); }
+.report-source-list > span { color: var(--text-tertiary); font-size: var(--text-print-xs-size); text-transform: uppercase; letter-spacing: .55px; }
+.report-source-list button { width: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); padding: var(--space-2); text-align: start; background: var(--surface-canvas); color: var(--text-secondary); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); cursor: pointer; }
+.report-source-list button:hover { background: var(--surface-overlay); color: var(--text-primary); }
+.report-source-list button span { flex: 1 1 8em; overflow-wrap: anywhere; font-size: var(--text-xs-size); }
+.report-source-list code { overflow-wrap: anywhere; color: var(--accent-text); font: var(--text-print-xs-size) var(--font-mono); }
+.report-source-list small, .report-source-list summary { color: var(--text-secondary); font-size: var(--text-xs-size); }
+.report-source-list summary { padding-block: var(--space-2); cursor: pointer; }
 .report-inspector-section { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-bottom: 1px solid var(--border-subtle); }.report-inspector-section-head { display: flex; align-items: center; justify-content: space-between; color: var(--text-tertiary); }.report-inspector-section-head span { font-size: var(--text-print-xs-size); text-transform: uppercase; letter-spacing: .55px; }.report-inspector-section-head svg { color: var(--accent); }.report-inspector-section > p { margin: 0; color: var(--text-secondary); font-size: var(--text-print-base-size); }.report-inspector-section .field { gap: 3px; }.report-inspector-section .field-label { font-size: var(--text-print-sm-size); }.report-inspector-section .input, .report-inspector-section .textarea { padding: 6px 8px; font-size: var(--text-print-base-size); }.report-inspector-section .textarea { min-height: 62px; }
 .report-narrative-provenance { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 3px 7px; align-items: center; }.report-narrative-provenance .pill { grid-row: 1 / 3; padding: 1px 6px; font-size: var(--text-print-xs-size); }.report-narrative-provenance span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--text-print-sm-size); }.report-narrative-provenance code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent-text); font: var(--text-print-xs-size) var(--font-mono); }
 .report-narrative-draft { max-height: 145px; overflow: auto; padding: 8px; color: var(--text-secondary); background: var(--surface-canvas); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); font-size: var(--text-print-sm-size); line-height: 1.5; }.report-narrative-review > small { color: var(--text-tertiary); font-size: var(--text-print-xs-size); }
@@ -337,6 +347,7 @@
      .report-assurance-subhead (the CAL heading) among the section's subheadings. */
   .report-assurance-subhead:last-of-type, .report-cal-note { break-after: avoid; }
   .report-cal-derivation-table { break-before: avoid; }
+  .report-assessment-list button { padding: 0; text-decoration: none; }
   .report-claim-marker { display: none !important; }
   .report-document-footer { break-before: avoid; }
 }

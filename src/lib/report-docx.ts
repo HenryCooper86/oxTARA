@@ -36,7 +36,7 @@ import {
 import { recordRef } from "./record-refs";
 import { ANNEX_MAPPING_QUALIFIER, ANNEX_MAPPING_STATE_LABELS, annexMapping } from "./annex-mapping";
 import { COVERAGE_QUALIFIER, COVERAGE_STATE_LABELS, standardsCoverage } from "./standards-coverage";
-import { NARRATIVE_FRESHNESS_DETAIL, REPORT_EDITIONS, reportNarrativeView, reportPublicationState, treatmentDecisionRows, treatmentPathLabel } from "./reporting";
+import { NARRATIVE_FRESHNESS_DETAIL, REPORT_EDITIONS, reportNarrativeView, reportPublicationState, reportTreatmentSummary, priorityRisks, treatmentDecisionRows, treatmentPathLabel } from "./reporting";
 import { feasibilityMethodOf } from "./feasibility-method";
 import { classificationRatingsComplete, safetyFingerprint } from "./safety";
 import { isDefaultRiskModel, riskModelOf } from "./risk-model";
@@ -125,18 +125,8 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
       return [`${RISK_NAMES[r as RiskValue]} (${r})`, count, `${((count / totalRisk) * 100).toFixed(1)}%`];
     }).concat([[`Needs assessment`, sum.unassessedThreatCount, `${((sum.unassessedThreatCount / totalRisk) * 100).toFixed(1)}%`]]),
   });
-  let aboveThresholdCount = 0;
-  for (const r of [5, 4, 3, 2, 1] as RiskValue[]) {
-    if (r > model.acceptableMax) aboveThresholdCount += sum.riskCounts[r] ?? 0;
-  }
-  blocks.push({
-    kind: "callout",
-    text: aboveThresholdCount > 0
-      ? `⚠ ${aboveThresholdCount} threat scenario(s) are above the acceptable risk threshold (risk value > ${model.acceptableMax}) and require risk treatment before release.`
-      : sum.unassessedThreatCount
-        ? `${sum.unassessedThreatCount} threat scenario(s) need assessment; risk posture is incomplete.`
-        : `No threat scenario currently above the acceptable risk threshold (risk value > ${model.acceptableMax}).`,
-  });
+  const partialRisks = sum.unassessedThreatCount ? priorityRisks(project, method).filter(row => row.knownPath) : [];
+  blocks.push({ kind: "callout", text: reportTreatmentSummary(sum, model, partialRisks) });
 
   blocks.push({ kind: "heading", level: 1, text: "2. Risk overview" });
   blocks.push({
@@ -199,6 +189,11 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
           ]);
         }
       }
+    }
+  }
+  for (const { threatTitle, knownPath } of partialRisks) {
+    if (knownPath && !isRiskAcceptable(knownPath.risk, model)) {
+      open.push([{ text: RISK_NAMES[knownPath.risk], bold: true }, { text: ` ${knownPath.label} — ${threatTitle} (scenario assessment incomplete)` }]);
     }
   }
   if (open.length) blocks.push({ kind: "bullets", items: open });

@@ -1,4 +1,5 @@
 import React from "react";
+import { ReportAssessmentList } from "./ReportAssessmentList";
 import { IconOxTaraMark } from "./icons";
 import { ArchitectureFigure } from "./ArchitectureFigure";
 import {
@@ -20,6 +21,7 @@ import {
   REPORT_EDITIONS,
   REPORT_TEMPLATE,
   treatmentDecisionRows,
+  partialTreatmentFinding,
   type PriorityRiskRow,
   type ReportReadiness,
 } from "../lib/reporting";
@@ -30,7 +32,7 @@ import { recordRef } from "../lib/record-refs";
 import { riskModelOf, riskModelSummary } from "../lib/risk-model";
 import { readinessPolicyOf, readinessPolicySummary } from "../lib/readiness-policy";
 import { CAL_QUALIFIER, CAL_TABLE, pendingTreatmentNote, TREATMENT_LABELS } from "../lib/treatment";
-import type { FeasibilityMethod, Project, ReportStudioState, RiskValue } from "../lib/types";
+import type { FeasibilityMethod, Project, ReportSourceRef, ReportStudioState, RiskValue } from "../lib/types";
 import {
   ASIL_META,
   classificationRatingsComplete,
@@ -92,6 +94,7 @@ export function ReportDocument({
   narrativeAccepted,
   selectedClaimId,
   onSelectClaim,
+  onOpenAssessment,
 }: {
   project: Project;
   method: FeasibilityMethod;
@@ -104,6 +107,7 @@ export function ReportDocument({
   narrativeAccepted: boolean;
   selectedClaimId: string;
   onSelectClaim: (id: string) => void;
+  onOpenAssessment?: (record: ReportSourceRef) => void;
 }) {
   const summary = summarizeProject(project, method);
   const outstanding = incompleteAssessmentRefs(project);
@@ -116,6 +120,12 @@ export function ReportDocument({
   // the treatment-decisions table and its own threshold sentence just below (both already
   // keyed to `model`) whenever a project sets `acceptableMax` above 2.
   const needsTreatment = risks.filter((risk) => risk.risk !== null && !isRiskAcceptable(risk.risk, model));
+  const partialFinding = partialTreatmentFinding(risks, model.acceptableMax);
+  const pendingSignal = summary.unassessedThreatCount ? "Assessment incomplete — resolve missing evidence"
+    : `No scenario above the acceptable risk threshold (risk value > ${model.acceptableMax})`;
+  const decisionSignal = needsTreatment.length
+    ? `${needsTreatment.length} scenario${needsTreatment.length === 1 ? "" : "s"} above the acceptable risk threshold (risk value > ${model.acceptableMax}) ${needsTreatment.length === 1 ? "requires" : "require"} treatment review`
+    : partialFinding || pendingSignal;
   const riskCounts = ([5, 4, 3, 2, 1] as RiskValue[]).map((risk) => ({ risk, count: summary.riskCounts[risk] ?? 0 }));
   const visibleRisks = studio.audience === "executive" ? risks.slice(0, 5) : risks;
   const showEngineering = studio.audience === "engineering" || studio.audience === "audit";
@@ -153,7 +163,7 @@ export function ReportDocument({
         <div className="report-cover-copy">
           <span>{edition.label}</span>
           {project.trainingExample && <p><strong>TRAINING EXAMPLE v{project.trainingExample.version} — synthetic ratings, decisions and evidence. Not a vehicle assessment.</strong></p>}
-          <h1>{project.name}</h1>
+          <h1 tabIndex={-1}>{project.name}</h1>
           <p>{project.description || "Automotive threat analysis and risk assessment"}</p>
         </div>
         <div className="report-cover-meta">
@@ -210,7 +220,8 @@ export function ReportDocument({
         <div className={`report-decision-callout ${needsTreatment.length || summary.unassessedThreatCount ? "needs-action" : "clear"}`}>
           <div>
             <span>Decision signal</span>
-            <b>{needsTreatment.length ? `${needsTreatment.length} scenario${needsTreatment.length === 1 ? "" : "s"} above the acceptable risk threshold (risk value > ${model.acceptableMax}) ${needsTreatment.length === 1 ? "requires" : "require"} treatment review` : summary.unassessedThreatCount ? "Assessment incomplete — resolve missing evidence" : `No scenario above the acceptable risk threshold (risk value > ${model.acceptableMax})`}</b>
+            <b>{decisionSignal}</b>
+            {needsTreatment.length > 0 && partialFinding && <p>{partialFinding}</p>}
           </div>
           <ClaimMarker id="C-002" active={selectedClaimId === "C-002"} onSelect={onSelectClaim} />
         </div>
@@ -269,7 +280,7 @@ export function ReportDocument({
           <tbody>
             {visibleRisks.length ? visibleRisks.map((risk) => (
               <tr key={risk.threatId}>
-                <td><RiskBand risk={risk.risk} /></td>
+                <td><RiskBand risk={risk.risk} />{risk.knownPath && <small>{risk.knownPath.label} · Initial {RISK_NAMES[risk.knownPath.risk]} ({risk.knownPath.risk})</small>}</td>
                 <td><b>{risk.threatTitle}</b><small>{risk.itemName} / {risk.assetName}</small></td>
                 <td>{risk.pathCount}</td>
                 <td>{risk.controlCount}{risk.implementedControlCount > 0 && <small>{risk.implementedControlCount} implemented</small>}</td>
@@ -285,7 +296,7 @@ export function ReportDocument({
         </div>
         {outstanding.length > 0 && <div>
           <h3>Outstanding assessments</h3>
-          <ul>{outstanding.map(ref => <li key={ref.id}>{ref.label}</li>)}</ul>
+          <ReportAssessmentList records={outstanding} onOpen={onOpenAssessment} />
         </div>}
         {/* Always printed, regardless of edition: every risk band on this sheet (this
             table, the priority-risk table, the engineering detail tables) is read

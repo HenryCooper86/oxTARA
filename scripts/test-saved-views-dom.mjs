@@ -200,7 +200,7 @@ try {
           restoreFocusOnClose={restore}
           onClose={() => setOpen(false)}
           footer={<button type="button">Modal action</button>}
-        ><button type="button">Modal body action</button></Modal> : null}
+        ><select id="modal-intended-field" aria-label="Linked record" autoFocus><option>Example record</option></select></Modal> : null}
       </>;
     }
     flushSync(() => createRoot(document.getElementById("modal-root")).render(
@@ -229,6 +229,7 @@ try {
       directFalse: await closeModalWith(() => flushSync(() => setModalOpen(false))),
     };
     await openModal(false);
+    modalRestoration.initialField = document.activeElement.id === "modal-intended-field";
     flushSync(() => setModalOpen(false));
     await modalTick();
     modalRestoration.disabled = document.activeElement !== modalOpener;
@@ -947,6 +948,7 @@ try {
     escape: true,
     backdrop: true,
     directFalse: true,
+    initialField: true,
     disabled: true,
     removedOpener: true,
     hiddenAncestor: true,

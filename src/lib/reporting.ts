@@ -7,7 +7,7 @@ import {
   isRiskAcceptable,
   projectReadiness,
   summarizeProject,
-  threatRisk,
+  assessThreatPaths,
   uid,
 } from "./engine";
 import { feasibilityMethodOf } from "./feasibility-method";
@@ -15,6 +15,7 @@ import { controlsOf, isImplemented } from "./controls";
 import { controlEvidenceAdvisories } from "./control-evidence";
 import { activeProvider, OFFLINE_PROVIDER, providerCandidates } from "./providers";
 import { recordRef } from "./record-refs";
+import { RISK_NAMES } from "./risk-labels";
 import { riskModelOf } from "./risk-model";
 import { isDefaultReadinessPolicy, isTreated, readinessPolicyOf } from "./readiness-policy";
 import { annexMapping, type AnnexMappingResult } from "./annex-mapping";
@@ -32,6 +33,7 @@ import {
   type AssuranceReadinessCheck,
   type AssuranceSummary,
   assuranceReadiness,
+  uncoveredGoalThreatIds,
   assuranceState,
   assuranceSummary,
 } from "./assurance";
@@ -45,6 +47,8 @@ import type {
   CybersecurityGoal,
   FeasibilityMethod,
   Project,
+  ProjectSummary,
+  RiskModel,
   ReportAudience,
   ReportNarrativeDraft,
   ReportSourceRef,
@@ -116,6 +120,8 @@ export interface PriorityRiskRow {
   threatId: string;
   threatTitle: string;
   risk: RiskValue | null;
+  /** Highest rated path while the overall scenario rating is still pending. */
+  knownPath?: { id: string; label: string; risk: RiskValue };
   pathCount: number;
   controlCount: number;
   implementedControlCount: number;
@@ -164,8 +170,11 @@ function analysisFingerprintPayload(project: Project, method: FeasibilityMethod)
       items: project.items,
       // Older reports could declare treatment unnecessary before risk was assessed.
       // Recheck only baselines and narratives whose conclusion could have changed.
-      ...(!project.items.some(item => item.assets.some(asset => asset.threatScenarios.length))
-        || incompleteAssessmentRefs(project).length ? { incompleteRiskReportingVersion: 1 } : {}),
+      ...(incompleteAssessmentRefs(project).length ? { incompleteRiskReportingVersion: 2 }
+        : !project.items.some(item => item.assets.some(asset => asset.threatScenarios.length))
+          ? { incompleteRiskReportingVersion: 1 } : {}),
+      // Earlier assurance claims omitted the source scenarios behind coverage gaps.
+      ...(uncoveredGoalThreatIds(project, method).length ? { goalCoverageSourcesVersion: 1 } : {}),
       architecture: project.architecture,
       functionalSafety: project.functionalSafety,
       // The versioned safety fingerprint, not just the raw records: HARA semantics can
@@ -422,7 +431,8 @@ export function priorityRisks(project: Project, method: FeasibilityMethod): Prio
   const policy = readinessPolicyOf(project);
   const rows: PriorityRiskRow[] = [];
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
-    const risk = threatRisk(asset, threat, effectiveMethod, model);
+    const { risk, highest } = assessThreatPaths(asset, threat, effectiveMethod, model);
+    const needsTreatment = highest && !isRiskAcceptable(highest.risk, model);
     const linked = controlsOf(project, threat);
     rows.push({
       itemId: item.id,
@@ -432,13 +442,45 @@ export function priorityRisks(project: Project, method: FeasibilityMethod): Prio
       threatId: threat.id,
       threatTitle: threat.title,
       risk,
+      ...(risk === null && highest ? { knownPath: {
+        id: highest.path.id, label: [recordRef(project, highest.path.id), highest.path.title].filter(Boolean).join(" · "), risk: highest.risk,
+      } } : {}),
       pathCount: threat.attackPaths.length,
       controlCount: linked.length,
       implementedControlCount: linked.filter(({ control }) => isImplemented(control)).length,
-      treatmentState: risk === null ? "assessment" : isRiskAcceptable(risk, model) ? "acceptable" : isTreated(project, threat, policy) ? "covered" : "gap",
+      treatmentState: needsTreatment ? (isTreated(project, threat, policy) ? "covered" : "gap")
+        : risk === null ? "assessment" : "acceptable",
     });
   }
   return rows.sort((a, b) => (b.risk ?? 6) - (a.risk ?? 6) || b.pathCount - a.pathCount || a.threatTitle.localeCompare(b.threatTitle));
+}
+
+/** A path can require action before the rest of its scenario has been rated. */
+export function partialTreatmentFinding(risks: PriorityRiskRow[], acceptableMax: number): string {
+  let count = 0;
+  let peak: PriorityRiskRow["knownPath"];
+  for (const { knownPath } of risks) {
+    if (!knownPath || knownPath.risk <= acceptableMax) continue;
+    count++;
+    if (!peak || knownPath.risk > peak.risk) peak = knownPath;
+  }
+  if (!peak) return "";
+  return `${count} incomplete scenario${count === 1 ? " has" : "s have"} an assessed path above the treatment threshold of ${acceptableMax}. The highest rated path among them is ${RISK_NAMES[peak.risk]} (${peak.risk}) on ${peak.label}.`;
+}
+
+export function reportTreatmentSummary(summary: ProjectSummary, model: RiskModel, partialRisks: PriorityRiskRow[]): string {
+  const completeCount = Object.entries(summary.riskCounts).reduce((total, [risk, count]) =>
+    Number(risk) > model.acceptableMax ? total + count : total, 0);
+  const findings: string[] = [];
+  if (completeCount) {
+    findings.push(`⚠ ${completeCount} threat scenario(s) are above the acceptable risk threshold (risk value > ${model.acceptableMax}) and require risk treatment before release.`);
+  }
+  const partial = partialTreatmentFinding(partialRisks, model.acceptableMax);
+  if (partial) findings.push(partial);
+  if (summary.unassessedThreatCount) {
+    findings.push(`${summary.unassessedThreatCount} threat scenario${summary.unassessedThreatCount === 1 ? " needs" : "s need"} assessment before risk posture is complete.`);
+  }
+  return findings.join(" ") || `No threat scenario currently above the acceptable risk threshold (risk value > ${model.acceptableMax}).`;
 }
 
 export interface TreatmentDecisionRow {
@@ -546,11 +588,12 @@ function assuranceCheckRefs(project: Project, check: AssuranceReadinessCheck): R
   const state = assuranceState(project);
   if (check.id === "case-started") return [];
   if (check.id === "goal-coverage") {
-    const threats = project.items.flatMap((item) => item.assets.flatMap((asset) => asset.threatScenarios));
+    const threats = new Map(project.items.flatMap(item => item.assets.flatMap(asset =>
+      asset.threatScenarios.map(threat => [threat.id, threat] as const))));
     return check.refIds.map((id) => ({
       kind: "threat" as const,
       id,
-      label: threats.find((threat) => threat.id === id)?.title.trim() || "Untitled threat scenario",
+      label: threats.get(id)?.title.trim() || "Untitled threat scenario",
     }));
   }
   if (check.id === "treatment-decisions") {
@@ -828,6 +871,7 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
   // (`!isRiskAcceptable`), never a fixed `risk >= 4` -- the standard's High/Critical bands
   // do not move with `model.acceptableMax`.
   const aboveThreshold = risks.filter((risk) => risk.risk !== null && !isRiskAcceptable(risk.risk, model));
+  const partialFinding = partialTreatmentFinding(risks, model.acceptableMax);
   const functionalSafety = safetySummary(project);
   const safetyEvents = functionalSafetyState(project).hazardousEvents;
   const safetyRefs: ReportSourceRef[] = safetyEvents.map((event) => ({ kind: "hazardousEvent", id: event.id, label: `${event.title} (${classificationRatingsComplete(event.classification) ? effectiveAsil(event) : "Not rated"})` }));
@@ -841,7 +885,9 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
   const assurance = assuranceState(project);
   const assuranceGate = assuranceReadiness(project, effectiveMethod);
   const assuranceCounts = assuranceSummary(project);
-  const uncoveredThreatCount = assuranceGate.checks.find((check) => check.id === "goal-coverage")?.refIds.length ?? 0;
+  const coverageCheck = assuranceGate.checks.find(check => check.id === "goal-coverage");
+  const uncoveredThreats = coverageCheck?.refIds.length ? assuranceCheckRefs(project, coverageCheck) : [];
+  const uncoveredThreatCount = uncoveredThreats.length;
   return [
     {
       id: "C-001",
@@ -854,10 +900,17 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
     {
       id: "C-002",
       title: "Risk posture",
-      statement: `${aboveThreshold.length} threat scenario${aboveThreshold.length === 1 ? " is" : "s are"} above the acceptable risk threshold (risk value > ${model.acceptableMax})${aboveThreshold.length ? `; ${aboveThreshold.length === 1 ? "it requires" : "they require"} an explicit treatment decision` : ""}.${summary.unassessedThreatCount ? ` ${summary.unassessedThreatCount} threat scenario${summary.unassessedThreatCount === 1 ? " needs" : "s need"} assessment before risk posture is complete.` : ""}`,
+      statement: [
+        aboveThreshold.length || !partialFinding ? `${aboveThreshold.length} threat scenario${aboveThreshold.length === 1 ? " is" : "s are"} above the acceptable risk threshold (risk value > ${model.acceptableMax})${aboveThreshold.length ? `; ${aboveThreshold.length === 1 ? "it requires" : "they require"} an explicit treatment decision` : ""}.` : "",
+        partialFinding,
+        summary.unassessedThreatCount ? `${summary.unassessedThreatCount} threat scenario${summary.unassessedThreatCount === 1 ? " needs" : "s need"} assessment before risk posture is complete.` : "",
+      ].filter(Boolean).join(" "),
       kind: "risk",
       confidence: "deterministic",
-      sourceRefs: risks.filter((risk) => risk.risk === null || !isRiskAcceptable(risk.risk, model)).map((risk) => ({ kind: "threat", id: risk.threatId, label: risk.threatTitle })),
+      sourceRefs: risks.filter((risk) => risk.risk === null || !isRiskAcceptable(risk.risk, model)).flatMap((risk): ReportSourceRef[] => [
+        { kind: "threat", id: risk.threatId, label: risk.threatTitle },
+        ...(risk.knownPath && !isRiskAcceptable(risk.knownPath.risk, model) ? [{ kind: "attackPath" as const, id: risk.knownPath.id, label: risk.knownPath.label }] : []),
+      ]),
     },
     {
       id: "C-003",
@@ -920,10 +973,11 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
       title: "Assurance coverage",
       statement: assuranceCounts.goalCount || assuranceCounts.claimCount
         ? `${assuranceCounts.goalCount} cybersecurity goal${assuranceCounts.goalCount === 1 ? "" : "s"} and ${assuranceCounts.claimCount} cybersecurity claim${assuranceCounts.claimCount === 1 ? "" : "s"} are recorded (clauses 9.4–9.5). ${uncoveredThreatCount ? `${uncoveredThreatCount} threat scenario${uncoveredThreatCount === 1 ? "" : "s"} above the acceptable risk threshold still lack${uncoveredThreatCount === 1 ? "s" : ""} a covering goal` : "Every threat scenario above the acceptable risk threshold is covered by a goal"}, and ${assuranceCounts.goalsWithoutClaimCount ? `${assuranceCounts.goalsWithoutClaimCount} goal${assuranceCounts.goalsWithoutClaimCount === 1 ? "" : "s"} still lack${assuranceCounts.goalsWithoutClaimCount === 1 ? "s" : ""} a supporting claim` : "every goal carries a supporting claim"}. ${assuranceCounts.acceptedClaimCount} of ${assuranceCounts.claimCount} claim${assuranceCounts.claimCount === 1 ? "" : "s"} ${assuranceCounts.claimCount === 1 ? "is" : "are"} accepted.`
-        : "No cybersecurity goals or claims are recorded; the assurance case (ISO/SAE 21434 clauses 9.4–9.5) has not yet been started.",
+        : `No cybersecurity goals or claims are recorded; the assurance case (ISO/SAE 21434 clauses 9.4–9.5) has not yet been started.${coverageCheck?.refIds.length ? ` ${coverageCheck.detail}` : ""}`,
       kind: "assurance",
       confidence: "deterministic",
       sourceRefs: [
+        ...uncoveredThreats,
         ...assurance.goals.map((goal) => ({ kind: "cybersecurityGoal" as const, id: goal.id, label: goal.statement.trim() || "Untitled cybersecurity goal" })),
         ...assurance.claims.map((claim) => ({ kind: "cybersecurityClaim" as const, id: claim.id, label: claim.statement.trim() || "Untitled cybersecurity claim" })),
       ],
@@ -949,7 +1003,8 @@ function narrativeText(project: Project, audience: ReportAudience, method: Feasi
   // must be keyed to the project's own acceptable threshold, never the fixed high/critical
   // band: a project can set `acceptableMax` below 4, and a risk-2 scenario missing a
   // mitigation is exactly as much an open gap as a risk-5 one.
-  const aboveThreshold = risks.filter((risk) => risk.risk !== null && !isRiskAcceptable(risk.risk, model));
+  const aboveThreshold = risks.filter(row => row.treatmentState === "covered" || row.treatmentState === "gap");
+  const partialFinding = partialTreatmentFinding(risks, model.acceptableMax);
   const gaps = aboveThreshold.filter((risk) => risk.treatmentState === "gap");
   const policy = readinessPolicyOf(project);
   const assetLabel = `${summary.assetCount} asset${summary.assetCount === 1 ? "" : "s"}`;
@@ -960,7 +1015,8 @@ function narrativeText(project: Project, audience: ReportAudience, method: Feasi
   const safetyContext = safety.eventCount
     ? ` The functional-safety interface contains ${safety.eventCount} hazardous event${safety.eventCount === 1 ? "" : "s"}, with ${safety.acceptedCount} accepted ASIL classification${safety.acceptedCount === 1 ? "" : "s"} and ${safety.linkedCyberDamageCount} linked cybersecurity damage scenario${safety.linkedCyberDamageCount === 1 ? "" : "s"}.`
     : " No formal HARA hazardous event has been recorded, so functional-safety implications remain unassessed.";
-  const focus = (top.length ? ` The most material assessed scenarios are ${top.join(" and ")}.` : " No high or critical threat scenarios are currently recorded.")
+  const focus = (top.length ? ` The most material assessed scenarios are ${top.join(" and ")}.` : summary.unassessedThreatCount ? "" : " No high or critical threat scenarios are currently recorded.")
+    + (partialFinding ? ` ${partialFinding}` : "")
     + (summary.unassessedThreatCount ? ` ${summary.unassessedThreatCount} threat scenario(s) need assessment; risk posture remains incomplete.` : "");
   const action = gaps.length
     ? ` ${gaps.length} threat scenario${gaps.length === 1 ? "" : "s"} above the acceptable risk threshold (risk value > ${model.acceptableMax}) ${gaps.length === 1 ? "lacks" : "lack"} ${policy.treatment === "verified" ? "a verified, tested control" : "a proposed mitigation"} and should remain open for treatment.`
@@ -977,7 +1033,7 @@ function narrativeText(project: Project, audience: ReportAudience, method: Feasi
     return `This handoff records the cybersecurity risk context for ${project.name}, covering ${assetLabel} and ${threatLabel}.${focus}${action} Supplier responses should reference the associated scenario and provide implementation or verification evidence for each agreed treatment.`;
   }
   if (audience === "executive") {
-    return `The ${project.name} assessment covers ${assetLabel} and ${threatLabel} across ${project.items.length} item definition${project.items.length === 1 ? "" : "s"}. ${priority.length} scenario${priority.length === 1 ? " is" : "s are"} currently rated high or critical.${focus}${action}`;
+    return `The ${project.name} assessment covers ${assetLabel} and ${threatLabel} across ${project.items.length} item definition${project.items.length === 1 ? "" : "s"}. ${priority.length}${summary.unassessedThreatCount ? " fully assessed" : ""} scenario${priority.length === 1 ? " is" : "s are"} currently rated high or critical.${focus}${action}`;
   }
   return `The engineering assessment for ${project.name} contains ${assetLabel}, ${threatLabel} and ${pathLabel}.${safetyContext}${focus}${action} Risk values are derived from the recorded impact and attack-feasibility inputs; unresolved assumptions and evidence gaps remain subject to engineer review.`;
 }

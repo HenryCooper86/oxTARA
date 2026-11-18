@@ -5,8 +5,8 @@ import { ControlEvidenceButton } from "../assurance/TestEvidenceList";
 import { StepHelp } from "../StepHelp";
 import { useApp, type AssetRecordKind, type AssetRecordSelection } from "../../lib/store";
 import {
-  FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, RISK_LABELS, THREAT_STATUS_LABELS, attackFeasibility,
-  attackPathRisk, assessmentGap, validImpact, assetMaxImpact, asilOf, damageAsil, hasRationale, impactValue, isSafetyRelevant,
+  FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, THREAT_STATUS_LABELS, attackFeasibility,
+  attackPathRisk, assessmentGap, pathDamageIssue, firstInvalidImpactCategory, validImpact, assetMaxImpact, asilOf, damageAsil, hasRationale, impactValue, isSafetyRelevant,
   threatAsil, threatRisk, uid, unratedFeasibility,
 } from "../../lib/engine";
 import { riskModelOf } from "../../lib/risk-model";
@@ -27,9 +27,13 @@ const STRIDE: StrideCat[] = ["spoofing", "tampering", "repudiation", "informatio
 
 // Exported so other TARA-adjacent editors (e.g. assurance/TreatmentPanel's residual
 // ratings) reuse the same rating controls instead of re-implementing them.
-export function NumSelect({ value, max, onChange }: { value: number; max: number; onChange: (v: number) => void }) {
+export function NumSelect({ value, max, onChange, autoFocus }: {
+  value: number; max: number; onChange: (v: number) => void; autoFocus?: boolean;
+}) {
+  const valid = Number.isInteger(value) && value >= 0 && value <= max;
   return (
-    <select className="input select" value={value} onChange={(e) => onChange(Number(e.target.value))}>
+    <select className="input select" value={valid ? value : ""} autoFocus={autoFocus} onChange={(e) => onChange(Number(e.target.value))}>
+      {!valid && <option value="" disabled>Needs rating</option>}
       {Array.from({ length: max + 1 }, (_, i) => <option key={i} value={i}>{i}</option>)}
     </select>
   );
@@ -162,8 +166,8 @@ function AsilPill({ asil }: { asil: Asil }) {
   return <Pill tone={tone as "danger" | "warn" | "info" | "success" | "default"}>ASIL {asil}</Pill>;
 }
 
-function DamageModal({ open, focusRationale, onClose, initial, onSave, safetyGoals }: {
-  open: boolean; focusRationale: boolean; onClose: () => void; initial?: DamageScenario; onSave: (d: DamageScenario) => void;
+function DamageModal({ focusRationale, focusImpact, onClose, initial, onSave, safetyGoals }: {
+  focusRationale: boolean; onClose: () => void; initial?: DamageScenario; focusImpact: boolean; onSave: (d: DamageScenario) => void;
   safetyGoals: { value: string; label: string }[];
 }) {
   const [title, setTitle] = useState(initial?.title ?? "");
@@ -172,16 +176,7 @@ function DamageModal({ open, focusRationale, onClose, initial, onSave, safetyGoa
   const [ratings, setRatings] = useState<Partial<HaraRating>>(initial?.hara ?? {});
   const [safetyGoalId, setSafetyGoalId] = useState(initial?.safetyGoalId ?? "");
   const [impactRationale, setImpactRationale] = useState(initial?.impactRationale ?? "");
-  React.useEffect(() => {
-    if (open) {
-      setTitle(initial?.title ?? "");
-      setDescription(initial?.description ?? "");
-      setImpact(initial?.impact ?? { safety: 0, financial: 1, operational: 0, privacy: 0 });
-      setRatings(initial?.hara ?? {});
-      setSafetyGoalId(initial?.safetyGoalId ?? "");
-      setImpactRationale(initial?.impactRationale ?? "");
-    }
-  }, [open, initial]);
+  const firstInvalidImpact = firstInvalidImpactCategory(impact);
   const { severity, exposure, controllability } = ratings;
   const hara = severity !== undefined && exposure !== undefined && controllability !== undefined
     ? { severity, exposure, controllability } : undefined;
@@ -193,19 +188,19 @@ function DamageModal({ open, focusRationale, onClose, initial, onSave, safetyGoa
     onClose();
   };
   return (
-    <Modal open={open} title={initial ? "Edit damage scenario" : "Add damage scenario"} onClose={onClose} width={600}
+    <Modal open title={initial ? "Edit damage scenario" : "Add damage scenario"} onClose={onClose} width={600}
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!title.trim() || partialRatings}>Save</Button></>}>
       <StepHelp topic="harm" />
-      <Field label="Title"><TextInput autoFocus={!focusRationale} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Loss of braking control" /></Field>
+      <Field label="Title"><TextInput autoFocus={!focusRationale && !focusImpact} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Loss of braking control" /></Field>
       <Field label="Description"><TextArea value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
       <div className="grid-2">
         {IMPACT_CATEGORY_LABELS.map((c) => (
           <Field key={c.key} label={<span>{c.label} <span className="muted-2">({c.hint})</span></span>}>
-            <NumSelect value={impact[c.key]} max={4} onChange={(v) => setImpact({ ...impact, [c.key]: v })} />
+            <NumSelect autoFocus={focusImpact && firstInvalidImpact?.key === c.key} value={impact[c.key]} max={4} onChange={(v) => setImpact({ ...impact, [c.key]: v })} />
           </Field>
         ))}
       </div>
-      <div className="muted small">Impact value: <b>{impactValue(impact)}</b></div>
+      <div className="muted small">Impact value: <b>{firstInvalidImpact ? "Needs assessment" : impactValue(impact)}</b></div>
       <Field label="Impact rationale" hint="Why these ratings? Reviewers read this."><TextArea autoFocus={focusRationale} value={impactRationale} onChange={(e) => setImpactRationale(e.target.value)} /></Field>
 
       <div className="section-title section-title-tight">Functional safety (ISO 26262)</div>
@@ -263,8 +258,8 @@ function ThreatModal({ open, onClose, initial, onSave }: {
   );
 }
 
-function PathModal({ open, focusRationale, onClose, initial, damageOptions, onSave }: {
-  open: boolean; focusRationale: boolean; onClose: () => void; initial?: AttackPath;
+function PathModal({ focusRationale, focusDamageLink, onClose, initial, damageOptions, onSave }: {
+  focusRationale: boolean; onClose: () => void; initial?: AttackPath; focusDamageLink: boolean;
   damageOptions: { value: string; label: string }[]; onSave: (p: AttackPath) => void;
 }) {
   const [title, setTitle] = useState(initial?.title ?? "");
@@ -273,26 +268,18 @@ function PathModal({ open, focusRationale, onClose, initial, damageOptions, onSa
   const [damageScenarioId, setDamageScenarioId] = useState(initial?.damageScenarioId ?? "");
   const [feas, setFeas] = useState<InitialFeasibilityMetrics>(() => initial?.feasibility ?? unratedFeasibility());
   const [feasibilityRationale, setFeasibilityRationale] = useState(initial?.feasibilityRationale ?? "");
-  React.useEffect(() => {
-    if (open) {
-      setTitle(initial?.title ?? "");
-      setDescription(initial?.description ?? "");
-      setVector(initial?.vector ?? "remote");
-      setDamageScenarioId(initial?.damageScenarioId ?? "");
-      setFeas(initial?.feasibility ?? unratedFeasibility());
-      setFeasibilityRationale(initial?.feasibilityRationale ?? "");
-    }
-  }, [open, initial]);
+  const savedLink = initial?.damageScenarioId;
+  const missingLink = savedLink && !damageOptions.some(option => option.value === savedLink);
   const save = () => {
     if (!title.trim()) return;
     onSave(buildPathRecord(initial, { title, description, vector, damageScenarioId, feasibility: feas, feasibilityRationale }));
     onClose();
   };
   return (
-    <Modal open={open} title={initial ? "Edit attack path" : "Add attack path"} onClose={onClose} width={620}
+    <Modal open title={initial ? "Edit attack path" : "Add attack path"} onClose={onClose} width={620}
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!title.trim()}>Save</Button></>}>
       <StepHelp topic="path" />
-      <Field label="Title"><TextInput autoFocus={!focusRationale} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. CAN injector on OBD-II" /></Field>
+      <Field label="Title"><TextInput autoFocus={!focusRationale && !focusDamageLink} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. CAN injector on OBD-II" /></Field>
       <Field label="Description"><TextArea value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
       <div className="grid-2">
         <Field label="Attack vector">
@@ -300,8 +287,11 @@ function PathModal({ open, focusRationale, onClose, initial, damageOptions, onSa
             options={["remote", "adjacent network", "local network", "local wireless", "physical"].map((v) => ({ value: v, label: v }))} />
         </Field>
         <Field label="Linked damage scenario (optional)">
-          <Select value={damageScenarioId} onChange={(e) => setDamageScenarioId(e.target.value)}
-            options={[{ value: "", label: "— use max asset impact —" }, ...damageOptions]} />
+          <Select autoFocus={focusDamageLink} value={damageScenarioId} onChange={(e) => setDamageScenarioId(e.target.value)}
+            options={[
+              ...(missingLink ? [{ value: savedLink, label: `Missing damage scenario · ${savedLink}` }] : []),
+              { value: "", label: "Use highest impact on this asset" }, ...damageOptions,
+            ]} />
         </Field>
       </div>
       <Field label="Attack feasibility (1 = very low — hard to execute … 5 = very high — easy to execute)" hint="You can save partial ratings. Risk is calculated once all five factors and the impact are assessed." group>
@@ -534,7 +524,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
     }
     return links;
   }, [project?.functionalSafety?.hazardousEvents, itemId, asset.id]);
-  const [open, setOpen] = useState<"damage" | "damage-rationale" | "threat" | "path" | "path-rationale" | "control" | null>(null);
+  const [open, setOpen] = useState<"damage" | "damage-rationale" | "damage-impact" | "threat" | "path" | "path-link" | "path-rationale" | "control" | null>(null);
   const [editingDamage, setEditingDamage] = useState<DamageScenario | null>(null);
   const [editingThreat, setEditingThreat] = useState<ThreatScenario | null>(null);
   const [editingPath, setEditingPath] = useState<{ path: AttackPath; threatId: string } | null>(null);
@@ -613,13 +603,18 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
     const reveal = (row: HTMLElement) => {
       row.scrollIntoView({ block: "center" });
       if (assetRecordSelection.focusRecord) row.focus({ preventScroll: true });
-      if (assetRecordSelection.focusUnrated) {
+      if (assetRecordSelection.focusAssessment) {
+        if (assetRecordSelection.kind === "threat") {
+          row.querySelector<HTMLButtonElement>(".add-attack-path")?.focus({ preventScroll: true });
+          return;
+        }
         const fields = row.querySelectorAll<HTMLSelectElement>(".feas-cell-select");
-        Array.from(fields).find((field) => field.value === "")?.focus({ preventScroll: true });
+        const target = row.querySelector<HTMLButtonElement>(".repair-path-impact") ?? Array.from(fields).find(field => field.value === "") ?? row;
+        target.focus({ preventScroll: true });
       }
     };
     const row = document.getElementById(targetId);
-    if (row && !assetRecordSelection.focusRecord) { reveal(row); return; }
+    if (row && !assetRecordSelection.focusRecord && !assetRecordSelection.focusAssessment) { reveal(row); return; }
     const raf = requestAnimationFrame(() => {
       const expandedRow = document.getElementById(targetId);
       if (expandedRow) reveal(expandedRow);
@@ -729,7 +724,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
   const setControlOwner = (id: string, owner: string) => app.mutateProject((p) => { const c = p.controls?.find((x) => x.id === id); if (c) c.owner = owner; }, "Update control owner");
 
   const maxImpact = asset.damageScenarios.length && asset.damageScenarios.every((d) => validImpact(d.impact)) ? assetMaxImpact(asset) : "Needs assessment";
-  const damageOptions = asset.damageScenarios.map((d) => ({ value: d.id, label: d.title }));
+  const damageOptions = asset.damageScenarios.map((d) => ({ value: d.id, label: [refOf(d.id) ?? d.id, d.title].join(" · ") }));
   const itemSafetyGoals = app.current?.items.find((i) => i.id === itemId)?.safetyGoals ?? [];
   const safetyGoalOptions = itemSafetyGoals.map((g: SafetyGoal) => ({ value: g.id, label: `${g.title} (ASIL ${g.asil})` }));
 
@@ -762,8 +757,10 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
             <div className="col flex-1 gap-4">
               <div className="row row-wrap gap-8">
                 <RecordRef value={refOf(d.id)} /><b className="fs-sm">{d.title}</b>
-                <RiskPill value={RISK_LABELS[impactValue(d.impact) as RiskValue] === "none" ? 1 : (impactValue(d.impact) as RiskValue)} showLabel={false} />
-                <span className="muted-2 small">impact {impactValue(d.impact)}</span>
+                {validImpact(d.impact) ? <>
+                  <RiskPill value={impactValue(d.impact) as RiskValue} showLabel={false} />
+                  <span className="muted-2 small">impact {impactValue(d.impact)}</span>
+                </> : <Pill tone="warn">Impact needs review</Pill>}
                 {damageAsil(d) && <AsilPill asil={damageAsil(d)!} />}
                 {d.hara && <span className="muted-2 small">S{d.hara.severity} E{d.hara.exposure} C{d.hara.controllability}</span>}
               </div>
@@ -812,7 +809,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
         // at a time, so this is one `matchControls` call, not one per threat per render.
         const suggestions = controlThreatId === t.id ? controlSuggestions(app.current, t, controlDraft, refOf) : [];
         return (
-          <div className={recordRowClass("threat-card", isRecordSelected(assetRecordSelection, "threat", t.id))} id={recordDomId("threat", t.id)} key={t.id}>
+          <div className={recordRowClass("threat-card", isRecordSelected(assetRecordSelection, "threat", t.id))} id={recordDomId("threat", t.id)} tabIndex={-1} key={t.id}>
             <div className="threat-card-head">
               <button
                 type="button"
@@ -874,14 +871,29 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                 {t.attackPaths.map((ap) => {
                   const af = attackFeasibility(ap.feasibility, app.feasibilityMethod);
                   const rv = attackPathRisk(asset, ap, app.feasibilityMethod, model);
+                  const damageIssue = rv === null ? pathDamageIssue(asset, ap) : null;
                   return (
-                    <div key={ap.id} id={recordDomId("attackPath", ap.id)} className={recordRowClass("path-row", isRecordSelected(assetRecordSelection, "attackPath", ap.id))}>
+                    <div key={ap.id} id={recordDomId("attackPath", ap.id)} tabIndex={-1} className={recordRowClass("path-row", isRecordSelected(assetRecordSelection, "attackPath", ap.id))}>
                       <div className="col flex-1 gap-4">
                         <div className="row row-wrap gap-8">
                           <RecordRef value={refOf(ap.id)} /><b className="fs-sm">{ap.title}</b>
                           <Pill>{ap.vector}</Pill>
                           <RiskPill value={rv} showLabel={false} />
                           <span className="muted-2 small">{rv === null ? assessmentGap(asset, ap) : `AF ${af} · risk ${rv}`}</span>
+                          {damageIssue && <Button className="repair-path-impact" variant="subtle" size="sm" onClick={() => {
+                            if (damageIssue.kind === "missing-link") {
+                              setEditingPath({ path: ap, threatId: t.id });
+                              setOpen("path-link");
+                            } else if (damageIssue.kind === "no-damage") {
+                              setEditingDamage(null);
+                              setOpen("damage");
+                            } else {
+                              setEditingDamage(damageIssue.damage);
+                              setOpen("damage-impact");
+                            }
+                          }}>
+                            {damageIssue.kind === "missing-link" ? "Repair damage link" : damageIssue.kind === "no-damage" ? "Add damage scenario" : `Review impact · ${refOf(damageIssue.damage.id) ?? damageIssue.damage.title}`}
+                          </Button>}
                         </div>
                         <div className="muted small">{ap.description}</div>
                         <div className="muted-2 small">1 = very low feasibility · 5 = very high</div>
@@ -908,7 +920,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                     </div>
                   );
                 })}
-                <Button variant="ghost" size="sm" icon={<IconPlus size={14} />} onClick={() => { setEditingPath(emptyPathDraft(t.id)); setOpen("path"); }}>
+                <Button className="add-attack-path" variant="ghost" size="sm" icon={<IconPlus size={14} />} onClick={() => { setEditingPath(emptyPathDraft(t.id)); setOpen("path"); }}>
                   Add attack path
                 </Button>
 
@@ -980,10 +992,10 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
       {app.saveState === "error" && <div className="small text-danger">⚠ Project failed to save — check the app data directory.</div>}
 
       {/* modals */}
-      <DamageModal open={open === "damage" || open === "damage-rationale"} focusRationale={open === "damage-rationale"} onClose={() => setOpen(null)} initial={editingDamage ?? undefined} onSave={saveDamage} safetyGoals={safetyGoalOptions} />
+      {(open === "damage" || open === "damage-rationale" || open === "damage-impact") && <DamageModal key={editingDamage?.id ?? "new"} focusImpact={open === "damage-impact"} focusRationale={open === "damage-rationale"} onClose={() => setOpen(null)} initial={editingDamage ?? undefined} onSave={saveDamage} safetyGoals={safetyGoalOptions} />}
       <ThreatModal open={open === "threat"} onClose={() => setOpen(null)} initial={editingThreat ?? undefined} onSave={saveThreat} />
-      <PathModal open={open === "path" || open === "path-rationale"} focusRationale={open === "path-rationale"} onClose={() => setOpen(null)} initial={editingPath && editingPath.path.id ? editingPath.path : undefined} damageOptions={damageOptions}
-        onSave={(p) => { if (editingPath) savePath(editingPath.threatId, p); }} />
+      {(open === "path" || open === "path-rationale" || open === "path-link") && <PathModal key={editingPath?.path.id ?? "new"} focusDamageLink={open === "path-link"} focusRationale={open === "path-rationale"} onClose={() => setOpen(null)} initial={editingPath && editingPath.path.id ? editingPath.path : undefined} damageOptions={damageOptions}
+        onSave={(p) => { if (editingPath) savePath(editingPath.threatId, p); }} />}
       <ControlModal open={open === "control"} onClose={() => setOpen(null)} initial={editingControl?.resolved}
         attackPaths={asset.threatScenarios.find((x) => x.id === editingControl?.threatId)?.attackPaths ?? []}
         refOf={refOf}

@@ -14,7 +14,7 @@ import { feasibilityMethodOf } from "./feasibility-method";
 // does not import this module, but the type-only form makes that impossible to regress).
 import type { SearchHit } from "./search";
 import type {
-  Asset, AssuranceState, CybersecurityClaim, CybersecurityClaimStatus, CybersecurityGoal, Project, ThreatScenario,
+  AssuranceState, CybersecurityClaim, CybersecurityClaimStatus, CybersecurityGoal, Project,
   FeasibilityMethod,
 } from "./types";
 
@@ -91,9 +91,8 @@ export function assuranceState(project: Project): AssuranceState {
   };
 }
 
-/** Which assurance panel is asking — GoalsPanel or ClaimsPanel. Matches `SearchHit.kind`
- *  for the two kinds that route to the assurance workspace. */
-export type AssurancePanelKind = "goal" | "claim";
+/** Kinds handled by the goals and claims panels, including uncovered threat citations. */
+export type AssurancePanelKind = "goal" | "claim" | "threat";
 
 /**
  * Whether the panel showing `panel` records should be the one to consume a pending
@@ -119,7 +118,7 @@ export type AssurancePanelKind = "goal" | "claim";
  * once the value has just been cleared back to null — is nothing to consume either.
  */
 export function shouldConsumeAssuranceSelection(hit: SearchHit | null, panel: AssurancePanelKind): boolean {
-  return hit?.kind === panel;
+  return hit?.kind === panel && (panel !== "threat" || hit.view === "assurance");
 }
 
 /**
@@ -140,7 +139,7 @@ export function consumeAssuranceSelection(
 ): string | null {
   if (!shouldConsumeAssuranceSelection(hit, panel)) return null;
   const pending = consume();
-  return pending?.kind === panel ? pending.id : null;
+  return pending && shouldConsumeAssuranceSelection(pending, panel) ? pending.id : null;
 }
 
 export function newGoal(partial: Partial<CybersecurityGoal> = {}): CybersecurityGoal {
@@ -262,23 +261,25 @@ export function claimComplete(claim: CybersecurityClaim): boolean {
   return claim.statement.trim().length > 0 && claim.rationale.trim().length > 0;
 }
 
-interface RatedThreat {
-  asset: Asset;
-  threat: ThreatScenario;
-}
-
-/** Threat scenarios above the project's acceptable-risk threshold. */
-function priorityThreats(project: Project, method: FeasibilityMethod): RatedThreat[] {
+/** Threats with a rated path over the project threshold and no linked cybersecurity goal. */
+export function uncoveredGoalThreatIds(project: Project, method: FeasibilityMethod, goals = assuranceState(project).goals): string[] {
+  method = feasibilityMethodOf(project, method);
+  const covered = new Set(goals.flatMap(goal => goal.threatScenarioIds));
   const model = riskModelOf(project);
-  const out: RatedThreat[] = [];
+  const uncovered: string[] = [];
   for (const item of project.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
-        if (threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, method, model); return risk !== null && !isRiskAcceptable(risk, model); })) out.push({ asset, threat });
+        if (covered.has(threat.id)) continue;
+        const aboveThreshold = threat.attackPaths.some(path => {
+          const risk = attackPathRisk(asset, path, method, model);
+          return risk !== null && !isRiskAcceptable(risk, model);
+        });
+        if (aboveThreshold) uncovered.push(threat.id);
       }
     }
   }
-  return out;
+  return uncovered;
 }
 
 export interface AssuranceReadinessCheck {
@@ -321,9 +322,7 @@ export function assuranceReadiness(project: Project, method: FeasibilityMethod):
   const state = assuranceState(project);
   const started = state.goals.length > 0 || state.claims.length > 0;
 
-  const priority = priorityThreats(project, method);
-  const coveredThreatIds = new Set(state.goals.flatMap((goal) => goal.threatScenarioIds));
-  const uncoveredThreats = priority.filter(({ threat }) => !coveredThreatIds.has(threat.id));
+  const uncoveredThreatIds = uncoveredGoalThreatIds(project, method, state.goals);
 
   const incompleteGoals = state.goals.filter((goal) => !goalComplete(goal));
 
@@ -413,11 +412,11 @@ export function assuranceReadiness(project: Project, method: FeasibilityMethod):
     {
       id: "goal-coverage",
       label: "Cybersecurity goal coverage",
-      detail: uncoveredThreats.length
-        ? `${uncoveredThreats.length} threat scenario${uncoveredThreats.length === 1 ? " above" : "s above"} the acceptable-risk threshold ${uncoveredThreats.length === 1 ? "has" : "have"} no cybersecurity goal.`
+      detail: uncoveredThreatIds.length
+        ? `${uncoveredThreatIds.length} threat scenario${uncoveredThreatIds.length === 1 ? " above" : "s above"} the acceptable-risk threshold ${uncoveredThreatIds.length === 1 ? "has" : "have"} no cybersecurity goal.`
         : "Every threat scenario above the acceptable-risk threshold is covered by a cybersecurity goal.",
-      state: uncoveredThreats.length ? "blocking" : "passed",
-      refIds: uncoveredThreats.map(({ threat }) => threat.id),
+      state: uncoveredThreatIds.length ? "blocking" : "passed",
+      refIds: uncoveredThreatIds,
     },
     {
       id: "treatment-decisions",

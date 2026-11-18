@@ -1,10 +1,11 @@
 // App root: provider + shell + view routing
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { AppProvider, useApp, type View } from "./lib/store";
 import { Shell } from "./components/Shell";
 import { ToastHost } from "./components/ui";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { OverlayHost, OVERLAY_TITLES } from "./components/overlay/OverlayHost";
+import type { ReportTracePosition } from "./views/Reports";
 import { Dashboard } from "./views/Dashboard";
 
 const DesktopTestBridge = import.meta.env.MODE === "desktop-tests"
@@ -62,6 +63,7 @@ function LazyView({ children }: { children: ReactNode }) {
 
 function Router() {
   const app = useApp();
+  const [tracePosition, setTracePosition] = useState<ReportTracePosition | null>(null);
   return (
     <Shell>
       {/* Keyed on the current view: switching views remounts the boundary, so a failed
@@ -75,7 +77,7 @@ function Router() {
         {app.view === "governance" && <LazyView><Governance /></LazyView>}
         {app.view === "continuousAssurance" && <LazyView><ContinuousAssurance /></LazyView>}
         {app.view === "library" && <LazyView><Library /></LazyView>}
-        {app.view === "reports" && <LazyView><Reports /></LazyView>}
+        {app.view === "reports" && <LazyView><Reports key={app.current?.id} returnTrace={tracePosition?.projectId === app.current?.id ? tracePosition : null} onTracePosition={setTracePosition} /></LazyView>}
         {app.view === "settings" && <LazyView><Settings /></LazyView>}
       </ErrorBoundary>
     </Shell>
