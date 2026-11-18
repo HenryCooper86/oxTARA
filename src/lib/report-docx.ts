@@ -377,9 +377,9 @@ function threatBlocks(
         const af = attackFeasibility(ap.feasibility, method);
         const rv = attackPathRisk(asset, ap, method, model);
         return [
-          refOf(ap.id), flat(ap.title), flat(ap.vector), ap.feasibility.elapsedTime, ap.feasibility.specialistExpertise,
-          ap.feasibility.knowledge, ap.feasibility.windowOfOpportunity, ap.feasibility.equipment,
-          rv === null ? "—" : af, flat(reportPathImpact(project, asset, ap, rv)), rv ?? "Needs assessment", rationale(ap.feasibilityRationale),
+          refOf(ap.id), flat(ap.title), flat(ap.vector), ap.feasibility.elapsedTime ?? "—", ap.feasibility.specialistExpertise ?? "—",
+          ap.feasibility.knowledge ?? "—", ap.feasibility.windowOfOpportunity ?? "—", ap.feasibility.equipment ?? "—",
+          rv === null ? "—" : af ?? "—", flat(reportPathImpact(project, asset, ap, rv)), rv ?? "Needs assessment", rationale(ap.feasibilityRationale),
         ];
       }),
     });

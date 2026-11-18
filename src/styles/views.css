@@ -1461,7 +1461,7 @@
 .review-response-summary { margin: 0; color: var(--text-secondary); font-size: var(--text-xs-size); }
 .review-response-list { display: grid; gap: 8px; }
 .review-response-row { display: flex; align-items: flex-start; gap: 12px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
-.review-response-row > div { flex: 1; }
+.review-response-row > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .review-response-row b { display: block; font-size: var(--text-xs-size); }
 .review-response-row small { display: block; color: var(--text-tertiary); font-size: var(--text-2xs-size); margin: 2px 0 4px; }
 .review-response-row p { margin: 2px 0 0; color: var(--text-secondary); font-size: var(--text-xs-size); }

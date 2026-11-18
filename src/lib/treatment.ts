@@ -34,7 +34,7 @@ export function residualRisk(asset: Asset, path: AttackPath, method: Feasibility
   const impact = treatment?.residualImpact ? impactValue(treatment.residualImpact) : baseImpact;
   const feasibility = attackFeasibility(treatment?.residualFeasibility ?? path.feasibility, method);
 
-  return riskValue(feasibility, impact, model);
+  return feasibility === null ? null : riskValue(feasibility, impact, model);
 }
 
 /** Persisted residual results require explicit ratings and a complete engineering decision. */

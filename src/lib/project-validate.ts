@@ -94,10 +94,11 @@ function impactProblem(owner: string, impact: unknown): string | null {
   return null;
 }
 
-function feasibilityProblem(owner: string, feasibility: unknown): string | null {
+function feasibilityProblem(owner: string, feasibility: unknown, allowUnrated = false): string | null {
   if (!isRecord(feasibility)) return `${owner} has no feasibility ratings.`;
   for (const { key, label } of FEAS_METRIC_LABELS) {
     const value = feasibility[key];
+    if (allowUnrated && value === null) continue;
     if (!Number.isInteger(value) || (value as number) < 1 || (value as number) > 5) {
       return `${owner}: the ${label.toLowerCase()} feasibility must be an integer from 1 to 5.`;
     }
@@ -254,7 +255,7 @@ function validateAttackPath(path: unknown, index: number, threatId: string, refI
   if (typeof path.vector !== "string") return `Attack path ${path.id} is missing a vector.`;
   const link = optionalLinkProblem(`Attack path ${path.id}`, path.damageScenarioId, "damage scenario");
   if (link) return link;
-  const feasibility = feasibilityProblem(`Attack path ${path.id}`, path.feasibility);
+  const feasibility = feasibilityProblem(`Attack path ${path.id}`, path.feasibility, true);
   if (feasibility) return feasibility;
   const rationale = optionalStringProblem(`Attack path ${path.id}`, path.feasibilityRationale, "feasibility rationale");
   if (rationale) return rationale;

@@ -31,6 +31,20 @@ describe("buildProjectReview", () => {
     expect(review.counts).toEqual({ high: 2, medium: 0, low: 1 });
   });
 
+  it("opens the shared damage record once for a missing impact explanation when both paths have feasibility rationale", () => {
+    const project = reviewProject();
+    const item = project.items[0];
+    const asset = item.assets[0];
+    const damage = asset.damageScenarios[0];
+    damage.impactRationale = " ";
+    for (const path of asset.threatScenarios[0].attackPaths) path.feasibilityRationale = "Field notes";
+    const gaps = () => buildProjectReview(project, "max").findings.filter((finding) => finding.kind === "missingRationale");
+    expect(gaps()).toHaveLength(1);
+    expect(gaps()[0].target).toMatchObject({ kind: "damage", itemId: item.id, assetId: asset.id, id: damage.id, ref: "DS-001" });
+    damage.impactRationale = "Reviewed with the asset owner";
+    expect(gaps()).toHaveLength(0);
+  });
+
   it("orders by severity, then initial risk", () => {
     const review = buildProjectReview(reviewProject(), "max");
     expect(review.findings[0].severity).toBe("high");

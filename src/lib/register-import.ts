@@ -3,8 +3,8 @@
 // produce plain grids; this module owns every judgement:
 //
 //   * Header columns are located by name (oxTARA's own export headers plus common synonyms).
-//   * A row hangs on its threat: matched first by record ref (TS-002 / AP-003 — the round-trip
-//     case), then by the exact item+asset+threat(+path) name chain.
+//   * A row hangs on its threat: matched by stable export IDs, by legacy TS/AP references when IDs
+//     are absent, or by the exact item+asset+threat(+path) name chain.
 //   * Importing creates records (items, assets, threats, attack paths) in their unassessed
 //     default state. It NEVER imports risk values, impact ratings or feasibility metrics:
 //     risk in oxTARA is computed from evidence a flat register does not carry, and a number
@@ -13,7 +13,7 @@
 //   * Values from the file apply only to records the import itself creates; an existing,
 //     matched record is never edited except by gaining a genuinely new attack path.
 import { newAsset, newAttackPath, newItem, newThreat, STRIDE_LABELS } from "./engine";
-import type { StrideCat, ThreatScenario, Project } from "./types";
+import type { Asset, AttackPath, Item, StrideCat, ThreatScenario, Project } from "./types";
 import type { SheetCell } from "./xlsx-reader";
 
 export interface RegisterImportRow {
@@ -24,6 +24,10 @@ export interface RegisterImportRow {
   path?: string;
   ref?: string;
   threatRef?: string;
+  itemId?: string;
+  assetId?: string;
+  threatId?: string;
+  recordId?: string;
   stride?: string;
   rationale?: string;
   warnings: string[];
@@ -34,6 +38,7 @@ export interface RegisterImportPlanRow {
   /** The path (or threat, for path-less rows) this row resolves to, when it already exists. */
   matchedKind: "path" | "threat" | null;
   matchedRef: string | null;
+  alreadyInFile?: boolean;
   /** Records this row would create, outermost first. */
   creates: ("item" | "asset" | "threat" | "path")[];
 }
@@ -52,6 +57,7 @@ const COLUMN_ALIASES: Record<keyof Omit<RegisterImportRow, "index" | "warnings">
   path: ["attack path", "attackpath", "path", "attack vector", "vector"],
   ref: ["record ref", "ref", "reference", "ap ref", "record id"],
   threatRef: ["threat ref"],
+  itemId: ["item id"], assetId: ["asset id"], threatId: ["threat id"], recordId: ["record id"],
   stride: ["stride", "stride category"],
   rationale: ["feasibility rationale", "rationale", "attack rationale"],
 };
@@ -120,10 +126,16 @@ export function parseRegisterGrid(grid: SheetCell[][]): { rows: RegisterImportRo
       path: text(cell(columns.path)),
       ref: text(cell(columns.ref)),
       threatRef: text(cell(columns.threatRef)),
+      itemId: text(cell(columns.itemId)), assetId: text(cell(columns.assetId)),
+      threatId: text(cell(columns.threatId)), recordId: text(cell(columns.recordId)),
       stride: text(cell(columns.stride)),
       rationale: text(cell(columns.rationale)),
       warnings: [],
     };
+    // Older exports printed the UI placeholder in a threat-only row. A real path
+    // can have that same title, so require the export's record identity as well.
+    if (row.path === "No attack path" && ((row.recordId && row.recordId === row.threatId)
+      || (!row.recordId && row.ref?.startsWith("TS-") && row.ref === row.threatRef))) row.path = undefined;
     if (!threat) {
       row.warnings.push("Row has no threat — skipped.");
       skipped.push(row);
@@ -137,177 +149,81 @@ export function parseRegisterGrid(grid: SheetCell[][]): { rows: RegisterImportRo
   return { rows, skipped, warnings };
 }
 
-interface Chain {
-  itemId: string;
-  assetId: string;
-  threatId: string;
-  pathId?: string;
-}
-
-function chainsOf(project: Project): Chain[] {
-  const chains: Chain[] = [];
-  for (const item of project.items) {
-    for (const asset of item.assets) {
-      for (const threat of asset.threatScenarios) {
-        if (threat.attackPaths.length === 0) chains.push({ itemId: item.id, assetId: asset.id, threatId: threat.id });
-        for (const path of threat.attackPaths) chains.push({ itemId: item.id, assetId: asset.id, threatId: threat.id, pathId: path.id });
-      }
-    }
-  }
-  return chains;
-}
-
-/**
- * Resolves a row to an existing record chain: by TS/AP reference first — the file's own claim
- * of identity, authoritative even when the names have drifted since export — then by the exact
- * item+asset+threat(+path) name chain. planRow and applyRegisterImport share this resolver so
- * the preview and the apply can never disagree about which record a row belongs to.
- */
-function resolveChain(project: Project, row: RegisterImportRow, chains: Chain[]): Chain | undefined {
-  const ref = (id: string) => project.recordRefs?.byId[id];
-  const byRef = row.ref
-    ? chains.find((chain) => (chain.pathId ? ref(chain.pathId) : ref(chain.threatId)) === row.ref)
-    : row.threatRef
-      ? (() => {
-          // A threat reference identifies the THREAT, not one of its attack paths:
-          // chainsOf emits one chain per existing path, and the first arbitrary
-          // match would pin an unrelated pathId — hiding a row's genuinely new
-          // path from both the preview and the apply. Resolve at threat level.
-          const found = chains.find((chain) => ref(chain.threatId) === row.threatRef);
-          return found ? { ...found, pathId: undefined } : undefined;
-        })()
-      : undefined;
-  if (byRef) return byRef;
-  const byName = (chain: Chain): boolean => {
-    const item = project.items.find((candidate) => candidate.id === chain.itemId)!;
-    const asset = item.assets.find((candidate) => candidate.id === chain.assetId)!;
-    const threat = asset.threatScenarios.find((candidate) => candidate.id === chain.threatId)!;
-    const same = (a: string, b: string) => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
-    if (!same(item.name, row.item) || !same(asset.name, row.asset) || !same(threat.title, row.threat)) return false;
-    const path = chain.pathId ? threat.attackPaths.find((candidate) => candidate.id === chain.pathId) : undefined;
-    return row.path ? !!path && same(path.title, row.path) : !chain.pathId && threat.attackPaths.length === 0;
-  };
-  return chains.find(byName);
-}
-
-function planRow(project: Project, row: RegisterImportRow, simulated: SimulatedNames): RegisterImportPlanRow {
-  const ref = (id: string) => project.recordRefs?.byId[id];
-  const matched = resolveChain(project, row, chainsOf(project));
-  if (matched) {
-    if (row.path && !matched.pathId) {
-      // A named path on a matched path-less threat row: the path may still be new.
-      const threat = threatOf(project, matched.threatId);
-      const exists = threat.attackPaths.some((path) => path.title.trim().toLocaleLowerCase() === row.path!.trim().toLocaleLowerCase());
-      if (!exists) return { row, matchedKind: null, matchedRef: ref(matched.threatId) ?? null, creates: ["path"] };
-    }
-    const matchedRef = matched.pathId ? ref(matched.pathId) : ref(matched.threatId);
-    return { row, matchedKind: matched.pathId ? "path" : "threat", matchedRef: matchedRef ?? null, creates: [] };
-  }
-  // Creation levels against the project *plus* what earlier rows in this same import will
-  // have created, so a shared item/asset/threat is only "created" by its first row.
-  const creates: RegisterImportPlanRow["creates"] = [];
-  if (!simulated.items.has(itemKey(row))) creates.push("item");
-  if (!simulated.assets.has(assetKey(row))) creates.push("asset");
-  if (!simulated.threats.has(threatKey(row))) creates.push("threat");
-  if (row.path) creates.push("path");
-  return { row, matchedKind: null, matchedRef: null, creates };
-}
-
-/** Name keys for the import's own simulated creations (lowercased, chain-scoped). */
-interface SimulatedNames {
-  items: Set<string>;
-  assets: Set<string>;
-  threats: Set<string>;
-}
-
-const itemKey = (row: RegisterImportRow): string => row.item.trim().toLocaleLowerCase();
-const assetKey = (row: RegisterImportRow): string => `${row.item}\u0000${row.asset}`.trim().toLocaleLowerCase();
-const threatKey = (row: RegisterImportRow): string => `${row.item}\u0000${row.asset}\u0000${row.threat}`.trim().toLocaleLowerCase();
-
-function simulatedNames(project: Project): SimulatedNames {
-  return {
-    items: new Set(project.items.map((item) => item.name.trim().toLocaleLowerCase())),
-    assets: new Set(project.items.flatMap((item) => item.assets.map((asset) => `${item.name}\u0000${asset.name}`.trim().toLocaleLowerCase()))),
-    threats: new Set(project.items.flatMap((item) => item.assets.flatMap((asset) => asset.threatScenarios.map((threat) => `${item.name}\u0000${asset.name}\u0000${threat.title}`.trim().toLocaleLowerCase())))),
-  };
-}
-
-function threatOf(project: Project, threatId: string): ThreatScenario {
-  const threat = project.items.flatMap((item) => item.assets.flatMap((asset) => asset.threatScenarios)).find((candidate) => candidate.id === threatId);
-  if (!threat) throw new Error(`threat ${threatId} vanished mid-import`);
-  return threat;
-}
-
-/** Computes what an import would do, without touching the project. */
+/** Preview needs only the editable hierarchy. Sealed evidence, reports and other project
+ * data are never cloned; the same merge runs on these arrays and on the real transaction. */
 export function planRegisterImport(project: Project, rows: RegisterImportRow[]): RegisterImportPlan {
-  const simulated = simulatedNames(project);
-  const createCounts = { item: 0, asset: 0, threat: 0, path: 0 };
-  const planned = rows.map((row) => {
-    const plan = planRow(project, row, simulated);
-    for (const level of plan.creates) {
-      if (level === "item") simulated.items.add(itemKey(row));
-      if (level === "asset") simulated.assets.add(assetKey(row));
-      if (level === "threat") simulated.threats.add(threatKey(row));
-      if (level === "path") createCounts.path++;
+  const items = project.items.map((item) => ({ ...item, assets: item.assets.map((asset) => ({
+    ...asset, threatScenarios: asset.threatScenarios.map((threat) => ({ ...threat, attackPaths: [...threat.attackPaths] })),
+  })) }));
+  return applyRegisterImport({ ...project, items }, rows);
+}
+
+type ThreatLocation = { item: Item; asset: Asset; threat: ThreatScenario };
+const nameKey = (name: string) => name.trim().toLocaleLowerCase();
+
+/** Stable IDs identify an exported record across renames. Bare short references from legacy
+ * sheets are project-local. When an exported ID is foreign, match by names or create. */
+export function applyRegisterImport(project: Project, rows: RegisterImportRow[]): RegisterImportPlan {
+  const ref = (id: string) => project.recordRefs?.byId[id];
+  const items = new Map(project.items.map((item) => [item.id, item]));
+  const assets = new Map<string, { item: Item; asset: Asset }>();
+  const threats = new Map<string, ThreatLocation>();
+  const paths = new Map<string, { threat: ThreatScenario; path: AttackPath }>();
+  const refs = new Map(Object.entries(project.recordRefs?.byId ?? {}).map(([id, label]) => [label, id]));
+  for (const item of project.items) for (const asset of item.assets) {
+    assets.set(asset.id, { item, asset });
+    for (const threat of asset.threatScenarios) {
+      threats.set(threat.id, { item, asset, threat });
+      for (const path of threat.attackPaths) paths.set(path.id, { threat, path });
     }
-    if (plan.creates.includes("item")) createCounts.item++;
-    if (plan.creates.includes("asset")) createCounts.asset++;
-    if (plan.creates.includes("threat")) createCounts.threat++;
-    return plan;
-  });
-  const warnings = [...new Set(rows.flatMap((row) => row.warnings))];
-  return { rows: planned, warnings, createCounts };
-}
+  }
 
-/**
- * Lands a row that matched no existing chain on its threat: each chain level (item, asset,
- * threat) is found by name or created in its unassessed default, reusing records that earlier
- * rows of this same import created. Row values (STRIDE, rationale) reach only new records.
- */
-function unmatchedThreat(project: Project, row: RegisterImportRow): ThreatScenario {
-  const itemKey = row.item.trim().toLocaleLowerCase();
-  let item = project.items.find((candidate) => candidate.name.trim().toLocaleLowerCase() === itemKey);
-  if (!item) {
-    item = newItem({ name: row.item });
-    project.items.push(item);
-  }
-  const assetKey = row.asset.trim().toLocaleLowerCase();
-  let asset = item.assets.find((candidate) => candidate.name.trim().toLocaleLowerCase() === assetKey);
-  if (!asset) {
-    asset = newAsset({ name: row.asset });
-    item.assets.push(asset);
-  }
-  const threatKey = row.threat.trim().toLocaleLowerCase();
-  let threat = asset.threatScenarios.find((candidate) => candidate.title.trim().toLocaleLowerCase() === threatKey);
-  if (!threat) {
-    const stride = strideOf(row.stride);
-    threat = newThreat({ title: row.threat, ...(stride ? { stride } : {}) });
-    asset.threatScenarios.push(threat);
-  }
-  return threat;
-}
-
-/**
- * Applies the planned import to the project in place (inside one store mutation): creates the
- * missing records with their unassessed defaults, reusing records created earlier in the same
- * import. Rows resolve through the same `resolveChain` as the plan — reference first, then
- * names — so a ref-matched row touches its referenced records even when the file's names have
- * drifted. Existing records are never edited; an existing threat may gain new attack paths.
- */
-export function applyRegisterImport(project: Project, rows: RegisterImportRow[]): void {
+  const createdHere = new Set<string>();
+  const planned: RegisterImportPlanRow[] = [];
+  const createCounts = { item: 0, asset: 0, threat: 0, path: 0 };
   for (const row of rows) {
-    const matched = resolveChain(project, row, chainsOf(project));
-    const threat = matched ? threatOf(project, matched.threatId) : unmatchedThreat(project, row);
-    // A matched path chain already owns the row's path; otherwise append only a genuinely
-    // new title (which also dedupes paths created earlier in this same import).
-    if (row.path && !matched?.pathId) {
-      const pathKey = row.path.trim().toLocaleLowerCase();
-      const exists = threat.attackPaths.some((path) => path.title.trim().toLocaleLowerCase() === pathKey);
-      if (!exists) {
-        const path = newAttackPath({ title: row.path });
+    const creates: RegisterImportPlanRow["creates"] = [];
+    // A standalone “Record ID” column is also a legacy alias for a short reference.
+    const recordId = row.recordId ? refs.get(row.recordId) ?? row.recordId : refs.get(row.ref ?? "");
+    const pathHit = recordId ? paths.get(recordId) : undefined;
+    const threatId = row.threatId ?? (!row.recordId ? refs.get(row.threatRef ?? "") : undefined);
+    const location = threats.get(pathHit?.threat.id ?? recordId ?? "") ?? threats.get(threatId ?? "");
+    const assetLocation = location ?? assets.get(row.assetId ?? "");
+    let item = assetLocation?.item ?? items.get(row.itemId ?? "") ?? project.items.find((i) => nameKey(i.name) === nameKey(row.item));
+    if (!item) {
+      item = newItem({ name: row.item });
+      project.items.push(item);
+      creates.push("item");
+    }
+    let asset = assetLocation?.asset ?? item.assets.find((a) => nameKey(a.name) === nameKey(row.asset));
+    if (!asset) {
+      asset = newAsset({ name: row.asset });
+      item.assets.push(asset);
+      creates.push("asset");
+    }
+    let threat = location?.threat ?? asset.threatScenarios.find((t) => nameKey(t.title) === nameKey(row.threat));
+    if (!threat) {
+      threat = newThreat({ title: row.threat, stride: strideOf(row.stride) });
+      asset.threatScenarios.push(threat);
+      createdHere.add(threat.id);
+      creates.push("threat");
+    }
+    let path = pathHit?.path;
+    if (!path && row.path) {
+      const title = nameKey(row.path);
+      path = threat.attackPaths.find((p) => nameKey(p.title) === title);
+      if (!path) {
+        path = newAttackPath({ title: row.path });
         if (row.rationale) path.feasibilityRationale = row.rationale;
         threat.attackPaths.push(path);
+        createdHere.add(path.id);
+        creates.push("path");
       }
     }
+    for (const level of creates) createCounts[level]++;
+    const id = path?.id ?? threat.id;
+    planned.push({ row, creates, matchedKind: creates.length ? null : path ? "path" : "threat",
+      matchedRef: ref(id) ?? null, alreadyInFile: !creates.length && createdHere.has(id) });
   }
+  return { rows: planned, warnings: [...new Set(rows.flatMap((row) => row.warnings))], createCounts };
 }

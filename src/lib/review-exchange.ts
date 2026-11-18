@@ -1,33 +1,10 @@
-// oxTARA — the return leg of review-by-file: a colleague records treatment decisions in
-// their copy of an exported package and sends it back; this module turns that file into a
-// verified diff and an adoption the engineer controls. The returned project never replaces
-// anything and never touches ratings — only its *decisions* can be adopted, one undo-able
-// edit, matched by path id (stable across package exchange).
-//
-// Integrity, not identity: the digest proves the snapshot's bytes are what the exporter
-// wrote (a hand-edited file fails `compareAssessmentBaseline`'s verification); who exported
-// it remains the file's provenance, consistent with the app's local-first, no-account pose.
-import { compareAssessmentBaseline } from "./assessment-changes";
+import { assessmentRecords } from "./assessment-changes";
+import { assessmentFieldChanges, type AssessmentFieldChange } from "./assessment-diff";
 import { canonicalJson } from "./governance";
 import { recordRef } from "./record-refs";
 import { TREATMENT_LABELS } from "./treatment";
-import { sha256 } from "./governance";
-import type { AttackPath, Project, ProjectBaseline } from "./types";
+import type { AttackPath, Project } from "./types";
 import type { SearchHit } from "./search";
-
-/** The returned project as an in-memory baseline — the shape compareAssessmentBaseline validates. */
-export function reviewResponseBaseline(returned: Project): ProjectBaseline {
-  const { governance, ...snapshot } = returned;
-  void governance;
-  return {
-    id: "review-response",
-    name: "Review response",
-    createdBy: "review exchange",
-    createdAt: returned.updatedAt ?? new Date().toISOString(),
-    digest: sha256(canonicalJson(snapshot)),
-    snapshot,
-  };
-}
 
 export interface ReviewerDecisionChange {
   pathId: string;
@@ -35,112 +12,86 @@ export interface ReviewerDecisionChange {
   threatTitle: string;
   pathTitle: string;
   kind: "added" | "changed";
-  /** Today's recorded decision, as a plain sentence; null when none is recorded. */
   before: string | null;
-  /** The reviewer's decision, as a plain sentence. */
   after: string;
   target: SearchHit;
+  details: AssessmentFieldChange[];
+  basisChanged: boolean;
+  /** A selection expires if the comparison the engineer saw changes. */
+  selectionKey: string;
 }
 
 const sentenceOf = (treatment: AttackPath["treatment"]): string | null =>
-  treatment
-    ? `${TREATMENT_LABELS[treatment.option]}${treatment.rationale?.trim() ? ` — ${treatment.rationale.trim()}` : " — no rationale recorded"}`
-    : null;
-
-interface PathContext {
-  path: AttackPath;
-  threatTitle: string;
-  target: SearchHit;
-}
-
-function pathsOf(project: Project): Map<string, PathContext> {
-  const out = new Map<string, PathContext>();
-  for (const item of project.items) {
-    for (const asset of item.assets) {
-      for (const threat of asset.threatScenarios) {
-        for (const path of threat.attackPaths) {
-          out.set(path.id, {
-            path,
-            threatTitle: threat.title,
-            target: {
-              kind: "attackPath", id: path.id, label: path.title,
-              context: `${item.name} › ${asset.name}`, view: "tara",
-              itemId: item.id, assetId: asset.id, threatId: threat.id,
-              ref: recordRef(project, path.id),
-            },
-          });
-        }
-      }
-    }
-  }
-  return out;
-}
+  treatment ? `${TREATMENT_LABELS[treatment.option]} — ${treatment.rationale.trim() || "No rationale recorded"}` : null;
 
 export interface ReviewResponseDiff {
-  /** null when the file is not the same analysis or fails digest verification. */
   error: string | null;
   decisions: ReviewerDecisionChange[];
-  /** Assessment records that changed for reasons other than the listed decisions. */
   otherChanges: number;
+  incomplete: number;
+  missingPaths: number;
 }
 
-/** Diffs the returned package against the current analysis; adoption is a separate step. */
+function indexedRecords(project: Project) {
+  const records = [...assessmentRecords(project).values()];
+  return new Map(records.map((record) => [record.target.kind + "/" + record.target.id, record]));
+}
+
+const location = (target: SearchHit) => ({ itemId: target.itemId, assetId: target.assetId, threatId: target.threatId });
+
+/** Two snapshots from the same analysis. Their differences have no implied edit chronology. */
 export function reviewResponseDiff(current: Project, returned: Project): ReviewResponseDiff {
-  if (returned.id !== current.id) {
-    return { error: "The file is a different analysis — a review response must be the exported copy of this analysis.", decisions: [], otherChanges: 0 };
+  const result: ReviewResponseDiff = { error: null, decisions: [], otherChanges: 0, incomplete: 0, missingPaths: 0 };
+  if (current.id !== returned.id) {
+    result.error = "The file belongs to a different analysis. Choose a returned copy of this analysis.";
+    return result;
   }
-  const baseline = reviewResponseBaseline(returned);
-  const comparison = compareAssessmentBaseline(current, baseline);
-  if (!comparison.valid) {
-    return { error: "The returned file fails digest verification — its content changed after export.", decisions: [], otherChanges: 0 };
-  }
-  const here = pathsOf(current);
-  const there = pathsOf(returned);
-  const decisions: ReviewerDecisionChange[] = [];
-  for (const [pathId, context] of here) {
-    const other = there.get(pathId);
-    if (!other) continue;
-    const mine = context.path.treatment;
-    const theirs = other.path.treatment;
-    const differs = (mine?.option ?? null) !== (theirs?.option ?? null)
-      || (mine?.rationale?.trim() ?? "") !== (theirs?.rationale?.trim() ?? "")
-      || (mine?.residualImpact ?? null) !== (theirs?.residualImpact ?? null)
-      || (mine?.residualFeasibility ?? null) !== (theirs?.residualFeasibility ?? null);
-    if (!differs) continue;
-    decisions.push({
-      pathId,
-      ref: context.target.ref,
-      threatTitle: context.threatTitle,
-      pathTitle: context.path.title,
-      kind: mine ? "changed" : "added",
-      before: sentenceOf(mine),
-      after: sentenceOf(theirs) ?? "No decision recorded",
-      target: context.target,
+  const here = indexedRecords(current);
+  const there = indexedRecords(returned);
+  for (const key of new Set([...here.keys(), ...there.keys()])) {
+    const local = here.get(key);
+    const incoming = there.get(key);
+    if (!local || !incoming) {
+      result.otherChanges++;
+      if (incoming?.decision?.rationale.trim()) result.missingPaths++;
+      continue;
+    }
+    const mine = local.decision;
+    const theirs = incoming.decision;
+    const changedGroups = Object.keys(local.groups).filter((group) => canonicalJson(local.groups[group]) !== canonicalJson(incoming.groups[group]));
+    const moved = canonicalJson(location(local.target)) !== canonicalJson(location(incoming.target));
+    const basisChanged = moved || changedGroups.length > 0;
+    if (basisChanged) result.otherChanges++;
+    if (!theirs || canonicalJson(mine) === canonicalJson(theirs)) continue;
+    if (!theirs.rationale.trim()) { result.incomplete++; continue; }
+    const details = changedGroups.flatMap((group) => assessmentFieldChanges(group, local.groups[group], incoming.groups[group]));
+    if (moved) details.push(...assessmentFieldChanges("Record location", location(local.target), location(incoming.target)));
+    details.push(...assessmentFieldChanges("Treatment decision", mine, theirs));
+    const target = local.target;
+    result.decisions.push({
+      pathId: target.id, ref: recordRef(current, target.id), pathTitle: target.label,
+      threatTitle: here.get("threat/" + target.threatId)?.target.label ?? target.context,
+      kind: mine ? "changed" : "added", before: sentenceOf(mine), after: sentenceOf(theirs)!,
+      target, details, basisChanged, selectionKey: canonicalJson([target.id, mine, theirs, details]),
     });
   }
-  // Records that changed beyond the decisions listed (the full table lives in this same tab).
-  const decisionish = new Set(decisions.map((decision) => decision.pathId));
-  const otherChanges = comparison.changes.filter((change) => {
-    const targetId = change.target?.id;
-    return !(targetId && decisionish.has(targetId));
-  }).length;
-  return { error: null, decisions, otherChanges };
+  return result;
 }
 
-/**
- * Adopts the selected decisions onto the current project (in place, inside one store
- * mutation): each chosen path receives the returned decision verbatim — option, rationale,
- * residual ratings — and nothing else. Paths that vanished or already match are skipped;
- * returns the number of decisions actually adopted.
- */
+function allPaths(project: Project) {
+  return project.items.flatMap((item) => item.assets.flatMap((asset) => asset.threatScenarios.flatMap((threat) => threat.attackPaths)));
+}
+
+/** Copy only complete, selected treatments on matching records, at most once per path. */
 export function applyReviewerDecisions(project: Project, returned: Project, pathIds: string[]): number {
-  const there = pathsOf(returned);
+  if (project.id !== returned.id || !pathIds.length) return 0;
+  const selected = new Set(pathIds);
+  const treatments = new Map(allPaths(returned).filter((path) => selected.has(path.id)).map((path) => [path.id, path.treatment]));
   let adopted = 0;
-  for (const pathId of pathIds) {
-    const mine = pathsOf(project).get(pathId);
-    const theirs = there.get(pathId);
-    if (!mine || !theirs?.path.treatment) continue;
-    mine.path.treatment = structuredClone(theirs.path.treatment);
+  for (const path of allPaths(project)) {
+    const treatment = treatments.get(path.id);
+    if (!treatment?.rationale.trim() || canonicalJson(path.treatment) === canonicalJson(treatment)) continue;
+    path.treatment = structuredClone(treatment);
     adopted++;
   }
   return adopted;

@@ -10,7 +10,7 @@ import type { Asset } from "./types";
 const high = { elapsedTime: 5, specialistExpertise: 5, knowledge: 5, windowOfOpportunity: 5, equipment: 5 };
 const low = { elapsedTime: 1, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1 };
 const projectOf = (asset: Asset) => newProject({ items: [newItem({ name: "Vehicle", assets: [asset] })] });
-const assetOf = () => newAsset({ name: "Gateway", damageScenarios: [newDamage({ impact: { safety: 4, financial: 0, operational: 0, privacy: 0 } })], threatScenarios: [newThreat({ title: "Remote compromise", attackPaths: [newAttackPath({ feasibility: high })] })] });
+const assetOf = () => newAsset({ name: "Gateway", damageScenarios: [newDamage({ impact: { safety: 4, financial: 0, operational: 0, privacy: 0 } })], threatScenarios: [newThreat({ title: "Remote compromise", attackPaths: [newAttackPath({ feasibility: { ...high } })] })] });
 
 describe("project risk register", () => {
   it("keeps threats without paths visible as unassessed, never risk none", () => {
@@ -161,17 +161,48 @@ describe("references and rationale in the register", () => {
     expect(buildRiskRegister(project, "max")[0]).toMatchObject({ ref: "TS-001", threatRef: "TS-001", rationaleGaps: [] });
   });
 
-  it("flags a missing feasibility rationale, and a missing impact rationale only for a linked damage scenario", () => {
+  it("checks the controlling impact source with or without an explicit link", () => {
     const asset = assetOf();
     const path = asset.threatScenarios[0].attackPaths[0];
-    expect(buildRiskRegister(projectOf(asset), "max")[0].rationaleGaps).toEqual(["feasibility"]);
+    expect(buildRiskRegister(projectOf(asset), "max")[0].rationaleGaps).toEqual(["feasibility", "impact"]);
     path.feasibilityRationale = "Bench access and a CAN tool";
-    expect(buildRiskRegister(projectOf(asset), "max")[0].rationaleGaps).toEqual([]);
+    expect(buildRiskRegister(projectOf(asset), "max")[0].rationaleGaps).toEqual(["impact"]);
     path.damageScenarioId = asset.damageScenarios[0].id;
     expect(buildRiskRegister(projectOf(asset), "max")[0].rationaleGaps).toEqual(["impact"]);
     asset.damageScenarios[0].impactRationale = "Loss of braking";
     const [row] = buildRiskRegister(projectOf(asset), "max");
     expect(row).toMatchObject({ rationaleGaps: [], impactRationale: "Loss of braking", feasibilityRationale: "Bench access and a CAN tool" });
+  });
+
+  it("names every tied impact source, identifies missing explanations and exports the supporting evidence", () => {
+    const asset = assetOf();
+    const first = asset.damageScenarios[0];
+    first.title = "Display availability";
+    first.impactRationale = "Required throughout the shift";
+    const tied = newDamage({ title: "Service interruption", impact: { ...first.impact }, impactRationale: " " });
+    const lower = newDamage({ title: "Delayed update", impact: { safety: 0, financial: 0, operational: 1, privacy: 0 } });
+    asset.damageScenarios.push(tied, lower);
+    const path = asset.threatScenarios[0].attackPaths[0];
+    path.feasibilityRationale = "Reviewed in workshop";
+    const project = withRecordRefs(projectOf(asset));
+    const register = () => buildRiskRegister(project, "max");
+    const [row] = register();
+    expect(row.missingImpactSources.map((source) => source.id)).toEqual([tied.id]);
+    expect(row.impactBasis).toContain(first.title);
+    expect(row.impactBasis).toContain(tied.title);
+    expect(row.impactBasis).not.toContain(lower.title);
+    expect(row.impactRationale).toContain(first.impactRationale);
+    expect(row.impactRationale).toContain("Missing rationale");
+    expect(riskRegisterCsv([row])).toContain(row.impactRationale);
+    const sheet = readZipParts(riskRegisterXlsx([row])).get("xl/worksheets/sheet1.xml")!;
+    expect(sheetCell(sheet, "N2").text).toBe(row.impactRationale);
+    expect(filterRiskRegister(register(), "", "all", "all", true)).toHaveLength(1);
+    tied.impactRationale = "Reviewed service duration";
+    expect(filterRiskRegister(register(), "", "all", "all", true)).toHaveLength(0);
+    path.damageScenarioId = lower.id;
+    expect(register()[0].missingImpactSources.map((source) => source.id)).toEqual([lower.id]);
+    path.damageScenarioId = "absent";
+    expect(register()[0]).toMatchObject({ missingImpactSources: [], risk: null });
   });
 
   it("filters to rows that need rationale", () => {

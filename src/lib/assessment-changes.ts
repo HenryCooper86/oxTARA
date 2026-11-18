@@ -3,7 +3,7 @@ import { ensureProjectControls } from "./controls";
 import { canonicalJson, verifyProjectBaseline } from "./governance";
 import { recordRef } from "./record-refs";
 import type { SearchHit } from "./search";
-import type { Project, ProjectBaseline } from "./types";
+import type { AttackPath, Project, ProjectBaseline, TestEvidenceRecord } from "./types";
 
 export type AssessmentChangeState = "added" | "changed" | "removed";
 export interface AssessmentChange {
@@ -20,12 +20,22 @@ export interface AssessmentChange {
 interface AssessmentRecord {
   target: SearchHit;
   groups: Record<string, unknown>;
-  decision: unknown;
+  decision: AttackPath["treatment"];
   hasDecision: boolean;
 }
 
 /** Compare engineering content, excluding timestamps, diagram layout and workflow-only edits. */
-function assessmentRecords(project: Project): Map<string, AssessmentRecord> {
+export function assessmentRecords(sourceProject: Project): Map<string, AssessmentRecord> {
+  const project = ensureProjectControls(sourceProject);
+  const controlsById = new Map((project.controls ?? []).map((control) => [control.id, control]));
+  const testsByRecord = new Map<string, TestEvidenceRecord[]>();
+  for (const test of project.continuousAssurance?.testEvidence ?? []) {
+    for (const id of [...(test.threatIds ?? []), ...(test.controlIds ?? [])]) {
+      const tests = testsByRecord.get(id);
+      if (tests) tests.push(test);
+      else testsByRecord.set(id, [test]);
+    }
+  }
   const records = new Map<string, AssessmentRecord>();
   for (const item of project.items) {
     records.set(`item/${item.id}`, {
@@ -59,14 +69,22 @@ function assessmentRecords(project: Project): Map<string, AssessmentRecord> {
         kind: path ? "attackPath" : "threat", id: path?.id ?? threat.id, label: path?.title ?? threat.title,
         context: `${item.name} › ${asset.name} › ${threat.title}`, view: "tara", itemId: item.id, assetId: asset.id, threatId: threat.id,
       };
+      const linkedControls = path ? (threat.controlLinks ?? [])
+        .filter((link) => !link.attackPathIds?.length || link.attackPathIds.includes(path.id))
+        .flatMap((link) => controlsById.get(link.controlId) ?? [])
+        .sort((a, b) => a.id.localeCompare(b.id)) : [];
+      const evidenceIds = [threat.id, ...linkedControls.flatMap((control) => [control.id, ...(control.mergedIds ?? [])])];
+      const tests = [...new Set(evidenceIds.flatMap((id) => testsByRecord.get(id) ?? []))].sort((a, b) => a.id.localeCompare(b.id));
       records.set(`${item.id}/${asset.id}/${threat.id}/${path?.id ?? "threat"}`, {
         target,
         groups: {
-          "Scope": { project: { name: project.name, description: project.description, vehicleType: project.vehicleType, standard: project.standard, version: project.version, riskModel: project.riskModel }, item: { name: item.name, description: item.description, components: item.components }, asset: { name: asset.name, description: asset.description, securityProperties: asset.securityProperties } },
+          "Scope": { project: { name: project.name, description: project.description, vehicleType: project.vehicleType, standard: project.standard, version: project.version, feasibilityMethod: project.feasibilityMethod, riskModel: project.riskModel }, item: { name: item.name, description: item.description, components: item.components }, asset: { name: asset.name, description: asset.description, securityProperties: asset.securityProperties } },
           "Threat and controls": threatContent,
           ...(path ? {
             "Attack path": pathContent,
             "Damage evidence": damages,
+            "Linked controls": linkedControls,
+            "Test evidence": tests,
             "Architecture evidence": architecture,
           } : { "Attack-path coverage": threat.attackPaths.map((entry) => entry.id).sort() }),
         },
@@ -95,8 +113,8 @@ export function compareAssessmentBaseline(project: Project, baseline: ProjectBas
   // equally carry a threat whose `controlLinks` predates the registry entirely -- either
   // asymmetry, left unfixed on one side only, reads as every control removed or added even
   // though nothing was actually edited.
-  const before = assessmentRecords(ensureProjectControls(baseline.snapshot));
-  const after = assessmentRecords(ensureProjectControls(project));
+  const before = assessmentRecords(baseline.snapshot);
+  const after = assessmentRecords(project);
   const changes: AssessmentChange[] = [];
   for (const [id, record] of after) {
     const previous = before.get(id);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  asilOf, asilRank, assetMaxImpact, attackFeasibility, attackPathRisk, clamp, countByStride, damageAsil,
+  newAttackPath, asilOf, asilRank, assetMaxImpact, attackFeasibility, attackPathRisk, clamp, countByStride, damageAsil,
   generateReport, impactValue, isRiskAcceptable, isSafetyRelevant, projectReadiness, riskValue, summarizeProject,
   threatAsil, threatRisk,
 } from "./engine";
@@ -74,6 +74,13 @@ describe("impactValue", () => {
 });
 
 describe("attackFeasibility", () => {
+  it("leaves a new path unrated until the engineer supplies all five factors", () => {
+    const path = newAttackPath();
+    expect(Object.values(path.feasibility)).toEqual([null, null, null, null, null]);
+    expect(attackFeasibility(path.feasibility, "max")).toBeNull();
+    expect(attackFeasibility({ ...FEAS(5), equipment: null }, "average")).toBeNull();
+  });
+
   it("max method returns the highest metric", () => {
     expect(attackFeasibility({ ...FEAS(1), equipment: 5 }, "max")).toBe(5);
   });

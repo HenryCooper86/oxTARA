@@ -10,7 +10,7 @@
 // `src/lib/__fixtures__/pre-phase-3-project.json` exists specifically to
 // pin that `searchProject` doesn't throw on one (search.test.ts).
 import type { View } from "./store";
-import type { ArchElement, Project } from "./types";
+import type { ArchElement, Asset, DamageScenario, Item, Project } from "./types";
 import { fuzzyRank } from "./fuzzy";
 import { CHANGE_IMPACT_STATUS_LABELS, TEST_EVIDENCE_OUTCOME_LABELS, VEX_STATUS_LABELS } from "./continuous-assurance";
 import { controlUsage } from "./controls";
@@ -78,8 +78,8 @@ export interface SearchHit {
    */
   context: string;
   view: View;
-  /** Open the attack path's treatment editor from a report review task. */
-  intent?: "treatment";
+  /** A review shortcut can start a treatment decision or resume an incomplete assessment. */
+  intent?: "treatment" | "assessment";
   /** Ancestor ids, present only where the record actually has that
    *  ancestor: set on every hit inside the item tree (item/asset/damage/
    *  threat/attackPath) and on hazardousEvent (itemId only, from
@@ -136,6 +136,13 @@ function crumb(...parts: string[]): string {
   return parts.join(" › ");
 }
 
+export function damageSearchHit(project: Project, item: Item, asset: Asset, damage: DamageScenario): SearchHit {
+  return {
+    kind: "damage", id: damage.id, label: damage.title, context: crumb(item.name, asset.name), view: "tara",
+    itemId: item.id, assetId: asset.id, ref: recordRef(project, damage.id),
+  };
+}
+
 function elementLabel(elements: ArchElement[], id: string, fallback: string): string {
   return elements.find((element) => element.id === id)?.name ?? fallback;
 }
@@ -167,10 +174,7 @@ export function collectSearchHits(project: Project): SearchHit[] {
       });
 
       for (const damage of asset.damageScenarios) {
-        hits.push({
-          kind: "damage", id: damage.id, label: damage.title, context: crumb(item.name, asset.name), view: "tara",
-          itemId: item.id, assetId: asset.id, ref: recordRef(project, damage.id),
-        });
+        hits.push(damageSearchHit(project, item, asset, damage));
       }
 
       for (const threat of asset.threatScenarios) {

@@ -29,8 +29,8 @@ describe("RegisterImportDialog", () => {
     expect(markup).toContain("1 matched");
     expect(markup).toContain("Creates item, asset, threat, attack path");
     expect(markup).toContain("Matches");
-    expect(markup).toContain("never taken from the file");
-    expect(markup).toContain("Import 2 rows");
+    expect(markup).toContain("Rate the five feasibility factors");
+    expect(markup).toContain("Import 1 new row");
   });
 
   it("warns when the file carries refused columns", () => {

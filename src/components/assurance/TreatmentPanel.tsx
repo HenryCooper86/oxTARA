@@ -25,7 +25,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { buildRiskRegister } from "../../lib/risk-register";
 import { useApp } from "../../lib/store";
-import { FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, assetMaxImpact, attackFeasibility, attackPathRisk, formatDate, impactValue, isRiskAcceptable, nowIso } from "../../lib/engine";
+import { FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, pathImpactSources, validFeasibility, attackFeasibility, attackPathRisk, formatDate, impactValue, isRiskAcceptable, nowIso } from "../../lib/engine";
 import { recordRef } from "../../lib/record-refs";
 import { riskModelOf } from "../../lib/risk-model";
 import { TREATMENT_LABELS, recordedResidualRisk, residualRisk, treatmentComplete } from "../../lib/treatment";
@@ -84,7 +84,7 @@ function residualStatus(risk: RiskValue | null, model: RiskModel): { label: stri
  * So both sides now take the same `method`, and the consistency is structural rather
  * than a matched pair of hardcoded literals that a later edit could separate.
  */
-export function treatmentAttackFeasibility(path: AttackPath, method: FeasibilityMethod): number {
+export function treatmentAttackFeasibility(path: AttackPath, method: FeasibilityMethod): number | null {
   return attackFeasibility(path.feasibility, method);
 }
 
@@ -366,9 +366,9 @@ function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
   const setResidualFeasibility = (value: FeasibilityMetrics | undefined) => update({ residualFeasibility: value });
   const setResidualImpact = (value: ImpactRating | undefined) => update({ residualImpact: value });
 
-  const linkedDamage = path.damageScenarioId ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId) : undefined;
-  const initialImpact = linkedDamage ? impactValue(linkedDamage.impact) : assetMaxImpact(asset);
-  const impactSources = linkedDamage ? [linkedDamage] : asset.damageScenarios.filter((damage) => impactValue(damage.impact) === initialImpact);
+  const impactSources = pathImpactSources(asset, path);
+  const initialImpact = impactSources.length ? impactValue(impactSources[0].impact) : "Unassessed";
+  const initialFeasibility = validFeasibility(path.feasibility) ? path.feasibility : null;
   const af = treatmentAttackFeasibility(path, app.feasibilityMethod);
   const complete = treatmentComplete(path);
   const canSave = rationale.trim().length > 0;
@@ -432,7 +432,7 @@ function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
         <div className="treatment-section-title"><span>01</span><div><b>Attack path record</b><small>Context carried from the TARA — this is why the initial risk is what it is.</small></div></div>
         <p className="muted small">{path.description || "No description recorded."}</p>
         <div className="row row-wrap gap-8 mb-8">
-          <span className="small"><span className="muted-2">Initial impact:</span> {initialImpact} · {linkedDamage?.title ?? "Highest impact across asset damage scenarios"}</span>
+          <span className="small"><span className="muted-2">Initial impact:</span> {initialImpact} · {path.damageScenarioId ? impactSources[0]?.title : "Highest impact across asset damage scenarios"}</span>
           <span className="small"><span className="muted-2">Attack feasibility:</span> {af} · risk {risk}</span>
         </div>
         <FeasGrid m={path.feasibility} fullLabels />
@@ -475,7 +475,7 @@ function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
             <b>Residual attack feasibility</b>
             {residualFeasibility
               ? <Button variant="ghost" size="sm" onClick={() => setResidualFeasibility(undefined)}>Clear</Button>
-              : <Button variant="ghost" size="sm" onClick={() => setResidualFeasibility({ ...path.feasibility })}>Rate residual feasibility</Button>}
+              : initialFeasibility && <Button variant="ghost" size="sm" onClick={() => setResidualFeasibility({ ...initialFeasibility })}>Rate residual feasibility</Button>}
           </div>
           {/* The scale direction, worded as in AssetEditor's attack-path modal. These five
               numbers ascend in feasibility, not in attacker effort, and the cells' own

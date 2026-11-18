@@ -13,7 +13,11 @@ This guide describes the current workflow. It does not establish Tata acceptance
 
 An initial risk above the threshold stays visible after a decision is recorded. Leave both residual dimensions blank when residual risk has not been assessed. If only one is re-rated, the other retains its initial rating. Save the decision with a rationale to record the result. Completing analysis checks does not approve the report or accept residual risk.
 
-When returning to an assessment, use **Review next decision** on Home to open the highest initial risk still awaiting a treatment decision. After saving, **Next decision** opens the next pending path. Use **Review incomplete assessment** on Home to reach a threat or path with missing assessment inputs. For a scoped review, filter the risk register first. **Next decision** then stays within those filters, and **Back to risk register** restores the list after you inspect a path or edit its decision.
+When returning to an assessment, use **Review next decision** on Home to open the highest initial risk still awaiting a treatment decision. After saving, **Next decision** opens the next pending path. Use **Review incomplete assessment** on Home to reach a threat or path with missing assessment inputs. For a partly rated path, the cursor moves to the first unrated feasibility factor. For a scoped review, filter the risk register first. **Next decision** then stays within those filters, and **Back to risk register** restores the list after you inspect a path or edit its decision.
+
+Select **Needs rationale** in the register to edit the explanation behind a rating. If several damage scenarios tie for the highest impact, the row links to each one that still needs an explanation. Save the source record and use **Back to risk register** to continue through the filtered list. The **Review draft** lists each unexplained damage scenario once, even when several paths use it.
+
+For a spreadsheet handoff, export the visible register rows as CSV or Excel. **Import rows** previews additions and identifies rows already present. New paths have five unrated feasibility factors. Record those ratings in Analysis before relying on a risk score. To exchange a project package containing partial ratings, both engineers need a version that supports unrated factors. To review a colleague’s treatment decisions from an oxTARA project package, open **Changes since baseline → Load review response**.
 
 ## Proposed pilot
 

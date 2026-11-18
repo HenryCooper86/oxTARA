@@ -8,7 +8,7 @@ import type { SearchHit } from "./search";
 import type { Asset, FeasibilityMethod, Item, Project, ThreatScenario } from "./types";
 
 export type GuidedEditorAction = "edit-boundary" | "add-asset" | "add-damage" | "edit-damage" | "add-threat" | "add-path" | "edit-path" | "add-control" | "review-controls";
-export interface GuidedEditorRequest { projectId: string; action: GuidedEditorAction; target: SearchHit }
+export interface GuidedEditorRequest { projectId: string; action: GuidedEditorAction; target: SearchHit; focusRationale?: boolean }
 const ACTION_LABELS: Record<GuidedEditorAction, string> = {
   "edit-boundary": "Describe this boundary", "add-asset": "Add your first asset",
   "add-damage": "Describe possible harm", "edit-damage": "Review impact ratings",

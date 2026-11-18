@@ -362,7 +362,7 @@ export function ReportDocument({
                                 <td><code className="record-ref">{refOf(path.id) ?? "—"}</code></td>
                                 <td><b>{path.title}</b>{path.description && <small>{path.description}</small>}</td>
                                 <td>{path.vector}</td>
-                                <td>{f.elapsedTime}</td><td>{f.specialistExpertise}</td><td>{f.knowledge}</td><td>{f.windowOfOpportunity}</td><td>{f.equipment}</td>
+                                <td>{f.elapsedTime ?? "—"}</td><td>{f.specialistExpertise ?? "—"}</td><td>{f.knowledge ?? "—"}</td><td>{f.windowOfOpportunity ?? "—"}</td><td>{f.equipment ?? "—"}</td>
                                 <td>{risk === null ? "—" : attackFeasibility(f, method)}</td>
                                 <td>{reportPathImpact(project, asset, path, risk)}</td>
                                 <td>{risk === null ? <span className="report-treatment-state gap">Needs assessment</span> : <RiskBand risk={risk} />}</td>

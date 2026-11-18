@@ -147,6 +147,7 @@ export function Reports() {
           const feasibility = attackFeasibility(path.feasibility, app.feasibilityMethod);
           const damage = path.damageScenarioId ? asset.damageScenarios.find((entry) => entry.id === path.damageScenarioId) : undefined;
           const impact = damage ? impactValue(damage.impact) : assetMaxImpact(asset);
+          if (feasibility === null) continue;
           matrix[Math.max(1, Math.min(5, feasibility)) - 1][Math.max(1, Math.min(5, impact)) - 1]++;
         }
       }

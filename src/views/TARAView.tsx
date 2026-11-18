@@ -394,6 +394,9 @@ export function TARAView() {
             setSelectedItemId(target.itemId ?? null);
             setSelectedAssetId(target.assetId ?? null);
             setAssetRecordSelection(resolveAssetRecordSelection(target));
+            if (typeof origin?.action === "object") setEditorRequest({
+              projectId: project.id, action: target.kind === "damage" ? "edit-damage" : "edit-path", target, focusRationale: true,
+            });
             setRegisterFocus(origin ? { mode: "register", resume: origin } : null);
             editorRef.current?.focus();
             setShowRegister(false);

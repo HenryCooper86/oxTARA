@@ -1,7 +1,7 @@
 // oxTARA — ISO/SAE 21434 flavoured assessment engine
 import type {
   AttackPath, AttackVector, Asset, Asil, CybersecurityClaimStatus, DamageScenario, FeasibilityMethod, FeasibilityMetrics,
-  ImpactRating, Item, Project, ProjectMeta, ProjectReadiness, ProjectSummary, ReadinessStep, RiskModel, RiskValue,
+  ImpactRating, InitialFeasibilityMetrics, Item, Project, ProjectMeta, ProjectReadiness, ProjectSummary, ReadinessStep, RiskModel, RiskValue,
   SecProp, StrideCat, ThreatScenario,
 } from "./types";
 import { evidenceReviewStatus, GEN_KIND_LABELS } from "./evidence";
@@ -166,8 +166,11 @@ export function formatDate(iso?: string): string {
 }
 
 /** Attack feasibility value 1..5 from the five ISO 21434 metrics. */
-export function attackFeasibility(m: FeasibilityMetrics, method: FeasibilityMethod): number {
+export function attackFeasibility(m: FeasibilityMetrics, method: FeasibilityMethod): number;
+export function attackFeasibility(m: InitialFeasibilityMetrics, method: FeasibilityMethod): number | null;
+export function attackFeasibility(m: InitialFeasibilityMetrics, method: FeasibilityMethod): number | null {
   const vals = [m.elapsedTime, m.specialistExpertise, m.knowledge, m.windowOfOpportunity, m.equipment];
+  if (!vals.every((value): value is number => value !== null)) return null;
   if (method === "average") {
     return clamp(vals.reduce((a, b) => a + b, 0) / vals.length, 1, 5);
   }
@@ -193,6 +196,14 @@ export function assetMaxImpact(asset: Asset): number {
   return Math.max(...asset.damageScenarios.map((d) => impactValue(d.impact)));
 }
 
+/** Damage records behind the initial impact, including all ties at the asset maximum. */
+export function pathImpactSources(asset: Asset, path: AttackPath): DamageScenario[] {
+  if (path.damageScenarioId) return asset.damageScenarios.filter((damage) => damage.id === path.damageScenarioId);
+  if (asset.damageScenarios.some((damage) => !validImpact(damage.impact))) return [];
+  const maximum = assetMaxImpact(asset);
+  return asset.damageScenarios.filter((damage) => impactValue(damage.impact) === maximum);
+}
+
 /** Identify the source of the impact shown in a report's attack-path row. */
 export function reportPathImpact(project: Project, asset: Asset, path: AttackPath, risk: RiskValue | null): string {
   if (path.damageScenarioId) {
@@ -216,8 +227,8 @@ export function hasRationale(text: string | undefined): boolean {
   return !!text && text.trim().length > 0;
 }
 
-export function validFeasibility(metrics: FeasibilityMetrics): boolean {
-  return FEAS_METRIC_LABELS.every(({ key }) => Number.isInteger(metrics[key]) && metrics[key] >= 1 && metrics[key] <= 5);
+export function validFeasibility(metrics: InitialFeasibilityMetrics): metrics is FeasibilityMetrics {
+  return FEAS_METRIC_LABELS.every(({ key }) => metrics[key] !== null && Number.isInteger(metrics[key]) && metrics[key] >= 1 && metrics[key] <= 5);
 }
 
 export function assessmentGap(asset: Asset, path: AttackPath | null): string | null {
@@ -227,14 +238,18 @@ export function assessmentGap(asset: Asset, path: AttackPath | null): string | n
   const candidates = linked ? [linked] : asset.damageScenarios;
   if (!candidates.length) return "No damage scenario";
   if (candidates.some((d) => !validImpact(d.impact))) return "Impact ratings need review";
-  if (!validFeasibility(path.feasibility)) return "Feasibility ratings need review";
+  if (!validFeasibility(path.feasibility)) {
+    return FEAS_METRIC_LABELS.some(({ key }) => path.feasibility[key] === null)
+      ? "Feasibility ratings incomplete" : "Feasibility ratings need review";
+  }
   return null;
 }
 
 export function attackPathRisk(asset: Asset, path: AttackPath, method: FeasibilityMethod, model: RiskModel = DEFAULT_RISK_MODEL): RiskValue | null {
   if (assessmentGap(asset, path)) return null;
   const dmg = path.damageScenarioId ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId) : undefined;
-  return riskValue(attackFeasibility(path.feasibility, method), dmg ? impactValue(dmg.impact) : assetMaxImpact(asset), model);
+  const af = attackFeasibility(path.feasibility, method);
+  return af === null ? null : riskValue(af, dmg ? impactValue(dmg.impact) : assetMaxImpact(asset), model);
 }
 
 /** A threat is fully assessed only when every path has valid impact and feasibility evidence. */
@@ -272,7 +287,8 @@ export function controllingRiskFactors(
   // Same impact resolution `attackPathRisk` scores the path with: the linked damage
   // scenario when it resolves, otherwise the asset-level maximum.
   const dmg = best.damageScenarioId ? asset.damageScenarios.find((d) => d.id === best.damageScenarioId) : undefined;
-  return { risk, impact: dmg ? impactValue(dmg.impact) : assetMaxImpact(asset), feasibility: attackFeasibility(best.feasibility, method) };
+  const feasibility = attackFeasibility(best.feasibility, method);
+  return feasibility === null ? null : { risk, impact: dmg ? impactValue(dmg.impact) : assetMaxImpact(asset), feasibility };
 }
 
 export function summarizeProject(p: Project, method: FeasibilityMethod): ProjectSummary {
@@ -469,19 +485,17 @@ export function newThreat(partial: Partial<ThreatScenario> = {}): ThreatScenario
   };
 }
 
+export function unratedFeasibility(): InitialFeasibilityMetrics {
+  return { elapsedTime: null, specialistExpertise: null, knowledge: null, windowOfOpportunity: null, equipment: null };
+}
+
 export function newAttackPath(partial: Partial<AttackPath> = {}): AttackPath {
   return {
     id: uid("atk"),
     title: partial.title ?? "Attack path",
     description: partial.description ?? "",
     vector: partial.vector ?? "adjacent network",
-    feasibility: partial.feasibility ?? {
-      elapsedTime: 3,
-      specialistExpertise: 3,
-      knowledge: 3,
-      windowOfOpportunity: 3,
-      equipment: 3,
-    },
+    feasibility: partial.feasibility ?? unratedFeasibility(),
   };
 }
 
@@ -675,7 +689,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
             const af = attackFeasibility(ap.feasibility, method);
             const rv = attackPathRisk(asset, ap, method, model);
             push(
-              `| ${refOf(ap.id)} | ${esc(ap.title)} | ${esc(ap.vector)} | ${ap.feasibility.elapsedTime} | ${ap.feasibility.specialistExpertise} | ${ap.feasibility.knowledge} | ${ap.feasibility.windowOfOpportunity} | ${ap.feasibility.equipment} | ${rv === null ? "—" : af} | ${esc(reportPathImpact(p, asset, ap, rv))} | **${rv ?? "Needs assessment"}** | ${rationale(ap.feasibilityRationale)} |`,
+              `| ${refOf(ap.id)} | ${esc(ap.title)} | ${esc(ap.vector)} | ${ap.feasibility.elapsedTime ?? "—"} | ${ap.feasibility.specialistExpertise ?? "—"} | ${ap.feasibility.knowledge ?? "—"} | ${ap.feasibility.windowOfOpportunity ?? "—"} | ${ap.feasibility.equipment ?? "—"} | ${rv === null ? "—" : af} | ${esc(reportPathImpact(p, asset, ap, rv))} | **${rv ?? "Needs assessment"}** | ${rationale(ap.feasibilityRationale)} |`,
             );
           });
         }

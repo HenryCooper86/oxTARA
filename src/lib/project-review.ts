@@ -17,7 +17,7 @@ import { recordRef } from "./record-refs";
 import { treatmentComplete } from "./treatment";
 import { feasibilityMethodOf } from "./feasibility-method";
 import type { AiEvidenceProviderTrace, AiSettings, FeasibilityMethod, Project, RiskValue } from "./types";
-import type { SearchHit as RegisterSearchHit } from "./search";
+import { damageSearchHit, type SearchHit as RegisterSearchHit } from "./search";
 
 
 export type ReviewSeverity = "high" | "medium" | "low";
@@ -53,6 +53,15 @@ export function buildProjectReview(project: Project, method: FeasibilityMethod):
 
   for (const item of project.items) {
     for (const asset of item.assets) {
+      for (const damage of asset.damageScenarios) {
+        if (hasRationale(damage.impactRationale)) continue;
+        const target = damageSearchHit(project, item, asset, damage);
+        findings.push({
+          kind: "missingRationale", severity: "low",
+          title: `${target.ref ?? "Damage scenario"} ${damage.title}`,
+          detail: "No impact rationale recorded.", risk: null, target,
+        });
+      }
       for (const threat of asset.threatScenarios) {
         const threatRiskValue = threatRisk(asset, threat, method, model);
         const target = (pathId?: string): RegisterSearchHit => ({
@@ -64,7 +73,7 @@ export function buildProjectReview(project: Project, method: FeasibilityMethod):
           itemId: item.id,
           assetId: asset.id,
           threatId: threat.id,
-          ref: recordRef(project, threat.id),
+          ref: recordRef(project, pathId ?? threat.id),
         });
         if (threatRiskValue === null) {
           findings.push({
@@ -89,12 +98,11 @@ export function buildProjectReview(project: Project, method: FeasibilityMethod):
             });
           }
           if (!hasRationale(path.feasibilityRationale)) {
-            const linked = path.damageScenarioId ? asset.damageScenarios.find((damage) => damage.id === path.damageScenarioId) : undefined;
             findings.push({
               kind: "missingRationale",
               severity: "low",
               title: `${recordRef(project, path.id) ?? "Attack path"} ${path.title}`,
-              detail: `No feasibility rationale recorded${linked && !hasRationale(linked.impactRationale) ? "; the linked damage scenario's impact rationale is also missing" : ""}.`,
+              detail: "No feasibility rationale recorded.",
               risk: initial,
               target: target(path.id),
             });

@@ -311,12 +311,10 @@ accept/reject ceremony, and any gating role.
 
 The return leg of review-by-file: **Analysis → Risk register → Changes since baseline →
 Load review response…** reads a package a colleague exported, decided in, and sent back. The
-returned project becomes an in-memory baseline (digest computed exactly as sealed baselines,
-validated by the same comparison) — nothing is stored unless decisions are adopted. The panel
-lists every treatment decision the reviewer added or changed with before/after sentences and
-a jump to the record; **Adopt** applies the selected ones in one undo-able edit, copying the
-decision verbatim (option, rationale, residual ratings) and nothing else. A file from a
-different analysis, or one tampered after export, is refused with a plain sentence.
+panel compares the returned assessment with the open project and shows field-level changes.
+Decisions with different supporting evidence start unchecked. **Adopt** copies the selected
+treatments, including rationale and residual ratings, in one undoable edit. The other
+decisions remain available for review. The loader checks the file structure and analysis ID.
 
 Validation: 2,112 frontend tests (7 new); typecheck, style lint and build passed. Browser
 evidence under `artifacts/review-response-2026-09-21/`. Out of scope, deliberately: merging

@@ -45,7 +45,10 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
     if (!resume || !registerRef.current) return;
     const rows = Array.from(registerRef.current.querySelectorAll<HTMLTableRowElement>("tr[data-review-row]"));
     const row = rows.find((entry) => entry.dataset.reviewRow === resume.rowId) ?? rows[Math.min(resume.rowIndex, rows.length - 1)];
-    const target = row?.querySelector<HTMLButtonElement>(resume.action === "decision" ? ".register-treatment-action" : ".register-record")
+    const action = resume.action;
+    const target = (typeof action === "object"
+      ? Array.from(row?.querySelectorAll<HTMLButtonElement>("button[data-rationale-id]") ?? []).find((button) => button.dataset.rationaleId === action.rationaleId)
+      : row?.querySelector<HTMLButtonElement>(action === "decision" ? ".register-treatment-action" : ".register-record"))
       ?? row?.querySelector<HTMLButtonElement>(".register-record")
       ?? registerRef.current.querySelector<HTMLInputElement>('input[type="search"]');
     target?.focus();
@@ -135,7 +138,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
         <button type="button" aria-pressed={mode === "controls"} onClick={() => setMode("controls")}>Controls</button>
         <button type="button" aria-pressed={mode === "review"} onClick={() => setMode("review")}>Review draft</button>
       </div>
-      {mode === "changes" ? <><ReviewResponsePanel project={project} method={method} onOpen={onOpen} /><AssessmentChanges project={project} method={method} onOpen={onOpen} /></>
+      {mode === "changes" ? <><ReviewResponsePanel project={project} onOpen={onOpen} /><AssessmentChanges project={project} method={method} onOpen={onOpen} /></>
         : mode === "controls" ? <ControlsRegister project={project} method={method} onOpen={onOpen} highlightId={focus?.mode === "controls" ? focus.id : undefined} />
         : mode === "review" ? <ReviewDraftPanel project={project} method={method} onOpen={onOpen} /> : <>
       <div className="register-summary" aria-label="Register overview">
@@ -161,7 +164,15 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
               <tr key={row.id} data-review-row={row.id}>
                 <td><button className="table-row-action register-record" onClick={() => onOpen(row.target, reviewPosition(row, rowIndex, "record"))} aria-label={`Open ${row.ref ? row.ref + " " : ""}${row.target.kind === "threat" ? row.threat : row.path} for ${row.asset}`}><b><RecordRef value={row.threatRef} /> {row.threat}</b><span><RecordRef value={row.target.kind === "attackPath" ? row.ref : undefined} /> {row.path}</span></button><small>{row.stride}</small></td>
                 <td><b>{row.asset}</b><small>{row.item}</small></td>
-                <td title={row.impactBasis}>{row.risk === null ? <Pill tone="warn">Unassessed</Pill> : <RiskPill value={row.risk} />}{row.rationaleGaps.length > 0 && <small className="register-gap">No {row.rationaleGaps.join(" or ")} rationale</small>}</td>
+                <td title={row.impactBasis}>{row.risk === null ? <Pill tone="warn">Unassessed</Pill> : <RiskPill value={row.risk} />}{row.rationaleGaps.length > 0 && <small className="register-gap">Missing {row.rationaleGaps.join(" and ")} rationale</small>}
+                  {needsRationale && (row.rationaleGaps.includes("feasibility") ? [row.target, ...row.missingImpactSources] : row.missingImpactSources).map((source) => (
+                    <button key={source.id} type="button" className="table-row-action" data-rationale-id={source.id}
+                      aria-label={`Edit ${source.kind === "damage" ? "impact" : "feasibility"} rationale for ${[source.ref, source.label].filter(Boolean).join(" ")}`}
+                      onClick={() => onOpen(source, reviewPosition(row, rowIndex, { rationaleId: source.id }))}>
+                      {source.kind === "damage" ? <>Edit <RecordRef value={source.ref} /> {source.label}</> : "Edit feasibility rationale"}
+                    </button>
+                  ))}
+                </td>
                 <td>{row.residual === null ? <span className="muted small">{row.residualNote}</span> : <RiskPill value={row.residual} />}</td>
                 <td><Pill tone={row.status === "assessment" || row.status === "treatment" ? "warn" : "default"}>{REGISTER_STATUS_LABELS[row.status]}</Pill><small>{row.assessmentGap ?? row.decision}</small>
                   {row.risk !== null && !row.acceptable && <Button variant="ghost" size="sm" className="register-treatment-action" ariaLabel={`${row.status === "recorded" ? "Review" : "Record"} decision for ${row.path}`} onClick={() => {

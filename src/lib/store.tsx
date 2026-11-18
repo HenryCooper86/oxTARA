@@ -1102,6 +1102,7 @@ export function resolveTaraSelectionOnEffect(
  */
 export type AssetRecordKind = "damage" | "threat" | "attackPath";
 export interface AssetRecordSelection {
+  focusUnrated?: boolean;
   kind: AssetRecordKind;
   id: string;
   threatId?: string;
@@ -1132,7 +1133,8 @@ export function resolveAssetRecordSelection(pending: SearchHit | null): AssetRec
     case "damage":
     case "threat":
     case "attackPath":
-      return { kind: pending.kind, id: pending.id, threatId: pending.threatId };
+      return { kind: pending.kind, id: pending.id, threatId: pending.threatId,
+        ...(pending.kind === "attackPath" && pending.intent === "assessment" && { focusUnrated: true }) };
     default:
       return null;
   }
@@ -2040,7 +2042,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     applyCurrent(p);
     if (review) {
       const row = buildRiskRegister(p, legacyFeasibilityMethodRef.current).find((entry) => entry.status === review);
-      setPendingSelection(row && review === "treatment" ? { ...row.target, intent: "treatment" } : row?.target ?? null);
+      setPendingSelection(row ? { ...row.target, intent: review } : null);
       if (!row) toast(review === "treatment" ? "This analysis has no pending treatment decisions." : "This analysis has no incomplete threat assessments.", "info");
     } else {
       setPendingSelection(null);

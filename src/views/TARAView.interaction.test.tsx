@@ -108,6 +108,16 @@ describe("Analysis treatment navigation", () => {
     expect(element(RiskRegister).props.focus).toEqual({ mode: "register", resume: origin });
   });
 
+  it.each([["damage", "edit-damage"], ["attackPath", "edit-path"]] as const)("opens the rationale field on the selected %s record", (kind, action) => {
+    click("Risk register");
+    const target: SearchHit = { kind, id: kind === "damage" ? "damage" : "path", itemId: "item", assetId: "asset", label: "Selected record", view: "tara", context: "Gateway" };
+    const origin: RegisterReviewPosition = { projectId: "project", action: { rationaleId: target.id }, query: "AP-001", filter: "all", riskFilter: "all", needsRationale: true, rowIndex: 0, rowId: "item/asset/threat/path" };
+    (element(RiskRegister).props.onOpen as (hit: SearchHit, position: RegisterReviewPosition) => void)(target, origin);
+    expect(element(AssetEditor).props.guidedRequest).toEqual({ projectId: "project", action, target, focusRationale: true });
+    click("Back to risk register");
+    expect(element(RiskRegister).props.focus).toEqual({ mode: "register", resume: origin });
+  });
+
   it("never carries a treatment editor into another project with the same path ids", () => {
     (element(GuidedStageBanner).props.onContinue as () => void)();
     harness.project = { ...harness.project!, id: "other-project" };

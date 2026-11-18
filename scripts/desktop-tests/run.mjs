@@ -102,6 +102,43 @@ function native(command, args = {}) {
 function call(operation, ...args) {
   return evaluateAsync("return window.__oxtaraDesktop[inputs[0]](...inputs.slice(1));", [operation, ...args]);
 }
+// The driver uses the native window's close request, the same event the app's
+// Quit menu routes through. Closing the last window may end the driver before
+// its HTTP response arrives, so the process exit is checked independently.
+async function closeNativeWindow() {
+  const { client, child } = active;
+  let responseError;
+  try { await client.request("DELETE", `/session/${client.session}/window`); }
+  catch (error) { responseError = error; }
+  const deadline = Date.now() + 3000;
+  while (child.exitCode === null && child.signalCode === null && Date.now() < deadline) await delay(50);
+  if (child.exitCode !== 0 || child.signalCode) {
+    const detail = await client.execute("return window.closeError ?? 'No close error reported'").catch(() => String(responseError ?? ""));
+    throw new Error(`Native close failed (exit ${child.exitCode}, signal ${child.signalCode}). ${detail}`);
+  }
+}
+async function openIncompleteFromHome() {
+  await until("Home incomplete-assessment action", () => active.client.execute(`
+    const button = document.querySelector('button[aria-label^="Review incomplete assessment"]');
+    if (!button) return false;
+    button.scrollIntoView({ block: "center" });
+    const rect = button.getBoundingClientRect();
+    if (!button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))) {
+      throw new Error("Home review action obscured by " + (document.querySelector('[role="dialog"]')?.textContent?.slice(0, 80) ?? "another surface"));
+    }
+    button.click();
+    return true;
+  `));
+  const values = await until("unfinished ratings in the selected path", () => active.client.execute(`
+    const fields = [...document.querySelectorAll('.path-row.is-selected select')];
+    return fields.length === 5 ? fields.map(field => field.value) : false;
+  `));
+  await until("keyboard focus on the next unrated factor", () => active.client.execute(`
+    const next = [...document.querySelectorAll('.path-row.is-selected select')].find(field => field.value === "");
+    return !!next && document.activeElement === next;
+  `));
+  return values;
+}
 async function currentIs(id, description) {
   return until("current project render", async () => {
     const state = await call("snapshot");
@@ -164,6 +201,8 @@ try {
       await currentIs(project.id, "Retained after failed save");
       await call("save");
       await until("visible save error", async () => (await call("snapshot")).saveState === "error");
+      const handles = await active.client.request("DELETE", `/session/${active.client.session}/window`);
+      assert.ok(handles.includes("main"), "a native close with a failed save must keep the window open");
       await call("close");
       await currentIs(project.id, "Retained after failed save");
     } finally {
@@ -189,12 +228,36 @@ try {
     await currentIs(project.id, "Restored and saved");
     await call("save");
   });
+  await check("closing the native window flushes a partial feasibility rating", async () => {
+    // Use the normal import path to seed one unfinished record in this isolated assessment.
+    const fixture = (await call("snapshot")).current;
+    fixture.items[0].assets[0].threatScenarios[0].attackPaths.push({
+      id: "desktop-partial", title: "Workshop review", description: "", vector: "physical",
+      feasibility: { elapsedTime: 2, specialistExpertise: 3, knowledge: 1, windowOfOpportunity: null, equipment: null },
+    });
+    await writeFile(path.join(root, "export.json"), JSON.stringify(fixture));
+    assert.equal(await call("importExport", true), "replaced");
+    await call("close");
+    assert.deepEqual(await openIncompleteFromHome(), ["2", "3", "1", "", ""]);
+    const savedPath = async () => JSON.parse(await readFile(projectPath(project.id), "utf8")).data.items[0].assets[0]
+      .threatScenarios[0].attackPaths.find(p => p.id === "desktop-partial");
+    assert.equal((await savedPath()).feasibility.windowOfOpportunity, null);
+    await active.client.execute(`
+      window.addEventListener("unhandledrejection", e => { window.closeError = String(e.reason); }, { once: true });
+      const field = document.querySelector('.path-row.is-selected select[aria-label^="Window of opportunity"]');
+      field.value = "4";
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    `);
+    assert.equal((await savedPath()).feasibility.windowOfOpportunity, null, "the final edit must still be pending when closing");
+    await closeNativeWindow();
+    assert.equal((await savedPath()).feasibility.windowOfOpportunity, 4);
+  });
   await stop();
   await launch("restarted-session");
-  await check("new process reopens persisted assessment", async () => {
-    await call("open", project.id);
+  await check("Home reopens the partial assessment in a new process and focuses its next unrated factor", async () => {
+    assert.deepEqual(await openIncompleteFromHome(), ["2", "3", "1", "4", ""]);
     await currentIs(project.id, "Restored and saved");
-    assert.ok((await call("snapshot")).current.items.length);
     await call("save");
   });
   await stop();

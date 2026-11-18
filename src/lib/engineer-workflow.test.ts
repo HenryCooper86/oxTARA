@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newProject, newItem, newAsset, newDamage, newThreat, newAttackPath, projectMeta, generateReport } from "./engine";
+import { FEAS } from "./__fixtures__/project";
 import { newControl } from "./controls";
 import { nextGuidedTask } from "./guided-next-task";
 import { buildRiskRegister } from "./risk-register";
@@ -22,7 +23,7 @@ describe("Engineering journey from an empty analysis", () => {
     const threat = newThreat({ title: "Unauthorized diagnostics" });
     asset.threatScenarios.push(threat);
     expect(nextGuidedTask(project, "max").detail).toContain("attack path");
-    const path = { ...newAttackPath({ title: "Route a forged request" }), damageScenarioId: damage.id, feasibilityRationale: "Assumed medium feasibility for all five factors." };
+    const path = { ...newAttackPath({ title: "Route a forged request", feasibility: FEAS(3) }), damageScenarioId: damage.id, feasibilityRationale: "Assumed medium feasibility for all five factors." };
     threat.attackPaths.push(path);
     expect(nextGuidedTask(project, "max").detail).toContain("Add a control");
     const control = newControl({ title: "Diagnostic allowlist" });

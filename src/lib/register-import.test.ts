@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { newProject } from "./engine";
-import { buildRiskRegister, riskRegisterXlsx } from "./risk-register";
+import { attackPathRisk, generateReport, newProject } from "./engine";
+import { buildRiskRegister, riskRegisterCsv, riskRegisterXlsx } from "./risk-register";
 import { applyRegisterImport, parseRegisterGrid, planRegisterImport } from "./register-import";
 import { withRecordRefs } from "./record-refs";
+import { parseCsv } from "./csv";
+import { parseProjectFile, projectPackage } from "./project-file";
+import { readZipParts } from "./ooxml-test-utils";
+import { generateReportDocx } from "./report-docx";
 import { readWorkbook } from "./xlsx-reader";
 import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
 import type { Project } from "./types";
@@ -196,5 +200,60 @@ describe("applyRegisterImport", () => {
     expect(project.items).toHaveLength(1);
     expect(project.items[0].assets[0].threatScenarios).toHaveLength(1);
     expect(threat.attackPaths.map((path) => path.title)).toEqual(["Spoof CAN frames", "Brand new path"]);
+  });
+});
+
+describe("spreadsheet handoffs", () => {
+  it.each(["CSV", "Excel"])("round-trips a threat without a path in %s, including older exports", (format) => {
+    const project = withRecordRefs(makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [makeThreat({ attackPaths: [] })] })] })] }));
+    const rows = buildRiskRegister(project, "max");
+    const grid = format === "CSV" ? parseCsv(riskRegisterCsv(rows)) : readWorkbook(riskRegisterXlsx(rows))["Risk register"];
+    expect(grid[1][3] ?? "").toBe("");
+    grid[1][3] = "No attack path";
+    const imported = parseRegisterGrid(grid).rows;
+    expect(imported[0].path).toBeUndefined();
+    const before = JSON.stringify(project);
+    applyRegisterImport(project, imported);
+    expect(JSON.stringify(project)).toBe(before);
+    const fresh = newProject({ items: [] });
+    applyRegisterImport(fresh, imported);
+    expect(buildRiskRegister(fresh, "max")[0]).toMatchObject({ assessmentGap: "No attack path", risk: null });
+    expect(parseRegisterGrid([["Threat", "Attack path"], ["Review", "No attack path"]]).rows[0].path).toBe("No attack path");
+  });
+
+  it("keeps a spreadsheet path unassessed on an already rated asset until all five ratings are supplied", () => {
+    const project = populatedProject();
+    const asset = project.items[0].assets[0];
+    const threat = asset.threatScenarios[0];
+    const rows = parseRegisterGrid([["Threat", "Threat ref", "Attack path"], [threat.title, project.recordRefs!.byId[threat.id], "Workshop observation"]]).rows;
+    applyRegisterImport(project, rows);
+    const path = threat.attackPaths[1];
+    expect(attackPathRisk(asset, path, "max")).toBeNull();
+    path.feasibility = { ...FEAS(2), equipment: null };
+    const imported = parseProjectFile(projectPackage(project, "max"));
+    if (!imported.ok) throw new Error(imported.error);
+    expect(imported.project.items[0].assets[0].threatScenarios[0].attackPaths[1].feasibility).toEqual(path.feasibility);
+    expect(generateReport(project, "max")).toContain("2 | 2 | 2 | 2 | — | — | — | **Needs assessment**");
+    const docx = readZipParts(generateReportDocx(project, "max")).get("word/document.xml")!;
+    const wordRow = docx.split("<w:tr>").find((row) => row.includes("Workshop observation"))!.split("</w:tr>")[0];
+    expect(Array.from(wordRow.matchAll(/<w:t[^>]*>([^<>]+)<\/w:t>/g), (match) => match[1]).slice(3, 11))
+      .toEqual(["2", "2", "2", "2", "—", "—", "—", "Needs assessment"]);
+    expect(attackPathRisk(asset, path, "average")).toBeNull();
+    path.feasibility.equipment = 4;
+    expect(attackPathRisk(asset, path, "average")).not.toBeNull();
+  });
+
+  it("previews duplicate rows once and ignores a foreign project's colliding short references", () => {
+    const project = populatedProject();
+    const other = populatedProject();
+    other.items[0].name = "Other boundary";
+    const grid = parseCsv(riskRegisterCsv(buildRiskRegister(other, "max")));
+    const rows = parseRegisterGrid([...grid, grid[1]]).rows;
+    const plan = planRegisterImport(project, rows);
+    expect(plan.createCounts).toEqual({ item: 1, asset: 1, threat: 1, path: 1 });
+    expect(plan.rows[1].creates).toEqual([]);
+    applyRegisterImport(project, rows);
+    expect(project.items[1].assets[0].threatScenarios[0].attackPaths).toHaveLength(1);
+    expect(planRegisterImport(project, rows).createCounts).toEqual({ item: 0, asset: 0, threat: 0, path: 0 });
   });
 });

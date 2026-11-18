@@ -1,17 +1,17 @@
-import { attackPathRisk, isRiskAcceptable, RISK_NAMES, STRIDE_LABELS, assessmentGap as findAssessmentGap, hasRationale, validImpact, validFeasibility } from "./engine";
+import { attackPathRisk, pathImpactSources, isRiskAcceptable, RISK_NAMES, STRIDE_LABELS, assessmentGap as findAssessmentGap, hasRationale, validImpact, validFeasibility } from "./engine";
 import { recordRef, parseRecordRefQuery, recordRefMatches } from "./record-refs";
 import { riskModelOf } from "./risk-model";
 import { recordedResidualRisk, treatmentComplete, TREATMENT_LABELS } from "./treatment";
 import { buildXlsx } from "./xlsx";
 import { feasibilityMethodOf } from "./feasibility-method";
-import type { SearchHit } from "./search";
+import { damageSearchHit, type SearchHit } from "./search";
 import type { FeasibilityMethod, Project, RiskValue } from "./types";
 
 export type RegisterStatus = "assessment" | "treatment" | "recorded" | "acceptable";
 export type RegisterRiskFilter = "all" | "unassessed" | "1" | "2" | "3" | "4" | "5";
 export type RegisterFilter = RegisterStatus | "all";
 export interface RegisterReviewPosition {
-  action: "decision" | "record";
+  action: "decision" | "record" | { rationaleId: string };
   projectId: string;
   query: string;
   filter: RegisterFilter;
@@ -43,6 +43,7 @@ export interface RiskRegisterRow {
   status: RegisterStatus;
   assessmentGap: string | null;
   rationaleGaps: RationaleGap[];
+  missingImpactSources: SearchHit[];
   impactRationale: string;
   feasibilityRationale: string;
   decision: string;
@@ -55,7 +56,10 @@ export function buildRiskRegister(project: Project, method: FeasibilityMethod): 
   const rows: RiskRegisterRow[] = [];
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
     for (const path of threat.attackPaths.length ? threat.attackPaths : [null]) {
-      const linked = path?.damageScenarioId ? asset.damageScenarios.find((damage) => damage.id === path.damageScenarioId) : undefined;
+      const sources = path ? pathImpactSources(asset, path) : [];
+      const missingImpactSources = sources.filter((damage) => !hasRationale(damage.impactRationale))
+        .map((damage) => damageSearchHit(project, item, asset, damage));
+      const sourceLabels = sources.map((damage) => [recordRef(project, damage.id), damage.title].filter(Boolean).join(" "));
       const assessmentGap = findAssessmentGap(asset, path);
       const risk = path && !assessmentGap ? attackPathRisk(asset, path, method, model) : null;
       const complete = path ? treatmentComplete(path) : false;
@@ -67,19 +71,22 @@ export function buildRiskRegister(project: Project, method: FeasibilityMethod): 
       const status: RegisterStatus = risk === null ? "assessment" : complete ? "recorded" : acceptable ? "acceptable" : "treatment";
       const rationaleGaps: RationaleGap[] = [];
       if (path && !hasRationale(path.feasibilityRationale)) rationaleGaps.push("feasibility");
-      if (path && linked && !hasRationale(linked.impactRationale)) rationaleGaps.push("impact");
+      if (missingImpactSources.length) rationaleGaps.push("impact");
       const threatRef = recordRef(project, threat.id) ?? "";
       rows.push({
         id: `${item.id}/${asset.id}/${threat.id}/${path?.id ?? "unassessed"}`,
         method, item: item.name, asset: asset.name, threat: threat.title, path: path?.title ?? "No attack path",
         ref: (path ? recordRef(project, path.id) : undefined) ?? threatRef, threatRef,
         stride: STRIDE_LABELS[threat.stride],
-        impactBasis: assessmentGap ?? (linked ? linked.title : "Maximum impact across asset damage scenarios"),
+        impactBasis: assessmentGap ?? (path?.damageScenarioId ? sourceLabels[0] : `Asset maximum · ${sourceLabels.join(", ")}`),
         risk, residual: path ? recordedResidualRisk(asset, path, method, model) : null,
         residualNote: !validResidual ? "Ratings need review" : hasResidual && !complete ? "Decision incomplete" : "Not rated",
         acceptable, status, assessmentGap,
         rationaleGaps,
-        impactRationale: linked?.impactRationale?.trim() ?? "",
+        missingImpactSources,
+        impactRationale: sources.length > 1
+          ? sources.map((damage, index) => `${sourceLabels[index]} — ${damage.impactRationale?.trim() || "Missing rationale"}`).join("\n")
+          : sources[0]?.impactRationale?.trim() ?? "",
         feasibilityRationale: path?.feasibilityRationale?.trim() ?? "",
         decision: path?.treatment ? TREATMENT_LABELS[path.treatment.option] : "Not recorded",
         target: { kind: path ? "attackPath" : "threat", id: path?.id ?? threat.id, label: path?.title ?? threat.title,
@@ -112,7 +119,7 @@ export function csvCell(value: string | number): string {
 /** Quote every field and neutralize spreadsheet formulas in user-authored text. */
 export function riskRegisterCsv(rows: RiskRegisterRow[]): string {
   const headers = ["Item", "Asset", "Threat", "Attack path", "Record ref", "Threat ref", "STRIDE", "Initial risk", "Residual risk", "Review status", "Treatment", "Impact basis", "Feasibility rationale", "Impact rationale", "Feasibility method", "Item ID", "Asset ID", "Threat ID", "Record ID"];
-  const values = rows.map((row) => [row.item, row.asset, row.threat, row.path, row.ref, row.threatRef, row.stride,
+  const values = rows.map((row) => [row.item, row.asset, row.threat, row.target.kind === "attackPath" ? row.path : "", row.ref, row.threatRef, row.stride,
     row.risk === null ? "Needs assessment" : `${row.risk} — ${RISK_NAMES[row.risk]}`,
     row.residual === null ? row.residualNote : `${row.residual} — ${RISK_NAMES[row.residual]}`,
     REGISTER_STATUS_LABELS[row.status], row.decision, row.impactBasis, row.feasibilityRationale, row.impactRationale, row.method,
@@ -128,7 +135,7 @@ export function riskRegisterXlsx(rows: RiskRegisterRow[]): Uint8Array {
     name: "Risk register",
     columns: RISK_REGISTER_COLUMNS,
     rows: rows.map((row) => [
-      row.item, row.asset, row.threat, row.path, row.ref, row.threatRef, row.stride,
+      row.item, row.asset, row.threat, row.target.kind === "attackPath" ? row.path : "", row.ref, row.threatRef, row.stride,
       row.risk ?? "Needs assessment", row.residual ?? row.residualNote,
       REGISTER_STATUS_LABELS[row.status], row.decision, row.impactBasis, row.feasibilityRationale, row.impactRationale, row.method,
       row.target.itemId ?? "", row.target.assetId ?? "", row.target.threatId ?? "", row.target.id,

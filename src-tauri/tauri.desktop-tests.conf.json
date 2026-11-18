@@ -10,16 +10,12 @@
     "withGlobalTauri": true,
     "security": {
       "capabilities": [
+        "default",
         {
           "identifier": "desktop-tests",
           "description": "Isolated native desktop test window",
           "windows": ["main"],
           "permissions": [
-            "core:default",
-            "opener:default",
-            "dialog:default",
-            "updater:default",
-            "process:allow-restart",
             "wdio-webdriver:default"
           ]
         }

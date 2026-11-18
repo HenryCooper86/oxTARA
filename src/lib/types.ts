@@ -189,6 +189,9 @@ export interface FeasibilityMetrics {
   equipment: number; // 1..5
 }
 
+/** A blank initial factor is retained while a worksheet assessment is in progress. */
+export type InitialFeasibilityMetrics = { [K in keyof FeasibilityMetrics]: number | null };
+
 export interface ImpactRating {
   safety: number; // 0..4
   financial: number;
@@ -285,7 +288,7 @@ export interface AttackPath {
   description: string;
   vector: string; // e.g. "adjacent network", "physical", "local", "remote"
   damageScenarioId?: string; // optional link to a damage scenario (else max impact of asset)
-  feasibility: FeasibilityMetrics;
+  feasibility: InitialFeasibilityMetrics;
   treatment?: RiskTreatmentDecision;
   /** Why the five feasibility metrics are what they are. Optional; surfaced, never enforced. */
   feasibilityRationale?: string;

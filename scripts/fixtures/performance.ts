@@ -25,7 +25,8 @@ export function performanceProject(threatCount: number): Project {
       const n = a * 10 + t;
       const control = newControl({ id: `control-${n}`, title: `Diagnostic authorization ${n}`, description, status: n % 4 ? "planned" : "verified", owner: "Synthetic test team" });
       project.controls.push(control);
-      const attackPaths = [0, 1].map(p => ({ ...newAttackPath(), id: `path-${n}-${p}`, title: `Diagnostic ingress route ${n}-${p}`, description, damageScenarioId: damages[p].id, feasibilityRationale: description }));
+      const feasibility = { elapsedTime: 3, specialistExpertise: 3, knowledge: 3, windowOfOpportunity: 3, equipment: 3 };
+      const attackPaths = [0, 1].map(p => ({ ...newAttackPath({ feasibility: { ...feasibility } }), id: `path-${n}-${p}`, title: `Diagnostic ingress route ${n}-${p}`, description, damageScenarioId: damages[p].id, feasibilityRationale: description }));
       asset.threatScenarios.push({ ...newThreat(), id: `threat-${n}`, title: `Gateway routing tampering ${n}`, description, attackPaths, controlLinks: [{ controlId: control.id, attackPathIds: attackPaths.map(p => p.id) }] });
     }
     if (a) project.architecture!.flows.push({ id: `flow-${a}`, name: `Diagnostic channel ${a}`, sourceId: `element-${a - 1}`, targetId: `element-${a}`, protocol: "Ethernet", description, crossesBoundary: false, authenticated: true });

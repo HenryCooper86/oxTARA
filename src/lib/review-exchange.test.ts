@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
-import { compareAssessmentBaseline } from "./assessment-changes";
-import { applyReviewerDecisions, reviewResponseBaseline, reviewResponseDiff } from "./review-exchange";
+import { applyReviewerDecisions, reviewResponseDiff } from "./review-exchange";
 import { withRecordRefs } from "./record-refs";
 import type { Project } from "./types";
 
@@ -52,15 +51,6 @@ describe("reviewResponseDiff", () => {
     expect(reviewResponseDiff(mine, other).error).toContain("different analysis");
   });
 
-  it("fails digest verification when the snapshot is hand-edited after sealing", () => {
-    const mine = projectWithDecision(true);
-    const returned = structuredClone(mine);
-    const baseline = reviewResponseBaseline(returned);
-    baseline.snapshot.items[0].name = "tampered";
-    const comparison = compareAssessmentBaseline(mine, baseline);
-    expect(comparison.valid).toBe(false);
-  });
-
   it("detects a rationale-only change as a changed decision", () => {
     const mine = projectWithDecision(true);
     const returned = structuredClone(mine);
@@ -84,15 +74,62 @@ describe("applyReviewerDecisions", () => {
     // Ratings untouched: feasibility identical to the local record.
     expect(mine.items[0].assets[0].threatScenarios[0].attackPaths[0].feasibility).toEqual(FEAS(4));
     // Re-adopting the same decision changes nothing.
-    expect(applyReviewerDecisions(mine, returned, [decidedPathId])).toBe(1);
+    expect(applyReviewerDecisions(mine, returned, [decidedPathId])).toBe(0);
     expect(mine.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment).toMatchObject({ option: "reduce" });
   });
 
-  it("clears a local decision only when the reviewer's copy also differs — adopt replaces wholesale", () => {
+  it("replaces the selected local treatment with the returned treatment", () => {
     const mine = projectWithDecision(true);
     const returned = structuredClone(mine);
     returned.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment = { option: "retain", rationale: "Accepted residual." };
     applyReviewerDecisions(mine, returned, [pathIdOf(mine, 0)]);
     expect(mine.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment).toMatchObject({ option: "retain" });
+  });
+});
+
+describe("reviewing the basis of a returned decision", () => {
+  it("shows the exact local and returned feasibility and residual ratings on the decision", () => {
+    const current = projectWithDecision(true);
+    const path = current.items[0].assets[0].threatScenarios[0].attackPaths[0];
+    path.treatment!.residualImpact = IMPACT(1);
+    const returned = structuredClone(current);
+    const other = returned.items[0].assets[0].threatScenarios[0].attackPaths[0];
+    other.feasibility.equipment = 2;
+    other.treatment!.residualImpact!.privacy = 3;
+    const diff = reviewResponseDiff(current, returned);
+    expect(diff.decisions).toHaveLength(1);
+    expect(diff.decisions[0].details).toEqual(expect.arrayContaining([
+      expect.objectContaining({ group: "Attack path", field: "Feasibility › Equipment", before: "4", after: "2" }),
+      expect.objectContaining({ group: "Treatment decision", field: "Residual Impact › Privacy", before: "0", after: "3" }),
+    ]));
+    expect(diff.decisions[0].basisChanged).toBe(true);
+    expect(diff.otherChanges).toBeGreaterThan(0);
+  });
+
+  it("detects method and authorship differences even when the option and rationale are identical", () => {
+    const current = projectWithDecision(true);
+    const returned = structuredClone(current);
+    current.feasibilityMethod = "max";
+    returned.feasibilityMethod = "average";
+    returned.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment!.decidedBy = "Workshop reviewer";
+    const change = reviewResponseDiff(current, returned).decisions[0];
+    expect(change.details).toEqual(expect.arrayContaining([
+      expect.objectContaining({ before: "max", after: "average" }),
+      expect.objectContaining({ field: "Decided by", after: "Workshop reviewer" }),
+    ]));
+    expect(change.basisChanged).toBe(true);
+  });
+
+  it("never offers to erase a local decision or adopt a blank rationale or a different project's decision", () => {
+    const current = projectWithDecision(true);
+    const returned = structuredClone(current);
+    const [path, second] = returned.items[0].assets[0].threatScenarios[0].attackPaths;
+    delete path.treatment;
+    second.treatment = { option: "avoid", rationale: " " };
+    expect(reviewResponseDiff(current, returned).decisions).toHaveLength(0);
+    expect(applyReviewerDecisions(current, returned, [path.id, second.id])).toBe(0);
+    returned.id = "another-project";
+    second.treatment.rationale = "Reviewed scope";
+    expect(applyReviewerDecisions(current, returned, [second.id])).toBe(0);
   });
 });

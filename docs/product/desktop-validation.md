@@ -14,11 +14,11 @@ Run this only in an authorized desktop test environment. The CI matrix in `ci-jo
 
 ## Coverage and limits
 
-The scenarios cover creating a populated training assessment, editing, saving, closing and reopening; JSON export/import and Word file creation; application-level cancellation and replacement decisions; a real filesystem write obstruction and retry; recoverable Trash and post-restore editing; a fresh process reopening persisted work; and corruption of a primary file with recovery from its valid backup.
+The scenarios cover creating a populated training assessment, editing, saving, closing and reopening; JSON export/import and Word file creation; application-level cancellation and replacement decisions; a real filesystem write obstruction and retry; recoverable Trash and post-restore editing; a fresh process reopening persisted work; and corruption of a primary file with recovery from its valid backup. The native close scenario changes a feasibility factor while another remains unrated, checks that the edit is still pending on disk, and sends a window-close request. A fresh process resumes the assessment through Home and checks the value and keyboard focus.
 
 Native storage is not mocked. File selection is injected at the existing import/export boundary: these scenarios test the application decisions and actual file I/O, **not native picker interaction**. The Word check verifies a nonempty ZIP-format output, not visual report fidelity.
 
-This is an instrumented debug executable with bundled frontend assets. It does not establish release-installer correctness, code-signing/notarization, OS close/crash or power-loss recovery, multiple-process coordination, native dialog cancellation, or accessibility with a real screen reader. Those remain acceptance checks.
+This is an instrumented debug executable with bundled frontend assets. It does not establish release-installer correctness, code-signing/notarization, OS shutdown, crash or power-loss recovery, multiple-process coordination, native dialog cancellation, or accessibility with a real screen reader. Those remain acceptance checks.
 
 ## Isolation
 
@@ -30,7 +30,9 @@ This is an instrumented debug executable with bundled frontend assets. It does n
 
 ## Evidence status
 
-The local frontend regression suite and native unit tests are distinct from desktop runtime acceptance. At implementation time, GitHub Actions could not start jobs because of an account billing/spending-limit restriction. The account owner intends to restore Actions. Do not mark the macOS or Windows smoke suite passed until the workflow produces successful results for the relevant commit.
+On 2026-11-18 all seven native scenarios passed locally on macOS 27.2.1 (arm64) using the instrumented build. The first native close test exposed a missing main-window permission. The save completed, but the WebView could not finish closing the window. The test build now inherits the production main-window permissions. After the fix, a failed write kept the window open, a successful pending edit reached disk before process exit, and Home reopened the correct path with focus on its remaining unrated factor. The test sends the native close request through the desktop driver. Menu interaction, Windows, and release-installer behavior still require separate verification.
+
+The local frontend regression suite and native unit tests are distinct from desktop runtime acceptance. At implementation time, GitHub Actions could not start jobs because of an account billing/spending-limit restriction. The account owner intends to restore Actions. Hosted macOS and Windows runs remain outstanding.
 
 Local implementation checks: 149 frontend test files / 2,583 tests, five dependency-free client tests, the existing isolated browser DOM harness, normal production build/typecheck, isolated native executable build, and 57 feature-enabled native tests passed (two existing live-service tests ignored). Production bundle inspection found no test bridge. ESLint reported zero errors and 178 existing warnings; the npm high-severity audit gate passed with nine existing moderate development-tool advisories. Independent review found Windows verbatim-path concatenation in the test bridge; a failing regression reproduced it, native path joining fixed it, and the frontend suite passed again. The final fix was not independently re-reviewed.
 

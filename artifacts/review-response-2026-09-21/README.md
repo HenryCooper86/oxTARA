@@ -18,11 +18,9 @@ picker; the app's own pick → parse → diff path ran unchanged):
   TS-001/AP-001 then reads **Decision recorded · Reduce** with its Review decision action
   (`ui-after-adopt-register-row.png`).
 
-Integrity semantics are unit-pinned: a file from a different analysis is refused; a
-hand-edited snapshot fails digest verification (the transient baseline is validated by the
-same `compareAssessmentBaseline` check that governs sealed baselines); adoption copies
-decisions verbatim (option, rationale, residual ratings) and never touches ratings,
-feasibility or scope; one undo-able edit (`Adopt reviewer decisions`).
+The unit tests covered different-analysis rejection, selective adoption and digest verification
+of a snapshot changed after an in-memory baseline was created. The digest test did not verify
+the integrity of the returned file in transit.
 
 ## Gates
 
