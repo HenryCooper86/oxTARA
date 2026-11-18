@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { GuidedEditorRequest } from "../../lib/guided-next-task";
 import { ControlEvidenceButton } from "../assurance/TestEvidenceList";
+import { ControlPathFields } from "./ControlPathFields";
 import { StepHelp } from "../StepHelp";
 import { useApp, type AssetRecordKind, type AssetRecordSelection } from "../../lib/store";
 import {
@@ -19,7 +20,7 @@ import { HARA_SCALE } from "../../lib/safety";
 import { hazardousEventSearchHit } from "../../lib/search";
 import { recordRef } from "../../lib/record-refs";
 import {
-  CONTROL_STATUSES, CONTROL_STATUS_LABELS, controlUsage, controlsOf, linkControlsByTitle, matchControls, newControl, pruneControlLinks,
+  CONTROL_STATUSES, CONTROL_STATUS_LABELS, controlUsage, controlsOf, linkControlToThreat, linkControlsByTitle, matchControls, newControl, pruneControlLinks,
   type ResolvedControl,
 } from "../../lib/controls";
 
@@ -304,53 +305,33 @@ function PathModal({ focusRationale, focusDamageLink, onClose, initial, damageOp
   );
 }
 
-function ControlModal({ open, onClose, initial, attackPaths, refOf, onSave }: {
-  open: boolean; onClose: () => void; initial?: ResolvedControl;
-  attackPaths: AttackPath[]; refOf: (id: string) => string | undefined; onSave: (control: Control, attackPathIds: string[] | undefined) => void;
+function ControlModal({ onClose, initial, threat, refOf, onSave }: {
+  onClose: () => void; initial: ResolvedControl; threat?: ThreatScenario;
+  refOf: (id: string) => string | undefined; onSave: (control: Control, attackPathIds: string[] | undefined) => void;
 }) {
-  const [title, setTitle] = useState(initial?.control.title ?? "");
-  const [description, setDescription] = useState(initial?.control.description ?? "");
-  const [owner, setOwner] = useState(initial?.control.owner ?? "");
-  const [attackPathIds, setAttackPathIds] = useState<string[]>(initial?.link.attackPathIds ?? []);
-  React.useEffect(() => {
-    if (open) {
-      setTitle(initial?.control.title ?? "");
-      setDescription(initial?.control.description ?? "");
-      setOwner(initial?.control.owner ?? "");
-      setAttackPathIds(initial?.link.attackPathIds ?? []);
-    }
-  }, [open, initial]);
-  const toggleAttackPath = (id: string) => {
-    setAttackPathIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  };
+  const [title, setTitle] = useState(initial.control.title);
+  const [description, setDescription] = useState(initial.control.description ?? "");
+  const [owner, setOwner] = useState(initial.control.owner ?? "");
+  const [attackPathIds, setAttackPathIds] = useState<string[]>(initial.link.attackPathIds ?? []);
+  const attackPaths = threat?.attackPaths ?? [];
+  const linkExists = threat?.controlLinks?.some(link => link.controlId === initial.control.id);
+  const livePathIds = new Set(attackPaths.map(path => path.id));
+  const issue = !linkExists ? "This control is no longer linked to the threat."
+    : attackPathIds.some(id => !livePathIds.has(id)) ? "A selected path was removed. Reopen the control to review its current scope." : "";
   const save = () => {
-    if (!title.trim()) return;
-    const { control, attackPathIds: ids } = buildControlDraft(initial?.control, { title, description, owner, attackPathIds }, attackPaths.map((p) => p.id));
-    onSave(control, ids);
+    if (!title.trim() || issue) return;
+    const draft = buildControlDraft(initial.control, { title, description, owner, attackPathIds }, [...livePathIds]);
+    onSave(draft.control, draft.attackPathIds);
     onClose();
   };
-  // This modal only ever opens from the pencil on an existing control link (see the one
-  // setOpen("control") call site below), so `initial` is always set here -- "Add control"
-  // creation instead goes through the inline title input and its "Existing controls"
-  // suggestion list, never this modal.
   return (
-    <Modal open={open} title="Edit control" onClose={onClose}
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!title.trim()}>Save</Button></>}>
+    <Modal open title="Edit control" onClose={onClose}
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={!title.trim() || !!issue}>Save</Button></>}>
+      {issue && <p role="status">{issue}</p>}
       <Field label="Title"><TextInput autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Rotate session keys" /></Field>
       <Field label="Description"><TextArea value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
       <Field label="Owner"><TextInput value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="Owner" /></Field>
-      {attackPaths.length > 0 && (
-        <Field label="Addresses attack paths" group>
-          <div className="col gap-4">
-            {attackPaths.map((p) => (
-              <label key={p.id} className="row gap-8">
-                <input type="checkbox" checked={attackPathIds.includes(p.id)} onChange={() => toggleAttackPath(p.id)} />
-                <span className="small"><RecordRef value={refOf(p.id)} /> · {p.title}</span>
-              </label>
-            ))}
-          </div>
-        </Field>
-      )}
+      <ControlPathFields paths={attackPaths} selected={attackPathIds} onChange={setAttackPathIds} refOf={refOf} />
     </Modal>
   );
 }
@@ -670,14 +651,30 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
   };
   const removeDamage = (id: string) => mutate((a) => { a.damageScenarios = a.damageScenarios.filter((x) => x.id !== id); }, "Delete damage scenario");
   const removeThreat = (id: string) => mutate((a) => { a.threatScenarios = a.threatScenarios.filter((x) => x.id !== id); }, "Delete threat scenario");
-  const removePath = (threatId: string, id: string) => mutate((a) => {
-    const t = a.threatScenarios.find((x) => x.id === threatId);
-    if (!t) return;
-    t.attackPaths = t.attackPaths.filter((x) => x.id !== id);
-    // The deleted path may be linked from this threat's controls; a link to a path that
-    // no longer exists is not a link, so it goes in the same edit (and the same undo step).
-    t.controlLinks = pruneControlLinks(t);
-  }, "Delete attack path");
+  const removePath = (threatId: string, path: AttackPath) => {
+    const label = refOf(path.id) ?? path.title;
+    let deleted = false;
+    let unlinked = 0;
+    let nextPathId: string | undefined;
+    mutate(a => {
+      const threat = a.threatScenarios.find(entry => entry.id === threatId);
+      if (!threat) return;
+      const index = threat.attackPaths.findIndex(entry => entry.id === path.id);
+      if (index < 0) return;
+      threat.attackPaths.splice(index, 1);
+      nextPathId = (threat.attackPaths[index] ?? threat.attackPaths[index - 1])?.id;
+      const links = threat.controlLinks ?? [];
+      threat.controlLinks = pruneControlLinks(threat);
+      unlinked = links.length - threat.controlLinks.length;
+      deleted = true;
+    }, `Delete attack path ${label}`);
+    if (!deleted) return;
+    const scope = unlinked ? ` · ${unlinked} control${unlinked === 1 ? "" : "s"} unlinked from this threat` : "";
+    app.toast(`Deleted ${label}${scope}`, "info");
+    const next = nextPathId ? document.getElementById(recordDomId("attackPath", nextPathId))
+      : document.getElementById(recordDomId("threat", threatId))?.querySelector<HTMLButtonElement>(".add-attack-path");
+    next?.focus();
+  };
 
   const toggleThreat = (id: string) => {
     const willExpand = !expandedThreats.has(id);
@@ -697,15 +694,14 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
   // inside that project draft the same way `mutate` re-finds the asset -- never captured
   // from the render closure, which `mutateProject` (immer) would otherwise stale-write into.
   const threatIn = (p: Project, threatId: string) => p.items.find((i) => i.id === itemId)?.assets.find((x) => x.id === asset.id)?.threatScenarios.find((x) => x.id === threatId);
-  const saveControl = (threatId: string, control: Control, attackPathIds: string[] | undefined) => app.mutateProject((p) => {
-    p.controls ??= [];
-    const idx = p.controls.findIndex((c) => c.id === control.id);
-    if (idx >= 0) p.controls[idx] = control; else p.controls.push(control);
-    const t = threatIn(p, threatId);
-    if (!t) return;
-    t.controlLinks ??= [];
-    const link = t.controlLinks.find((l) => l.controlId === control.id);
-    if (link) link.attackPathIds = attackPathIds; else t.controlLinks.push({ controlId: control.id, attackPathIds });
+  const saveControl = (threatId: string, control: Control, attackPathIds: string[] | undefined) => app.mutateProject(p => {
+    const link = threatIn(p, threatId)?.controlLinks?.find(entry => entry.controlId === control.id);
+    const stored = p.controls?.find(entry => entry.id === control.id);
+    if (!stored || !link) return;
+    stored.title = control.title;
+    stored.description = control.description;
+    stored.owner = control.owner;
+    link.attackPathIds = attackPathIds;
   }, "Edit control");
   const unlinkFromThreat = (threatId: string, controlId: string) => mutate((a) => {
     const t = a.threatScenarios.find((x) => x.id === threatId);
@@ -713,7 +709,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
   }, "Unlink control");
   const linkExisting = (threatId: string, controlId: string) => mutate((a) => {
     const t = a.threatScenarios.find((x) => x.id === threatId);
-    if (t && !(t.controlLinks ?? []).some((l) => l.controlId === controlId)) t.controlLinks = [...(t.controlLinks ?? []), { controlId }];
+    if (t) linkControlToThreat(t, controlId);
   }, "Link control");
   const addControl = (threatId: string) => {
     const title = controlDraft.trim();
@@ -917,7 +913,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                       </div>
                       <div className="row">
                         <IconBtn icon={<IconEdit size={15} />} title="Edit" onClick={() => { setEditingPath({ path: ap, threatId: t.id }); setOpen("path"); }} />
-                        <IconBtn danger icon={<IconTrash size={15} />} title="Delete" onClick={() => removePath(t.id, ap.id)} />
+                        <IconBtn danger icon={<IconTrash size={15} />} title={`Delete attack path ${refOf(ap.id) ?? ap.title}`} onClick={() => removePath(t.id, ap)} />
                       </div>
                     </div>
                   );
@@ -998,10 +994,9 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
       <ThreatModal open={open === "threat"} onClose={() => setOpen(null)} initial={editingThreat ?? undefined} onSave={saveThreat} />
       {(open === "path" || open === "path-rationale" || open === "path-link") && <PathModal key={editingPath?.path.id ?? "new"} focusDamageLink={open === "path-link"} focusRationale={open === "path-rationale"} onClose={() => setOpen(null)} initial={editingPath && editingPath.path.id ? editingPath.path : undefined} damageOptions={damageOptions}
         onSave={(p) => { if (editingPath) savePath(editingPath.threatId, p); }} />}
-      <ControlModal open={open === "control"} onClose={() => setOpen(null)} initial={editingControl?.resolved}
-        attackPaths={asset.threatScenarios.find((x) => x.id === editingControl?.threatId)?.attackPaths ?? []}
-        refOf={refOf}
-        onSave={(control, attackPathIds) => { if (editingControl) saveControl(editingControl.threatId, control, attackPathIds); }} />
+      {open === "control" && editingControl && <ControlModal onClose={() => setOpen(null)} initial={editingControl.resolved}
+        threat={asset.threatScenarios.find(entry => entry.id === editingControl.threatId)} refOf={refOf}
+        onSave={(control, attackPathIds) => saveControl(editingControl.threatId, control, attackPathIds)} />}
     </div>
   );
 }

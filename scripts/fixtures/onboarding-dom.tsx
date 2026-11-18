@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { AppProvider, useApp } from "../../src/lib/store";
 import { newAsset, newAttackPath, newDamage, newItem, newProject, newThreat } from "../../src/lib/engine";
 import { createProjectBaseline } from "../../src/lib/governance";
+import { Library } from "../../src/views/Library";
 import { TARAView } from "../../src/views/TARAView";
 import { performanceProject } from "./performance";
 import { Shell } from "../../src/components/Shell";
@@ -18,7 +19,7 @@ export async function checkOnboarding() {
     const app = useApp();
     const [homePosition, setHomePosition] = React.useState<PortfolioPosition | null>(null);
     useLayoutEffect(() => { latest = app; });
-    return <Shell>{app.view === "tara" ? <TARAView /> : app.view === "dashboard" ? <Dashboard position={homePosition} onPositionChange={setHomePosition} /> : <div>Other workspace</div>}</Shell>;
+    return <Shell>{app.view === "tara" ? <TARAView /> : app.view === "dashboard" ? <Dashboard position={homePosition} onPositionChange={setHomePosition} /> : app.view === "library" ? <Library /> : <div>Other workspace</div>}</Shell>;
   }
   const root = createRoot(host);
   const settle = () => new Promise<void>(resolve => setTimeout(resolve, 10));
@@ -30,8 +31,8 @@ export async function checkOnboarding() {
     flushSync(() => button.click());
     await settle();
   };
-  const change = async (label: string, value: string) => {
-    const input = host.querySelector<HTMLInputElement | HTMLSelectElement>(`[aria-label="${label}"]`)!;
+  const change = async (label: string | HTMLInputElement, value: string) => {
+    const input = typeof label === "string" ? host.querySelector<HTMLInputElement | HTMLSelectElement>(`[aria-label="${label}"]`)! : label;
     check(input, `Missing input: ${label}`);
     const prototype = input.tagName === "SELECT" ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(input, value);
@@ -79,18 +80,18 @@ export async function checkOnboarding() {
     await settle();
     await guidedModal("Describe possible harm", "Add damage scenario");
     await click("Describe possible harm", host.querySelector(".guided-stage-banner")!);
-    const damageDialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
-    const title = damageDialog().querySelector<HTMLInputElement>("input")!;
+    const activeDialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
+    const title = activeDialog().querySelector<HTMLInputElement>("input")!;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(title, "Service unavailable");
     flushSync(() => title.dispatchEvent(new Event("input", { bubbles: true })));
     const rate = (category: string, value: string) => {
-      const select = damageDialog().querySelector<HTMLSelectElement>(`[aria-label="${category} impact"]`)!;
+      const select = activeDialog().querySelector<HTMLSelectElement>(`[aria-label="${category} impact"]`)!;
       select.value = value;
       flushSync(() => select.dispatchEvent(new Event("change", { bubbles: true })));
     };
-    check(Array.from(damageDialog().querySelectorAll('select[aria-label$=" impact"]')).every(el => (el as HTMLSelectElement).value === ""), "New damage has a preselected rating");
+    check(Array.from(activeDialog().querySelectorAll('select[aria-label$=" impact"]')).every(el => (el as HTMLSelectElement).value === ""), "New damage has a preselected rating");
     rate("Safety", "0");
-    await click("Save", damageDialog());
+    await click("Save", activeDialog());
     const partial = latest!.current!.items[0].assets[0].damageScenarios[0].impact;
     check(partial.safety === 0 && partial.financial === null && partial.operational === null && partial.privacy === null, "Saving partial impact lost the distinction between zero and unrated");
     await click("Review impact ratings", host.querySelector(".guided-stage-banner")!);
@@ -98,7 +99,7 @@ export async function checkOnboarding() {
     rate("Financial", "1");
     rate("Operational", "0");
     rate("Privacy", "0");
-    await click("Save", damageDialog());
+    await click("Save", activeDialog());
     await guidedModal("Add a threat scenario", "Add threat scenario");
     flushSync(() => latest.mutateProject(p => { p.items[0].assets[0].threatScenarios.push(newThreat({ id: "learn-threat", title: "Routing tampering" })); }));
     await settle();
@@ -239,6 +240,9 @@ export async function checkOnboarding() {
 
     const decisionsOnly = () => host.querySelector<HTMLInputElement>(".assessment-changes-check input")!;
     flushSync(() => decisionsOnly().click()); await settle();
+    flushSync(() => decisionsOnly().click()); await settle();
+    check(changeButton().closest("article")?.querySelector("details")?.open, "Filtering decisions lost the expanded control comparison");
+    flushSync(() => decisionsOnly().click()); await settle();
     const pathBefore = latest!.current!.items[0].assets[0].threatScenarios[0].attackPaths[0];
     await click("Open record", host.querySelector(".assessment-change-actions")!);
     check(document.activeElement?.classList.contains("path-row"), "Changed path did not receive focus");
@@ -268,12 +272,12 @@ export async function checkOnboarding() {
     check(impactFinding()?.textContent?.includes("Privacy impact is unrated"), "Review missed an unlinked damage scenario");
     await click("Rate impact", impactFinding());
     check(document.activeElement?.getAttribute("aria-label") === "Privacy impact", "Review did not open the missing impact category");
-    await click("Cancel", damageDialog());
+    await click("Cancel", activeDialog());
     await click("Back to review draft");
     check(impactFinding().contains(document.activeElement), "Returning from impact review lost the source row");
     await click("Rate impact", impactFinding());
     rate("Privacy", "0");
-    await click("Save", damageDialog());
+    await click("Save", activeDialog());
     await click("Back to review draft");
     check(!impactFinding(), "Completing a standalone impact left a finding open");
     check(document.activeElement?.closest(".review-draft"), "Resolving the finding lost the review position");
@@ -405,8 +409,7 @@ export async function checkOnboarding() {
     await click("Controls");
     const sourceRow = () => host.querySelector<HTMLElement>("#control-row-control-0");
     const targetRow = () => host.querySelector<HTMLElement>("#control-row-control-1");
-    const mergeDialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
-    const destination = () => mergeDialog().querySelector("select")!;
+    const destination = () => activeDialog().querySelector("select")!;
     const chooseDestination = async () => {
       destination().value = "control-1";
       flushSync(() => destination().dispatchEvent(new Event("change", { bubbles: true })));
@@ -415,15 +418,82 @@ export async function checkOnboarding() {
     await click("Merge into…", sourceRow()!);
     check(!Array.from(destination().options).some(option => option.value === "control-0"), "Merge chooser offered its own source");
     await chooseDestination();
-    await click("Cancel", mergeDialog());
+    await click("Cancel", activeDialog());
     check(sourceRow()?.contains(document.activeElement) && targetRow(), "Cancelling a merge lost the source action or changed the registry");
     await click("Merge into…", sourceRow()!);
     await chooseDestination();
-    await click("Merge controls", mergeDialog());
+    await click("Merge controls", activeDialog());
     check(!sourceRow() && document.activeElement === targetRow(), "Merge did not focus the surviving control");
     check(targetRow()?.textContent?.includes("4 linked attack paths"), "Merge lost links from a second threat");
     flushSync(() => latest.undo()); await settle();
     check(sourceRow()?.textContent?.includes("2 linked attack paths") && targetRow()?.textContent?.includes("2 linked attack paths"), "Undo failed to restore the original links");
+
+    const beforeDuplicate = latest!.current!;
+    const existing = beforeDuplicate.controls!.find(control => control.id === "control-0")!;
+    const statusFilter = host.querySelector<HTMLSelectElement>('[aria-label="Filter control status"]')!;
+    const search = host.querySelector<HTMLInputElement>('[aria-label="Search controls register"]')!;
+    await change("Filter control status", existing.status);
+    await change("Search controls register", "absent owner");
+    await click("New control");
+    await change(activeDialog().querySelector("input")!, ` ${existing.title.toUpperCase()} `);
+    await click("Open existing control", activeDialog());
+    check(document.activeElement === sourceRow() && search.value === "" && statusFilter.value === existing.status, "Opening an existing control lost the row or a matching filter");
+    check(latest!.current === beforeDuplicate && latest!.canRedo, "Opening a duplicate changed project history");
+    await change("Filter control status", "verified");
+    await change("Search controls register", "Bench");
+    await click("New control");
+    await change(activeDialog().querySelector("input")!, " Bench sign-off ");
+    await click("Add control", activeDialog());
+    const created = latest!.current!.controls!.find(control => control.title === "Bench sign-off");
+    check(created?.status === "proposed" && document.activeElement?.id === `control-row-${created.id}`, "New control was hidden or did not receive focus");
+    check(search.value === "Bench" && statusFilter.value === "all", "Creating a control failed to retain the matching filter");
+
+    await click("Save to library", document.getElementById(`control-row-${created!.id}`)!);
+    await click("Guidance");
+    await click("Control library");
+    const libraryBefore = latest!.current!;
+    await click("Open control");
+    check(latest!.current === libraryBefore && document.activeElement?.id === `control-row-${created!.id}`, "Library did not open the existing record without changing it");
+
+    const createdRow = () => document.getElementById(`control-row-${created!.id}`)!;
+    await click("Link threat…", createdRow());
+    check(activeDialog().querySelectorAll("option").length === 101, "Threat picker rendered more than its first page");
+    await click("Show more threats", activeDialog());
+    check(activeDialog().querySelectorAll("option").length === 111, "Additional threats were unreachable");
+    await change(activeDialog().querySelector("input")!, "TS-110");
+    const pickedThreat = activeDialog().querySelector("select")!;
+    pickedThreat.value = "threat-109";
+    flushSync(() => pickedThreat.dispatchEvent(new Event("change", { bubbles: true })));
+    await settle();
+    const selectedPath = activeDialog().querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1];
+    flushSync(() => selectedPath.click());
+    await click("Link threat", activeDialog());
+    const linkedThreatId = document.activeElement?.getAttribute("data-threat-id");
+    check(linkedThreatId === "threat-109" && createdRow().contains(document.activeElement), "Saved link did not focus the new threat reference");
+    const lastThreat = () => latest!.current!.items[1].assets[0].threatScenarios.find(threat => threat.id === "threat-109")!;
+    check(JSON.stringify(lastThreat().controlLinks.find(link => link.controlId === created!.id)?.attackPathIds) === '["path-109-1"]', "Saving a link changed its selected path scope");
+    flushSync(() => latest.undo()); await settle();
+    check(!lastThreat().controlLinks.some(link => link.controlId === created!.id) && createdRow(), "Undo removed more than the new threat link");
+    flushSync(() => latest.redo()); await settle();
+    check(createdRow().querySelector('[data-threat-id="threat-109"]'), "Redo did not restore the threat link");
+
+    const beforeDeletion = JSON.stringify(lastThreat());
+    const openLastThreat = createdRow().querySelector<HTMLButtonElement>('[data-threat-id="threat-109"]')!;
+    await namedClick(openLastThreat.getAttribute("aria-label")!, createdRow());
+    const deletedRef = latest!.current!.recordRefs!.byId["path-109-1"];
+    await namedClick(`Delete attack path ${deletedRef}`, host);
+    check(!lastThreat().controlLinks.some(link => link.controlId === created!.id) && lastThreat().attackPaths.length === 1, "Deleting the selected path broadened a control to threat level");
+    check(document.activeElement?.id === "asset-record-attackPath-path-109-0", "Deleting a path lost focus on the surviving path");
+    flushSync(() => latest.undo()); await settle();
+    check(JSON.stringify(lastThreat()) === beforeDeletion, "Undo failed to restore the path and its exact control scopes");
+    const restoredControl = host.querySelector('[aria-label="Owner of Bench sign-off"]')!.closest("li")!;
+    await namedClick("Edit", restoredControl);
+    flushSync(() => latest.redo()); await settle();
+    const saveStaleControl = Array.from(activeDialog().querySelectorAll("button")).find(button => button.textContent === "Save");
+    check(saveStaleControl?.disabled && activeDialog().textContent?.includes("no longer linked"), "A stale control editor could recreate a removed link");
+    await click("Cancel", activeDialog());
+    await click("Back to controls register");
+    check(document.activeElement === createdRow() && createdRow().textContent?.includes("Unlinked"), "Returning after unlinking lost the control row");
 
     for (const name of ["Display validation A", "Display validation B"]) {
       const damage = newDamage({ title: "Delayed status", impact: { safety: 0, financial: 0, operational: 0, privacy: null } });
@@ -438,7 +508,7 @@ export async function checkOnboarding() {
     await click("Review impact ratings (1 scenario)", projectRows()[0]);
     check(document.activeElement?.getAttribute("aria-label") === "Privacy impact", "Home did not focus the missing impact category");
     rate("Privacy", "0");
-    await click("Save", damageDialog());
+    await click("Save", activeDialog());
     flushSync(() => latest.setView("dashboard")); await settle();
     check(projectRows().length === 1 && projectRows()[0].dataset.projectId === nextProjectId, "Home lost the filtered queue after an assessment");
     check(document.activeElement === projectRows()[0].querySelector(".review-action-impact"), "Resolving a project's last impact lost the next project's action");

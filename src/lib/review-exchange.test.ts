@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FEAS, IMPACT, STRICT_RISK_MODEL, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
+import { FEAS, IMPACT, STRICT_RISK_MODEL, makeControl, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
 import { applyReviewerDecisions, reviewResponseDiff } from "./review-exchange";
 import { buildRiskRegister } from "./risk-register";
 import { withRecordRefs } from "./record-refs";
@@ -43,6 +43,21 @@ describe("reviewResponseDiff", () => {
     expect(diff.decisions[0].before).toContain("Reduce");
     expect(diff.decisions[0].after).toContain("Share");
     expect(diff.otherChanges).toBeGreaterThanOrEqual(1);
+  });
+
+  it("distinguishes returned decisions when control coverage changes for only one path", () => {
+    const local = projectWithDecision(true);
+    const [first, second] = local.items[0].assets[0].threatScenarios[0].attackPaths;
+    local.controls.push(makeControl({ id: "review-control", title: "Bench review" }));
+    local.items[0].assets[0].threatScenarios[0].controlLinks = [{ controlId: "review-control", attackPathIds: [first.id] }];
+    const returned = structuredClone(local);
+    const updated = returned.items[0].assets[0].threatScenarios[0];
+    updated.controlLinks = [{ controlId: "review-control" }];
+    for (const path of updated.attackPaths) path.treatment = { option: "retain", rationale: "Reviewer decision" };
+
+    const { decisions } = reviewResponseDiff(local, returned);
+    expect(decisions.find(change => change.pathId === first.id)?.basisChanged).toBe(false);
+    expect(decisions.find(change => change.pathId === second.id)?.basisChanged).toBe(true);
   });
 
   it("refuses a file from a different analysis", () => {

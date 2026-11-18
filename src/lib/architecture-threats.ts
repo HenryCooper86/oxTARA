@@ -100,10 +100,12 @@ export function refreshArchitectureThreat(
   });
 
   const justifications = uniqueStrings(all.map((threat) => threat.justification));
-  // Every duplicate's control links are kept, but its equivalent attack path is not, so the
-  // merged links are pruned against the final path list -- otherwise a consolidated control
-  // keeps linking to a path that no longer exists on the threat it now belongs to.
   const attackPaths = [canonicalPath, ...preservedExtraPaths];
+  const replacements = new Map<string, string>();
+  for (const duplicate of duplicates) {
+    const primary = duplicate.attackPaths[0];
+    if (primary && !seenPathIds.has(primary.id)) replacements.set(primary.id, canonicalPath.id);
+  }
   return {
     ...existing,
     title: template.title,
@@ -111,7 +113,7 @@ export function refreshArchitectureThreat(
     stride: template.stride,
     attackMethod: template.attackMethod,
     attackPaths,
-    controlLinks: mergeControlLinks(all.map((threat) => threat.controlLinks ?? []), attackPaths),
+    controlLinks: mergeControlLinks(all.map((threat) => threat.controlLinks ?? []), attackPaths, replacements),
     pendingControlTitles: uniqueStrings([...all.flatMap((threat) => threat.pendingControlTitles ?? []), generated.recommendation]),
     justification: justifications.length ? justifications.join("\n\n") : existing.justification,
     architectureSource: template.architectureSource,

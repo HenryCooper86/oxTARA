@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   activeControls, controlsOf, controlUsage, createControlByTitle, deleteControl, ensureProjectControls, findControlByTitle, isImplemented,
-  linkControlsByTitle, linkedAttackPathIds, matchControls, mergeControlLinks, mergeControls, mergedStatus, newControl, pruneControlLinks,
+  linkControlsByTitle, linkControlToThreat, linkedAttackPathIds, matchControls, mergeControlLinks, mergeControls, mergedStatus, newControl, pruneControlLinks,
   resolvePendingControls, unlinkControl,
 } from "./controls";
 import { makeAsset, makeAttackPath, makeControl, makeControlLink, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
@@ -84,6 +84,30 @@ describe("ensureProjectControls", () => {
     const clean = makeProject({ controls: [makeControl({ id: "c1" })], items: [makeItem({ assets: [makeAsset({ threatScenarios: [makeThreat({ controlLinks: [makeControlLink({ controlId: "c1" })] })] })] })] });
     expect(ensureProjectControls(clean)).toBe(clean);
   });
+  it("repairs exhausted scopes on load without promoting or deleting the registered control", () => {
+    const threat = makeThreat({ attackPaths: [makeAttackPath({ id: "live" })], controlLinks: [
+      { controlId: "orphaned", attackPathIds: ["retired"] },
+      { controlId: "partial", attackPathIds: ["live", "retired"] },
+      { controlId: "whole", attackPathIds: [] },
+    ] });
+    const project = makeProject({ controls: ["orphaned", "partial", "whole"].map(id => makeControl({ id })),
+      items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
+    const repaired = ensureProjectControls(project);
+    expect(repaired.controls).toEqual(project.controls);
+    expect(repaired.items[0].assets[0].threatScenarios[0].controlLinks).toEqual([
+      { controlId: "partial", attackPathIds: ["live"] }, { controlId: "whole" },
+    ]);
+    expect(ensureProjectControls(repaired)).toBe(repaired);
+  });
+
+  it("preserves a whole-threat legacy use alongside a path-scoped use of the same control", () => {
+    const threat = legacyThreat({ attackPaths: [makeAttackPath({ id: "p1" })] }, [
+      { id: "scoped", title: "Sign-off", attackPathIds: ["p1"] }, { id: "whole", title: "Sign-off" },
+    ]);
+    const repaired = ensureProjectControls(makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] }));
+    expect(repaired.items[0].assets[0].threatScenarios[0].controlLinks).toEqual([{ controlId: "scoped" }]);
+  });
+
   it("adds an empty registry to a project without one and repairs dangling or duplicate links", () => {
     const threat = makeThreat({ attackPaths: [makeAttackPath({ id: "p1" })], controlLinks: [{ controlId: "missing" }, { controlId: "c1", attackPathIds: ["p1", "gone"] }, { controlId: "c1" }] });
     const project = makeProject({ controls: [makeControl({ id: "c1" }), { id: "c2", title: "Odd", status: "nope" } as never], items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
@@ -268,14 +292,24 @@ describe("resolver and producers", () => {
 });
 
 describe("link maintenance", () => {
-  it("prunes links to deleted paths and merges duplicate lists keeping the first link per control", () => {
+  it("preserves an existing scope and rejects a selection containing a removed path", () => {
+    const threat = makeThreat({ attackPaths: [makeAttackPath({ id: "p1" })], controlLinks: [] });
+    expect(linkControlToThreat(threat, "c", ["p1", "removed"])).toBe(false);
+    expect(threat.controlLinks).toEqual([]);
+    expect(linkControlToThreat(threat, "c", ["p1", "p1"])).toBe(true);
+    expect(linkControlToThreat(threat, "c")).toBe(false);
+    expect(linkControlToThreat(threat, "other")).toBe(true);
+    expect(threat.controlLinks).toEqual([{ controlId: "c", attackPathIds: ["p1"] }, { controlId: "other" }]);
+  });
+
+  it("drops exhausted links and keeps surviving scopes when consolidating records", () => {
     const attackPaths = [makeAttackPath({ id: "p1" })];
-    const threat = makeThreat({ attackPaths, controlLinks: [{ controlId: "c1", attackPathIds: ["p1", "gone"] }, { controlId: "c2" }] });
+    const threat = makeThreat({ attackPaths, controlLinks: [{ controlId: "c1", attackPathIds: ["p1", "gone"] }, { controlId: "c2" }, { controlId: "retired", attackPathIds: ["gone"] }] });
     const pruned = pruneControlLinks(threat);
     expect(pruned).toEqual([{ controlId: "c1", attackPathIds: ["p1"] }, { controlId: "c2" }]);
     expect(pruned[1]).toBe(threat.controlLinks![1]);
     expect(mergeControlLinks([[{ controlId: "c1", attackPathIds: ["gone"] }], [{ controlId: "c1", attackPathIds: ["p1"] }, { controlId: "c3" }]], attackPaths))
-      .toEqual([{ controlId: "c1" }, { controlId: "c3" }]);
+      .toEqual([{ controlId: "c1", attackPathIds: ["p1"] }, { controlId: "c3" }]);
   });
 });
 

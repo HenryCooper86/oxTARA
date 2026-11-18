@@ -165,25 +165,38 @@ export function resolvePendingControls(project: Project): Project {
   return registry;
 }
 
-/** Every link of `threat` with dangling path ids dropped; clean links come back by identity. */
-export function pruneControlLinks(threat: Pick<ThreatScenario, "attackPaths" | "controlLinks">): ControlLink[] {
-  return (threat.controlLinks ?? []).map((link) => {
-    const ids = linkedAttackPathIds(threat, link);
-    if (ids.length === (link.attackPathIds?.length ?? 0)) return link;
-    return ids.length ? { controlId: link.controlId, attackPathIds: ids } : { controlId: link.controlId };
-  });
+/** If the last explicitly selected path disappears, the link ends with it.
+ * An absent/empty scope is reserved for a recorded threat-level link. */
+function pruneControlLink(threat: Pick<ThreatScenario, "attackPaths">, link: ControlLink): ControlLink | null {
+  if (!link.attackPathIds?.length) return link;
+  const ids = linkedAttackPathIds(threat, link);
+  if (ids.length === link.attackPathIds.length) return link;
+  return ids.length ? { ...link, attackPathIds: ids } : null;
 }
 
-/** Union of several link lists (first link per control wins), pruned against `attackPaths`. */
-export function mergeControlLinks(lists: readonly (readonly ControlLink[])[], attackPaths: ThreatScenario["attackPaths"]): ControlLink[] {
-  const seen = new Set<string>();
-  const merged: ControlLink[] = [];
-  for (const list of lists) for (const link of list) {
-    if (seen.has(link.controlId)) continue;
-    seen.add(link.controlId);
-    merged.push(link);
+export function pruneControlLinks(threat: Pick<ThreatScenario, "attackPaths" | "controlLinks">): ControlLink[] {
+  return (threat.controlLinks ?? []).flatMap(link => pruneControlLink(threat, link) ?? []);
+}
+
+function combinedLink(target: ControlLink, source: ControlLink): ControlLink {
+  if (!target.attackPathIds?.length || !source.attackPathIds?.length) return { controlId: target.controlId };
+  return { controlId: target.controlId, attackPathIds: [...new Set([...target.attackPathIds, ...source.attackPathIds])] };
+}
+
+/** Combine scopes when records are consolidated. An equivalent retired path can be mapped to its survivor. */
+export function mergeControlLinks(lists: readonly (readonly ControlLink[])[], attackPaths: ThreatScenario["attackPaths"],
+  replacements?: ReadonlyMap<string, string>): ControlLink[] {
+  const links = new Map<string, ControlLink>();
+  for (const list of lists) for (const original of list) {
+    const link = replacements?.size && original.attackPathIds?.length
+      ? { ...original, attackPathIds: [...new Set(original.attackPathIds.map(id => replacements.get(id) ?? id))] }
+      : original;
+    const valid = pruneControlLink({ attackPaths }, link);
+    if (!valid) continue;
+    const previous = links.get(valid.controlId);
+    links.set(valid.controlId, previous ? combinedLink(previous, valid) : valid);
   }
-  return pruneControlLinks({ attackPaths, controlLinks: merged });
+  return [...links.values()];
 }
 
 // ------------------------------------------------------------------ registry actions
@@ -200,6 +213,19 @@ export function createControlByTitle(project: Project, title: string): Control |
   const control = newControl({ title: trimmed });
   project.controls.push(control);
   return control;
+}
+
+/** Add a new link without replacing an existing scope or broadening a stale path selection. */
+export function linkControlToThreat(threat: ThreatScenario, controlId: string, pathIds: string[] = []): boolean {
+  if (threat.controlLinks?.some(link => link.controlId === controlId)) return false;
+  const link: ControlLink = { controlId };
+  if (pathIds.length) {
+    const live = new Set(threat.attackPaths.map(path => path.id));
+    if (!pathIds.every(id => live.has(id))) return false;
+    link.attackPathIds = [...new Set(pathIds)];
+  }
+  (threat.controlLinks ??= []).push(link);
+  return true;
 }
 
 export function unlinkControl(threat: ThreatScenario, controlId: string): void {
@@ -227,11 +253,7 @@ export function mergeControls(project: Project, sourceId: string, targetId: stri
       threat.controlLinks = links.map(link => link === sourceLink ? { ...link, controlId: targetId } : link);
       continue;
     }
-    // An unscoped link already covers the whole threat. Two explicit scopes cover their union.
-    const combined: ControlLink = { controlId: targetId };
-    if (targetLink.attackPathIds?.length && sourceLink.attackPathIds?.length) {
-      combined.attackPathIds = [...new Set([...targetLink.attackPathIds, ...sourceLink.attackPathIds])];
-    }
+    const combined = combinedLink(targetLink, sourceLink);
     threat.controlLinks = links.filter(link => link !== sourceLink).map(link => link === targetLink ? combined : link);
   }
   target.status = mergedStatus([target.status, source.status]);
@@ -319,9 +341,10 @@ function legacyMitigations(threat: ThreatScenario): unknown[] {
 
 function cleanLink(threat: ThreatScenario, link: ControlLink, byId: Map<string, Control>, seen: Set<string>): ControlLink | null {
   if (!byId.has(link.controlId) || seen.has(link.controlId)) return null;
+  const valid = pruneControlLink(threat, link);
+  if (!valid) return null;
   seen.add(link.controlId);
-  const ids = linkedAttackPathIds(threat, link);
-  return ids.length ? { controlId: link.controlId, attackPathIds: ids } : { controlId: link.controlId };
+  return valid.attackPathIds?.length ? valid : { controlId: link.controlId };
 }
 
 function sameLinks(a: readonly ControlLink[] | undefined, b: readonly ControlLink[]): boolean {
@@ -385,8 +408,7 @@ export function ensureProjectControls(project: Project): Project {
         // Same-title legacy records within this one threat resolve to the same control but
         // must not each open their own link — their attack-path ids are unioned first and a
         // single link is emitted per control, in first-appearance order.
-        const order: Control[] = [];
-        const pathsByControlId = new Map<string, string[]>();
+        const legacyLinks = new Map<string, ControlLink>();
         for (const entry of legacy) {
           const rec = legacyRecord(entry, threat.id);
           if (!rec) {
@@ -407,12 +429,12 @@ export function ensureProjectControls(project: Project): Project {
             control.description ??= rec.description;
             control.owner ??= rec.owner;
           }
-          let paths = pathsByControlId.get(control.id);
-          if (!paths) { paths = []; pathsByControlId.set(control.id, paths); order.push(control); }
-          for (const id of rec.attackPathIds ?? []) if (!paths.includes(id)) paths.push(id);
+          const next = { controlId: control.id, attackPathIds: rec.attackPathIds };
+          const previous = legacyLinks.get(control.id);
+          legacyLinks.set(control.id, previous ? combinedLink(previous, next) : next);
         }
-        for (const control of order) {
-          const clean = cleanLink(threat, { controlId: control.id, attackPathIds: pathsByControlId.get(control.id) }, byId, seen);
+        for (const link of legacyLinks.values()) {
+          const clean = cleanLink(threat, link, byId, seen);
           if (clean) links.push(clean);
         }
         if (!("mitigations" in threat) && sameLinks(threat.controlLinks, links)) return threat;

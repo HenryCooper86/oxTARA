@@ -10,7 +10,7 @@
 // `src/lib/__fixtures__/pre-phase-3-project.json` exists specifically to
 // pin that `searchProject` doesn't throw on one (search.test.ts).
 import type { View } from "./store";
-import type { ArchElement, Asset, DamageScenario, HazardousEvent, Item, Project } from "./types";
+import type { ArchElement, Asset, Control, DamageScenario, HazardousEvent, Item, Project, ThreatScenario } from "./types";
 import { assuranceState, goalsWithThreatTrace } from "./assurance";
 import { ASIL_META } from "./safety";
 import { markdownReportText } from "./markdown-report-text";
@@ -148,6 +148,17 @@ export function damageSearchHit(project: Project, item: Item, asset: Asset, dama
   };
 }
 
+export function threatSearchHit(project: Project, item: Item, asset: Asset, threat: ThreatScenario): SearchHit {
+  return {
+    kind: "threat", id: threat.id, label: threat.title, context: crumb(item.name, asset.name), view: "tara",
+    itemId: item.id, assetId: asset.id, threatId: threat.id, ref: recordRef(project, threat.id),
+  };
+}
+
+export function controlSearchHit(project: Project, control: Control, context = "Controls register"): SearchHit {
+  return { kind: "control", id: control.id, label: control.title, context, view: "tara", ref: recordRef(project, control.id) };
+}
+
 export function hazardousEventSearchHit(event: HazardousEvent, itemName: string): SearchHit {
   return { kind: "hazardousEvent", id: event.id, label: event.title, context: itemName, view: "safety", itemId: event.itemId };
 }
@@ -177,10 +188,7 @@ export function collectItemSearchHits(project: Project): SearchHit[] {
       }
 
       for (const threat of asset.threatScenarios) {
-        hits.push({
-          kind: "threat", id: threat.id, label: threat.title, context: crumb(item.name, asset.name), view: "tara",
-          itemId: item.id, assetId: asset.id, threatId: threat.id, ref: recordRef(project, threat.id),
-        });
+        hits.push(threatSearchHit(project, item, asset, threat));
 
         for (const path of threat.attackPaths) {
           hits.push({
@@ -211,10 +219,7 @@ export function collectSearchHits(project: Project): SearchHit[] {
   const usage = controlUsage(project);
   for (const control of project.controls ?? []) {
     const threatRefs = (usage.get(control.id)?.threatIds ?? []).map((id) => recordRef(project, id)).filter((ref): ref is string => !!ref);
-    hits.push({
-      kind: "control", id: control.id, label: control.title,
-      context: threatRefs.length ? threatRefs.join(" · ") : "Unlinked", view: "tara", ref: recordRef(project, control.id),
-    });
+    hits.push(controlSearchHit(project, control, threatRefs.length ? threatRefs.join(" · ") : "Unlinked"));
   }
 
   const elements = project.architecture?.elements ?? [];

@@ -203,9 +203,9 @@ describe("field-level baseline evidence", () => {
     const { project, baseline, asset } = fixture();
     project.controls = [makeControl({ id: "ctl-1", title: "Secure boot" })];
     asset.threatScenarios[0].controlLinks = [makeControlLink({ controlId: "ctl-1" })];
-    const [change] = compareAssessmentBaseline(project, baseline).changes;
-    expect(change.fields).toContain("Threat and controls");
-    expect(change.details).toContainEqual(expect.objectContaining({ group: "Threat and controls", field: "Controls" }));
+    const change = compareAssessmentBaseline(project, baseline).changes.find(entry => entry.target?.kind === "threat");
+    expect(change?.fields).toEqual(["Link scope"]);
+    expect(change?.details).toEqual([{ group: "Link scope", field: "ctl-1 · Secure boot", before: "Unlinked", after: "Threat level" }]);
   });
 
   // A baseline sealed before the registry existed still holds legacy `mitigations` records --
@@ -317,6 +317,54 @@ describe("registry control records in the comparison", () => {
     const changes = compareAssessmentBaseline(project, baseline).changes;
     expect(changes).toHaveLength(1);
     expect(changes[0]).toMatchObject({ state: "changed", label: "Secure boot", fields: ["Control"], target: { kind: "control", id: "ctl-1" } });
+  });
+
+  it("shows coverage before and after and flags only decisions whose applicable controls changed", () => {
+    const { project, baseline } = controlFixture();
+    const threat = project.items[0].assets[0].threatScenarios[0];
+    threat.title = "Configuration review";
+    threat.attackPaths = ["Standard review", "Urgent review"].map((title, index) => makeAttackPath({
+      id: `path-${index + 1}`, title, treatment: { option: "retain", rationale: "Workshop decision" },
+    }));
+    threat.controlLinks[0].attackPathIds = ["path-1"];
+    const live = withRecordRefs(project);
+    baseline.snapshot = structuredClone(live);
+    baseline.digest = sha256(canonicalJson(baseline.snapshot));
+    delete live.items[0].assets[0].threatScenarios[0].controlLinks[0].attackPathIds;
+    const { changes } = compareAssessmentBaseline(live, baseline);
+    expect(changes.filter(change => change.decisionNeedsReview).map(change => change.target?.id)).toEqual(["path-2"]);
+    expect(changes.find(change => change.target?.kind === "control")?.details).toContainEqual({
+      group: "Link scope", field: "TS-001 · Configuration review", before: "AP-001 · Standard review", after: "Threat level",
+    });
+    expect(changes.find(change => change.target?.kind === "threat")?.details).toContainEqual({
+      group: "Link scope", field: "MT-001 · Secure boot", before: "AP-001 · Standard review", after: "Threat level",
+    });
+    expect(changes.some(change => change.target?.id === "path-1")).toBe(false);
+  });
+
+  it("ignores link and path ordering, and reads retired scope from the sealed snapshot", () => {
+    const { project, baseline } = controlFixture();
+    const threat = project.items[0].assets[0].threatScenarios[0];
+    const paths = ["a", "b"].map(id => makeAttackPath({ id, title: "Review route" }));
+    threat.attackPaths = paths;
+    threat.controlLinks[0].attackPathIds = ["a", "b"];
+    project.controls.push(makeControl({ id: "ctl-2", title: "Release sign-off" }));
+    threat.controlLinks.push({ controlId: "ctl-2" });
+    const live = withRecordRefs(project);
+    baseline.snapshot = structuredClone(live);
+    baseline.digest = sha256(canonicalJson(baseline.snapshot));
+    const local = live.items[0].assets[0].threatScenarios[0];
+    local.controlLinks[0].attackPathIds!.reverse();
+    local.controlLinks.reverse();
+    expect(compareAssessmentBaseline(live, baseline).changes).toEqual([]);
+
+    local.controlLinks = local.controlLinks.filter(link => link.controlId !== "ctl-1");
+    local.attackPaths = [];
+    const changed = compareAssessmentBaseline(live, baseline).changes.find(change => change.target?.id === "ctl-1");
+    expect(changed?.details).toEqual([expect.objectContaining({
+      group: "Link scope", before: "AP-001 · Review route\nAP-002 · Review route", after: "Unlinked",
+    })]);
+    expect(sha256(canonicalJson(baseline.snapshot))).toBe(baseline.digest);
   });
 
   it("flags a control's owner-only change as a Control field change", () => {

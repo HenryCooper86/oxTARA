@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../../lib/store";
-import { CONTROL_STATUSES, CONTROL_STATUS_LABELS, createControlByTitle, deleteControl, mergeControls, mergedStatus } from "../../lib/controls";
-import { buildControlsRegister, controlsRegisterCsv, controlsRegisterXlsx, deleteControlConfirmText, filterControlsRegister, matchingControlTests, threatJumpHit, type ControlReviewPosition, type ControlsRow } from "../../lib/controls-register";
+import { CONTROL_STATUSES, CONTROL_STATUS_LABELS, createControlByTitle, deleteControl, findControlByTitle, mergeControls, mergedStatus } from "../../lib/controls";
+import { buildControlsRegister, controlLinkScope, controlsRegisterCsv, controlsRegisterXlsx, deleteControlConfirmText, filterControlsRegister, matchingControlTests, threatJumpHit, type ControlReviewPosition, type ControlsRow } from "../../lib/controls-register";
+import { recordRef } from "../../lib/record-refs";
 import { evidenceForControl } from "../../lib/control-evidence";
+import { LinkControlDialog } from "./LinkControlDialog";
 import { RegisterExportButtons } from "./RegisterExportButtons";
-import type { SearchHit } from "../../lib/search";
+import { controlSearchHit, type SearchHit } from "../../lib/search";
 import type { Control, ControlStatus, FeasibilityMethod, Project } from "../../lib/types";
 import { Button, Field, Modal, Pill, RecordRef, RiskPill, Select, TextInput } from "../ui";
 import { IconPlus, IconSearch } from "../icons";
@@ -17,6 +19,34 @@ import { TestEvidenceForm } from "../assurance/TestEvidenceForm";
  *  actually pins it. */
 export function evidenceModalProps(row: ControlsRow): { title: string; initialControlIds: string[]; lockedControlIds: string[] } {
   return { title: `Record evidence for ${row.ref} ${row.title}`, initialControlIds: [row.id], lockedControlIds: [row.id] };
+}
+
+function NewControlDialog({ project, onClose, onOpen }: {
+  project: Project; onClose: () => void; onOpen: (control: Control) => void;
+}) {
+  const app = useApp();
+  const [title, setTitle] = useState("");
+  const existing = findControlByTitle(project, title);
+  const submit = () => {
+    if (existing) { onOpen(existing); return; }
+    if (!title.trim()) return;
+    let created: Control | undefined;
+    app.mutateProject(p => { created = createControlByTitle(p, title) ?? undefined; }, "New control");
+    if (created) {
+      app.toast(`Added ${created.title}`, "success");
+      onOpen(created);
+    }
+  };
+  return <Modal open title="New control" onClose={onClose} footer={<>
+    <Button variant="ghost" onClick={onClose}>Cancel</Button>
+    <Button disabled={!title.trim()} onClick={submit}>{existing ? "Open existing control" : "Add control"}</Button>
+  </>}>
+    <Field label="New control title"><TextInput autoFocus value={title} onChange={event => setTitle(event.target.value)}
+      onKeyDown={event => {
+        if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); submit(); }
+      }} /></Field>
+    <p role="status">{existing ? `${[recordRef(project, existing.id), existing.title].filter(Boolean).join(" ")} already exists in this analysis.` : ""}</p>
+  </Modal>;
 }
 
 function MergeControlDialog({ source, rows, onClose, onMerge }: {
@@ -41,7 +71,7 @@ function MergeControlDialog({ source, rows, onClose, onMerge }: {
 }
 
 export function ControlsRegister({ project, method, onOpen, focus }: {
-  project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit, origin: ControlReviewPosition) => void;
+  project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit, origin?: ControlReviewPosition) => void;
   focus?: { id?: string; origin?: ControlReviewPosition };
 }) {
   const app = useApp();
@@ -52,9 +82,10 @@ export function ControlsRegister({ project, method, onOpen, focus }: {
   const [query, setQuery] = useState(resume?.query ?? "");
   const [editingOwner, setEditingOwner] = useState<string | null>(null);
   const [status, setStatus] = useState<ControlStatus | "all">(resume?.status ?? "all");
-  const [newTitle, setNewTitle] = useState<string | null>(null);
+  const [addingControl, setAddingControl] = useState(false);
   const [mergeSourceId, setMergeSourceId] = useState<string | null>(null);
-  const mergedTarget = useRef<string | null>(null);
+  const [linkControlId, setLinkControlId] = useState<string | null>(null);
+  const focusAfterEdit = useRef<{ controlId: string; threatId?: string } | null>(null);
   const [evidenceFor, setEvidenceFor] = useState<ControlsRow | null>(null);
   const rows = useMemo(() => buildControlsRegister(project, method), [project, method]);
   const visible = useMemo(() => filterControlsRegister(rows, query, status), [rows, query, status]);
@@ -75,38 +106,27 @@ export function ControlsRegister({ project, method, onOpen, focus }: {
   const editControl = (id: string, mutate: (control: Control) => void, label: string) =>
     app.mutateProject((p) => { const control = p.controls?.find((c) => c.id === id); if (control) mutate(control); }, label);
 
-  const createControl = () => {
-    const title = (newTitle ?? "").trim();
-    if (!title) return;
-    // A plain `let` captured and reassigned only inside the `mutateProject` callback stays
-    // narrowed to its initial `null` for TS's flow analysis at every read after the call
-    // (closures are invisible to the enclosing scope's control-flow graph) -- a boxed
-    // property sidesteps that: `box.value`'s type comes from the box's own declaration,
-    // not from tracking assignments across the closure boundary.
-    const box: { value: Control | null } = { value: null };
-    app.mutateProject((p) => { box.value = createControlByTitle(p, title); }, "New control");
-    if (box.value) {
-      setNewTitle(null);
-      app.toast(`Added ${box.value.title}`, "success");
-    }
-  };
+  const linkingControl = linkControlId ? rows.find(row => row.id === linkControlId) : undefined;
   const mergeSource = mergeSourceId ? rows.find(row => row.id === mergeSourceId) : undefined;
   const mergeInto = (target: ControlsRow) => {
     if (!mergeSource) return;
     let merged = false;
     app.mutateProject(p => { merged = mergeControls(p, mergeSource.id, target.id); }, "Merge control");
     if (merged) {
-      mergedTarget.current = target.id;
+      focusAfterEdit.current = { controlId: target.id };
       app.toast(`Merged ${mergeSource.ref || mergeSource.title} into ${target.ref || target.title}`, "success");
     }
     setMergeSourceId(null);
   };
   useEffect(() => {
-    if (!mergedTarget.current) return;
-    const row = document.getElementById(`control-row-${mergedTarget.current}`);
-    (row ?? searchRef.current)?.focus();
-    mergedTarget.current = null;
-  }, [rows, mergeSourceId]);
+    const target = focusAfterEdit.current;
+    if (!target) return;
+    const row = document.getElementById(`control-row-${target.controlId}`);
+    const link = target.threatId && Array.from(row?.querySelectorAll<HTMLButtonElement>("button[data-threat-id]") ?? [])
+      .find(button => button.dataset.threatId === target.threatId);
+    (link || row || searchRef.current)?.focus();
+    focusAfterEdit.current = null;
+  }, [rows, mergeSourceId, linkControlId]);
   const remove = (row: ControlsRow) => {
     const sealed = evidenceForControl(project, row.id).length;
     const confirmText = deleteControlConfirmText(row, sealed);
@@ -135,7 +155,7 @@ export function ControlsRegister({ project, method, onOpen, focus }: {
     const row = document.getElementById(`control-row-${resume.controlId}`);
     const link = Array.from(row?.querySelectorAll<HTMLButtonElement>("button[data-threat-id]") ?? [])
       .find(button => button.dataset.threatId === resume.threatId);
-    (link ?? searchRef.current)?.focus();
+    (link ?? row ?? searchRef.current)?.focus();
   }, [resume]);
 
   const evidenceModal = evidenceFor ? evidenceModalProps(evidenceFor) : null;
@@ -143,17 +163,7 @@ export function ControlsRegister({ project, method, onOpen, focus }: {
   return (
     <section className="controls-register" aria-label="Controls register">
       <div className="controls-register-actions">
-        {newTitle === null ? (
-          <Button variant="subtle" size="sm" icon={<IconPlus size={15} />} onClick={() => setNewTitle("")}>New control</Button>
-        ) : (
-          <div className="row">
-            <input className="input" autoFocus aria-label="New control title" value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") createControl(); if (e.key === "Escape") setNewTitle(null); }}
-              placeholder="Control title…" />
-            <Button size="sm" onClick={createControl}>Add</Button>
-          </div>
-        )}
+        <Button variant="subtle" size="sm" icon={<IconPlus size={15} />} onClick={() => setAddingControl(true)}>New control</Button>
         <RegisterExportButtons register="Controls" projectName={project.name} hasRows={visible.length > 0}
           csv={() => controlsRegisterCsv(visible)} xlsx={() => controlsRegisterXlsx(visible)} />
       </div>
@@ -161,14 +171,14 @@ export function ControlsRegister({ project, method, onOpen, focus }: {
         {CONTROL_STATUSES.map((s) => <div key={s}><b>{counts[s]}</b><span>{CONTROL_STATUS_LABELS[s]}</span></div>)}
       </div>
       <div className="register-toolbar">
-        <div className="register-search"><IconSearch size={16} /><input ref={searchRef} type="search" className="input" aria-label="Search controls register" placeholder="Control, owner, threat, evidence ID or tested build…" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+        <div className="register-search"><IconSearch size={16} /><input ref={searchRef} type="search" className="input" aria-label="Search controls register" placeholder="Control, owner, threat, path reference, evidence ID or tested build…" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
         <Select aria-label="Filter control status" value={status} onChange={(event) => setStatus(event.target.value as ControlStatus | "all")} options={[{ value: "all", label: "All statuses" }, ...CONTROL_STATUSES.map((s) => ({ value: s, label: CONTROL_STATUS_LABELS[s] }))]} />
       </div>
       <div className="register-result-note"><span role="status">{visible.length} of {rows.length} rows{editingOutsideFilter && " · Editing owner outside filter"}</span><span>Ordered by status, then risk highest first</span></div>
       <div className="table-wrap register-table-wrap" tabIndex={0} role="region" aria-label="Controls register results">
         <table className="table register-table controls-table">
           <caption className="sr-only">Controls and their implementation status across {project.name}</caption>
-          <thead><tr><th scope="col">Control</th><th scope="col">Threats</th><th scope="col">Highest risk</th><th scope="col">Status</th><th scope="col">Owner</th><th scope="col">Evidence</th><th scope="col">Actions</th></tr></thead>
+          <thead><tr><th scope="col">Control</th><th scope="col">Threats</th><th scope="col">Highest threat risk</th><th scope="col">Status</th><th scope="col">Owner</th><th scope="col">Evidence</th><th scope="col">Actions</th></tr></thead>
           <tbody>
             {displayed.map((row) => (
               <tr key={row.id} id={`control-row-${row.id}`} className={row.id === highlightId ? "is-selected" : undefined} aria-current={row.id === highlightId ? "true" : undefined} tabIndex={-1}>
@@ -177,13 +187,15 @@ export function ControlsRegister({ project, method, onOpen, focus }: {
                   {row.threats.length ? (
                     <div className="row row-wrap gap-8">
                       {row.threats.map((t) => (
-                        <button key={t.id} className="table-row-action" data-threat-id={t.id}
+                        <div key={t.id}><button className="table-row-action" data-threat-id={t.id}
                           onClick={() => onOpen(threatJumpHit(t), { action: "controlThreat", projectId: project.id, controlId: row.id, threatId: t.id, query, status })} aria-label={`Open ${t.ref} ${t.title}`}>
-                          <RecordRef value={t.ref} />
-                        </button>
+                          {t.ref ? <RecordRef value={t.ref} /> : t.title}
+                        </button><small>{controlLinkScope(t)}</small></div>
                       ))}
                     </div>
                   ) : <Pill tone="warn">Unlinked</Pill>}
+                  <Button variant="ghost" size="sm" ariaLabel={`Link threat to ${row.ref} ${row.title}`}
+                    onClick={() => setLinkControlId(row.id)}>Link threat…</Button>
                 </td>
                 <td>{row.maxRisk === null ? <Pill tone="warn">Unassessed</Pill> : <RiskPill value={row.maxRisk} />}</td>
                 <td><Select className="mitigation-status" aria-label={`Status of ${row.title}`} value={row.status}
@@ -212,11 +224,15 @@ export function ControlsRegister({ project, method, onOpen, focus }: {
                 </td>
               </tr>
             ))}
-            {!displayed.length && <tr className="table-empty-row"><td colSpan={7}><b>{rows.length ? "No matching controls" : "No controls recorded yet"}</b><p>{rows.length ? "Try another search or status." : "Add controls to a threat scenario to build your controls register."}</p>{rows.length > 0 && <Button variant="subtle" size="sm" onClick={() => { setQuery(""); setStatus("all"); }}>Clear filters</Button>}</td></tr>}
+            {!displayed.length && <tr className="table-empty-row"><td colSpan={7}><b>{rows.length ? "No matching controls" : "No controls recorded yet"}</b><p>{rows.length ? "Try another search or status." : "Choose New control to record a proposed control. You can link it to a threat scenario later."}</p>{rows.length > 0 && <Button variant="subtle" size="sm" onClick={() => { setQuery(""); setStatus("all"); }}>Clear filters</Button>}</td></tr>}
           </tbody>
         </table>
       </div>
       <p className="register-footnote">One row per control. Status and owner track implementation and are editable here; threat risk is read-only and comes from the assessed attack paths.</p>
+      {addingControl && <NewControlDialog project={project} onClose={() => setAddingControl(false)}
+        onOpen={control => { setAddingControl(false); onOpen(controlSearchHit(project, control)); }} />}
+      {linkingControl && <LinkControlDialog project={project} control={linkingControl} onClose={() => setLinkControlId(null)}
+        onLinked={threatId => { focusAfterEdit.current = { controlId: linkingControl.id, threatId }; setLinkControlId(null); }} />}
       {mergeSource && <MergeControlDialog key={mergeSource.id} source={mergeSource} rows={rows}
         onMerge={mergeInto} onClose={() => setMergeSourceId(null)} />}
       <Modal open={evidenceModal !== null} title={evidenceModal?.title ?? ""} onClose={() => setEvidenceFor(null)}>

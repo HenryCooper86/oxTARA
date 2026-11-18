@@ -107,21 +107,21 @@ describe("refreshArchitectureThreat", () => {
     expect(refreshed.attackPaths[2].treatment?.option).toBe("reduce");
   });
 
-  // Consolidation keeps one canonical path and drops the duplicates' equivalent ones, but
-  // it keeps every duplicate's control links -- so a merged link could carry a reference to a
-  // path that no longer exists on the threat it now belongs to.
-  it("drops control links to attack paths the consolidation removed", () => {
+  it("carries scoped controls from equivalent paths onto the surviving path", () => {
     const primary = materializeArchitectureThreat({ ...GENERATED, rulePackVersion: "1.0.0", id: "1.0.0:AUTO-T-001:flow:fl_1" });
     primary.controlLinks = [{ controlId: "ctl-primary", attackPathIds: [primary.attackPaths[0].id] }];
     const duplicate = materializeArchitectureThreat(GENERATED);
-    duplicate.controlLinks = [{ controlId: "ctl-duplicate", attackPathIds: [duplicate.attackPaths[0].id] }];
+    const retained = makeAttackPath({ id: "reviewed-path" });
+    duplicate.attackPaths.push(retained);
+    duplicate.controlLinks = [{ controlId: "ctl-duplicate", attackPathIds: [duplicate.attackPaths[0].id] },
+      { controlId: "ctl-primary", attackPathIds: [retained.id] }];
 
     const refreshed = refreshArchitectureThreat(primary, [duplicate], GENERATED);
 
-    expect(refreshed.attackPaths.map((path) => path.id)).toEqual([primary.attackPaths[0].id]);
+    expect(refreshed.attackPaths.map((path) => path.id)).toEqual([primary.attackPaths[0].id, retained.id]);
     expect(refreshed.controlLinks).toEqual([
-      { controlId: "ctl-primary", attackPathIds: [primary.attackPaths[0].id] },
-      { controlId: "ctl-duplicate" },
+      { controlId: "ctl-primary", attackPathIds: [primary.attackPaths[0].id, retained.id] },
+      { controlId: "ctl-duplicate", attackPathIds: [primary.attackPaths[0].id] },
     ]);
   });
 });

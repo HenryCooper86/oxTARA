@@ -1,19 +1,20 @@
 import { tabPanelProps } from "../lib/tab-navigation";
 // Threat library: built-in automotive asset templates + vendor platform packs + mitigation catalog
-import React, { useId, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import { ASSET_TEMPLATES, STRIDE_MITIGATIONS, GENERIC_MITIGATIONS } from "../lib/catalog";
 import { draftAsset, draftAssetFromTemplate } from "../lib/catalog";
 import type { AssetTemplate } from "../lib/catalog";
 import { PLATFORM_PACKS, applyArchitectureTemplate, linkAssetIntoArchitecture, platformBomRef, seedPlatformBom } from "../lib/platform-catalog";
 import type { ArchitectureTemplate, PlatformPack } from "../lib/platform-catalog";
 import { governanceMemberCan } from "../lib/governance";
-import { createControlByTitle } from "../lib/controls";
+import { createControlByTitle, normalizeControlTitle } from "../lib/controls";
+import { controlSearchHit } from "../lib/search";
 import type { LibraryControl } from "../lib/control-library";
 import { useApp } from "../lib/store";
 import { Button, Card, Pill, Select, StridePill, Tabs } from "../components/ui";
 import { IconChevronDown, IconChevronRight, IconPlus, IconSearch, IconShield } from "../components/icons";
 import { SEC_PROP_LABELS, STRIDE_LABELS } from "../lib/engine";
-import type { StrideCat } from "../lib/types";
+import type { Control, StrideCat } from "../lib/types";
 import { EngineeringWorkflowGuide } from "../components/EngineeringWorkflowGuide";
 
 function TemplateGrid({ templates, idPrefix, expanded, toggle, onAdd, disabled, disabledTitle }: {
@@ -87,6 +88,15 @@ export function Library() {
   const [targetItem, setTargetItem] = useState<string>("");
 
   const project = app.current;
+  const controlsByTitle = useMemo(() => {
+    const index = new Map<string, Control>();
+    if (tab !== "controls") return index;
+    for (const control of project?.controls ?? []) {
+      const key = normalizeControlTitle(control.title);
+      if (!index.has(key)) index.set(key, control);
+    }
+    return index;
+  }, [tab, project?.controls]);
   const items = project?.items ?? [];
   const effectiveTarget = items.find((item) => item.id === targetItem)?.id || items[0]?.id || "";
 
@@ -141,18 +151,15 @@ export function Library() {
 
   const addLibraryControl = (entry: LibraryControl) => {
     if (!project) { app.toast("Open a project first", "error"); return; }
-    // createControlByTitle reuses a registry control with the same normalized title; the
-    // box pattern carries its result out of the synchronous mutator (see ControlsRegister).
-    const box: { value: { title: string } | null } = { value: null };
-    app.mutateProject((p) => {
+    let added = false;
+    app.mutateProject(p => {
       const created = createControlByTitle(p, entry.title);
-      if (created && entry.description) created.description = entry.description;
-      box.value = created ? { title: created.title } : null;
+      if (created) {
+        created.description = entry.description;
+        added = true;
+      }
     }, "Add control from library");
-    app.toast(
-      box.value ? `"${entry.title}" added as a proposed control` : `"${entry.title}" is already in this analysis`,
-      box.value ? "success" : "info",
-    );
+    if (added) app.toast(`"${entry.title}" added as a proposed control`, "success");
   };
 
   const addDisabled = !project || !effectiveTarget;
@@ -378,7 +385,7 @@ export function Library() {
         <>
           <div className="library-context-note">
             <IconShield size={17} />
-            <span>Controls you saved from any analysis on this device. Adding always creates a proposed control — status and owner are per-project evidence the analysis earns itself.</span>
+            <span>Controls saved on this device. Add a proposed control to the open analysis, or open its existing record to review the status and owner.</span>
           </div>
           <div className="row mb">
             <div className="row library-search-row">
@@ -397,8 +404,9 @@ export function Library() {
           <div className="lib-grid">
             {app.controlLibrary
               .filter((entry) => !query.trim() || (entry.title + " " + (entry.description ?? "")).toLowerCase().includes(query.trim().toLowerCase()))
-              .map((entry) => (
-                <Card key={entry.title} className="lib-card">
+              .map(entry => {
+                const existing = controlsByTitle.get(normalizeControlTitle(entry.title));
+                return <Card key={entry.title} className="lib-card">
                   <div className="card-head">
                     <span>
                       <span className="card-title">{entry.title}</span>
@@ -413,14 +421,19 @@ export function Library() {
                       size="sm" variant="accent"
                       disabled={!project}
                       title={!project ? "Open an analysis first" : undefined}
-                      onClick={() => addLibraryControl(entry)}
+                      onClick={() => {
+                        if (existing && project) {
+                          app.setPendingSelection(controlSearchHit(project, existing));
+                          app.setView("tara");
+                        } else addLibraryControl(entry);
+                      }}
                     >
-                      Add to analysis
+                      {existing ? "Open control" : "Add to analysis"}
                     </Button>
                     <Button size="sm" variant="ghost" onClick={() => app.removeControlFromLibrary(entry.title)}>Remove</Button>
                   </div>
-                </Card>
-              ))}
+                </Card>;
+              })}
           </div>
         </>
       )}

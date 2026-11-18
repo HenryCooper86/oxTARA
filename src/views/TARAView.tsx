@@ -409,8 +409,9 @@ export function TARAView({ reportRecord }: { reportRecord?: Pick<ReportSourceRef
             focus={registerFocus ?? undefined} onTreat={openTreatment} onOpen={(target, origin) => {
             const list = origin?.action === "comparison" ? { mode: "changes" as const, origin }
               : origin?.action === "reviewDraft" ? { mode: "review" as const, origin } : null;
-            if (list && target.kind === "control") {
-              setRegisterFocus({ mode: "controls", id: target.id, parent: list });
+            if (target.kind === "control") {
+              const parent = list ?? (registerFocus?.mode === "controls" ? registerFocus.parent : undefined);
+              setRegisterFocus({ mode: "controls", id: target.id, parent });
               return;
             }
             if (list && target.intent === "treatment") {

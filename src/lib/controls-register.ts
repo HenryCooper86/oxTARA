@@ -14,7 +14,7 @@ import { recordRef, parseRecordRefQuery, recordRefMatches } from "./record-refs"
 import { riskModelOf } from "./risk-model";
 import { buildXlsx } from "./xlsx";
 import { feasibilityMethodOf } from "./feasibility-method";
-import type { SearchHit } from "./search";
+import { controlSearchHit, type SearchHit } from "./search";
 import type { ControlStatus, FeasibilityMethod, Project, RiskValue, TestEvidenceRecord } from "./types";
 
 export interface ControlReviewPosition {
@@ -27,6 +27,8 @@ export interface ControlReviewPosition {
 }
 
 export interface ControlsRowThreat {
+  /** Absent for a threat-level link. An empty list means its explicitly named paths are gone. */
+  pathRefs?: string[];
   id: string;
   ref: string;
   title: string;
@@ -59,14 +61,13 @@ export function buildControlsRegister(project: Project, method: FeasibilityMetho
   method = feasibilityMethodOf(project, method); // stored method wins; `method` is a fallback
   const model = riskModelOf(project);
   const usage = new Map<string, ControlsRowThreat[]>();
-  const linkedPaths = new Map<string, number>();
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
     const risk = threatRisk(asset, threat, method, model);
     for (const link of threat.controlLinks ?? []) {
       const list = usage.get(link.controlId) ?? [];
-      list.push({ id: threat.id, ref: recordRef(project, threat.id) ?? "", title: threat.title, assetName: asset.name, itemName: item.name, itemId: item.id, assetId: asset.id, risk });
+      const pathRefs = link.attackPathIds?.length ? linkedAttackPathIds(threat, link).map(id => recordRef(project, id) || id) : undefined;
+      list.push({ pathRefs, id: threat.id, ref: recordRef(project, threat.id) ?? "", title: threat.title, assetName: asset.name, itemName: item.name, itemId: item.id, assetId: asset.id, risk });
       usage.set(link.controlId, list);
-      linkedPaths.set(link.controlId, (linkedPaths.get(link.controlId) ?? 0) + linkedAttackPathIds(threat, link).length);
     }
   }
   const rows = (project.controls ?? []).map((control): ControlsRow => {
@@ -77,9 +78,9 @@ export function buildControlsRegister(project: Project, method: FeasibilityMetho
       id: control.id, ref: recordRef(project, control.id) ?? "", title: control.title, status: control.status,
       owner: control.owner ?? "", description: control.description ?? "", threats,
       maxRisk: risks.length ? (Math.max(...risks) as RiskValue) : null,
-      linkedPaths: linkedPaths.get(control.id) ?? 0,
+      linkedPaths: threats.reduce((total, threat) => total + (threat.pathRefs?.length ?? 0), 0),
       evidence: summarizeControlTests(tests), tests,
-      target: { kind: "control", id: control.id, label: control.title, context: threats.length ? threats.map((t) => t.ref).filter(Boolean).join(" · ") : "Unlinked", view: "tara", ref: recordRef(project, control.id) },
+      target: controlSearchHit(project, control, threats.length ? threats.map(t => t.ref).filter(Boolean).join(" · ") : "Unlinked"),
     };
   });
   return rows.sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || (b.maxRisk ?? 0) - (a.maxRisk ?? 0) || a.title.localeCompare(b.title));
@@ -99,9 +100,9 @@ export function filterControlsRegister(rows: ControlsRow[], query: string, statu
   return rows.filter((row) => {
     if (status !== "all" && row.status !== status) return false;
     if (!normalized) return true;
-    return (refQuery !== null && [row.ref, ...row.threats.map((threat) => threat.ref)].some((ref) => ref && recordRefMatches(ref, refQuery)))
+    return (refQuery !== null && [row.ref, ...row.threats.flatMap(threat => [threat.ref, ...(threat.pathRefs ?? [])])].some((ref) => ref && recordRefMatches(ref, refQuery)))
       || [row.id, row.title, row.owner, row.description, row.ref,
-        ...row.threats.flatMap((threat) => [threat.title, threat.ref, threat.assetName, threat.itemName])]
+        ...row.threats.flatMap((threat) => [threat.title, threat.ref, threat.assetName, threat.itemName, ...(threat.pathRefs ?? [])])]
         .some((value) => value.toLocaleLowerCase().includes(normalized))
       || matchingControlTests(row, normalized).length > 0;
   });
@@ -136,6 +137,14 @@ export function deleteControlConfirmText(row: ControlsRow, sealed: number): stri
   return `Delete ${row.ref} ${row.title}? ${evidencePart}`;
 }
 
+export function controlLinkScope(threat: ControlsRowThreat): string {
+  return threat.pathRefs === undefined ? "Threat level" : threat.pathRefs.join(", ") || "No current paths";
+}
+
+function scopeSummary(row: ControlsRow): string {
+  return row.threats.map(threat => `${threat.ref || threat.title} · ${controlLinkScope(threat)}`).join("; ");
+}
+
 function latestEvidenceFields(summary: ControlEvidenceSummary): string[] {
   if (!summary.latest || summary.invalid) return ["", ""];
   return [summary.latest.id, summary.latest.testedBuild?.trim() || "Not recorded"];
@@ -143,11 +152,11 @@ function latestEvidenceFields(summary: ControlEvidenceSummary): string[] {
 
 /** Quote every field and neutralize spreadsheet formulas in user-authored text. */
 export function controlsRegisterCsv(rows: ControlsRow[]): string {
-  const headers = ["Ref", "Control", "Status", "Owner", "Threats", "Highest threat risk", "Linked attack paths", "Evidence", "Evidence records", "Description", "Control ID", "Latest evidence ID", "Tested build"];
+  const headers = ["Ref", "Control", "Status", "Owner", "Threats", "Highest threat risk", "Linked attack paths", "Evidence", "Evidence records", "Description", "Control ID", "Latest evidence ID", "Tested build", "Link scope"];
   const values = rows.map((row) => [row.ref, row.title, CONTROL_STATUS_LABELS[row.status], row.owner,
     row.threats.map((t) => t.ref || t.title).join("; "),
     row.maxRisk === null ? "Unassessed" : `${row.maxRisk} — ${RISK_NAMES[row.maxRisk]}`,
-    row.linkedPaths, evidenceLabel(row.evidence), row.evidence.count, row.description, row.id, ...latestEvidenceFields(row.evidence)]);
+    row.linkedPaths, evidenceLabel(row.evidence), row.evidence.count, row.description, row.id, ...latestEvidenceFields(row.evidence), scopeSummary(row)]);
   return [headers, ...values].map((row) => row.map(csvCell).join(",")).join("\r\n");
 }
 
@@ -161,13 +170,13 @@ export function controlsRegisterXlsx(rows: ControlsRow[]): Uint8Array {
       { header: "Ref" }, { header: "Control" }, { header: "Status" }, { header: "Owner" },
       { header: "Threats", wrap: true }, { header: "Highest threat risk" }, { header: "Linked attack paths" },
       { header: "Evidence" }, { header: "Evidence records" }, { header: "Description", wrap: true }, { header: "Control ID" },
-      { header: "Latest evidence ID" }, { header: "Tested build", wrap: true },
+      { header: "Latest evidence ID" }, { header: "Tested build", wrap: true }, { header: "Link scope", wrap: true },
     ],
     rows: rows.map((row) => [
       row.ref, row.title, CONTROL_STATUS_LABELS[row.status], row.owner,
       row.threats.map((t) => t.ref || t.title).join("; "),
       row.maxRisk ?? "Unassessed",
-      row.linkedPaths, evidenceLabel(row.evidence), row.evidence.count, row.description, row.id, ...latestEvidenceFields(row.evidence),
+      row.linkedPaths, evidenceLabel(row.evidence), row.evidence.count, row.description, row.id, ...latestEvidenceFields(row.evidence), scopeSummary(row),
     ]),
   }]);
 }

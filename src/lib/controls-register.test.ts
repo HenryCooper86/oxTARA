@@ -61,6 +61,7 @@ describe("controls register", () => {
     expect(filterControlsRegister(rows, "platform", "all").map((r) => r.id)).toEqual(["ctl-shared"]);
     expect(filterControlsRegister(rows, "mt-1", "all").map((r) => r.id)).toEqual(["ctl-b"]);
     // ctl-b links only thr-high (TS-001); only ctl-shared also links thr-low (TS-002).
+    expect(filterControlsRegister(rows, "ap2", "all").map(r => r.id)).toEqual(["ctl-shared"]);
     expect(filterControlsRegister(rows, "ts-2", "all").map((r) => r.id)).toEqual(["ctl-shared"]);
   });
 
@@ -69,9 +70,11 @@ describe("controls register", () => {
     const shared = rows.find((r) => r.id === "ctl-shared")!;
     shared.owner = "=cmd()";
     const [header, first] = controlsRegisterCsv([shared]).split("\r\n");
-    expect(header).toBe('"Ref","Control","Status","Owner","Threats","Highest threat risk","Linked attack paths","Evidence","Evidence records","Description","Control ID","Latest evidence ID","Tested build"');
+    expect(header).toBe('"Ref","Control","Status","Owner","Threats","Highest threat risk","Linked attack paths","Evidence","Evidence records","Description","Control ID","Latest evidence ID","Tested build","Link scope"');
     expect(first).toContain(`"'=cmd()"`);
     expect(first).toContain('"TS-001; TS-002"');
+    expect(first).toContain('"TS-001 · AP-001; TS-002 · AP-002"');
+    expect(controlsRegisterCsv([rows[0]])).toContain('"TS-001 · Threat level"');
   });
 
   it("uses the project's risk model, not the default", () => {
@@ -196,5 +199,6 @@ describe("controlsRegisterXlsx", () => {
     expect(sheetCell(sheet, `C${shared}`).text).toBe("Implemented");
     expect(sheetCell(sheet, `D${shared}`).text).toBe("Platform");
     expect(sheetCell(sheet, `E${shared}`).text).toBe("TS-001; TS-002");
+    expect(sheetCell(sheet, `N${shared}`).text).toBe("TS-001 · AP-001; TS-002 · AP-002");
   });
 });
