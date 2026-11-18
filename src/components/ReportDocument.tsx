@@ -24,6 +24,7 @@ import {
   reportTreatmentRows,
   treatmentInitialRiskLabel,
   partialTreatmentFinding,
+  reportRiskHighlights,
   residualThresholdFinding,
   type PriorityRiskRow,
   type ReportReadiness,
@@ -134,7 +135,7 @@ export function ReportDocument({
     ? `${needsTreatment.length} scenario${needsTreatment.length === 1 ? "" : "s"} above the acceptable risk threshold (risk value > ${model.acceptableMax}) ${needsTreatment.length === 1 ? "requires" : "require"} treatment review`
     : partialFinding || (summary.unassessedThreatCount ? pendingSignal : residualFinding || pendingSignal);
   const riskCounts = ([5, 4, 3, 2, 1] as RiskValue[]).map((risk) => ({ risk, count: summary.riskCounts[risk] ?? 0 }));
-  const visibleRisks = studio.audience === "executive" ? risks.slice(0, 5) : risks;
+  const visibleRisks = studio.audience === "executive" ? reportRiskHighlights(risks) : risks;
   const showEngineering = studio.audience === "engineering" || studio.audience === "audit";
   const showAssurance = studio.audience === "audit";
   const showSupplier = studio.audience === "supplier";
@@ -284,6 +285,7 @@ export function ReportDocument({
           <span>03 · Risk posture</span>
           <h2 className="report-risk-heading" tabIndex={-1}>{showSupplier ? "Shared risks and expected treatment" : "Priority threat scenarios"}</h2>
         </div>
+        {visibleRisks.length < risks.length && <p>Showing {visibleRisks.length} of {risks.length} scenarios. Fully assessed high and critical scenarios appear first.</p>}
         <table className="report-risk-table">
           <thead><tr><th>Risk</th><th>Asset / threat scenario</th><th>Attack paths</th><th>Controls</th><th>Control coverage</th></tr></thead>
           <tbody>

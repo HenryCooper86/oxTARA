@@ -28,6 +28,7 @@ import {
   generateReportNarrative,
   NARRATIVE_FRESHNESS_DETAIL,
   narrativeFreshness,
+  narrativeSourceFingerprint,
   priorityRisks,
   reportNarrativeView,
   REPORT_EDITIONS,
@@ -76,6 +77,7 @@ type AssessmentOrigin = "preview" | "chooser" | "assessment-quality" | "treatmen
 
 export type ReportTracePosition = { projectId: string } & (
   | (SourceListPosition & { claimId: string })
+  | (SourceListPosition & { narrativeId: string; narrativeSource: ReportSourceRef })
   | { treatmentPathId: string }
   | { assessment: ReportSourceRef; origin: AssessmentOrigin; index: number }
 );
@@ -89,6 +91,7 @@ export function Reports({ returnTrace, onTracePosition }: {
   const project = app.current;
   const [mode, setMode] = useState<"studio" | "matrix" | "evidence" | "coverage" | "case">("studio");
   const claimPosition = returnTrace && "claimId" in returnTrace ? returnTrace : undefined;
+  const narrativePosition = returnTrace && "narrativeId" in returnTrace && returnTrace.narrativeId === project?.reportStudio?.narrative?.id ? returnTrace : undefined;
   const [selectedClaimId, setSelectedClaimId] = useState(claimPosition?.claimId ?? "C-002");
   const [evidenceSourceId, setEvidenceSourceId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -102,9 +105,19 @@ export function Reports({ returnTrace, onTracePosition }: {
   const [contextDraft, setContextDraft] = useState("");
   const [generatingNarrative, setGeneratingNarrative] = useState(false);
   const narrativeSequence = useRef(0);
+  const draftRequest = useRef<{ opener: HTMLButtonElement; hadFocus: boolean; ready: boolean } | null>(null);
   const reviewerRef = useRef<HTMLInputElement>(null);
   const reviewControlsRef = useRef<HTMLDivElement>(null);
   const narrativeRef = useRef<HTMLDetailsElement>(null);
+  const narrativeEvidence = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const request = draftRequest.current;
+    if (generatingNarrative || !request) return;
+    draftRequest.current = null;
+    if (!request.hadFocus || !request.opener.isConnected ||
+      (document.activeElement !== document.body && document.activeElement !== request.opener)) return;
+    (request.ready ? narrativeEvidence.current?.querySelector("summary") ?? request.opener : request.opener).focus();
+  }, [generatingNarrative]);
   const tracePanel = useRef<HTMLDetailsElement>(null);
   const traceTitle = useRef<HTMLHeadingElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
@@ -129,6 +142,17 @@ export function Reports({ returnTrace, onTracePosition }: {
         ?? check ?? area.querySelector<HTMLElement>(".report-risk-heading");
       for (let section = target?.closest("details"); section; section = section.parentElement?.closest("details")) section.open = true;
       target?.focus();
+    } else if ("narrativeId" in returnTrace) {
+      const panel = narrativeRef.current;
+      if (!panel) return;
+      panel.open = true;
+      const evidence = narrativeEvidence.current;
+      if (evidence && narrativePosition) {
+        evidence.open = true;
+        const source = Array.from(evidence.querySelectorAll<HTMLButtonElement>("button[data-source-id]"))
+          .find(button => button.dataset.sourceId === narrativePosition.narrativeSource.id && button.dataset.sourceKind === narrativePosition.narrativeSource.kind);
+        (source ?? evidence.querySelector("summary"))?.focus();
+      } else panel.querySelector("summary")?.focus();
     } else if ("treatmentPathId" in returnTrace) {
       const preview = previewRef.current;
       if (!preview) return;
@@ -142,7 +166,7 @@ export function Reports({ returnTrace, onTracePosition }: {
       traceTitle.current?.focus();
     }
     onTracePosition?.(null);
-  }, [returnTrace, onTracePosition]);
+  }, [returnTrace, narrativePosition, onTracePosition]);
 
   const summary = useMemo(() => project ? summarizeProject(project, app.feasibilityMethod) : null, [project, app.feasibilityMethod]);
   const studio = useMemo(() => project ? reportStudioState(project) : null, [project]);
@@ -256,6 +280,7 @@ export function Reports({ returnTrace, onTracePosition }: {
   };
 
   const narrativeMatchesEdition = studio.narrative?.audience === studio.audience;
+  const draftEvidence = [...(studio.narrative?.assurance.evidence ?? []), ...(studio.narrative?.assurance.assumptions ?? [])];
   // Single resolution of which narrative prints (reportNarrativeView): an accepted
   // narrative renders only while its source fingerprint still matches the analysis it
   // was drafted from. Anything else — including an acceptance made stale by later
@@ -305,8 +330,10 @@ export function Reports({ returnTrace, onTracePosition }: {
     }
   };
 
-  const draftNarrative = async () => {
-    if (generatingNarrative) return;
+  const draftNarrative = async (opener: HTMLButtonElement) => {
+    if (draftRequest.current || reportLocked) return;
+    const request = { opener, hadFocus: document.activeElement === opener, ready: false };
+    draftRequest.current = request;
     setGeneratingNarrative(true);
     try {
       const narrative = await generateReportNarrative(
@@ -329,8 +356,14 @@ export function Reports({ returnTrace, onTracePosition }: {
             updatedAt: new Date().toISOString(),
           },
         };
-      }, "Draft report narrative", project.id);
-      app.toast(attached ? "Narrative draft ready for engineer review" : "Narrative draft discarded because the active analysis changed", attached ? "success" : "info");
+      }, "Draft report narrative", project.id, current => {
+        const active = reportStudioState(current);
+        return active.status === studio.status && active.revision === studio.revision && active.audience === studio.audience
+          && active.narrative?.id === studio.narrative?.id && active.narrative?.decision.status === studio.narrative?.decision.status
+          && narrative.sourceFingerprint === narrativeSourceFingerprint(current, app.feasibilityMethod, active.audience, narrative.source);
+      });
+      request.ready = attached;
+      app.toast(attached ? "Narrative draft ready for engineer review" : "Draft discarded because the analysis or report changed during drafting.", attached ? "success" : "info");
     } catch (error) {
       app.toast(persistenceErrorMessage("Narrative generation failed", error), "error");
     } finally {
@@ -339,6 +372,7 @@ export function Reports({ returnTrace, onTracePosition }: {
   };
 
   const decideNarrative = (status: "accepted" | "rejected") => {
+    if (reportLocked) return;
     // A narrative is accepted only against the analysis it was drafted from. A stale
     // or unverifiable draft is refused outright — regeneration and re-review, never a
     // rubber stamp over changed evidence.
@@ -368,6 +402,7 @@ export function Reports({ returnTrace, onTracePosition }: {
       app.toast("Narrative not accepted — the analysis changed during review; regenerate it before accepting.", "error");
       return;
     }
+    narrativeRef.current?.querySelector("summary")?.focus();
     app.toast(status === "accepted" ? "Narrative accepted into the report" : "Narrative rejected and retained for traceability", status === "accepted" ? "success" : "info");
   };
 
@@ -481,25 +516,27 @@ export function Reports({ returnTrace, onTracePosition }: {
     requestAnimationFrame(() => traceTitle.current?.focus());
   };
 
-  const inspectClaimSource = (ref: ReportSourceRef, position: SourceListPosition) => {
-    const rememberClaim = () => onTracePosition?.({ ...position, projectId: project.id, claimId: selectedClaimId });
+  const inspectSource = (ref: ReportSourceRef, position: SourceListPosition, origin: "claim" | "narrative") => {
+    const rememberSource = () => onTracePosition?.(origin === "narrative" && studio.narrative
+      ? { ...position, projectId: project.id, narrativeId: studio.narrative.id, narrativeSource: ref }
+      : { ...position, projectId: project.id, claimId: selectedClaimId });
     if (ref.kind === "project" && ref.id === project.id && previewRef.current) {
       previewRef.current.open = true;
       previewRef.current.querySelector<HTMLElement>(".report-cover-copy h1")?.focus();
     } else if (ref.kind === "architecture" && project.architecture) {
-      rememberClaim();
+      rememberSource();
       app.setView("architecture");
     } else if (ref.kind === "aiEvidence" && project.aiEvidence?.some(record => record.id === ref.id)) {
       setEvidenceSourceId(ref.id);
     } else {
       let intent: SearchHit["intent"] = "inspect";
-      if (selectedClaim?.id === "C-008") {
+      if (origin === "claim" && selectedClaim?.id === "C-008") {
         const outstanding = readiness.checks.find(check => check.id === "assessment-quality");
         intent = outstanding?.sourceRefs.some(source => source.kind === ref.kind && source.id === ref.id)
           ? "assessment" : "treatment";
       }
-      const goalCoverage = selectedClaim?.id === "C-009" && ref.kind === "threat";
-      if (openSource([ref], intent, goalCoverage ? "assurance" : undefined)) rememberClaim();
+      const goalCoverage = origin === "claim" && selectedClaim?.id === "C-009" && ref.kind === "threat";
+      if (openSource([ref], intent, goalCoverage ? "assurance" : undefined)) rememberSource();
       else app.toast("This source is no longer available in the current assessment.", "info");
     }
   };
@@ -613,7 +650,7 @@ export function Reports({ returnTrace, onTracePosition }: {
                 <div className="report-claim-kind"><span>{selectedClaim.kind}</span><b>{selectedClaim.confidence === "deterministic" ? "Deterministic" : "Reviewed AI"}</b></div>
                 <h3 ref={traceTitle} tabIndex={-1}>{selectedClaim.title}</h3>
                 <p>{selectedClaim.statement}</p>
-                <ReportClaimSources key={`${project.id}:${selectedClaim.id}`} project={project} sources={selectedClaim.sourceRefs} initialPosition={claimPosition} onOpen={inspectClaimSource} />
+                <ReportClaimSources key={`${project.id}:${selectedClaim.id}`} project={project} sources={selectedClaim.sourceRefs} initialPosition={claimPosition} onOpen={(ref, position) => inspectSource(ref, position, "claim")} />
               </div>
             )}
 
@@ -652,7 +689,18 @@ export function Reports({ returnTrace, onTracePosition }: {
                     <code>{studio.narrative.provider.model}</code>
                   </div>
                   <div className="report-narrative-draft">{studio.narrative.content}</div>
-                  <small>{studio.narrative.assurance.notChecked.length} declared verification gap{studio.narrative.assurance.notChecked.length === 1 ? "" : "s"} · {studio.narrative.evidenceRefs.length} evidence references</small>
+                  <details ref={narrativeEvidence} key={studio.narrative.id} className="report-narrative-evidence">
+                    <summary>Review draft evidence ({studio.narrative.evidenceRefs.length} reference{studio.narrative.evidenceRefs.length === 1 ? "" : "s"})</summary>
+                    {draftEvidence.length > 0 && <details><summary>Evidence and assumptions used for this draft</summary>
+                      <ul>{draftEvidence.map((line, index) => <li key={index}>{line}</li>)}</ul>
+                    </details>}
+                    {studio.narrative.assurance.notChecked.length > 0 && <><strong>Verification gaps</strong>
+                      <ul>{studio.narrative.assurance.notChecked.map((gap, index) => <li key={index}>{gap}</li>)}</ul></>}
+                    {studio.narrative.evidenceRefs.length > 0
+                      ? <ReportClaimSources project={project} sources={studio.narrative.evidenceRefs} initialPosition={narrativePosition}
+                        searchLabel="Find a narrative reference" onOpen={(ref, position) => inspectSource(ref, position, "narrative")} />
+                      : <p>No evidence references were saved with this draft.</p>}
+                  </details>
                   {narrativeStaleReason && narrativeStaleReason !== "ok" && (
                     // The saved decision is retained as history; it simply no longer
                     // governs what prints. The sheet falls back to the deterministic
@@ -666,15 +714,15 @@ export function Reports({ returnTrace, onTracePosition }: {
                   )}
                   {studio.narrative.decision.status === "pending" && (
                     <div className="row">
-                      <Button size="sm" variant="primary" icon={<IconCheck size={13} />} disabled={!!narrativeStaleReason && narrativeStaleReason !== "ok"} onClick={() => decideNarrative("accepted")}>
+                      <Button size="sm" variant="primary" icon={<IconCheck size={13} />} disabled={reportLocked || (!!narrativeStaleReason && narrativeStaleReason !== "ok")} onClick={() => decideNarrative("accepted")}>
                         {narrativeStaleReason && narrativeStaleReason !== "ok" ? "Accept after regenerate" : "Accept"}
                       </Button>
-                      <Button size="sm" variant="ghost" icon={<IconX size={13} />} onClick={() => decideNarrative("rejected")}>Reject</Button>
+                      <Button size="sm" variant="ghost" icon={<IconX size={13} />} disabled={reportLocked} onClick={() => decideNarrative("rejected")}>Reject</Button>
                     </div>
                   )}
                 </>
               )}
-              <Button size="sm" variant="subtle" icon={<IconBrain size={13} />} onClick={() => void draftNarrative()} disabled={generatingNarrative || reportLocked}>
+              <Button size="sm" variant="subtle" icon={<IconBrain size={13} />} onClick={event => void draftNarrative(event.currentTarget as HTMLButtonElement)} disabled={generatingNarrative || reportLocked}>
                 {generatingNarrative ? "Drafting…" : studio.narrative ? "Draft replacement" : "Draft narrative"}
               </Button>
             </details>

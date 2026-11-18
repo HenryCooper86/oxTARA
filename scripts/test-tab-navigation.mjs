@@ -126,7 +126,7 @@ try {
   await writeFile(path.join(repo, journey ? "artifacts/keyboard/journey.json" : "artifacts/keyboard/results.json"), JSON.stringify({ ...result, ...(journey ? { dialogs } : {}) }, null, 2));
   if (result.error) throw new Error(result.error);
   if (journey) {
-    const expected = ["setup-dialog", "create-assessment", "define-boundary", "edit-boundary", "add-asset", "markdown-export", "package-export", "cancel-trash", "restore-trash", "reopen-assessment", "practice-records", "feasibility-rating", "treatment-draft", "treatment-save", "register-review-return", "practice-complete", "practice-focus-recovery"];
+    const expected = ["setup-dialog", "create-assessment", "define-boundary", "edit-boundary", "add-asset", "markdown-export", "package-export", "cancel-trash", "restore-trash", "reopen-assessment", "practice-records", "feasibility-rating", "treatment-draft", "treatment-save", "register-review-return", "practice-complete", "practice-focus-recovery", "narrative-evidence-return"];
     if (!result.trustedEvents || !result.trustedInputs || result.untrustedEvents || result.untrustedInputs || expectedDialog || dialogs.length !== 2 || dialogs[0].accepted || !dialogs[1].accepted || JSON.stringify(result.checks) !== JSON.stringify(expected)) throw new Error("Keyboard journey coverage incomplete");
     console.log(`Keyboard journey passed ${expected.length} checkpoints; ${result.trustedEvents} trusted key events and ${result.trustedInputs} trusted text inputs. Browser confirmations were handled separately through the protocol.`);
   } else {

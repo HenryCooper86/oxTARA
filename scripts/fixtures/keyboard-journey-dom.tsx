@@ -249,6 +249,23 @@ async function run() {
   assert(document.querySelector('.training-practice h2')?.textContent?.startsWith("Practice 1 of 6") && document.activeElement === button("Open boundary"), "Returning to the first practice step lost focus");
   assert(JSON.stringify(training()) === beforeFinish, "Revisiting practice changed the assessment");
   checks.push("practice-focus-recovery");
+  if (!document.querySelector(".report-narrative-review")) await navigate("Reports");
+  await activate(document.querySelector(".report-narrative-review > summary"));
+  await activate(button("Draft narrative"));
+  await waitFor(() => document.querySelector(".report-narrative-evidence > summary"), "Narrative draft did not expose its evidence");
+  await activate(document.querySelector(".report-narrative-evidence > summary"));
+  const narrativeThreat = () => document.querySelector<HTMLButtonElement>('.report-narrative-evidence button[data-source-kind="threat"]');
+  const threatId = narrativeThreat()?.dataset.sourceId;
+  assert(threatId, "Draft did not include the training scenario");
+  await activate(narrativeThreat());
+  await waitFor(() => document.getElementById(`asset-record-threat-${threatId}`)?.classList.contains("is-selected"), "Narrative reference opened the wrong scenario");
+  await activate(button("Back to report"));
+  assert(document.activeElement === narrativeThreat(), "Returning to the draft lost the evidence reference");
+  assert(training().reportStudio?.narrative?.decision.status === "pending", "Inspecting a reference changed the review decision");
+  await activate(button("Accept", document.querySelector(".report-narrative-review")!));
+  await waitFor(() => training().reportStudio?.narrative?.decision.status === "accepted", "Review decision was not persisted");
+  assert(document.activeElement === document.querySelector(".report-narrative-review > summary"), "Accepting the draft lost keyboard focus");
+  checks.push("narrative-evidence-return");
   root.unmount();
   return { checks, trace, projectId, downloads: [report.name, backup.name], trustedEvents, untrustedEvents, trustedInputs, untrustedInputs };
 }

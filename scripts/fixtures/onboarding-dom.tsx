@@ -499,11 +499,22 @@ export async function checkOnboarding() {
       const damage = newDamage({ title: "Delayed status", impact: { safety: 0, financial: 0, operational: 0, privacy: null } });
       await latest!.importProject(newProject({ name, items: [newItem({ assets: [newAsset({ damageScenarios: [damage] })] })] }));
     }
+    await latest!.importProject(newProject({ name: "Display validation C", items: [newItem({
+      assets: [newAsset({ threatScenarios: [newThreat()] })],
+    })] }));
     flushSync(() => latest.setView("dashboard")); await settle();
+    await change("Search analyses", "different team");
+    await change("Show analyses", "training");
+    const impactQueue = Array.from(host.querySelectorAll<HTMLButtonElement>(".portfolio-attention-actions button"))
+      .find(button => button.textContent?.includes("incomplete impact ratings"));
+    check(impactQueue, "No portfolio shortcut for incomplete impact ratings");
+    await click(impactQueue!.textContent!);
+    const filterMenu = host.querySelector<HTMLSelectElement>('[aria-label="Show analyses"]')!;
+    check(filterMenu.value === "impacts" && document.activeElement === filterMenu, "Impact count did not select and focus the matching portfolio filter");
+    check(host.querySelector<HTMLInputElement>('[aria-label="Search analyses"]')?.value === "", "Portfolio-wide shortcut retained an unrelated search");
     await change("Search analyses", "Display validation");
-    await change("Show analyses", "attention");
     const projectRows = () => Array.from(host.querySelectorAll<HTMLElement>(".project-row"));
-    check(projectRows().length === 2, "Needs attention missed projects with incomplete impacts and no paths");
+    check(projectRows().length === 2 && projectRows().every(row => !row.textContent?.includes("Display validation C")), "Impact queue mixed in a project with only incomplete threats");
     const nextProjectId = projectRows()[1].dataset.projectId;
     await click("Review impact ratings (1 scenario)", projectRows()[0]);
     check(document.activeElement?.getAttribute("aria-label") === "Privacy impact", "Home did not focus the missing impact category");
@@ -512,6 +523,29 @@ export async function checkOnboarding() {
     flushSync(() => latest.setView("dashboard")); await settle();
     check(projectRows().length === 1 && projectRows()[0].dataset.projectId === nextProjectId, "Home lost the filtered queue after an assessment");
     check(document.activeElement === projectRows()[0].querySelector(".review-action-impact"), "Resolving a project's last impact lost the next project's action");
+    await click("Review impact ratings (1 scenario)", projectRows()[0]);
+    rate("Privacy", "0");
+    await click("Save", activeDialog());
+    flushSync(() => latest.setView("dashboard")); await settle();
+    check(!projectRows().length && host.textContent?.includes("No matching analyses"), "Completed impact queue still contains a project");
+    check(document.activeElement?.getAttribute("aria-label") === "Search analyses", "Finishing the filtered queue lost keyboard focus");
+    await change("Search analyses", "Beginner checks");
+    await change("Show analyses", "initial");
+    const reviewInitial = projectRows()[0]?.querySelector<HTMLButtonElement>(".review-action-initial-above");
+    check(reviewInitial, "Home omitted the initial-risk register action");
+    await click(reviewInitial!.textContent!, projectRows()[0]);
+    check(host.querySelector<HTMLSelectElement>('[aria-label="Filter risk register"]')?.value === "initial-above", "Home opened an unfiltered register");
+    check(host.querySelectorAll("tr[data-review-row]").length === 1 && host.querySelector("tr[data-review-row]")?.textContent?.includes("Specific unfinished path"), "Initial risk queue opened the wrong records");
+    check(document.activeElement === host.querySelector(".register-record"), "Initial risk review did not focus the first matching path");
+    await click("Home");
+    check(projectRows().length === 1 && document.activeElement === projectRows()[0].querySelector(".review-action-initial-above"), "Returning from initial risk review lost the Home queue");
+    await change("Show analyses", "priority");
+    await click("Review high and critical scenarios", projectRows()[0]);
+    check(host.querySelector<HTMLSelectElement>('[aria-label="Filter risk register"]')?.value === "priority-scenarios", "Home did not open the scenario risk filter");
+    check(host.querySelector(".register-result-note")?.textContent?.includes("1 highest-rated path across 1 scenario"), "Scenario review did not distinguish paths and threats");
+    check(document.activeElement === host.querySelector(".register-record"), "Scenario review did not focus the first path");
+    await click("Home");
+    check(document.activeElement === projectRows()[0].querySelector(".review-action-priority-scenarios"), "Returning from scenario review lost the project action");
     return true;
   } finally {
     flushSync(() => root.unmount());

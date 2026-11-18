@@ -378,7 +378,7 @@ try {
   }
   await stop();
   await launch("recovery-session");
-  await check("corrupt primary recovers the valid backup and reports recovery", async () => {
+  await check("Home recovers damaged and backup-only analyses and preserves newer storage versions", async () => {
     await until("portfolio loaded after restart", async () => (await call("snapshot")).projects.some(p => p.id === project.id));
     // Establish known valid primary/backup before corruption, with no active
     // provider save remaining. Both writes pass through the real native command.
@@ -389,6 +389,12 @@ try {
     await writeFile(projectPath(project.id), "{broken primary");
     const unreadable = projectPath("desktop-unreadable");
     await writeFile(unreadable, "{unreadable project");
+    const id = "desktop-version-check";
+    const versionedPath = projectPath(id);
+    const older = { ...saved, data: { ...saved.data, id, name: "Earlier revision" } };
+    const future = JSON.stringify({ ...older, schemaVersion: saved.schemaVersion + 1, revisionNotes: "Newer evidence" });
+    await writeFile(versionedPath, future);
+    await writeFile(versionedPath + ".bak", JSON.stringify(older));
     await launch("recovery-on-home");
     await until("Home identifies the recovered assessment", () => active.client.execute(
       "return document.querySelector('[aria-labelledby=recovery-heading] details')?.textContent.includes(arguments[0])", [project.name]));
@@ -396,9 +402,25 @@ try {
       "return document.querySelector('[aria-labelledby=list-issue-heading] details')?.textContent.includes('desktop-unreadable.tara.json')"));
     assert.equal(await readFile(unreadable, "utf8"), "{unreadable project");
     assert.equal(JSON.parse(await readFile(projectPath(project.id), "utf8")).data.description, "Restored and saved");
+    await until("Home explains which analysis requires an update", () => active.client.execute(
+      "return [...document.querySelectorAll('[aria-labelledby=list-issue-heading] li')].some(li => li.textContent.includes(arguments[0]) && li.textContent.includes('newer version of oxTARA'))", [id]));
+    assert.equal(await native("stored_project_exists", { id }), true);
+    assert.ok(!(await call("snapshot")).projects.some(p => p.id === id));
+    await assert.rejects(native("save_project", { id, meta: older.meta, data: older.data }), /newer version of oxTARA/);
+    await assert.rejects(native("trash_project", { id, entryId: "trash-version-check", deletedAt: 1 }), /newer version of oxTARA/);
+    assert.equal(await readFile(versionedPath, "utf8"), future);
+    assert.equal(await readFile(versionedPath + ".bak", "utf8"), JSON.stringify(older));
+    // Remove only the synthetic newer primary. Retry must now discover and
+    // recover the backup-only analysis, without needing to know its ID.
+    await rm(versionedPath);
+    assert.equal(await native("stored_project_exists", { id }), true);
     await rm(unreadable);
     await button("Retry loading analyses");
     await until("retry clears the read error", () => active.client.execute("return !document.getElementById('list-issue-heading')"));
+    await until("backup-only analysis listed after retry", async () => (await call("snapshot")).projects.some(p => p.id === id));
+    await until("Home identifies the backup-only recovery", () => active.client.execute(
+      "return document.querySelector('[aria-labelledby=recovery-heading] details')?.textContent.includes(arguments[0])", [older.data.name]));
+    assert.deepEqual(JSON.parse(await readFile(versionedPath, "utf8")), older);
     await button("Mark recovery reviewed");
     await until("reviewed recovery returns focus to Home", () => active.client.execute(
       "return !document.getElementById('recovery-heading') && document.activeElement === document.querySelector('.dashboard-page h1')"));

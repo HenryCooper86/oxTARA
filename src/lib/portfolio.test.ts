@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { newProject, projectMeta } from "./engine";
 import { populateGatewayTraining } from "./training-example";
 import type { ProjectMeta } from "./types";
-import { filterPortfolio, portfolioSummary, countLabel, projectStatus } from "./portfolio";
+import { filterPortfolio, portfolioSummary, countLabel, projectStatus, type AttentionReason } from "./portfolio";
 
 const complete = (overrides: Partial<ProjectMeta> = {}): ProjectMeta => ({
   id: "real", name: "Gateway", description: "Diagnostic routing", vehicleType: "Passenger car",
@@ -68,5 +68,24 @@ describe("Portfolio clarity", () => {
     expect(filterPortfolio(all, "gateway", "all")).toHaveLength(2);
     expect(filterPortfolio(all, "missing", "all")).toEqual([]);
     expect(all).toEqual(before);
+  });
+
+  it("matches the specific reason for review across assessments and excludes practice counts", () => {
+    const reasons: [AttentionReason, Partial<ProjectMeta>][] = [
+      ["priority", { highRiskCount: 1 }], ["priority", { criticalRiskCount: 1 }],
+      ["initial", { aboveThresholdPathCount: 1 }], ["treatment", { pendingDecisionCount: 1 }],
+      ["residual", { residualAboveThresholdCount: 1 }], ["unassessed", { unassessedThreatCount: 1 }],
+      ["impacts", { incompleteDamageCount: 1 }], ["incomplete", { incompleteDamageCount: undefined }],
+    ];
+    for (const [reason, counts] of reasons) {
+      const match = complete({ id: "gateway", ...counts });
+      const different = complete({ id: "other", name: "Display", ...counts });
+      const training = { ...match, id: "practice", trainingExample: { id: "gateway" as const, version: 1 as const } };
+      const projects = [complete(), match, different, training];
+      expect(filterPortfolio(projects, "Gateway", reason)).toEqual([match]);
+      expect(filterPortfolio(projects, "", reason)).toEqual([match, different]);
+      const total = portfolioSummary(projects)[reason];
+      expect(typeof total === "number" ? total : total.value).toBe(2);
+    }
   });
 });

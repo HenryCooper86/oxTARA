@@ -15,6 +15,8 @@
 .portfolio-attention > svg { color: var(--status-warning-fg); flex-shrink: 0; }
 .portfolio-attention h2 { margin: 0 0 2px; font-size: var(--text-sm-size); font-weight: 600; }
 .portfolio-attention p { margin: 0; font-size: var(--text-xs-size); color: var(--text-secondary); }
+.portfolio-attention-actions { display: flex; flex-wrap: wrap; gap: 2px var(--space-4); }
+.portfolio-attention-actions button { padding: 4px 0; border: 0; background: transparent; color: var(--accent-text); font: inherit; font-size: var(--text-sm-size); text-align: start; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .portfolio-stats { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); border-radius: var(--radius-sm); background: var(--surface-raised); overflow: hidden; }
 .portfolio-stats .stat { padding: 14px 16px; background: transparent; border: 0; border-radius: var(--radius-none); box-shadow: none; }
 .portfolio-stats .stat + .stat { border-left: 1px solid var(--border-subtle); }

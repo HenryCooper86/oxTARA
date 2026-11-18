@@ -587,6 +587,11 @@ describe("createProjectMutators", () => {
     expect(h.currentRef.current).toBe(current);
     expect(h.historyRef.current.size()).toBe(0);
     expect(h.scheduleSave).not.toHaveBeenCalled();
+    const stale = vi.fn((p: Project) => ({ ...p, description: "Outdated draft" }));
+    h.mutators.updateProject(stale, "Draft report narrative", current.id, () => false);
+    expect(stale).not.toHaveBeenCalled();
+    expect(h.historyRef.current.size()).toBe(0);
+    expect(h.scheduleSave).not.toHaveBeenCalled();
     h.mutators.updateProject((p) => ({ ...p, description: "Narrative for this analysis" }), "Draft report narrative", current.id);
     expect(h.currentRef.current?.description).toBe("Narrative for this analysis");
     expect(h.historyRef.current.size()).toBe(1);

@@ -275,6 +275,41 @@ where
     validate(&document).map_err(|e| format!("{} is invalid: {e}", path.display()))
 }
 
+// A newer envelope can contain evidence this build cannot interpret. Inspect
+// just its version before replacing or removing a copy, including by recovery.
+fn compatible_copy_bytes(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    #[derive(Deserialize)]
+    struct EnvelopeVersion {
+        #[serde(rename = "schemaVersion")]
+        version: Option<u64>,
+    }
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound || path.is_dir() => {
+            return Ok(None)
+        }
+        Err(error) => return Err(format!("Cannot inspect {}: {error}", path.display())),
+    };
+    if let Ok(EnvelopeVersion {
+        version: Some(version),
+    }) = serde_json::from_slice(&bytes)
+    {
+        if version > STORAGE_SCHEMA_VERSION {
+            return Err(format!(
+                "Open this file with a newer version of oxTARA. {} uses storage version {version}.",
+                path.display()
+            ));
+        }
+    }
+    Ok(Some(bytes))
+}
+
+fn check_storage_copies(path: &Path) -> Result<(), String> {
+    compatible_copy_bytes(path)?;
+    compatible_copy_bytes(&backup_file(path))?;
+    Ok(())
+}
+
 fn read_with_recovery<F>(path: &Path, validate: &F) -> Result<StoredLoadResult, String>
 where
     F: Fn(&serde_json::Value) -> Result<serde_json::Value, String>,
@@ -302,6 +337,7 @@ where
                 Err(error) => error,
             };
             let backup = backup_file(path);
+            check_storage_copies(path)?;
             match read_validated(&backup, validate) {
                 Ok(data) => {
                     let backup_bytes = std::fs::read(&backup)
@@ -347,7 +383,8 @@ where
     // Only a copy that still parses and validates is allowed to replace the
     // last-known-good backup. If the primary is already damaged, preserve the
     // existing backup and write the new document directly.
-    if let Ok(current_bytes) = std::fs::read(path) {
+    compatible_copy_bytes(&backup_file(path))?;
+    if let Some(current_bytes) = compatible_copy_bytes(path)? {
         let current_valid = serde_json::from_slice::<serde_json::Value>(&current_bytes)
             .ok()
             .and_then(|value| validate(&value).ok())
@@ -380,7 +417,8 @@ fn write_settings_with_backup(path: &Path, document: &serde_json::Value) -> Resu
         .map_err(|e| format!("cannot serialize stored settings: {e}"))?;
     let _write_guard = storage_write_guard();
 
-    if let Ok(current_bytes) = std::fs::read(path) {
+    compatible_copy_bytes(&backup_file(path))?;
+    if let Some(current_bytes) = compatible_copy_bytes(path)? {
         let current_is_sanitized = serde_json::from_slice::<serde_json::Value>(&current_bytes)
             .ok()
             .and_then(|value| settings_data_from_document(&value).ok())
@@ -457,6 +495,8 @@ fn load_settings(app: AppHandle) -> Result<StoredLoadResult, String> {
         });
     }
     let mut stored = read_with_recovery(&path, &settings_data_from_document)?;
+    // Credential migration can update the keychain before writing its envelope.
+    check_storage_copies(&path)?;
     let prepared = prepare_settings_for_storage(&stored.data, None, &OsSecretStore)?;
     let migrated = prepared.data != stored.data || settings_backup_needs_scrub(&path);
     if migrated {
@@ -481,6 +521,7 @@ fn save_settings(app: AppHandle, settings: serde_json::Value) -> Result<serde_js
     if !settings.is_object() {
         return Err("settings data must be a JSON object".into());
     }
+    check_storage_copies(&path)?;
     let previous = if path.exists() || backup_file(&path).exists() {
         read_with_recovery(&path, &settings_data_from_document)
             .ok()
@@ -1789,6 +1830,59 @@ mod storage_tests {
             "First",
             "recovery should repair the primary copy"
         );
+    }
+
+    #[test]
+    fn newer_storage_copy_survives_recovery_and_save() {
+        for settings in [false, true] {
+            for newer_primary in [false, true] {
+                let temp = tempdir().unwrap();
+                let path = temp.path().join(if settings {
+                    "settings.json"
+                } else {
+                    "prj_test.tara.json"
+                });
+                let backup = backup_file(&path);
+                let current = if settings {
+                    json!({"schemaVersion": 1, "data": {"temperature": 0.4}})
+                } else {
+                    project_document("prj_test", "Previous revision")
+                };
+                let mut newer = current.clone();
+                newer["schemaVersion"] = json!(STORAGE_SCHEMA_VERSION + 1);
+                newer["data"]["newEvidence"] = json!("latest revision");
+                let newer = serde_json::to_vec(&newer).unwrap();
+                let previous = serde_json::to_vec(&current).unwrap();
+                let (primary_bytes, backup_bytes) = if newer_primary {
+                    (&newer, &previous)
+                } else {
+                    (&previous, &newer)
+                };
+                std::fs::write(&path, primary_bytes).unwrap();
+                std::fs::write(&backup, backup_bytes).unwrap();
+                let validate = |document: &serde_json::Value| {
+                    if settings {
+                        settings_data_from_document(document)
+                    } else {
+                        project_data_from_document(document, Some("prj_test"))
+                    }
+                };
+                if newer_primary {
+                    let error = read_with_recovery(&path, &validate)
+                        .err()
+                        .expect("newer primary must survive recovery");
+                    assert!(error.contains("newer version of oxTARA"), "{error}");
+                }
+                let save = if settings {
+                    write_settings_with_backup(&path, &current)
+                } else {
+                    write_json_with_backup(&path, &current, &validate)
+                };
+                assert!(save.unwrap_err().contains("newer version of oxTARA"));
+                assert_eq!(std::fs::read(&path).unwrap(), *primary_bytes);
+                assert_eq!(std::fs::read(&backup).unwrap(), *backup_bytes);
+            }
+        }
     }
 
     #[test]

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as ai from "./ai";
 import {
   deterministicNarrative, generateReportNarrative, NARRATIVE_FRESHNESS_DETAIL, narrativeFreshness,
   narrativeSourceFingerprint, priorityRisks, reportClaims, reportExport, reportFingerprint,
@@ -1767,6 +1768,45 @@ describe("reportNarrativeView", () => {
 });
 
 describe("generateReportNarrative", () => {
+  it.each([["executive", 5], ["engineering", 8]] as const)("includes the rated scenario and full population in a bounded %s briefing", async (audience, limit) => {
+    const project = completeProject();
+    const asset = project.items[0].assets[0];
+    const rated = asset.threatScenarios[0];
+    const partial = makeThreat({ title: "Partial assessment", attackPaths: [
+      makeAttackPath({ feasibility: FEAS(5) }), makeAttackPath({ feasibility: { ...FEAS(1), equipment: null } }),
+    ] });
+    asset.threatScenarios.push(partial, ...Array.from({ length: 9 }, (_, i) => makeThreat({ title: `Draft ${i}`, attackPaths: [] })));
+    const provider = { ...DEFAULT_AI_SETTINGS.providers[0], id: "fixture", protocol: "ollama" as const, enabled: true };
+    const settings = { ...DEFAULT_AI_SETTINGS, activeProviderId: provider.id, providers: [provider] };
+    const stream = vi.spyOn(ai, "streamChat").mockResolvedValue({ ok: true, text: "Fixture briefing." });
+    try {
+      const draft = await generateReportNarrative(settings, project, "max", audience, "fixture");
+      const pack = JSON.parse(stream.mock.calls[0][1][1].content.split("Evidence pack:\n")[1]);
+      expect(pack.priorityRisks.slice(0, 2).map((row: { threatId: string }) => row.threatId)).toEqual([rated.id, partial.id]);
+      expect(pack.priorityRisks).toHaveLength(limit);
+      expect(pack.riskScope).toEqual({ included: limit, total: 11, highOrCritical: 1, incomplete: 10 });
+      expect(draft.assurance.evidence[0]).toContain(`Scenario details supplied for ${limit} of 11`);
+      expect(pack.priorityRisks[1]).toMatchObject({ risk: null, knownPath: { id: partial.attackPaths[0].id, risk: 5 } });
+      expect(draft.evidenceRefs).toEqual(expect.arrayContaining([expect.objectContaining({ id: rated.id }), expect.objectContaining({ id: partial.attackPaths[0].id })]));
+      project.reportStudio = { ...reportStudioState(project), audience, narrative: draft };
+      expect(narrativeFreshness(project, "max")).toBe("ok");
+      // Before bounded excerpts included the portfolio counts, both draft
+      // sources used the same fingerprint. Preserve the review decision.
+      draft.sourceFingerprint = narrativeSourceFingerprint(project, "max", audience, "built-in");
+      draft.decision = { status: "accepted" };
+      expect(narrativeFreshness(project, "max")).toBe("stale-fingerprint");
+      expect(reportNarrativeView(project, "max", audience)).toMatchObject({ status: "fallback", stale: true });
+      expect(draft.decision.status).toBe("accepted");
+      stream.mockResolvedValue({ ok: false, text: "", error: "Synthetic unavailable provider" });
+      const fallback = await generateReportNarrative(settings, project, "max", audience, "fixture-fallback");
+      project.reportStudio.narrative = fallback;
+      expect(fallback.source).toBe("built-in");
+      expect(narrativeFreshness(project, "max")).toBe("ok");
+      asset.threatScenarios.splice(limit);
+      expect(narrativeSourceFingerprint(project, "max", audience, "model")).toBe(narrativeSourceFingerprint(project, "max", audience, "built-in"));
+    } finally { stream.mockRestore(); }
+  });
+
   it("captures the source fingerprint of the snapshot it was drafted from, pending review", async () => {
     const project = completeProject();
     project.reportStudio = { ...reportStudioState(project), reviewer: "Ravi" };

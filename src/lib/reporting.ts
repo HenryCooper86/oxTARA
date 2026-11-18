@@ -68,6 +68,11 @@ export const REPORT_TEMPLATE = {
   version: "1.0.0",
 } as const;
 
+const EXECUTIVE_RISK_LIMIT = 5;
+const narrativeRiskLimit = (audience: ReportAudience) => audience === "executive" ? EXECUTIVE_RISK_LIMIT : 8;
+const scenarioCount = (project: Project) => project.items.reduce((total, item) =>
+  total + item.assets.reduce((count, asset) => count + asset.threatScenarios.length, 0), 0);
+
 export const REPORT_EDITIONS: Record<ReportAudience, { label: string; short: string; purpose: string }> = {
   executive: {
     label: "Executive brief",
@@ -298,6 +303,9 @@ export function reportFingerprint(project: Project, method: FeasibilityMethod): 
   // state an approval stores is already the state it hashed (see `setWorkflowStatus`
   // in Reports.tsx).
   const report: Record<string, unknown> = {};
+  if (studio.audience === "executive") {
+    if (scenarioCount(project) > EXECUTIVE_RISK_LIMIT) report.executiveRiskTableFormat = 1;
+  }
   // Earlier assurance tables omitted record IDs and reviewer attribution.
   if (project.assurance?.goals?.length || project.assurance?.claims?.length) report.assuranceTableFormat = 1;
   if (project.functionalSafety?.hazardousEvents?.length) report.safetyDamageTableFormat = 1;
@@ -323,7 +331,7 @@ export function reportFingerprint(project: Project, method: FeasibilityMethod): 
   if (narrative) {
     const rendersCurrent = narrative.decision.status === "accepted"
       && narrative.audience === studio.audience
-      && narrative.sourceFingerprint === narrativeSourceFingerprint(project, effectiveMethod, studio.audience);
+      && narrative.sourceFingerprint === narrativeSourceFingerprint(project, effectiveMethod, studio.audience, narrative.source);
     report.narrative = {
       audience: narrative.audience,
       decision: narrative.decision.status,
@@ -371,12 +379,13 @@ const NARRATIVE_SOURCE_VERSION = "report-narrative-v1";
  * normalized to passed by `narrativeReadiness` during generation only, so a saved
  * draft cannot contaminate its replacement. Live fallback prose uses actual readiness.
  */
-export function narrativeSourceFingerprint(project: Project, method: FeasibilityMethod, audience: ReportAudience): string {
+export function narrativeSourceFingerprint(project: Project, method: FeasibilityMethod, audience: ReportAudience, source: ReportNarrativeDraft["source"] = "built-in"): string {
   return evidenceFingerprint({
     ...analysisFingerprintPayload(project, feasibilityMethodOf(project, method)),
     reviewerAssigned: !!reportStudioState(project).reviewer?.trim(),
     audience,
     narrativeSource: NARRATIVE_SOURCE_VERSION,
+    ...(source === "model" && scenarioCount(project) > narrativeRiskLimit(audience) ? { riskExcerptVersion: 1 } : {}),
   });
 }
 
@@ -388,7 +397,7 @@ export type NarrativeFreshness = "ok" | "audience-mismatch" | "missing-fingerpri
 export const NARRATIVE_FRESHNESS_DETAIL: Record<Exclude<NarrativeFreshness, "ok">, string> = {
   "audience-mismatch": "The saved narrative was drafted for a different report edition; draft a new narrative for this audience.",
   "missing-fingerprint": "The saved narrative predates evidence fingerprinting and cannot be verified against the current analysis; regenerate it for engineer review.",
-  "stale-fingerprint": "The analysis changed after this narrative was drafted; regenerate it and repeat the engineer review.",
+  "stale-fingerprint": "The evidence used to draft this narrative is out of date. Generate a replacement and review it.",
 };
 
 function narrativeStaleness(
@@ -401,7 +410,7 @@ function narrativeStaleness(
   // A narrative drafted before fingerprints existed can never be proven current —
   // treat it as unverifiable rather than trusting it silently.
   if (!saved.sourceFingerprint) return "missing-fingerprint";
-  if (saved.sourceFingerprint !== narrativeSourceFingerprint(project, method, audience)) return "stale-fingerprint";
+  if (saved.sourceFingerprint !== narrativeSourceFingerprint(project, method, audience, saved.source)) return "stale-fingerprint";
   return "ok";
 }
 
@@ -496,6 +505,16 @@ export function priorityRisks(project: Project, method: FeasibilityMethod): Prio
     });
   }
   return rows.sort((a, b) => (b.risk ?? 6) - (a.risk ?? 6) || b.pathCount - a.pathCount || a.threatTitle.localeCompare(b.threatTitle));
+}
+
+/** Prioritize the evidence in a bounded report excerpt without reordering the full review queue. */
+export function reportRiskHighlights(risks: PriorityRiskRow[], limit = EXECUTIVE_RISK_LIMIT): PriorityRiskRow[] {
+  if (risks.length <= limit) return risks;
+  const rated = risks.filter(row => row.risk !== null && row.risk >= 4);
+  const partial = risks.filter(row => row.knownPath && row.knownPath.risk >= 4)
+    .sort((a, b) => b.knownPath!.risk - a.knownPath!.risk);
+  const preferred = new Set([...rated, ...partial]);
+  return [...preferred, ...risks.filter(row => !preferred.has(row))].slice(0, limit);
 }
 
 /** A path can require action before the rest of its scenario has been rated. */
@@ -1130,10 +1149,13 @@ function narrativeText(project: Project, audience: ReportAudience, method: Feasi
   return `The engineering assessment for ${project.name} contains ${assetLabel}, ${threatLabel} and ${pathLabel}.${safetyContext}${focus}${action} Risk values are derived from the recorded impact and attack-feasibility inputs; unresolved assumptions and evidence gaps remain subject to engineer review.`;
 }
 
-function narrativeRefs(project: Project, method: FeasibilityMethod): ReportSourceRef[] {
-  const claims = reportClaims(project, method);
-  const refs = claims.flatMap((claim) => claim.sourceRefs);
-  const unique = new Map(refs.map((ref) => [`${ref.kind}:${ref.id}`, ref]));
+function narrativeRefs(claims: ReportClaim[], highlights: PriorityRiskRow[]): ReportSourceRef[] {
+  const refs: ReportSourceRef[] = [];
+  for (const row of highlights) {
+    refs.push({ kind: "threat", id: row.threatId, label: row.threatTitle });
+    if (row.knownPath) refs.push({ kind: "attackPath", id: row.knownPath.id, label: row.knownPath.label });
+  }
+  const unique = new Map([...refs, ...claims.flatMap(claim => claim.sourceRefs)].map(ref => [`${ref.kind}:${ref.id}`, ref]));
   return [...unique.values()].slice(0, 24);
 }
 
@@ -1162,7 +1184,7 @@ function modelTrace(settings: AiSettings, providerId: string | undefined, provid
   };
 }
 
-function narrativeAssurance(project: Project, source: "model" | "built-in", method: FeasibilityMethod): AiEvidenceAssurance {
+function narrativeAssurance(claims: ReportClaim[], source: "model" | "built-in", scopeNote?: string): AiEvidenceAssurance {
   return {
     confidence: source === "model" ? "medium" : "high",
     assumptions: ["The saved TARA model is the authoritative scope for this report draft."],
@@ -1171,7 +1193,7 @@ function narrativeAssurance(project: Project, source: "model" | "built-in", meth
       "Legal or certification interpretation of the report",
       "Risk changes after the current project revision",
     ],
-    evidence: reportClaims(project, method).map((claim) => `${claim.id}: ${claim.title}`),
+    evidence: [...(scopeNote ? [scopeNote] : []), ...claims.map(claim => `${claim.id}: ${claim.title}`)],
   };
 }
 
@@ -1188,7 +1210,10 @@ export async function generateReportNarrative(
   // moves while generation is in flight, the stored fingerprint no longer matches
   // and the draft reads as stale — it cannot be accepted until it is regenerated.
   const sourceFingerprint = narrativeSourceFingerprint(project, effectiveMethod, audience);
-  const refs = narrativeRefs(project, effectiveMethod);
+  const claims = reportClaims(project, effectiveMethod);
+  const risks = priorityRisks(project, effectiveMethod);
+  const highlights = reportRiskHighlights(risks, narrativeRiskLimit(audience));
+  const refs = narrativeRefs(claims, highlights);
   if (providerCandidates(settings).length === 0) {
     await new Promise((resolve) => setTimeout(resolve, 300));
     return {
@@ -1198,22 +1223,29 @@ export async function generateReportNarrative(
       createdAt: new Date().toISOString(),
       source: "built-in",
       provider: builtInTrace(settings),
-      assurance: narrativeAssurance(project, "built-in", effectiveMethod),
+      assurance: narrativeAssurance(claims, "built-in"),
       evidenceRefs: refs,
       sourceFingerprint,
       decision: { status: "pending" },
     };
   }
 
-  const claims = reportClaims(project, effectiveMethod);
   const readiness = narrativeReadiness(project, effectiveMethod);
+  const truncated = highlights.length < risks.length;
+  const modelFingerprint = truncated ? narrativeSourceFingerprint(project, effectiveMethod, audience, "model") : sourceFingerprint;
+  const riskScope = truncated ? {
+    included: highlights.length, total: risks.length,
+    highOrCritical: risks.filter(row => row.risk !== null && row.risk >= 4).length,
+    incomplete: risks.filter(row => row.risk === null).length,
+  } : undefined;
   const evidencePack = {
     project: { name: project.name, vehicleType: project.vehicleType, version: project.version, standard: project.standard },
     audience: REPORT_EDITIONS[audience],
     feasibilityMethod: effectiveMethod,
     readiness: { score: readiness.score, blockers: readiness.blockers, warnings: readiness.warnings },
     claims: claims.map((claim) => ({ id: claim.id, statement: claim.statement })),
-    priorityRisks: priorityRisks(project, effectiveMethod).slice(0, 8),
+    ...(riskScope && { riskScope }),
+    priorityRisks: highlights,
   };
   const result = await streamChat(settings, [
     {
@@ -1240,9 +1272,11 @@ export async function generateReportNarrative(
     provider: source === "model"
       ? modelTrace(settings, result.providerId, result.providerName, attempted)
       : builtInTrace(settings, attempted, true),
-    assurance: narrativeAssurance(project, source, effectiveMethod),
+    assurance: narrativeAssurance(claims, source, source === "model" && riskScope
+      ? `Scenario details supplied for ${riskScope.included} of ${riskScope.total}. Across the assessment, ${riskScope.highOrCritical} rated high or critical and ${riskScope.incomplete} incomplete.`
+      : undefined),
     evidenceRefs: refs,
-    sourceFingerprint,
+    sourceFingerprint: source === "model" ? modelFingerprint : sourceFingerprint,
     decision: { status: "pending", note: result.ok ? undefined : `Built-in narrative used because the configured model was unavailable: ${result.error ?? "unknown error"}` },
   };
 }

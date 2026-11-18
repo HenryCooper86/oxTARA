@@ -38,6 +38,24 @@ it("reports passed publication checks as a count without counting advisory notes
   expect(renderReport(project)).toContain(`<b>${readiness.passed}/${readiness.checks.length}</b><span>publication checks passed</span>`);
 });
 
+it("keeps rated critical and high scenarios in the executive table alongside known risks from unfinished assessments", () => {
+  const threats = [
+    ...Array.from({ length: 6 }, (_, i) => makeThreat({ id: `draft-${i}`, title: `Draft ${i}`, attackPaths: [] })),
+    makeThreat({ id: "critical", title: "Critical release", attackPaths: [makeAttackPath({ feasibility: FEAS(5) })] }),
+    makeThreat({ id: "high", title: "High release", attackPaths: [makeAttackPath({ feasibility: FEAS(4) })] }),
+    makeThreat({ id: "partial", title: "Partial release", attackPaths: [makeAttackPath({ feasibility: FEAS(5) }),
+      makeAttackPath({ feasibility: { ...FEAS(1), equipment: null } })] }),
+  ];
+  const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: threats, damageScenarios: [makeDamage({ impact: IMPACT(4) })] })] })] });
+  const html = renderToStaticMarkup(<ReportDocument project={project} method="max" studio={{ ...reportStudioState(project), audience: "executive" }}
+    readiness={reportReadiness(project, "max")} risks={priorityRisks(project, "max")} narrative="" narrativeAccepted={false} selectedClaimId="" onSelectClaim={() => {}} />);
+  const table = html.split('class="report-risk-table"')[1].split("</table>")[0];
+  expect(Array.from(table.matchAll(/<td><b>([^<]+)<\/b>/g), match => match[1])).toEqual(["Critical release", "High release", "Partial release", "Draft 0", "Draft 1"]);
+  expect(table).toContain("Needs assessment");
+  expect(html).toContain("Showing 5 of 9 scenarios");
+  expect(html).toContain("Outstanding assessments");
+});
+
 function renderEngineering(project: Project): string {
   const studio = { ...reportStudioState(project), audience: "engineering" as const };
   return renderToStaticMarkup(

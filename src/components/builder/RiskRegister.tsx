@@ -19,6 +19,11 @@ import { IconBrain, IconSearch } from "../icons";
 import { buildProjectReview, draftProjectReviewNarrative, REVIEW_KIND_LABELS, type ReviewFinding, type ReviewNarrativeDraft } from "../../lib/project-review";
 
 type ReviewResponseOrigin = { action: "reviewResponse"; projectId: string; pathId: string };
+const registerSortLabels: Partial<Record<RegisterFilter, string>> = {
+  "priority-scenarios": "Critical scenarios first",
+  "initial-above": "Initial risk, highest first",
+  "residual-above": "Residual risk, highest first",
+};
 interface ReviewDraftPosition {
   action: "reviewDraft";
   projectId: string;
@@ -60,7 +65,8 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
     (row?.querySelector<HTMLButtonElement>("button") ?? panel.querySelector<HTMLButtonElement>("button"))?.focus();
   }, [responsePath]);
   const [query, setQuery] = useState(resume?.query ?? "");
-  const [filter, setFilter] = useState<RegisterFilter>(resume?.filter ?? (focus?.mode === "register" ? focus.filter : undefined) ?? "all");
+  const entryFilter = focus?.mode === "register" ? focus.filter : undefined;
+  const [filter, setFilter] = useState<RegisterFilter>(resume?.filter ?? entryFilter ?? "all");
   const [riskFilter, setRiskFilter] = useState<RegisterRiskFilter>(resume?.riskFilter ?? "all");
   const [needsRationale, setNeedsRationale] = useState(resume?.needsRationale ?? false);
   const importedIds = lastImport?.recordIds;
@@ -72,13 +78,18 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
   const selectedImport = importedRecords.find(hit => hit.id === lastImport?.selectedId) ?? importedRecords[0];
   const rows = useMemo(() => buildRiskRegister(project, method), [project, method]);
   const visible = useMemo(() => filterRiskRegister(rows, query, filter, riskFilter, needsRationale), [rows, query, filter, riskFilter, needsRationale]);
+  const scenarioCount = filter === "priority-scenarios" ? new Set(visible.map(row => row.target.threatId)).size : null;
   const pages = useRegisterPage(visible.length, () => {
     if (!resume) return 0;
     const index = resume.action === "imported" ? -1 : visible.findIndex(row => row.id === resume.rowId);
     return index < 0 ? resume.rowIndex : index;
   });
   useEffect(() => {
-    if (!resume || !registerRef.current) return;
+    if (!registerRef.current) return;
+    if (!resume) {
+      if (entryFilter) registerRef.current.querySelector<HTMLButtonElement>(".register-record")?.focus();
+      return;
+    }
     const action = resume.action;
     if (action === "imported") {
       const target = registerRef.current.querySelector<HTMLButtonElement>(".open-imported-record")
@@ -95,7 +106,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
       ?? row?.querySelector<HTMLButtonElement>(".register-record")
       ?? registerRef.current.querySelector<HTMLInputElement>('input[type="search"]');
     target?.focus();
-  }, [resume]);
+  }, [resume, entryFilter]);
   function reviewPosition(rowId: string, rowIndex: number, action: RegisterReviewPosition["action"]): RegisterReviewPosition {
     return { projectId: project.id, query, filter, riskFilter, needsRationale, rowId, rowIndex, action };
   }
@@ -173,11 +184,13 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
       <div className="register-toolbar">
         <div className="register-search"><IconSearch size={16} /><input type="search" className="input" aria-label="Search risk register" placeholder="Find an asset, threat, attack path, or ID…" value={query} onChange={(event) => { pages.setPage(1); setQuery(event.target.value); }} /></div>
         <Select aria-label="Filter initial risk" value={riskFilter} onChange={(event) => { pages.setPage(1); setRiskFilter(event.target.value as RegisterRiskFilter); }} options={[{ value: "all", label: "All risk levels" }, { value: "unassessed", label: "Unassessed" }, ...Object.entries(RISK_NAMES).reverse().map(([value, label]) => ({ value, label }))]} />
-        <Select aria-label="Filter risk register" value={filter} onChange={(event) => { pages.setPage(1); setFilter(event.target.value as RegisterFilter); }} options={[{ value: "all", label: "All review states" }, ...Object.entries(REGISTER_STATUS_LABELS).map(([value, label]) => ({ value, label })), { value: "residual-review", label: "Recorded decision without residual result" }, { value: "residual-above", label: "Residual risk above threshold" }]} />
+        <Select aria-label="Filter risk register" value={filter} onChange={(event) => { pages.setPage(1); setFilter(event.target.value as RegisterFilter); }} options={[{ value: "all", label: "All review states" }, ...Object.entries(REGISTER_STATUS_LABELS).map(([value, label]) => ({ value, label })), { value: "priority-scenarios", label: "High and critical scenarios" }, { value: "initial-above", label: "Initial risk above threshold" }, { value: "residual-review", label: "Recorded decision without residual result" }, { value: "residual-above", label: "Residual risk above threshold" }]} />
         <label className="register-check"><input type="checkbox" checked={needsRationale} onChange={(event) => { pages.setPage(1); setNeedsRationale(event.target.checked); }} />Needs rationale ({rows.filter((row) => row.rationaleGaps.length > 0).length})</label>
         {(query || filter !== "all" || riskFilter !== "all" || needsRationale) && <Button variant="subtle" size="sm" onClick={clearFilters}>Clear filters</Button>}
       </div>
-      <div className="register-result-note"><span role="status">{visible.length} of {rows.length} rows</span><span>Feasibility: {method === "max" ? "maximum" : "average"} · {filter === "residual-above" ? "Residual risk, highest first" : "Initial risk, highest first within each review state"}</span></div>
+      <div className="register-result-note"><span role="status">{scenarioCount === null ? `${visible.length} of ${rows.length} rows`
+        : `${visible.length} highest-rated path${visible.length === 1 ? "" : "s"} across ${scenarioCount} scenario${scenarioCount === 1 ? "" : "s"}`}</span>
+        <span>Feasibility: {method === "max" ? "maximum" : "average"} · {registerSortLabels[filter] ?? "Initial risk, highest first within each review state"}</span></div>
       <RegisterPages pages={pages} label="Assessment page" />
       <div className="table-wrap register-table-wrap" tabIndex={0} role="region" aria-label="Risk register results">
         <table className="table register-table">

@@ -29,7 +29,7 @@ export function treeRowDomId(kind: "item" | "asset", id: string): string {
 }
 
 function registerForSelection(hit: SearchHit | null): RegisterFocus | null {
-  if (hit?.intent === "residual-above") return { mode: "register", filter: "residual-above" };
+  if (hit?.intent === "residual-above" || hit?.intent === "initial-above" || hit?.intent === "priority-scenarios") return { mode: "register", filter: hit.intent };
   if (hit?.kind === "control") return { mode: "controls", id: hit.id };
   return null;
 }
@@ -443,7 +443,10 @@ export function TARAView({ reportRecord }: { reportRecord?: Pick<ReportSourceRef
           />
         ) : (
           <div className="guided-editor-stack">
-            {!activeTreatment && !registerFocus && reportRecord && assetRecordSelection?.kind === reportRecord.kind && assetRecordSelection.id === reportRecord.id &&
+            {!activeTreatment && !registerFocus && reportRecord && (
+              (reportRecord.kind === "item" && !selectedAsset && selectedItem?.id === reportRecord.id) ||
+              (reportRecord.kind === "asset" && selectedAsset?.id === reportRecord.id && !assetRecordSelection) ||
+              (assetRecordSelection?.kind === reportRecord.kind && assetRecordSelection.id === reportRecord.id)) &&
               <div><Button variant="subtle" size="sm" onClick={() => app.setView("reports")}>Back to report</Button></div>}
             {fromComparison && !activeTreatment && <div><Button variant="subtle" size="sm" onClick={toggleRegister}>Back to comparison</Button></div>}
             {fromReviewDraft && !activeTreatment && <div><Button variant="subtle" size="sm" onClick={toggleRegister}>Back to review draft</Button></div>}

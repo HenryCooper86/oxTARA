@@ -181,6 +181,7 @@ fn trash_at(
     if path_present(&archive)? {
         return Err("a Trash archive already exists with this entry id".into());
     }
+    check_storage_copies(&path)?;
     let validate = |document: &serde_json::Value| project_data_from_document(document, Some(id));
     // Do not invoke read_with_recovery while holding the storage lock. Reading
     // the valid backup directly also leaves active files unchanged on failure.

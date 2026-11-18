@@ -1,6 +1,6 @@
 import type { ProjectMeta } from "./types";
 
-export type PortfolioFilter = "all" | "assessments" | "training" | "attention";
+export type PortfolioFilter = "all" | "assessments" | "training" | "attention" | AttentionReason;
 type CountField = "itemCount" | "assetCount" | "threatCount" | "attackPathCount" | "highRiskCount" | "criticalRiskCount" | "pendingDecisionCount" | "incompleteDamageCount" | "unassessedThreatCount" | "aboveThresholdPathCount" | "residualAboveThresholdCount";
 const summaryFields: CountField[] = ["itemCount", "assetCount", "threatCount", "attackPathCount", "highRiskCount", "criticalRiskCount", "pendingDecisionCount", "incompleteDamageCount", "unassessedThreatCount", "aboveThresholdPathCount", "residualAboveThresholdCount"];
 
@@ -8,6 +8,17 @@ export const isKnownCount = (value: number | undefined): value is number => type
 export const projectCountLabel = (value: number | undefined): string => isKnownCount(value) ? String(value) : "Not calculated";
 const positive = (value: number | undefined) => isKnownCount(value) && value > 0;
 const incomplete = (project: ProjectMeta) => summaryFields.some(field => !isKnownCount(project[field]));
+
+export const attentionReasons = {
+  priority: { label: "High or critical scenario risk", matches: (p: ProjectMeta) => positive(p.highRiskCount) || positive(p.criticalRiskCount) },
+  initial: { label: "Initial risk above threshold", matches: (p: ProjectMeta) => positive(p.aboveThresholdPathCount) },
+  treatment: { label: "Pending treatment decisions", matches: (p: ProjectMeta) => positive(p.pendingDecisionCount) },
+  residual: { label: "Residual risk above threshold", matches: (p: ProjectMeta) => positive(p.residualAboveThresholdCount) },
+  unassessed: { label: "Incomplete threat assessments", matches: (p: ProjectMeta) => positive(p.unassessedThreatCount) },
+  impacts: { label: "Incomplete impact ratings", matches: (p: ProjectMeta) => positive(p.incompleteDamageCount) },
+  incomplete: { label: "Incomplete summaries", matches: incomplete },
+};
+export type AttentionReason = keyof typeof attentionReasons;
 
 export interface PortfolioCount { value: number; known: number; expected: number }
 function sumCounts(projects: ProjectMeta[], fields: CountField[]): PortfolioCount {
@@ -33,6 +44,7 @@ export function portfolioSummary(projects: ProjectMeta[]) {
     assets: sumCounts(assessments, ["assetCount"]),
     threats: sumCounts(assessments, ["threatCount"]),
     priority: sumCounts(assessments, ["highRiskCount", "criticalRiskCount"]),
+    initial: sumCounts(assessments, ["aboveThresholdPathCount"]),
     residual: sumCounts(assessments, ["residualAboveThresholdCount"]),
     treatment: sumCounts(assessments, ["pendingDecisionCount"]),
     impacts: sumCounts(assessments, ["incompleteDamageCount"]),
@@ -41,17 +53,20 @@ export function portfolioSummary(projects: ProjectMeta[]) {
 }
 
 export function needsAttention(project: ProjectMeta): boolean {
-  return !project.trainingExample && (incomplete(project) || [project.highRiskCount, project.criticalRiskCount,
-    project.pendingDecisionCount, project.incompleteDamageCount, project.unassessedThreatCount, project.aboveThresholdPathCount, project.residualAboveThresholdCount].some(positive));
+  return !project.trainingExample && Object.values(attentionReasons).some(reason => reason.matches(project));
 }
 
 export function filterPortfolio(projects: ProjectMeta[], query: string, filter: PortfolioFilter): ProjectMeta[] {
   const term = query.trim().toLocaleLowerCase();
   return projects.filter(project => {
-    if (filter === "assessments" && project.trainingExample) return false;
-    if (filter === "training" && !project.trainingExample) return false;
-    if (filter === "attention" && !needsAttention(project)) return false;
-    return !term || [project.name, project.description, project.vehicleType ?? ""].some(text => text.toLocaleLowerCase().includes(term));
+    if (term && ![project.name, project.description, project.vehicleType ?? ""].some(text => text.toLocaleLowerCase().includes(term))) return false;
+    switch (filter) {
+      case "all": return true;
+      case "assessments": return !project.trainingExample;
+      case "training": return !!project.trainingExample;
+      case "attention": return needsAttention(project);
+      default: return !project.trainingExample && attentionReasons[filter].matches(project);
+    }
   });
 }
 

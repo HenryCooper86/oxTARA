@@ -67,6 +67,7 @@ function Router() {
   const [tracePosition, setTracePosition] = useState<ReportTracePosition | null>(null);
   const reportPosition = tracePosition?.projectId === app.current?.id ? tracePosition : null;
   const reportRecord = reportPosition && ("assessment" in reportPosition ? reportPosition.assessment
+    : "narrativeSource" in reportPosition ? reportPosition.narrativeSource
     : "treatmentPathId" in reportPosition ? { kind: "attackPath" as const, id: reportPosition.treatmentPathId } : undefined);
   return (
     <Shell>

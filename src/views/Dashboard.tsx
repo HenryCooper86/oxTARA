@@ -17,7 +17,7 @@ import {
   IconSparkle, IconTrash, IconWarning,
 } from "../components/icons";
 import { exportProjectByIdFlow, importProjectFlow } from "../lib/project-exchange";
-import { countLabel, filterPortfolio, isKnownCount, portfolioSummary, projectCountLabel, projectStatus, type PortfolioFilter } from "../lib/portfolio";
+import { attentionReasons, countLabel, filterPortfolio, isKnownCount, portfolioSummary, projectCountLabel, projectStatus, type AttentionReason, type PortfolioFilter } from "../lib/portfolio";
 import { ProjectTrash } from "../components/ProjectTrash";
 
 function timeAgo(iso: string): string {
@@ -92,6 +92,15 @@ export function Dashboard({ position, onPositionChange }: {
   }
   const totals = useMemo(() => portfolioSummary(projects), [projects]);
   const visibleProjects = useMemo(() => filterPortfolio(projects, query, filter), [projects, query, filter]);
+  const attentionCounts = ([
+    ["priority", totals.priority.value > 0 && `${countLabel(totals.priority)} high or critical risk scenario${totals.priority.value === 1 ? "" : "s"}`],
+    ["initial", totals.initial.value > 0 && `${countLabel(totals.initial)} path${totals.initial.value === 1 ? "" : "s"} above the initial risk threshold`],
+    ["treatment", totals.treatment.value > 0 && `${countLabel(totals.treatment)} treatment decision${totals.treatment.value === 1 ? "" : "s"} remaining`],
+    ["residual", totals.residual.value > 0 && `${countLabel(totals.residual)} residual risk${totals.residual.value === 1 ? "" : "s"} above threshold`],
+    ["unassessed", totals.unassessed.value > 0 && `${countLabel(totals.unassessed)} threat${totals.unassessed.value === 1 ? "" : "s"} needing assessment`],
+    ["impacts", totals.impacts.value > 0 && `${countLabel(totals.impacts)} damage scenario${totals.impacts.value === 1 ? "" : "s"} with incomplete impact ratings`],
+    ["incomplete", totals.incomplete > 0 && `${totals.incomplete} ${totals.incomplete === 1 ? "analysis" : "analyses"} with incomplete summaries`],
+  ] satisfies [AttentionReason, string | false][]).filter((entry): entry is [AttentionReason, string] => !!entry[1]);
   useLayoutEffect(() => {
     if (!resume) return;
     const rows = Array.from(dashboardRef.current?.querySelectorAll<HTMLElement>("[data-project-id]") ?? []);
@@ -99,7 +108,8 @@ export function Dashboard({ position, onPositionChange }: {
     const target = row?.querySelector<HTMLButtonElement>(`.review-action-${resume.action}`)
       ?? row?.querySelector<HTMLButtonElement>(".project-open")
       ?? filtersRef.current?.querySelector<HTMLInputElement>("input");
-    target?.focus();
+    const navigatingFromSidebar = document.activeElement?.closest('nav[aria-label="Workspace navigation"]');
+    if (resume.action !== "open" || !navigatingFromSidebar) target?.focus();
     onPositionChange?.(null);
   }, [resume, onPositionChange]);
 
@@ -188,7 +198,7 @@ export function Dashboard({ position, onPositionChange }: {
         <IconWarning size={18} aria-hidden="true" />
         <div><h2 id="list-issue-heading">{unavailable ? "Analysis list unavailable" : "Some analyses could not be listed"}</h2>
           <p>{unavailable ? (projects.length ? "Showing the last available analyses. Retry to update the list and its totals." : "Local storage could not be read. Retry after storage access is restored.")
-            : "Portfolio totals cover only the analyses shown. Check the storage details for the affected records."}</p>
+            : "Portfolio totals include only the analyses that could be read. Check storage details for the affected files."}</p>
           <details><summary>Storage details</summary><ul>{app.projectListWarnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul></details>
           <Button variant="subtle" size="sm" disabled={retrying} onClick={() => void retryList()}>{retrying ? "Retrying…" : "Retry loading analyses"}</Button>
         </div>
@@ -221,17 +231,17 @@ export function Dashboard({ position, onPositionChange }: {
         </section>
       )}
 
-      {(totals.priority.value > 0 || totals.treatment.value > 0 || totals.residual.value > 0 || totals.unassessed.value > 0 || totals.impacts.value > 0 || totals.incomplete > 0) && (
+      {attentionCounts.length > 0 && (
         <section className="portfolio-attention" aria-label="Needs attention">
           <IconWarning size={18} aria-hidden="true" />
-          <div><h2>Needs attention</h2><p>{[
-            totals.priority.value > 0 ? `${countLabel(totals.priority)} high or critical risk${totals.priority.value === 1 ? "" : "s"}` : "",
-            totals.treatment.value > 0 ? `${countLabel(totals.treatment)} treatment decision${totals.treatment.value === 1 ? "" : "s"} remaining` : "",
-            totals.residual.value > 0 ? `${countLabel(totals.residual)} residual risk${totals.residual.value === 1 ? "" : "s"} above threshold` : "",
-            totals.unassessed.value > 0 ? `${countLabel(totals.unassessed)} threat${totals.unassessed.value === 1 ? "" : "s"} need assessment` : "",
-            totals.impacts.value > 0 ? `${countLabel(totals.impacts)} damage scenario${totals.impacts.value === 1 ? "" : "s"} with incomplete impact ratings` : "",
-            totals.incomplete > 0 ? `${totals.incomplete} ${totals.incomplete === 1 ? "analysis has" : "analyses have"} incomplete summaries` : "",
-          ].filter(Boolean).join(" · ")}. Review the next actions below.</p></div>
+          <div><h2>Needs attention</h2>
+            <div className="portfolio-attention-actions">{attentionCounts.map(([reason, label]) =>
+              <button type="button" key={reason} aria-label={`${label}. Show matching analyses`} onClick={() => {
+                setQuery(""); setFilter(reason);
+                filtersRef.current?.querySelector("select")?.focus();
+              }}>{label}</button>
+            )}</div>
+          </div>
         </section>
       )}
 
@@ -261,6 +271,7 @@ export function Dashboard({ position, onPositionChange }: {
         <label>Show<Select aria-label="Show analyses" value={filter} onChange={event => setFilter(event.target.value as PortfolioFilter)} options={[
           { value: "all", label: "All analyses" }, { value: "assessments", label: "Assessments" },
           { value: "attention", label: "Needs attention" }, { value: "training", label: "Training examples" },
+          ...Object.entries(attentionReasons).map(([value, reason]) => ({ value, label: reason.label })),
         ]} /></label>
         {(query || filter !== "all") && <Button variant="ghost" size="sm" onClick={resetFilters}>Clear filters</Button>}
       </div>}
@@ -294,6 +305,9 @@ export function Dashboard({ position, onPositionChange }: {
             const impacts = project.incompleteDamageCount;
             const impactAction = isKnownCount(impacts) && impacts > 0 ? `Review impact ratings (${impacts} scenario${impacts === 1 ? "" : "s"})` : "";
             const residuals = project.residualAboveThresholdCount;
+            const above = project.aboveThresholdPathCount;
+            const initialAction = filter === "initial" && isKnownCount(above) && above > 0 ? `Review initial risk (${above} above threshold)` : "";
+            const priorityAction = filter === "priority" ? "Review high and critical scenarios" : "";
             const residualAction = isKnownCount(residuals) && residuals > 0 ? `Review residual risk (${residuals} above threshold)` : "";
             const decisionAction = isKnownCount(decisions) && decisions > 0 ? `Review next decision (${decisions} pending)` : "";
             const assessmentAction = isKnownCount(unassessed) && unassessed > 0 ? `Review incomplete assessment (${unassessed} threat${unassessed === 1 ? "" : "s"})` : "";
@@ -319,10 +333,10 @@ export function Dashboard({ position, onPositionChange }: {
                 <div className="project-next">
                   <Pill tone={status.tone}>{status.tone === "danger" || status.tone === "warn" ? <IconWarning size={11} /> : <IconShield size={11} />}{status.label}</Pill>
                   <p className="next-action">{project.nextAction || "Open the analysis to find the next task."}</p>
-                  {(decisionAction || assessmentAction || residualAction || impactAction) && (
+                  {(priorityAction || initialAction || decisionAction || assessmentAction || residualAction || impactAction) && (
                     <div className="project-review-actions">
                       {([
-                        ["treatment", decisionAction], ["residual-above", residualAction],
+                        ["priority-scenarios", priorityAction], ["initial-above", initialAction], ["treatment", decisionAction], ["residual-above", residualAction],
                         ["impact", impactAction], ["assessment", assessmentAction],
                       ] as const).map(([action, label]) => label && (
                         <Button key={action} variant="subtle" size="sm" className={`review-action-${action}`}

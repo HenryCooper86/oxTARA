@@ -41,7 +41,7 @@ import { populateGatewayTraining } from "./training-example";
 import { createBrowserTrash, type TrashListing } from "./project-trash";
 import { uid } from "./uid";
 
-export type HomeReview = "treatment" | "assessment" | "residual-above" | "impact";
+export type HomeReview = "treatment" | "assessment" | "initial-above" | "residual-above" | "priority-scenarios" | "impact";
 
 export type View = "dashboard" | "tara" | "architecture" | "safety" | "assurance" | "governance" | "continuousAssurance" | "library" | "reports" | "settings";
 
@@ -234,7 +234,7 @@ interface AppCtx {
   /** Persists a project read from a file under its own id and opens it. Replaces a same-id project. */
   importProject: (project: Project) => Promise<Project | null>;
   /** Async producers may require an originating project; mismatches create no history or save. */
-  updateProject: (fn: (p: Project) => Project, label?: string, expectedProjectId?: string) => void;
+  updateProject: (fn: (p: Project) => Project, label?: string, expectedProjectId?: string, ifCurrent?: (project: Project) => boolean) => void;
   /** Persists presentation-only saved views without creating analytical history. */
   updateCanvasSavedViews: (transform: (views: CanvasSavedView[]) => CanvasSavedView[]) => void;
   previewCanvasCommand: (command: SystemCanvasCommand) => CanvasCommandPlan;
@@ -506,9 +506,10 @@ function restoreWithProtectedState(snapshot: Project, current: Project | null): 
 }
 
 export function createProjectMutators(ports: ProjectMutationPorts) {
-  function updateProject(fn: (p: Project) => Project, label: string = DEFAULT_EDIT_LABEL, expectedProjectId?: string): void {
+  function updateProject(fn: (p: Project) => Project, label: string = DEFAULT_EDIT_LABEL, expectedProjectId?: string, ifCurrent?: (project: Project) => boolean): void {
     const prev = ports.currentRef.current;
     if (!prev || ports.isLocked?.(prev.id) || (expectedProjectId !== undefined && prev.id !== expectedProjectId)) return;
+    if (ifCurrent && !ifCurrent(prev)) return;
     // Snapshot *before* the change -- see the ProjectMutationPorts comment
     // above for why reading currentRef.current here is safe now.
     //
@@ -2053,6 +2054,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!row) toast({
         treatment: "This analysis has no pending treatment decisions.",
         assessment: "This analysis has no incomplete threat assessments.",
+        "initial-above": "This analysis has no initial risks above threshold.",
+        "priority-scenarios": "This analysis has no fully assessed high or critical scenarios.",
         "residual-above": "This analysis has no recorded residual risks above threshold.",
       }[review], "info");
     } else {

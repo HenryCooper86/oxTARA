@@ -10,10 +10,11 @@ export interface SourceListPosition {
   expanded: boolean;
 }
 
-export function ReportClaimSources({ project, sources, initialPosition, onOpen }: {
+export function ReportClaimSources({ project, sources, initialPosition, onOpen, searchLabel = "Find a cited record" }: {
   project: Project;
   sources: ReportSourceRef[];
   initialPosition?: SourceListPosition;
+  searchLabel?: string;
   onOpen: (source: ReportSourceRef, position: SourceListPosition) => void;
 }) {
   const [query, setQuery] = useState(initialPosition?.query ?? "");
@@ -31,14 +32,14 @@ export function ReportClaimSources({ project, sources, initialPosition, onOpen }
   function sourceButton(source: ReportSourceRef) {
     const ref = recordRef(project, source.id) ?? source.id;
     const label = source.label.startsWith(ref + " · ") ? source.label.slice(ref.length + 3) : source.label;
-    return <button key={`${source.kind}:${source.id}`} type="button" onClick={() => onOpen(source, { query, expanded })}>
+    return <button key={`${source.kind}:${source.id}`} type="button" data-source-id={source.id} data-source-kind={source.kind} onClick={() => onOpen(source, { query, expanded })}>
       <code>{ref}</code><span>{label}</span>
     </button>;
   }
 
   return <div className="report-source-list">
     <span>Evidence references</span>
-    {sources.length > previewLimit && <input type="search" className="input" aria-label="Find a cited record"
+    {sources.length > previewLimit && <input type="search" className="input" aria-label={searchLabel}
       placeholder="Find by reference or name" value={query} onChange={event => { setQuery(event.target.value); setExpanded(false); }} />}
     {matching.slice(0, previewLimit).map(sourceButton)}
     {remaining > 0 && <details open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>

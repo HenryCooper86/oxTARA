@@ -94,6 +94,48 @@ describe("project risk register", () => {
     expect(filterRiskRegister(buildRiskRegister(project, "average"), "", "residual-above").map(row => row.path)).toEqual(["Release"]);
   });
 
+  it("matches Home's above-threshold path count even for an unfinished threat or a recorded decision", () => {
+    const asset = assetOf();
+    asset.threatScenarios[0].attackPaths = [
+      newAttackPath({ title: "Pending", feasibility: { ...low, equipment: 3 } }),
+      { ...newAttackPath({ title: "Recorded", feasibility: high }), treatment: { option: "reduce", rationale: "Reviewed", residualFeasibility: low } },
+      newAttackPath({ title: "Within threshold", feasibility: low }),
+      newAttackPath({ title: "Incomplete" }),
+    ];
+    const project = projectOf(asset);
+    project.feasibilityMethod = "max";
+    const above = () => filterRiskRegister(buildRiskRegister(project, "average"), "", "initial-above");
+    expect(projectMeta(project, "average")).toMatchObject({ aboveThresholdPathCount: 2, pendingDecisionCount: 1, highRiskCount: 0, criticalRiskCount: 0 });
+    expect(above().map(row => row.path)).toEqual(["Recorded", "Pending"]);
+    project.riskModel = LENIENT_RISK_MODEL;
+    expect(above().map(row => row.path)).toEqual(["Recorded"]);
+    expect(projectMeta(project, "average").aboveThresholdPathCount).toBe(above().length);
+  });
+
+  it("traces Home's scenario count to all paths tied for each completed scenario's highest risk", () => {
+    const asset = assetOf();
+    const path = (title: string, equipment: number) => newAttackPath({ title, feasibility: { ...low, equipment } });
+    asset.threatScenarios = [
+      newThreat({ title: "High", attackPaths: [path("High evidence", 4)] }),
+      newThreat({ title: "Critical", attackPaths: [path("Tied A", 5), path("Tied B", 5), path("Lower sibling", 4)] }),
+      newThreat({ title: "Partial", attackPaths: [path("Known critical path", 5), newAttackPath()] }),
+      newThreat({ title: "Medium", attackPaths: [path("Medium evidence", 3)] }),
+    ];
+    const project = withRecordRefs(projectOf(asset));
+    project.feasibilityMethod = "max";
+    project.riskModel = { ...DEFAULT_RISK_MODEL, acceptableMax: 4 };
+    const rows = buildRiskRegister(project, "average");
+    const queue = filterRiskRegister(rows, "", "priority-scenarios");
+    expect(projectMeta(project, "average")).toMatchObject({ highRiskCount: 1, criticalRiskCount: 1 });
+    expect(queue.map(row => row.path)).toEqual(["Tied A", "Tied B", "High evidence"]);
+    expect(queue[2].acceptable).toBe(true);
+    expect(filterRiskRegister(rows, queue[1].ref, "priority-scenarios")).toEqual([queue[1]]);
+    expect(filterRiskRegister(rows, "Known critical path", "priority-scenarios")).toEqual([]);
+    expect(filterRiskRegister(rows, "Lower sibling", "priority-scenarios", "4")).toEqual([]);
+    expect(filterRiskRegister(rows, "Known critical path", "initial-above")).toHaveLength(1);
+    expect(filterRiskRegister(rows, "", "priority-scenarios", "4")).toEqual([queue[2]]);
+  });
+
   it("finds recorded decisions without a residual result across initial risk levels", () => {
     const asset = assetOf();
     const decision = { option: "reduce" as const, rationale: "Verify the release display." };

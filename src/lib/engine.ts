@@ -322,15 +322,19 @@ export function attackPathRisk(asset: Asset, path: AttackPath, method: Feasibili
 }
 
 /** Keep the strongest observed path separate from the final scenario rating. */
-export function assessThreatPaths(asset: Asset, threat: ThreatScenario, method: FeasibilityMethod, model: RiskModel) {
-  let highest: { path: AttackPath; risk: RiskValue } | null = null;
-  let complete = threat.attackPaths.length > 0;
-  for (const path of threat.attackPaths) {
-    const risk = attackPathRisk(asset, path, method, model);
+export function assessPathRisks<T>(paths: readonly T[], riskOf: (path: T) => RiskValue | null) {
+  let highest: { path: T; risk: RiskValue } | null = null;
+  let complete = paths.length > 0;
+  for (const path of paths) {
+    const risk = riskOf(path);
     if (risk === null) complete = false;
     else if (!highest || risk > highest.risk) highest = { path, risk };
   }
   return { risk: complete && highest ? highest.risk : null, highest };
+}
+
+export function assessThreatPaths(asset: Asset, threat: ThreatScenario, method: FeasibilityMethod, model: RiskModel) {
+  return assessPathRisks(threat.attackPaths, path => attackPathRisk(asset, path, method, model));
 }
 
 export function threatRisk(asset: Asset, threat: ThreatScenario, method: FeasibilityMethod, model: RiskModel = DEFAULT_RISK_MODEL): RiskValue | null {

@@ -1,4 +1,4 @@
-import { attackPathRisk, pathImpactSources, isRiskAcceptable, RISK_NAMES, STRIDE_LABELS, assessmentGap as findAssessmentGap, hasRationale } from "./engine";
+import { assessPathRisks, attackPathRisk, pathImpactSources, isRiskAcceptable, RISK_NAMES, STRIDE_LABELS, assessmentGap as findAssessmentGap, hasRationale } from "./engine";
 import { recordRef, parseRecordRefQuery, recordRefMatches } from "./record-refs";
 import { riskModelOf } from "./risk-model";
 import { recordedResidualAssessment, treatmentComplete, TREATMENT_LABELS } from "./treatment";
@@ -9,7 +9,7 @@ import type { FeasibilityMethod, Project, RiskValue } from "./types";
 
 export type RegisterStatus = "assessment" | "treatment" | "recorded" | "acceptable";
 export type RegisterRiskFilter = "all" | "unassessed" | "1" | "2" | "3" | "4" | "5";
-export type RegisterFilter = RegisterStatus | "all" | "residual-review" | "residual-above";
+export type RegisterFilter = RegisterStatus | "all" | "residual-review" | "initial-above" | "residual-above" | "priority-scenarios";
 export interface RegisterImportReview {
   projectId: string;
   fileName: string;
@@ -43,6 +43,7 @@ export interface RiskRegisterRow {
   stride: string;
   impactBasis: string;
   risk: RiskValue | null;
+  scenarioRisk: RiskValue | null;
   residual: RiskValue | null;
   residualNote: string;
   residualAboveThreshold: boolean;
@@ -74,13 +75,14 @@ export function buildRiskRegister(project: Project, method: FeasibilityMethod): 
   const model = riskModelOf(project);
   const rows: RiskRegisterRow[] = [];
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
-    for (const path of threat.attackPaths.length ? threat.attackPaths : [null]) {
+    const ratedPaths = threat.attackPaths.map(path => ({ path, risk: attackPathRisk(asset, path, method, model) }));
+    const { risk: scenarioRisk } = assessPathRisks(ratedPaths, entry => entry.risk);
+    for (const { path, risk } of ratedPaths.length ? ratedPaths : [{ path: null, risk: null }]) {
       const sources = path ? pathImpactSources(asset, path) : [];
       const missingImpactSources = sources.filter((damage) => !hasRationale(damage.impactRationale))
         .map((damage) => damageSearchHit(project, item, asset, damage));
       const sourceLabels = sources.map((damage) => [recordRef(project, damage.id), damage.title].filter(Boolean).join(" "));
       const assessmentGap = findAssessmentGap(asset, path);
-      const risk = path && !assessmentGap ? attackPathRisk(asset, path, method, model) : null;
       const complete = path ? treatmentComplete(path) : false;
       const residual = recordedResidualAssessment(asset, path, method, model);
       const acceptable = risk !== null && isRiskAcceptable(risk, model);
@@ -95,7 +97,7 @@ export function buildRiskRegister(project: Project, method: FeasibilityMethod): 
         ref: (path ? recordRef(project, path.id) : undefined) ?? threatRef, threatRef,
         stride: STRIDE_LABELS[threat.stride],
         impactBasis: assessmentGap ?? (path?.damageScenarioId ? sourceLabels[0] : `Asset maximum · ${sourceLabels.join(", ")}`),
-        risk, residual: residual.risk, residualNote: residual.note,
+        risk, scenarioRisk, residual: residual.risk, residualNote: residual.note,
         residualAboveThreshold: residual.risk !== null && !isRiskAcceptable(residual.risk, model),
         acceptable, status, assessmentGap,
         rationaleGaps,
@@ -123,12 +125,16 @@ export function filterRiskRegister(rows: RiskRegisterRow[], query: string, filte
   // "ap-1" is a reference query and must find AP-001 even though it is not a substring of it.
   const refQuery = parseRecordRefQuery(query);
   const visible = rows.filter((row) => (filter === "all" || row.status === filter || (filter === "residual-review" && row.status === "recorded" && row.residual === null)
+      || (filter === "initial-above" && row.risk !== null && !row.acceptable)
+      || (filter === "priority-scenarios" && row.scenarioRisk !== null && row.scenarioRisk >= 4 && row.scenarioRisk === row.risk)
       || (filter === "residual-above" && row.residualAboveThreshold))
     && (riskFilter === "all" || (riskFilter === "unassessed" ? row.risk === null : row.risk === Number(riskFilter)))
     && (!needsRationale || row.rationaleGaps.length > 0)
     && ((refQuery !== null && [row.ref, row.threatRef].some((ref) => ref !== "" && recordRefMatches(ref, refQuery)))
       || [row.item, row.asset, row.threat, row.path, row.stride, row.target.id, row.ref, row.threatRef].some((value) => value.toLocaleLowerCase().includes(normalized))));
-  return filter === "residual-above" ? visible.sort((a, b) => (b.residual ?? 0) - (a.residual ?? 0)) : visible;
+  if (filter === "initial-above" || filter === "priority-scenarios") return visible.sort((a, b) => (b.risk ?? 0) - (a.risk ?? 0));
+  if (filter === "residual-above") return visible.sort((a, b) => (b.residual ?? 0) - (a.residual ?? 0));
+  return visible;
 }
 
 /** Quote a field and neutralize spreadsheet formulas in user-authored text — shared by every CSV export. */

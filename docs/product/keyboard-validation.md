@@ -35,7 +35,7 @@ The vertical rail supports manual activation, wraparound and Home/End. Its colla
 
 ## Beginner workflow and dialog recovery
 
-`npm run test:keyboard:journey` runs the actual App, including its lazy routes, forms, dialogs, storage and browser export code, in a fresh disposable Chrome profile. It checks the following seventeen steps.
+`npm run test:keyboard:journey` runs the actual App, including its lazy routes, forms, dialogs, storage and browser export code, in a fresh disposable Chrome profile. It checks the following eighteen steps.
 
 1. Open the setup dialog, traverse its Tab cycle, use Shift+Tab and Escape, and recover opener focus.
 2. Enter assessment name/context and create the assessment.
@@ -54,8 +54,9 @@ The vertical rail supports manual activation, wraparound and Home/End. Its colla
 15. Search the risk register by path reference, review its decision, return to the same filtered row with keyboard focus, and clear the search.
 16. Finish practice and prove the assessment remains Draft, practice progression leaves project content unchanged, and the separate user assessment is untouched.
 17. Restart practice and return to its first step with Previous, preserving focus on a usable action.
+18. Draft the optional report narrative, inspect a linked threat, return to the same reference, and accept the draft with keyboard focus restored to its evidence summary.
 
-The fixture uses only trusted browser key events and [Input.insertText](https://chromedevtools.github.io/devtools-protocol/tot/Input/) for in-page interactions. It never calls application mutation ports, element click/focus methods, or form setters. DOM and localStorage reads provide assertions. Text insertion exercises browser input events but does not simulate a physical keyboard layout or IME composition. Each reached control must be fully visible in the viewport. The expanded run records 651 trusted keydown events, thirteen trusted input events, and zero untrusted events.
+The fixture uses only trusted browser key events and [Input.insertText](https://chromedevtools.github.io/devtools-protocol/tot/Input/) for in-page interactions. It never calls application mutation ports, element click/focus methods, or form setters. DOM and localStorage reads provide assertions. Text insertion exercises browser input events but does not simulate a physical keyboard layout or IME composition. Each reached control must be fully visible in the viewport. The expanded run records 750 trusted keydown events, thirteen trusted input events, and zero untrusted events.
 
 The two browser confirmation dialogs are a separate boundary: the runner checks their exact messages and supplies cancel/accept through [Page.handleJavaScriptDialog](https://chromedevtools.github.io/devtools-protocol/tot/Page/). These are explicitly not keyboard or native-dialog acceptance. Downloads use the browser's real download path under the owned temporary profile; the test reads the completed Markdown and JSON files. No download, confirmation or storage mock replaces application behavior.
 
