@@ -50,16 +50,22 @@ export function recordedResidualRisk(asset: Asset, path: AttackPath, method: Fea
   return recordedResidualAssessment(asset, path, method, model).risk;
 }
 
-/** Count recorded path results using the same policy as the initial assessment. */
-export function residualAboveThresholdCount(project: Project, method: FeasibilityMethod, model: RiskModel): number {
-  let count = 0;
+/** Count outcomes for paths with a recorded decision, including those awaiting a usable rating. */
+export function residualResultCounts(project: Project, method: FeasibilityMethod, model: RiskModel) {
+  let residualAboveThresholdCount = 0, unresolvedResidualCount = 0;
   for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
     for (const path of threat.attackPaths) {
+      if (!treatmentComplete(path)) continue;
       const risk = recordedResidualRisk(asset, path, method, model);
-      if (risk !== null && !isRiskAcceptable(risk, model)) count++;
+      if (risk === null) unresolvedResidualCount++;
+      else if (!isRiskAcceptable(risk, model)) residualAboveThresholdCount++;
     }
   }
-  return count;
+  return { residualAboveThresholdCount, unresolvedResidualCount };
+}
+
+export function residualAboveThresholdCount(project: Project, method: FeasibilityMethod, model: RiskModel): number {
+  return residualResultCounts(project, method, model).residualAboveThresholdCount;
 }
 
 /** True once a decision is recorded with a non-blank rationale, for any treatment option. */

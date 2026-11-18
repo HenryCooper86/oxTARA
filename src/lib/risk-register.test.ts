@@ -86,8 +86,11 @@ describe("project risk register", () => {
     const rows = filterRiskRegister(buildRiskRegister(project, "average"), "", "residual-above");
     expect(rows.map(row => row.path)).toEqual(["Release", "Workshop"]);
     const claim = reportClaims(project, "average").find(claim => claim.id === "C-002")!;
-    expect(claim.sourceRefs.map(ref => ref.id).sort()).toEqual(rows.map(row => row.target.id).sort());
+    const missing = asset.threatScenarios[0].attackPaths[2];
+    expect(claim.sourceRefs.map(ref => ref.id).sort()).toEqual([...rows.map(row => row.target.id), missing.id].sort());
+    expect(claim.sourceRefs.find(ref => ref.id === missing.id)?.label).toContain("Not rated");
     expect(claim.statement).toContain("2 attack paths have recorded residual risk above the project threshold of 2");
+    expect(claim.statement).toContain("1 recorded treatment decision has no residual risk result.");
     expect(reportTreatmentSummary(summarizeProject(project, "average"), DEFAULT_RISK_MODEL, [])).toContain("2 attack paths");
     project.riskModel = LENIENT_RISK_MODEL;
     expect(projectMeta(project, "average").residualAboveThresholdCount).toBe(1);
@@ -144,12 +147,19 @@ describe("project risk register", () => {
       { ...newAttackPath({ title: "Release display", feasibility: high }), treatment: decision },
       { ...newAttackPath({ title: "Workshop label", feasibility: low }), treatment: decision },
       { ...newAttackPath({ feasibility: high }), treatment: { ...decision, residualFeasibility: low } },
+      { ...newAttackPath({ title: "Initial ratings missing" }), treatment: { ...decision, residualFeasibility: low } },
+      { ...newAttackPath({ title: "Draft decision", feasibility: low }), treatment: { ...decision, rationale: " " } },
     );
     asset.threatScenarios.push(newThreat());
-    const rows = buildRiskRegister(projectOf(asset), "max");
-    expect(filterRiskRegister(rows, "", "residual-review").map((row) => row.path)).toEqual(["Release display", "Workshop label"]);
+    const project = projectOf(asset);
+    const rows = buildRiskRegister(project, "max");
+    const queue = filterRiskRegister(rows, "", "residual-review");
+    expect(queue.map(row => row.path)).toEqual(["Release display", "Workshop label", "Initial ratings missing"]);
+    expect(projectMeta(project, "max").unresolvedResidualCount).toBe(queue.length);
+    expect(filterRiskRegister(rows, "", "recorded")).toHaveLength(4);
+    expect(filterRiskRegister(rows, "", "recorded", "unassessed")).toEqual([queue[2]]);
     expect(filterRiskRegister(rows, "label", "residual-review", "2")).toHaveLength(1);
-    expect(filterRiskRegister(rows, "", "residual-review", "unassessed")).toHaveLength(0);
+    expect(filterRiskRegister(rows, "", "residual-review", "unassessed")).toEqual([queue[2]]);
   });
 
   it("offers to complete an existing within-threshold decision once the initial assessment is available", () => {

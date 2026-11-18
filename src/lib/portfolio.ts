@@ -1,8 +1,8 @@
 import type { ProjectMeta } from "./types";
 
 export type PortfolioFilter = "all" | "assessments" | "training" | "attention" | AttentionReason;
-type CountField = "itemCount" | "assetCount" | "threatCount" | "attackPathCount" | "highRiskCount" | "criticalRiskCount" | "pendingDecisionCount" | "incompleteDamageCount" | "unassessedThreatCount" | "aboveThresholdPathCount" | "residualAboveThresholdCount";
-const summaryFields: CountField[] = ["itemCount", "assetCount", "threatCount", "attackPathCount", "highRiskCount", "criticalRiskCount", "pendingDecisionCount", "incompleteDamageCount", "unassessedThreatCount", "aboveThresholdPathCount", "residualAboveThresholdCount"];
+type CountField = "itemCount" | "assetCount" | "threatCount" | "attackPathCount" | "highRiskCount" | "criticalRiskCount" | "pendingDecisionCount" | "incompleteDamageCount" | "unassessedThreatCount" | "aboveThresholdPathCount" | "residualAboveThresholdCount" | "unresolvedResidualCount";
+const summaryFields: CountField[] = ["itemCount", "assetCount", "threatCount", "attackPathCount", "highRiskCount", "criticalRiskCount", "pendingDecisionCount", "incompleteDamageCount", "unassessedThreatCount", "aboveThresholdPathCount", "residualAboveThresholdCount", "unresolvedResidualCount"];
 
 export const isKnownCount = (value: number | undefined): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 export const projectCountLabel = (value: number | undefined): string => isKnownCount(value) ? String(value) : "Not calculated";
@@ -13,6 +13,7 @@ export const attentionReasons = {
   priority: { label: "High or critical scenario risk", matches: (p: ProjectMeta) => positive(p.highRiskCount) || positive(p.criticalRiskCount) },
   initial: { label: "Initial risk above threshold", matches: (p: ProjectMeta) => positive(p.aboveThresholdPathCount) },
   treatment: { label: "Pending treatment decisions", matches: (p: ProjectMeta) => positive(p.pendingDecisionCount) },
+  "residual-review": { label: "Recorded decisions without residual results", matches: (p: ProjectMeta) => positive(p.unresolvedResidualCount) },
   residual: { label: "Residual risk above threshold", matches: (p: ProjectMeta) => positive(p.residualAboveThresholdCount) },
   unassessed: { label: "Incomplete threat assessments", matches: (p: ProjectMeta) => positive(p.unassessedThreatCount) },
   impacts: { label: "Incomplete impact ratings", matches: (p: ProjectMeta) => positive(p.incompleteDamageCount) },
@@ -45,6 +46,7 @@ export function portfolioSummary(projects: ProjectMeta[]) {
     threats: sumCounts(assessments, ["threatCount"]),
     priority: sumCounts(assessments, ["highRiskCount", "criticalRiskCount"]),
     initial: sumCounts(assessments, ["aboveThresholdPathCount"]),
+    "residual-review": sumCounts(assessments, ["unresolvedResidualCount"]),
     residual: sumCounts(assessments, ["residualAboveThresholdCount"]),
     treatment: sumCounts(assessments, ["pendingDecisionCount"]),
     impacts: sumCounts(assessments, ["incompleteDamageCount"]),
@@ -78,6 +80,7 @@ export function projectStatus(project: ProjectMeta): { label: string; tone: "def
   if (positive(project.residualAboveThresholdCount)) return { label: `${project.residualAboveThresholdCount} residual risk${project.residualAboveThresholdCount === 1 ? "" : "s"} above threshold`, tone: "warn" };
   if (positive(project.aboveThresholdPathCount)) return { label: `${project.aboveThresholdPathCount} above threshold`, tone: "warn" };
   if (positive(project.incompleteDamageCount)) return { label: "Impact ratings incomplete", tone: "warn" };
+  if (positive(project.unresolvedResidualCount)) return { label: "Residual risk needs review", tone: "warn" };
   if (incomplete(project)) return { label: "Open to review", tone: "default" };
   if (project.threatCount === 0) return { label: "Scoping", tone: "accent" };
   return { label: "Within threshold", tone: "success" };

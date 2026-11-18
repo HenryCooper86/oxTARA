@@ -546,6 +546,45 @@ export async function checkOnboarding() {
     check(document.activeElement === host.querySelector(".register-record"), "Scenario review did not focus the first path");
     await click("Home");
     check(document.activeElement === projectRows()[0].querySelector(".review-action-priority-scenarios"), "Returning from scenario review lost the project action");
+
+    const ratings = { elapsedTime: 1, specialistExpertise: 1, knowledge: 1, windowOfOpportunity: 1, equipment: 1 };
+    const decision = { option: "retain" as const, rationale: "Review the display evidence at handoff." };
+    const impact = { safety: 0, financial: 0, operational: 1, privacy: 0 };
+    const readyPath = { ...newAttackPath({ title: "Display review", feasibility: ratings }), treatment: decision };
+    const partialPath = { ...newAttackPath({ title: "Bench review", feasibility: { ...ratings, equipment: null } }), treatment: { ...decision, residualImpact: impact } };
+    const residualProject = newProject({ name: "Residual handoff", items: [newItem({ assets: [newAsset({
+      damageScenarios: [newDamage({ impact })], threatScenarios: [newThreat({ attackPaths: [partialPath, readyPath] })],
+    })] })] });
+    await latest!.importProject(residualProject);
+    flushSync(() => latest.setView("dashboard")); await settle();
+    const missingResults = Array.from(host.querySelectorAll<HTMLButtonElement>(".portfolio-attention-actions button"))
+      .find(button => button.textContent?.includes("without a residual risk result"));
+    check(missingResults, "Home omitted decisions with missing residual results");
+    await click(missingResults!.textContent!);
+    await change("Search analyses", residualProject.name);
+    await click("Review missing residual results", projectRows()[0]);
+    const results = () => Array.from(host.querySelectorAll<HTMLTableRowElement>("tr[data-review-row]"));
+    check(results().length === 2 && results()[0].textContent?.includes(readyPath.title), "Residual queue did not include both reviewed and incomplete initial assessments");
+    check(host.querySelector(".register-summary")?.textContent?.includes("2Decisions recorded") && results()[1].textContent?.includes("Retain decision recorded"), "An unfinished initial rating hid a saved decision");
+    await change("Search risk register", "Unknown path");
+    check(!results().length && !host.textContent?.includes("Every recorded decision has a residual risk result"), "An empty search claimed every residual risk was assessed");
+    await change("Search risk register", "");
+    await click("Review decision", results()[0]);
+    await click("Rate residual feasibility");
+    await click("Save decision");
+    await click("Next residual review · Bench review");
+    const equipment = host.querySelector<HTMLSelectElement>('.path-row.is-selected select[aria-label^="Equipment"]');
+    check(equipment && document.activeElement === equipment && equipment.value === "", "Next review did not focus the missing initial rating");
+    await click("Back to risk register");
+    check(results().length === 1 && document.activeElement === results()[0].querySelector(".register-record"), "Returning lost the remaining residual review");
+    await namedClick(results()[0].querySelector(".register-record")!.getAttribute("aria-label")!, results()[0]);
+    const missingField = host.querySelector<HTMLSelectElement>('.path-row.is-selected select[aria-label^="Equipment"]')!;
+    check(document.activeElement === missingField, "Opening the incomplete path did not focus the initial rating");
+    await change(missingField.getAttribute("aria-label")!, "2");
+    await click("Back to risk register");
+    check(!results().length && host.textContent?.includes("Every recorded decision has a residual risk result"), "Repairing the initial rating did not calculate the saved residual result");
+    await click("Home");
+    check(!projectRows().length && document.activeElement?.getAttribute("aria-label") === "Search analyses", "Home retained a completed residual review or lost focus");
     return true;
   } finally {
     flushSync(() => root.unmount());

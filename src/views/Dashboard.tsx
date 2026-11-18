@@ -92,10 +92,12 @@ export function Dashboard({ position, onPositionChange }: {
   }
   const totals = useMemo(() => portfolioSummary(projects), [projects]);
   const visibleProjects = useMemo(() => filterPortfolio(projects, query, filter), [projects, query, filter]);
+  const unresolved = totals["residual-review"];
   const attentionCounts = ([
     ["priority", totals.priority.value > 0 && `${countLabel(totals.priority)} high or critical risk scenario${totals.priority.value === 1 ? "" : "s"}`],
     ["initial", totals.initial.value > 0 && `${countLabel(totals.initial)} path${totals.initial.value === 1 ? "" : "s"} above the initial risk threshold`],
     ["treatment", totals.treatment.value > 0 && `${countLabel(totals.treatment)} treatment decision${totals.treatment.value === 1 ? "" : "s"} remaining`],
+    ["residual-review", unresolved.value > 0 && `${countLabel(unresolved)} recorded decision${unresolved.value === 1 ? "" : "s"} without a residual risk result`],
     ["residual", totals.residual.value > 0 && `${countLabel(totals.residual)} residual risk${totals.residual.value === 1 ? "" : "s"} above threshold`],
     ["unassessed", totals.unassessed.value > 0 && `${countLabel(totals.unassessed)} threat${totals.unassessed.value === 1 ? "" : "s"} needing assessment`],
     ["impacts", totals.impacts.value > 0 && `${countLabel(totals.impacts)} damage scenario${totals.impacts.value === 1 ? "" : "s"} with incomplete impact ratings`],
@@ -308,6 +310,7 @@ export function Dashboard({ position, onPositionChange }: {
             const above = project.aboveThresholdPathCount;
             const initialAction = filter === "initial" && isKnownCount(above) && above > 0 ? `Review initial risk (${above} above threshold)` : "";
             const priorityAction = filter === "priority" ? "Review high and critical scenarios" : "";
+            const unratedAction = filter === "residual-review" ? "Review missing residual results" : "";
             const residualAction = isKnownCount(residuals) && residuals > 0 ? `Review residual risk (${residuals} above threshold)` : "";
             const decisionAction = isKnownCount(decisions) && decisions > 0 ? `Review next decision (${decisions} pending)` : "";
             const assessmentAction = isKnownCount(unassessed) && unassessed > 0 ? `Review incomplete assessment (${unassessed} threat${unassessed === 1 ? "" : "s"})` : "";
@@ -333,11 +336,11 @@ export function Dashboard({ position, onPositionChange }: {
                 <div className="project-next">
                   <Pill tone={status.tone}>{status.tone === "danger" || status.tone === "warn" ? <IconWarning size={11} /> : <IconShield size={11} />}{status.label}</Pill>
                   <p className="next-action">{project.nextAction || "Open the analysis to find the next task."}</p>
-                  {(priorityAction || initialAction || decisionAction || assessmentAction || residualAction || impactAction) && (
+                  {(priorityAction || initialAction || decisionAction || assessmentAction || residualAction || unratedAction || impactAction) && (
                     <div className="project-review-actions">
                       {([
                         ["priority-scenarios", priorityAction], ["initial-above", initialAction], ["treatment", decisionAction], ["residual-above", residualAction],
-                        ["impact", impactAction], ["assessment", assessmentAction],
+                        ["residual-review", unratedAction], ["impact", impactAction], ["assessment", assessmentAction],
                       ] as const).map(([action, label]) => label && (
                         <Button key={action} variant="subtle" size="sm" className={`review-action-${action}`}
                           ariaLabel={`${label} in ${project.name}`} onClick={() => openProject(project.id, index, action)}>{label}</Button>

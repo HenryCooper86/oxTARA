@@ -118,6 +118,17 @@ async function run() {
   await waitFor(() => !document.querySelector('[role="dialog"]'), "Boundary edit did not close");
   assert(document.activeElement === button("Edit", document.querySelector('[aria-label="Analysis editor"]')!), "Boundary edit did not restore its surviving opener");
   await waitFor(() => stored()[0]?.items[0]?.name === "Diagnostic gateway reviewed", "Boundary edit was not autosaved");
+  const mod = /Mac/.test(navigator.platform) ? 4 : 2;
+  await navigate("Home");
+  await activate(button("Open Keyboard assessment"));
+  await waitFor(() => button("Add asset"), "Current assessment did not reopen");
+  await key("z", mod);
+  await waitFor(() => stored()[0]?.items[0]?.name === "Diagnostic gateway", "Returning via Home lost boundary undo");
+  await navigate("Home");
+  await activate(button("Open Keyboard assessment"));
+  await waitFor(() => button("Add asset"), "Assessment did not reopen after undo");
+  await key("z", mod | 8);
+  await waitFor(() => stored()[0]?.items[0]?.name === "Diagnostic gateway reviewed", "Returning via Home lost boundary redo");
   checks.push("edit-boundary");
   await activate(button("Add asset"));
   await type(dialog().querySelector("input"), "Routing policy");

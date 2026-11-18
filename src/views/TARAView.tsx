@@ -29,7 +29,7 @@ export function treeRowDomId(kind: "item" | "asset", id: string): string {
 }
 
 function registerForSelection(hit: SearchHit | null): RegisterFocus | null {
-  if (hit?.intent === "residual-above" || hit?.intent === "initial-above" || hit?.intent === "priority-scenarios") return { mode: "register", filter: hit.intent };
+  if (hit?.intent === "residual-review" || hit?.intent === "residual-above" || hit?.intent === "initial-above" || hit?.intent === "priority-scenarios") return { mode: "register", filter: hit.intent };
   if (hit?.kind === "control") return { mode: "controls", id: hit.id };
   return null;
 }
@@ -271,9 +271,10 @@ export function TARAView({ reportRecord }: { reportRecord?: Pick<ReportSourceRef
     setAssetRecordSelection(null);
   };
 
-  const openTreatment = (target: SearchHit, origin?: RegisterReviewPosition) => {
-    setTreatmentFocus({ projectId: project.id, pathId: target.id, origin });
-    setRegisterFocus(null);
+  const openPathReview = (target: SearchHit, origin?: RegisterReviewPosition) => {
+    const repair = target.intent === "assessment";
+    setTreatmentFocus(repair ? null : { projectId: project.id, pathId: target.id, origin });
+    setRegisterFocus(repair && origin ? { mode: "register", resume: { ...origin, action: "record" } } : null);
     setShowRegister(false);
     setSelectedItemId(target.itemId ?? null);
     setSelectedAssetId(target.assetId ?? null);
@@ -297,7 +298,7 @@ export function TARAView({ reportRecord }: { reportRecord?: Pick<ReportSourceRef
     if (!nextTask) return;
     if (nextTask.kind === "boundary") { openBoundary(); return; }
     if (nextTask.kind === "reports") { app.setView("reports"); return; }
-    if (nextTask.kind === "treatment") { openTreatment(nextTask.target); return; }
+    if (nextTask.kind === "treatment") { openPathReview(nextTask.target); return; }
     const target = nextTask.target;
     setTreatmentFocus(null);
     setEditorRequest(nextTask.action ? { projectId: project.id, action: nextTask.action, target } : null);
@@ -406,7 +407,7 @@ export function TARAView({ reportRecord }: { reportRecord?: Pick<ReportSourceRef
           <RiskRegister key={project.id} project={project} method={app.feasibilityMethod}
             lastImport={lastImport?.projectId === project.id ? lastImport : undefined} onImportReview={setLastImport}
             onReturnToList={setRegisterFocus}
-            focus={registerFocus ?? undefined} onTreat={openTreatment} onOpen={(target, origin) => {
+            focus={registerFocus ?? undefined} onTreat={openPathReview} onOpen={(target, origin) => {
             const list = origin?.action === "comparison" ? { mode: "changes" as const, origin }
               : origin?.action === "reviewDraft" ? { mode: "review" as const, origin } : null;
             if (target.kind === "control") {
@@ -415,7 +416,7 @@ export function TARAView({ reportRecord }: { reportRecord?: Pick<ReportSourceRef
               return;
             }
             if (list && target.intent === "treatment") {
-              openTreatment(target);
+              openPathReview(target);
               setRegisterFocus(list);
               return;
             }
@@ -470,7 +471,8 @@ export function TARAView({ reportRecord }: { reportRecord?: Pick<ReportSourceRef
                     {fromReviewDraft ? "Back to review draft" : fromComparison ? "Back to comparison" : activeTreatment.origin ? "Back to risk register" : activeTreatment.pathId === reportPathId ? "Back to report" : "Back to assessment"}
                   </Button>
                   {nextDecision && (
-                    <Button variant="subtle" size="sm" onClick={() => openTreatment(nextDecision.row.target, nextDecision.origin)}>
+                    <Button variant="subtle" size="sm" onClick={() => openPathReview(nextDecision.row.status === "assessment"
+                      ? { ...nextDecision.row.target, intent: "assessment" } : nextDecision.row.target, nextDecision.origin)}>
                       {nextDecision.residualReview ? "Next residual review" : "Next decision"} · {nextDecision.row.path}
                     </Button>
                   )}

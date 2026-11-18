@@ -40,7 +40,7 @@ import {
   assuranceState,
   assuranceSummary,
 } from "./assurance";
-import { CAL_QUALIFIER, CAL_TABLE, INITIAL_RISKS_WITHIN_THRESHOLD, pendingTreatmentNote, recordedResidualAssessment, residualAboveThresholdCount, treatmentComplete, treatmentSummary } from "./treatment";
+import { CAL_QUALIFIER, CAL_TABLE, INITIAL_RISKS_WITHIN_THRESHOLD, pendingTreatmentNote, recordedResidualAssessment, residualResultCounts, treatmentComplete, treatmentSummary } from "./treatment";
 import type {
   AiEvidenceAssurance,
   AiEvidenceProviderTrace,
@@ -192,6 +192,7 @@ export function reportStudioState(project: Project): ReportStudioState {
  */
 function analysisFingerprintPayload(project: Project, method: FeasibilityMethod) {
   const policy = readinessPolicyOf(project);
+  const residual = residualResultCounts(project, method, riskModelOf(project));
   const assurance = project.continuousAssurance;
   const governance = project.governance;
   const brokenGoalLinks = goalsWithThreatTrace(project, assuranceState(project).goals).some(goal => goal.trace.missingIds.length);
@@ -212,7 +213,8 @@ function analysisFingerprintPayload(project: Project, method: FeasibilityMethod)
           ? { incompleteRiskReportingVersion: 1 } : {}),
       ...(additionalImpactRefs(project).length ? { standaloneImpactReportingVersion: 1 } : {}),
       // Older handoffs could report all risks within threshold despite a higher residual result.
-      ...(residualAboveThresholdCount(project, method, riskModelOf(project)) ? { residualRiskReportingVersion: 1 } : {}),
+      ...(residual.residualAboveThresholdCount ? { residualRiskReportingVersion: 1 } : {}),
+      ...(residual.unresolvedResidualCount ? { missingResidualReportingVersion: 1 } : {}),
       // Earlier assurance claims omitted the source scenarios behind coverage gaps.
       ...(uncoveredGoalThreatIds(project, method).length ? { goalCoverageSourcesVersion: 1 } : {}),
       // Safety reports now identify the damage sources behind each HARA event.
@@ -535,6 +537,13 @@ export function residualThresholdFinding(summary: ProjectSummary, model: RiskMod
   return count ? `${count} attack path${count === 1 ? " has" : "s have"} recorded residual risk above the project threshold of ${model.acceptableMax}.` : "";
 }
 
+export function residualReviewFinding(summary: ProjectSummary, model: RiskModel): string {
+  const missing = summary.unresolvedResidualCount;
+  return [residualThresholdFinding(summary, model),
+    missing ? `${missing} recorded treatment decision${missing === 1 ? " has" : "s have"} no residual risk result.` : "",
+  ].filter(Boolean).join(" ");
+}
+
 export function reportTreatmentSummary(summary: ProjectSummary, model: RiskModel, partialRisks: PriorityRiskRow[]): string {
   const completeCount = Object.entries(summary.riskCounts).reduce((total, [risk, count]) =>
     Number(risk) > model.acceptableMax ? total + count : total, 0);
@@ -547,7 +556,7 @@ export function reportTreatmentSummary(summary: ProjectSummary, model: RiskModel
   if (summary.unassessedThreatCount) {
     findings.push(`${summary.unassessedThreatCount} threat scenario${summary.unassessedThreatCount === 1 ? " needs" : "s need"} assessment before risk posture is complete.`);
   }
-  const residual = residualThresholdFinding(summary, model);
+  const residual = residualReviewFinding(summary, model);
   if (residual) findings.push(residual);
   return findings.join(" ") || `No threat scenario currently above the acceptable risk threshold (risk value > ${model.acceptableMax}).`;
 }
@@ -593,6 +602,16 @@ export function treatmentPathLabel(project: Project, row: ReportTreatmentRow): s
   const ref = recordRef(project, row.pathId);
   const title = `${row.threatTitle.trim()} / ${row.pathTitle.trim()}`;
   return ref ? `[${ref}] ${title}` : title;
+}
+
+export function missingResidualRows(rows: ReportTreatmentRow[]) {
+  return rows.filter(row => row.decisionComplete && row.residualRisk === null);
+}
+
+export function missingResidualRef(project: Project, row: ReportTreatmentRow): ReportSourceRef {
+  const reason = row.initialRisk === null && row.residualNote !== "Initial assessment incomplete"
+    ? `Initial assessment incomplete · ${row.residualNote}` : row.residualNote;
+  return { kind: "attackPath", id: row.pathId, label: `${treatmentPathLabel(project, row)} · ${reason}` };
 }
 
 /** Include each required path and every other path carrying saved treatment evidence. */
@@ -946,7 +965,7 @@ function narrativeReadiness(project: Project, method: FeasibilityMethod): Report
   return { score, passed, warnings, blockers, checks };
 }
 
-export function reportClaims(project: Project, method: FeasibilityMethod): ReportClaim[] {
+export function reportClaims(project: Project, method: FeasibilityMethod, recordedRows = reportTreatmentRows(project, method)): ReportClaim[] {
   const effectiveMethod = feasibilityMethodOf(project, method);
   const summary = summarizeProject(project, effectiveMethod);
   const readiness = projectReadiness(project, effectiveMethod);
@@ -974,10 +993,10 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
   for (const [id, label] of safetyTrace.linkedSources) safetyRefs.push({ kind: "damage", id, label });
   const architecture = project.architecture;
   const evidence = evidenceCounts(project);
-  const recordedRows = reportTreatmentRows(project, effectiveMethod);
   const treatmentRows = recordedRows.filter(row => row.thresholdStatus === "above-threshold");
   const residualRefs = recordedRows.filter(row => row.residualRisk !== null && !isRiskAcceptable(row.residualRisk, model))
     .map(row => ({ kind: "attackPath" as const, id: row.pathId, label: treatmentPathLabel(project, row) }));
+  const missingResidualRefs = missingResidualRows(recordedRows).map(row => missingResidualRef(project, row));
   const outstanding = incompleteAssessmentRefs(project);
   const pendingTreatment = pendingTreatmentNote(summary.threatCount > 0, outstanding.length > 0);
   const decidedCount = treatmentRows.filter((row) => row.decisionComplete).length;
@@ -1011,12 +1030,12 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
       statement: [
         aboveThreshold.length || !partialFinding ? `${aboveThreshold.length} threat scenario${aboveThreshold.length === 1 ? " is" : "s are"} above the acceptable risk threshold (risk value > ${model.acceptableMax})${aboveThreshold.length ? `; ${aboveThreshold.length === 1 ? "it requires" : "they require"} an explicit treatment decision` : ""}.` : "",
         partialFinding,
-        residualThresholdFinding(summary, model),
+        residualReviewFinding(summary, model),
         summary.unassessedThreatCount ? `${summary.unassessedThreatCount} threat scenario${summary.unassessedThreatCount === 1 ? " needs" : "s need"} assessment before risk posture is complete.` : "",
       ].filter(Boolean).join(" "),
       kind: "risk",
       confidence: "deterministic",
-      sourceRefs: dedupeRefs([...residualRefs, ...risks.filter((risk) => risk.risk === null || !isRiskAcceptable(risk.risk, model)).flatMap((risk): ReportSourceRef[] => [
+      sourceRefs: dedupeRefs([...residualRefs, ...missingResidualRefs, ...risks.filter((risk) => risk.risk === null || !isRiskAcceptable(risk.risk, model)).flatMap((risk): ReportSourceRef[] => [
         { kind: "threat", id: risk.threatId, label: risk.threatTitle },
         ...(risk.knownPath && !isRiskAcceptable(risk.knownPath.risk, model) ? [{ kind: "attackPath" as const, id: risk.knownPath.id, label: risk.knownPath.label }] : []),
       ])]),
@@ -1124,8 +1143,9 @@ function narrativeText(project: Project, audience: ReportAudience, method: Feasi
   const safetyContext = safety.eventCount
     ? ` The functional-safety interface contains ${safety.eventCount} hazardous event${safety.eventCount === 1 ? "" : "s"}, with ${safety.acceptedCount} accepted ASIL classification${safety.acceptedCount === 1 ? "" : "s"} and ${safety.linkedCyberDamageCount} linked cybersecurity damage scenario${safety.linkedCyberDamageCount === 1 ? "" : "s"}.`
     : " No formal HARA hazardous event has been recorded, so functional-safety implications remain unassessed.";
-  const focus = (top.length ? ` The most material assessed scenarios are ${top.join(" and ")}.` : summary.unassessedThreatCount || summary.residualAboveThresholdCount ? "" : " No high or critical threat scenarios are currently recorded.")
-    + (summary.residualAboveThresholdCount ? ` ${residualThresholdFinding(summary, model)}` : "")
+  const residual = residualReviewFinding(summary, model);
+  const focus = (top.length ? ` The most material assessed scenarios are ${top.join(" and ")}.` : summary.unassessedThreatCount || residual ? "" : " No high or critical threat scenarios are currently recorded.")
+    + (residual ? ` ${residual}` : "")
     + (partialFinding ? ` ${partialFinding}` : "")
     + (summary.unassessedThreatCount ? ` ${summary.unassessedThreatCount} threat scenario(s) need assessment; risk posture remains incomplete.` : "");
   const action = gaps.length
@@ -1135,6 +1155,7 @@ function narrativeText(project: Project, audience: ReportAudience, method: Feasi
         ? " Verified controls with passing evidence cover every threat scenario above the acceptable risk threshold; residual-risk decisions still require engineering review."
         : " Mitigations are recorded for every threat scenario above the acceptable risk threshold; effectiveness evidence and residual-risk decisions still require engineering review.")
       : summary.residualAboveThresholdCount ? " Review the recorded residual ratings and treatment rationales before release."
+      : summary.unresolvedResidualCount ? " Review the supporting ratings before relying on residual risk."
       : " Continue validating assumptions and monitoring architecture changes before release.";
   if (audience === "audit") {
     const readiness = afterNarrativeReview ? narrativeReadiness(project, effectiveMethod) : reportReadiness(project, effectiveMethod);
@@ -1149,14 +1170,14 @@ function narrativeText(project: Project, audience: ReportAudience, method: Feasi
   return `The engineering assessment for ${project.name} contains ${assetLabel}, ${threatLabel} and ${pathLabel}.${safetyContext}${focus}${action} Risk values are derived from the recorded impact and attack-feasibility inputs; unresolved assumptions and evidence gaps remain subject to engineer review.`;
 }
 
-function narrativeRefs(claims: ReportClaim[], highlights: PriorityRiskRow[]): ReportSourceRef[] {
+function narrativeRefs(claims: ReportClaim[], highlights: PriorityRiskRow[], missingResiduals: ReportSourceRef[]): ReportSourceRef[] {
   const refs: ReportSourceRef[] = [];
   for (const row of highlights) {
     refs.push({ kind: "threat", id: row.threatId, label: row.threatTitle });
     if (row.knownPath) refs.push({ kind: "attackPath", id: row.knownPath.id, label: row.knownPath.label });
   }
   const unique = new Map([...refs, ...claims.flatMap(claim => claim.sourceRefs)].map(ref => [`${ref.kind}:${ref.id}`, ref]));
-  return [...unique.values()].slice(0, 24);
+  return dedupeRefs([...missingResiduals, ...unique.values()]).slice(0, 24);
 }
 
 function builtInTrace(settings: AiSettings, attemptedProviders: string[] = [], fallbackUsed = false): AiEvidenceProviderTrace {
@@ -1184,7 +1205,7 @@ function modelTrace(settings: AiSettings, providerId: string | undefined, provid
   };
 }
 
-function narrativeAssurance(claims: ReportClaim[], source: "model" | "built-in", scopeNote?: string): AiEvidenceAssurance {
+function narrativeAssurance(claims: ReportClaim[], source: "model" | "built-in", ...scopeNotes: string[]): AiEvidenceAssurance {
   return {
     confidence: source === "model" ? "medium" : "high",
     assumptions: ["The saved TARA model is the authoritative scope for this report draft."],
@@ -1193,7 +1214,7 @@ function narrativeAssurance(claims: ReportClaim[], source: "model" | "built-in",
       "Legal or certification interpretation of the report",
       "Risk changes after the current project revision",
     ],
-    evidence: [...(scopeNote ? [scopeNote] : []), ...claims.map(claim => `${claim.id}: ${claim.title}`)],
+    evidence: [...scopeNotes.filter(Boolean), ...claims.map(claim => `${claim.id}: ${claim.title}`)],
   };
 }
 
@@ -1210,10 +1231,16 @@ export async function generateReportNarrative(
   // moves while generation is in flight, the stored fingerprint no longer matches
   // and the draft reads as stale — it cannot be accepted until it is regenerated.
   const sourceFingerprint = narrativeSourceFingerprint(project, effectiveMethod, audience);
-  const claims = reportClaims(project, effectiveMethod);
+  const treatmentRows = reportTreatmentRows(project, effectiveMethod);
+  const claims = reportClaims(project, effectiveMethod, treatmentRows);
   const risks = priorityRisks(project, effectiveMethod);
-  const highlights = reportRiskHighlights(risks, narrativeRiskLimit(audience));
-  const refs = narrativeRefs(claims, highlights);
+  const limit = narrativeRiskLimit(audience);
+  const highlights = reportRiskHighlights(risks, limit);
+  const missing = missingResidualRows(treatmentRows);
+  const citedPaths = missing.slice(0, limit).map(row => missingResidualRef(project, row));
+  const residualScope = citedPaths.length < missing.length
+    ? `The residual review sample covers ${citedPaths.length} of ${missing.length} decisions without a result.` : "";
+  const refs = narrativeRefs(claims, highlights, citedPaths);
   if (providerCandidates(settings).length === 0) {
     await new Promise((resolve) => setTimeout(resolve, 300));
     return {
@@ -1223,7 +1250,7 @@ export async function generateReportNarrative(
       createdAt: new Date().toISOString(),
       source: "built-in",
       provider: builtInTrace(settings),
-      assurance: narrativeAssurance(claims, "built-in"),
+      assurance: narrativeAssurance(claims, "built-in", residualScope),
       evidenceRefs: refs,
       sourceFingerprint,
       decision: { status: "pending" },
@@ -1245,6 +1272,7 @@ export async function generateReportNarrative(
     readiness: { score: readiness.score, blockers: readiness.blockers, warnings: readiness.warnings },
     claims: claims.map((claim) => ({ id: claim.id, statement: claim.statement })),
     ...(riskScope && { riskScope }),
+    ...(missing.length > 0 && { residualReview: { total: missing.length, paths: citedPaths } }),
     priorityRisks: highlights,
   };
   const result = await streamChat(settings, [
@@ -1274,7 +1302,7 @@ export async function generateReportNarrative(
       : builtInTrace(settings, attempted, true),
     assurance: narrativeAssurance(claims, source, source === "model" && riskScope
       ? `Scenario details supplied for ${riskScope.included} of ${riskScope.total}. Across the assessment, ${riskScope.highOrCritical} rated high or critical and ${riskScope.incomplete} incomplete.`
-      : undefined),
+      : "", residualScope),
     evidenceRefs: refs,
     sourceFingerprint: source === "model" ? modelFingerprint : sourceFingerprint,
     decision: { status: "pending", note: result.ok ? undefined : `Built-in narrative used because the configured model was unavailable: ${result.error ?? "unknown error"}` },

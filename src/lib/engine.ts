@@ -13,7 +13,7 @@ import { DEFAULT_RISK_MODEL, isDefaultRiskModel, riskModelOf } from "./risk-mode
 import { markdownReportText } from "./markdown-report-text";
 import { uid } from "./uid";
 import { isRecord } from "./json";
-import { CAL_TABLE, TREATMENT_LABELS, pendingTreatmentNote, residualAboveThresholdCount, treatmentSummary } from "./treatment";
+import { CAL_TABLE, TREATMENT_LABELS, pendingTreatmentNote, residualResultCounts, treatmentSummary } from "./treatment";
 import { isTreated, readinessPolicyOf, readinessPolicySummary, treatingControls, treatmentPolicyHint } from "./readiness-policy";
 import { ANNEX_MAPPING_QUALIFIER, annexMapping, annexMappingMarkdown } from "./annex-mapping";
 import { COVERAGE_QUALIFIER, coverageMarkdown, standardsCoverage } from "./standards-coverage";
@@ -412,7 +412,7 @@ export function summarizeProject(p: Project, method: FeasibilityMethod): Project
     implementedControlCount,
     riskCounts,
     unassessedThreatCount,
-    residualAboveThresholdCount: residualAboveThresholdCount(p, m, model),
+    ...residualResultCounts(p, m, model),
     worst: worst.slice(0, 8),
     safetyGoalCount,
     safetyRelevantThreatCount,
@@ -620,6 +620,7 @@ export function projectMeta(p: Project, method: FeasibilityMethod): ProjectMeta 
     openTreatmentCount: readiness.openTreatmentCount,
     aboveThresholdPathCount: decisions.required,
     residualAboveThresholdCount: summary.residualAboveThresholdCount,
+    unresolvedResidualCount: summary.unresolvedResidualCount,
     pendingDecisionCount: decisions.required - decisions.decided,
     readinessScore: readiness.score,
     nextAction: readiness.nextAction,

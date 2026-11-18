@@ -237,6 +237,24 @@ describe("engineering edition detail tables", () => {
     for (const detail of ["Reduce", "Decision incomplete", "Decider not recorded", "Date not recorded", "Residual · Decision incomplete"]) expect(table).toContain(detail);
   });
 
+  it("identifies missing residual results in short editions even when the initial risks are low", () => {
+    const item = makeItem({ assets: [makeAsset({ damageScenarios: [makeDamage({ impact: IMPACT(0) })],
+      threatScenarios: [makeThreat({ title: "Display timing", attackPaths: Array.from({ length: 6 }, (_, index) =>
+        makeAttackPath({ title: `Bench ${index + 1}`, feasibility: FEAS(1), treatment: { option: "retain", rationale: "Review after calibration." } })) })],
+    })] });
+    const project = withRecordRefs(makeProject({ items: [item] }));
+    for (const audience of ["executive", "supplier"] as const) {
+      const html = renderToStaticMarkup(<ReportDocument project={project} method="max" studio={{ ...reportStudioState(project), audience }}
+        readiness={reportReadiness(project, "max")} risks={priorityRisks(project, "max")} narrative="Reviewed briefing"
+        narrativeAccepted selectedClaimId="" onSelectClaim={() => {}} onOpenTreatment={() => {}} />);
+      expect(html).toContain("6 recorded treatment decisions have no residual risk result.");
+      expect(html).toContain("report-decision-callout needs-action");
+      expect(html).toContain("[AP-001] Display timing / Bench 1 · Not rated");
+      expect(occurrences(html, "data-treatment-path=")).toBe(audience === "executive" ? 5 : 6);
+      if (audience === "executive") expect(html).toContain("Showing 5 of 6 paths");
+    }
+  });
+
   it("keeps a rated decision and an undecided path distinct on a multi-path handoff", () => {
     const project = projectWithClaimLinkStates();
     const paths = project.items[0].assets[0].threatScenarios[0].attackPaths;

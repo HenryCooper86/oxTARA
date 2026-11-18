@@ -22,6 +22,7 @@ type ReviewResponseOrigin = { action: "reviewResponse"; projectId: string; pathI
 const registerSortLabels: Partial<Record<RegisterFilter, string>> = {
   "priority-scenarios": "Critical scenarios first",
   "initial-above": "Initial risk, highest first",
+  "residual-review": "Initial risk, highest first · Unassessed paths last",
   "residual-above": "Residual risk, highest first",
 };
 interface ReviewDraftPosition {
@@ -118,7 +119,13 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
     setNeedsRationale(false);
     registerRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
   }
-  const counts = rows.reduce((result, row) => { result[row.status]++; return result; }, { assessment: 0, treatment: 0, recorded: 0, acceptable: 0 });
+  const counts = rows.reduce((result, row) => {
+    if (row.status === "assessment" || row.status === "treatment") result[row.status]++;
+    if (row.decisionComplete) result.recorded++;
+    if (row.decisionComplete && row.residual === null) result.unresolved++;
+    return result;
+  }, { assessment: 0, treatment: 0, recorded: 0, unresolved: 0 });
+  const residualReviewComplete = filter === "residual-review" && counts.recorded > 0 && counts.unresolved === 0;
 
   const [importFile, setImportFile] = useState<RegisterImportFile | null>(null);
   const [importError, setImportError] = useState("");
@@ -199,7 +206,10 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
           <tbody>
             {visible.slice(pages.start, pages.end).map((row, index) => (
               <tr key={row.id} data-review-row={row.id} data-row-index={pages.start + index}>
-                <td><button className="table-row-action register-record" onClick={() => onOpen(row.target, reviewPosition(row.id, pages.start + index, "record"))} aria-label={`Open ${row.ref ? row.ref + " " : ""}${row.target.kind === "threat" ? row.threat : row.path} for ${row.asset}`}><b><RecordRef value={row.threatRef} /> {row.threat}</b><span><RecordRef value={row.target.kind === "attackPath" ? row.ref : undefined} /> {row.path}</span></button><small>{row.stride}</small></td>
+                <td><button className="table-row-action register-record" onClick={() => {
+                  const repair = row.decisionComplete && row.status === "assessment";
+                  onOpen(repair ? { ...row.target, intent: "assessment" } : row.target, reviewPosition(row.id, pages.start + index, "record"));
+                }} aria-label={`Open ${row.ref ? row.ref + " " : ""}${row.target.kind === "threat" ? row.threat : row.path} for ${row.asset}`}><b><RecordRef value={row.threatRef} /> {row.threat}</b><span><RecordRef value={row.target.kind === "attackPath" ? row.ref : undefined} /> {row.path}</span></button><small>{row.stride}</small></td>
                 <td><b>{row.asset}</b><small>{row.item}</small></td>
                 <td title={row.impactBasis}>{row.risk === null ? <Pill tone="warn">Unassessed</Pill> : <RiskPill value={row.risk} />}{row.rationaleGaps.length > 0 && <small className="register-gap">Missing {row.rationaleGaps.join(" and ")} rationale</small>}
                   {needsRationale && (row.rationaleGaps.includes("feasibility") ? [row.target, ...row.missingImpactSources] : row.missingImpactSources).map((source) => (
@@ -211,7 +221,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
                   ))}
                 </td>
                 <td>{row.residual === null ? <span className="muted small">{row.residualNote}</span> : <RiskPill value={row.residual} />}</td>
-                <td><Pill tone={row.status === "assessment" || row.status === "treatment" ? "warn" : "default"}>{REGISTER_STATUS_LABELS[row.status]}</Pill><small>{row.assessmentGap ?? row.decision}</small>
+                <td><Pill tone={row.status === "assessment" || row.status === "treatment" ? "warn" : "default"}>{REGISTER_STATUS_LABELS[row.status]}</Pill><small>{row.assessmentGap && row.decisionComplete && `${row.decision} decision recorded · `}{row.assessmentGap ?? row.decision}</small>
                   {row.decisionAction && <Button variant="ghost" size="sm" className="register-treatment-action" ariaLabel={`${row.decisionAction} for ${row.path}`} onClick={() => {
                     if (onTreat) {
                       onTreat(row.target, reviewPosition(row.id, pages.start + index, "decision"));
@@ -223,7 +233,10 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
                 </td>
               </tr>
             ))}
-            {!visible.length && <tr className="table-empty-row"><td colSpan={5}><b>{rows.length ? "No matching assessment rows" : "No threats recorded yet"}</b><p>{rows.length ? "Try another search or review state." : "Add threat scenarios to an asset to build your risk register. Threats without paths will appear as unassessed."}</p></td></tr>}
+            {!visible.length && <tr className="table-empty-row"><td colSpan={5}>{residualReviewComplete
+              ? <b>Every recorded decision has a residual risk result.</b>
+              : <><b>{rows.length ? "No matching assessment rows" : "No threats recorded yet"}</b><p>{rows.length ? "Try another search or review state." : "Add threat scenarios to an asset to build your risk register. Threats without paths will appear as unassessed."}</p></>}
+            </td></tr>}
           </tbody>
         </table>
       </div>

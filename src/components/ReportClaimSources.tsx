@@ -31,7 +31,8 @@ export function ReportClaimSources({ project, sources, initialPosition, onOpen, 
 
   function sourceButton(source: ReportSourceRef) {
     const ref = recordRef(project, source.id) ?? source.id;
-    const label = source.label.startsWith(ref + " · ") ? source.label.slice(ref.length + 3) : source.label;
+    const prefix = [ref + " · ", `[${ref}] `].find(value => source.label.startsWith(value));
+    const label = prefix ? source.label.slice(prefix.length) : source.label;
     return <button key={`${source.kind}:${source.id}`} type="button" data-source-id={source.id} data-source-kind={source.kind} onClick={() => onOpen(source, { query, expanded })}>
       <code>{ref}</code><span>{label}</span>
     </button>;

@@ -22,10 +22,12 @@ import {
   reportAssuranceCase,
   REPORT_TEMPLATE,
   reportTreatmentRows,
+  missingResidualRef,
+  missingResidualRows,
   treatmentInitialRiskLabel,
   partialTreatmentFinding,
   reportRiskHighlights,
-  residualThresholdFinding,
+  residualReviewFinding,
   type PriorityRiskRow,
   type ReportReadiness,
 } from "../lib/reporting";
@@ -128,7 +130,7 @@ export function ReportDocument({
   // keyed to `model`) whenever a project sets `acceptableMax` above 2.
   const needsTreatment = risks.filter((risk) => risk.risk !== null && !isRiskAcceptable(risk.risk, model));
   const partialFinding = partialTreatmentFinding(risks, model.acceptableMax);
-  const residualFinding = residualThresholdFinding(summary, model);
+  const residualFinding = residualReviewFinding(summary, model);
   const pendingSignal = summary.unassessedThreatCount ? "Assessment incomplete — resolve missing evidence"
     : `No scenario above the acceptable risk threshold (risk value > ${model.acceptableMax})`;
   const decisionSignal = needsTreatment.length
@@ -156,6 +158,8 @@ export function ReportDocument({
       : functionalSafety.status;
   const assurance = showAssurance ? reportAssuranceCase(project, studio.audience) : null;
   const treatmentRows = reportTreatmentRows(project, method);
+  const missingResiduals = showEngineering ? [] : missingResidualRows(treatmentRows);
+  const visibleResiduals = studio.audience === "executive" ? missingResiduals.slice(0, 5) : missingResiduals;
   const refOf = (id: string) => recordRef(project, id);
   const usage = controlUsage(project);
 
@@ -308,6 +312,16 @@ export function ReportDocument({
         {outstanding.length > 0 && <div>
           <h3>Outstanding assessments</h3>
           <ReportAssessmentList records={outstanding} onOpen={onOpenAssessment} />
+        </div>}
+        {visibleResiduals.length > 0 && <div>
+          <h3 className="report-treatment-heading" tabIndex={-1}>Decisions without residual risk results</h3>
+          {visibleResiduals.length < missingResiduals.length && <p>Showing {visibleResiduals.length} of {missingResiduals.length} paths. The Engineering TARA edition lists every recorded decision.</p>}
+          <ul className="report-assessment-list">{visibleResiduals.map(row => {
+            const source = missingResidualRef(project, row);
+            return <li key={row.pathId}>{onOpenTreatment
+              ? <button type="button" data-treatment-path={row.pathId} onClick={() => onOpenTreatment(source, row.initialRisk === null ? "assessment" : "treatment")}>{source.label}</button>
+              : source.label}</li>;
+          })}</ul>
         </div>}
         {/* Always printed, regardless of edition: every risk band on this sheet (this
             table, the priority-risk table, the engineering detail tables) is read

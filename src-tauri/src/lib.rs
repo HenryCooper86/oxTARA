@@ -375,7 +375,7 @@ fn write_json_with_backup<F>(
 where
     F: Fn(&serde_json::Value) -> Result<serde_json::Value, String>,
 {
-    validate(document)?;
+    let next_data = validate(document)?;
     let bytes = serde_json::to_vec_pretty(document)
         .map_err(|e| format!("cannot serialize stored data: {e}"))?;
     let _write_guard = storage_write_guard();
@@ -383,14 +383,25 @@ where
     // Only a copy that still parses and validates is allowed to replace the
     // last-known-good backup. If the primary is already damaged, preserve the
     // existing backup and write the new document directly.
-    compatible_copy_bytes(&backup_file(path))?;
-    if let Some(current_bytes) = compatible_copy_bytes(path)? {
-        let current_valid = serde_json::from_slice::<serde_json::Value>(&current_bytes)
+    let backup = backup_file(path);
+    let backup_bytes = compatible_copy_bytes(&backup)?;
+    let validated_data = |bytes: &[u8]| {
+        serde_json::from_slice::<serde_json::Value>(bytes)
             .ok()
             .and_then(|value| validate(&value).ok())
-            .is_some();
-        if current_valid {
-            atomic_replace(&backup_file(path), &current_bytes)?;
+    };
+    if let Some(current_bytes) = compatible_copy_bytes(path)? {
+        if let Some(current_data) = validated_data(&current_bytes) {
+            // Save and reopen may repeat a revision or refresh only its summary.
+            // Keep the previous revision unless the backup itself needs repair.
+            if current_data != next_data
+                || backup_bytes.as_deref().and_then(validated_data).is_none()
+            {
+                atomic_replace(&backup, &current_bytes)?;
+            }
+            if current_bytes == bytes {
+                return Ok(());
+            }
         }
     }
 
@@ -1804,6 +1815,49 @@ mod storage_tests {
             read_validated(&backup_file(&path), &validate).unwrap()["name"],
             "First",
             "a corrupt primary must never replace the last-known-good backup"
+        );
+    }
+
+    #[test]
+    fn repeat_project_saves_keep_the_previous_revision_and_repair_missing_backups() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("prj_test.tara.json");
+        let backup = backup_file(&path);
+        let validate =
+            |document: &serde_json::Value| project_data_from_document(document, Some("prj_test"));
+        let save = |document| write_json_with_backup(&path, document, &validate).unwrap();
+        let first = project_document("prj_test", "Original scope");
+        let changed = project_document("prj_test", "Reviewed scope");
+        save(&first);
+        save(&changed);
+        let previous = std::fs::read(&backup).unwrap();
+        save(&changed);
+        assert_eq!(std::fs::read(&backup).unwrap(), previous);
+
+        let mut refreshed = changed.clone();
+        refreshed["meta"] = json!({"itemCount": 0});
+        save(&refreshed);
+        assert_eq!(std::fs::read(&backup).unwrap(), previous);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved, refreshed);
+
+        std::fs::write(&path, b"{ damaged primary").unwrap();
+        let recovered = read_with_recovery(&path, &validate).unwrap();
+        assert!(recovered.recovered);
+        assert_eq!(recovered.data["name"], "Original scope");
+        save(&refreshed);
+        std::fs::remove_file(&backup).unwrap();
+        save(&refreshed);
+        assert_eq!(
+            read_validated(&backup, &validate).unwrap()["name"],
+            "Reviewed scope"
+        );
+        std::fs::write(&backup, b"{ damaged backup").unwrap();
+        save(&refreshed);
+        assert_eq!(
+            read_validated(&backup, &validate).unwrap()["name"],
+            "Reviewed scope"
         );
     }
 

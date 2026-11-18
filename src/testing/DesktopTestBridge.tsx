@@ -17,6 +17,8 @@ function bridgeFor(app: ReturnType<typeof useApp>) {
     snapshot: () => ({ current: app.current, projects: app.projects, saveState: app.saveState, toasts: app.toasts }),
     create: () => app.createProject({ name: "Desktop persistence check", vehicleType: "Passenger car", description: "Synthetic isolated fixture", template: "gateway-training" }),
     edit: (description: string) => app.mutateProject(p => { p.description = description; }),
+    undo: () => app.undo(),
+    redo: () => app.redo(),
     save: () => app.saveNow(),
     close: () => app.closeProject(),
     open: (id: string) => app.openProject(id),

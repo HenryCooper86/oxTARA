@@ -47,6 +47,7 @@ export interface RiskRegisterRow {
   residual: RiskValue | null;
   residualNote: string;
   residualAboveThreshold: boolean;
+  decisionComplete: boolean;
   /** `risk !== null && isRiskAcceptable(risk, model)`, against the project's own risk model. */
   acceptable: boolean;
   status: RegisterStatus;
@@ -99,7 +100,7 @@ export function buildRiskRegister(project: Project, method: FeasibilityMethod): 
         impactBasis: assessmentGap ?? (path?.damageScenarioId ? sourceLabels[0] : `Asset maximum · ${sourceLabels.join(", ")}`),
         risk, scenarioRisk, residual: residual.risk, residualNote: residual.note,
         residualAboveThreshold: residual.risk !== null && !isRiskAcceptable(residual.risk, model),
-        acceptable, status, assessmentGap,
+        decisionComplete: complete, acceptable, status, assessmentGap,
         rationaleGaps,
         missingImpactSources,
         impactRationale: sources.length > 1
@@ -124,7 +125,8 @@ export function filterRiskRegister(rows: RiskRegisterRow[], query: string, filte
   const normalized = query.trim().toLocaleLowerCase();
   // "ap-1" is a reference query and must find AP-001 even though it is not a substring of it.
   const refQuery = parseRecordRefQuery(query);
-  const visible = rows.filter((row) => (filter === "all" || row.status === filter || (filter === "residual-review" && row.status === "recorded" && row.residual === null)
+  const visible = rows.filter((row) => (filter === "all" || row.status === filter || (filter === "recorded" && row.decisionComplete)
+      || (filter === "residual-review" && row.decisionComplete && row.residual === null)
       || (filter === "initial-above" && row.risk !== null && !row.acceptable)
       || (filter === "priority-scenarios" && row.scenarioRisk !== null && row.scenarioRisk >= 4 && row.scenarioRisk === row.risk)
       || (filter === "residual-above" && row.residualAboveThreshold))
@@ -132,7 +134,7 @@ export function filterRiskRegister(rows: RiskRegisterRow[], query: string, filte
     && (!needsRationale || row.rationaleGaps.length > 0)
     && ((refQuery !== null && [row.ref, row.threatRef].some((ref) => ref !== "" && recordRefMatches(ref, refQuery)))
       || [row.item, row.asset, row.threat, row.path, row.stride, row.target.id, row.ref, row.threatRef].some((value) => value.toLocaleLowerCase().includes(normalized))));
-  if (filter === "initial-above" || filter === "priority-scenarios") return visible.sort((a, b) => (b.risk ?? 0) - (a.risk ?? 0));
+  if (filter === "initial-above" || filter === "priority-scenarios" || filter === "residual-review") return visible.sort((a, b) => (b.risk ?? 0) - (a.risk ?? 0));
   if (filter === "residual-above") return visible.sort((a, b) => (b.residual ?? 0) - (a.residual ?? 0));
   return visible;
 }

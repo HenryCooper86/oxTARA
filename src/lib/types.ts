@@ -1021,6 +1021,8 @@ export interface ProjectMeta {
   /** Initial attack-path risks above this project's acceptance threshold. */
   aboveThresholdPathCount?: number;
   residualAboveThresholdCount?: number;
+  /** Saved decisions without a usable residual result, including incomplete initial assessments. */
+  unresolvedResidualCount?: number;
   /** Above-threshold attack paths without a recorded decision and rationale. */
   pendingDecisionCount?: number;
   readinessScore?: number;
@@ -1090,6 +1092,7 @@ export interface ProjectSummary {
   riskCounts: RiskCounts;
   unassessedThreatCount: number;
   residualAboveThresholdCount: number;
+  unresolvedResidualCount: number;
   worst: { threatTitle: string; assetName: string; risk: RiskValue }[];
   safetyGoalCount: number;
   safetyRelevantThreatCount: number; // threats linked to an ASIL C/D damage scenario

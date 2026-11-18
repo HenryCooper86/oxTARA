@@ -120,6 +120,16 @@ function coveredProject() {
 }
 
 describe("Dashboard risk status", () => {
+  it("shows a saved decision without a residual result when initial risk is within threshold", () => {
+    const project = coveredProject();
+    project.riskModel = { ...DEFAULT_RISK_MODEL, acceptableMax: 3 };
+    project.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment = { option: "retain", rationale: "Review after bench validation" };
+    holder.projects = [projectMeta(project, "max")];
+    const html = renderToStaticMarkup(<Dashboard />);
+    expect(html).toContain("1 recorded decision without a residual risk result");
+    expect(html).not.toContain("Within threshold");
+    expect(holder.projects[0].pendingDecisionCount).toBe(0);
+  });
   it("surfaces incomplete damage even when every path has a rated source", () => {
     const project = coveredProject();
     const asset = project.items[0].assets[0];

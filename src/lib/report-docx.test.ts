@@ -46,6 +46,19 @@ function richProject(): Project {
 }
 
 describe("generateReportDocx", () => {
+  it("gives the missing residual count in the exported summary and identifies the decisions in the detail", () => {
+    const project = withRecordRefs(richProject());
+    const asset = project.items[0].assets[0];
+    const paths = asset.threatScenarios[0].attackPaths;
+    for (const path of paths) path.treatment = { option: "retain", rationale: "Follow up at bench review" };
+    paths[0].feasibility.equipment = null;
+    paths[0].treatment!.residualFeasibility = FEAS(1);
+    for (const render of [documentOf, (p: Project) => generateReport(p, "max")]) {
+      const output = render(project);
+      expect(output.split("Risk overview")[0]).toContain("2 recorded treatment decisions have no residual risk result.");
+      for (const detail of ["AP-001", "AP-002", "Initial assessment incomplete", "Not rated"]) expect(output).toContain(detail);
+    }
+  });
   it("hands off claim evidence and attribution and includes previous decisions in the assurance edition", () => {
     const project = makeProject({ assurance: { goals: [], claims: [{
       id: "display-review", statement: "Display timing confirmed", status: "accepted",

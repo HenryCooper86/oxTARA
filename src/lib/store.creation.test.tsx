@@ -91,6 +91,32 @@ describe.each(["browser store", "native command boundary"])("Project creation: %
     expect(render().pendingSelection).toBeNull();
   });
   beforeEach(() => { if (backend === "native command boundary") Object.assign(window, { __TAURI_INTERNALS__: {} }); });
+  it("keeps undo and redo when returning from Home to the same assessment", async () => {
+    const project = await render().createProject({ name: "Review", description: "Original scope", vehicleType: "" });
+    render().mutateProject(p => { p.description = "Updated scope"; }, "Revise scope");
+    render().setView("dashboard");
+    await render().openProject(project!.id);
+    expect(render().undo()).toBe("Revise scope");
+    expect(render().current?.description).toBe("Original scope");
+    render().setView("dashboard");
+    await render().openProject(project!.id, "assessment");
+    expect(render().redo()).toBe("Revise scope");
+    expect(render().current?.description).toBe("Updated scope");
+    await render().closeProject();
+    await render().openProject(project!.id);
+    expect(render()).toMatchObject({ canUndo: false, canRedo: false });
+  });
+
+  it("discards prior edits from history when the saved copy was replaced with the same ID and timestamp", async () => {
+    const project = await render().createProject({ name: "Review", description: "", vehicleType: "" });
+    render().mutateProject(p => { p.description = "Local edit"; });
+    await render().saveNow();
+    const replacement = { ...render().current!, description: "Replacement scope" };
+    if (backend === "browser store") memory.set("tara-agent.projects.v1", JSON.stringify([replacement]));
+    else native.set(project!.id, replacement);
+    await render().openProject(project!.id);
+    expect(render()).toMatchObject({ current: { description: "Replacement scope" }, canUndo: false, canRedo: false });
+  });
   it("opens the unfinished damage by identity and clears a stale impact shortcut", async () => {
     const rated = makeDamage({ id: "rated", title: "Display delay", impact: IMPACT(0) });
     const pending = makeDamage({ id: "pending", title: rated.title, impact: { ...IMPACT(0), privacy: null } });
@@ -255,6 +281,30 @@ describe.each(["browser store", "native command boundary"])("Project creation: %
     expect((await render().listTrashedProjects()).entries).toHaveLength(0);
     expect(render().saveState).toBe("error");
   });
+});
+
+it("keeps an edit made while a same-project native read is in flight", async () => {
+  Object.assign(window, { __TAURI_INTERNALS__: {} });
+  const project = await render().createProject({ name: "Review", description: "", vehicleType: "" });
+  const invoke = harness.invoke.getMockImplementation()!;
+  let readStarted!: () => void, finishRead!: () => void;
+  const started = new Promise<void>(resolve => { readStarted = resolve; });
+  const wait = new Promise<void>(resolve => { finishRead = resolve; });
+  harness.invoke.mockImplementation(async (command, args) => {
+    const result = await invoke(command, args);
+    if (command === "load_project") { readStarted(); await wait; }
+    return result;
+  });
+  const reopening = render().openProject(project!.id, "impact");
+  await started;
+  const damage = makeDamage({ id: "late-impact", impact: { ...IMPACT(0), privacy: null } });
+  render().mutateProject(p => { p.items = [makeItem({ assets: [makeAsset({ damageScenarios: [damage] })] })]; }, "Add impact evidence");
+  await render().saveNow();
+  finishRead();
+  await reopening;
+  expect(render().pendingSelection).toMatchObject({ id: damage.id, intent: "assessment" });
+  await render().closeProject();
+  expect(native.get(project!.id)?.items[0]?.assets[0]?.damageScenarios[0]?.id).toBe(damage.id);
 });
 
 describe("navigation while an import is refreshing the portfolio", () => {

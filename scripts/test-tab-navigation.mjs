@@ -40,7 +40,7 @@ try {
   const resultPromise = new Promise((resolve, reject) => { resolveResult = resolve; rejectResult = reject; });
   // Attach a handler immediately so early process failures are not unhandled.
   resultPromise.catch(() => {});
-  const keys = { Tab: 9, Enter: 13, Escape: 27, " ": 32, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, a: 65, "5": 53 };
+  const keys = { Tab: 9, Enter: 13, Escape: 27, " ": 32, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, a: 65, z: 90, "5": 53 };
   server = createServer(async (req, res) => {
     try {
       if (journey && req.method === "GET" && req.url === "/__downloads") {
@@ -65,8 +65,9 @@ try {
           if (expectedDialog || typeof body.message !== "string" || body.message.length > 1000 || typeof body.accept !== "boolean") throw new Error("Invalid dialog expectation");
           expectedDialog = body; res.end("ok"); return;
         }
-        if (!Object.hasOwn(keys, body.key) || ![0, 1, 2, 4, 8].includes(body.modifiers ?? 0)) throw new Error("Unsupported test key");
-        const params = { key: body.key, code: body.key === " " ? "Space" : body.key === "a" ? "KeyA" : body.key === "5" ? "Digit5" : body.key, windowsVirtualKeyCode: keys[body.key], modifiers: body.modifiers ?? 0 };
+        if (!Object.hasOwn(keys, body.key) || ![0, 1, 2, 4, 8, 10, 12].includes(body.modifiers ?? 0)) throw new Error("Unsupported test key");
+        const code = { " ": "Space", a: "KeyA", z: "KeyZ", "5": "Digit5" }[body.key] ?? body.key;
+        const params = { key: body.key, code, windowsVirtualKeyCode: keys[body.key], modifiers: body.modifiers ?? 0 };
         // Chromium requires an explicit editing command for some platform
         // shortcuts (notably Command+A); keep it attached to the key event.
         await call("Input.dispatchKeyEvent", { type: "keyDown", ...params, ...(body.key === "a" && [2, 4].includes(params.modifiers) ? { commands: ["selectAll"] } : {}), ...(body.key === " " ? { text: " " } : body.key === "Enter" ? { text: "\r" } : body.key === "5" ? { text: "5" } : {}) });

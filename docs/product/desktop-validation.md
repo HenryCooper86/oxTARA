@@ -29,6 +29,8 @@ The scenarios cover creating a populated training assessment, editing, saving, c
 
 The working-copy exchange check removes a cited damage scenario from a synthetic package, imports the package, and restarts the desktop application. It checks the stored and reopened event against the original event, including the missing evidence ID.
 
+The save and reopen check reads the native backup after saving an unchanged assessment. It verifies the previous description is still recoverable and exercises Undo and Redo across repeated opens of the same project. Closing the project ends that edit history.
+
 The Home recovery check also opens a portfolio containing a newer-format assessment with an older, readable backup. It checks the update instruction in **Storage details** and compares both files byte for byte after attempts to save and move the assessment to Trash. It then removes the synthetic primary and uses **Retry loading analyses** to recover the backup-only assessment.
 
 All scenarios use native storage. The unattended project import and export checks inject file selection at the existing import/export boundary. The optional review handoff uses the operating system’s Open dialog and reads the selected file through Tauri. The Word check verifies a nonempty ZIP-format output, not visual report fidelity.

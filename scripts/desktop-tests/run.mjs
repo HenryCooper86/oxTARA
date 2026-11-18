@@ -190,9 +190,19 @@ try {
     await currentIs(project.id, "Saved desktop revision");
     await call("save");
     assert.equal(JSON.parse(await readFile(projectPath(project.id), "utf8")).data.description, "Saved desktop revision");
+    await call("open", project.id);
+    await call("save");
+    const backup = JSON.parse(await readFile(projectPath(project.id) + ".bak", "utf8"));
+    assert.equal(backup.data.description, project.description, "reopening and saving should preserve the previous revision");
+    assert.ok(await call("undo"), "returning to the open assessment retains Undo");
+    await currentIs(project.id, project.description);
+    await call("open", project.id);
+    assert.ok(await call("redo"), "returning after undo retains Redo");
+    await currentIs(project.id, "Saved desktop revision");
     await call("close");
     await call("open", project.id);
     await currentIs(project.id, "Saved desktop revision");
+    assert.equal(await call("undo"), null, "explicit close ends edit history");
   });
   await check("JSON and Word exports write actual files; import cancellation preserves project", async () => {
     await call("exportFiles");

@@ -51,6 +51,22 @@ function loadPrePhase3Fixture(): Project {
 }
 
 describe("reportStudioState", () => {
+  it("rechecks earlier report decisions only when their residual-risk handoff has changed", () => {
+    const project = loadPrePhase3Fixture();
+    project.reportStudio = { ...reportStudioState(project), audience: "engineering", status: "approved", narrative: undefined };
+    const path = project.items[0].assets[0].threatScenarios[0].attackPaths[0];
+    path.treatment = { option: "retain", rationale: "Await bench measurements." };
+    const fingerprints = () => [reportFingerprint(project, "max"), narrativeSourceFingerprint(project, "max", "engineering")];
+    // Captured with the same fixed historical project before its handoff included missing results.
+    project.reportStudio.baselineFingerprint = "fp1-1335264eccdb8b3b";
+    expect(reportPublicationState(project, "max").status).toBe("draft");
+    project.reportStudio.narrative = savedNarrative(project, { sourceFingerprint: "fp1-773e98c246bab217", decision: { status: "accepted" } });
+    expect(reportNarrativeView(project, "max", "engineering").content).toContain("1 recorded treatment decision has no residual risk result");
+    expect(project.reportStudio.narrative.decision.status).toBe("accepted");
+    delete project.reportStudio.narrative;
+    path.treatment.residualFeasibility = FEAS(1);
+    expect(fingerprints()).toEqual(["fp1-1848825eb39c9287", "fp1-09f0502289aaad6b"]);
+  });
   it("exports a stale approval as draft while retaining the original project decision", () => {
     const project = completeProject();
     project.reportStudio = { ...reportStudioState(project), status: "approved" };
@@ -1804,6 +1820,26 @@ describe("generateReportNarrative", () => {
       expect(narrativeFreshness(project, "max")).toBe("ok");
       asset.threatScenarios.splice(limit);
       expect(narrativeSourceFingerprint(project, "max", audience, "model")).toBe(narrativeSourceFingerprint(project, "max", audience, "built-in"));
+    } finally { stream.mockRestore(); }
+  });
+
+  it("keeps path evidence behind the residual count when scope references fill the draft", async () => {
+    const project = completeProject();
+    const asset = project.items[0].assets[0];
+    const paths = Array.from({ length: 7 }, (_, index) => makeAttackPath({ title: `Bench ${index}`, feasibility: FEAS(1),
+      treatment: { option: "retain", rationale: "Reassess after bench testing" } }));
+    asset.threatScenarios[0].attackPaths = paths;
+    project.items.push(...Array.from({ length: 25 }, () => makeItem()));
+    const provider = { ...DEFAULT_AI_SETTINGS.providers[0], id: "fixture", protocol: "ollama" as const, enabled: true };
+    const stream = vi.spyOn(ai, "streamChat").mockResolvedValue({ ok: true, text: "Fixture narrative." });
+    try {
+      const draft = await generateReportNarrative({ ...DEFAULT_AI_SETTINGS, activeProviderId: provider.id, providers: [provider] }, project, "max", "executive", "fixture");
+      const pack = JSON.parse(stream.mock.calls[0][1][1].content.split("Evidence pack:\n")[1]);
+      expect(pack.residualReview.total).toBe(7);
+      const refs = draft.evidenceRefs.filter(ref => ref.kind === "attackPath");
+      expect(refs.map(ref => ref.id)).toEqual(paths.slice(0, 5).map(path => path.id));
+      expect(pack.residualReview.paths).toEqual(refs);
+      expect(draft.assurance.evidence).toContain("The residual review sample covers 5 of 7 decisions without a result.");
     } finally { stream.mockRestore(); }
   });
 

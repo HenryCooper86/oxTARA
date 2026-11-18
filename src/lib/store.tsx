@@ -14,7 +14,7 @@ import { validateImportedProject } from "./project-validate";
 import { createHistory, type History } from "./history";
 import { DEFAULT_AI_SETTINGS, normalizeAiSettings, settingsWithoutPersistedSecrets } from "./providers";
 import { applyAppearance, readCachedAppearance, DEFAULT_DENSITY, DEFAULT_THEME, type DensityPreference, type ThemePreference } from "./theme";
-import { assertGovernanceTransition, ensureProjectGovernance } from "./governance";
+import { assertGovernanceTransition, canonicalJson, ensureProjectGovernance } from "./governance";
 import { applyDefaultRiskModel, validateRiskModel } from "./risk-model";
 import {
   assertContinuousAssuranceTransition,
@@ -41,7 +41,7 @@ import { populateGatewayTraining } from "./training-example";
 import { createBrowserTrash, type TrashListing } from "./project-trash";
 import { uid } from "./uid";
 
-export type HomeReview = "treatment" | "assessment" | "initial-above" | "residual-above" | "priority-scenarios" | "impact";
+export type HomeReview = "treatment" | "assessment" | "initial-above" | "residual-above" | "residual-review" | "priority-scenarios" | "impact";
 
 export type View = "dashboard" | "tara" | "architecture" | "safety" | "assurance" | "governance" | "continuousAssurance" | "library" | "reports" | "settings";
 
@@ -2021,6 +2021,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // workspace from the newer one -- later edits would then land in the wrong
     // analysis. Every later open/create/close invalidates earlier tokens.
     const seq = ++openSeq.current;
+    const beforeRead = currentRef.current;
     // Flush before loading: loadProject reads from disk, and any edit still
     // inside its autosave debounce (or superseded out of the timer) exists
     // only in the coordinator's dirty map until it is written. Without this,
@@ -2038,11 +2039,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // not the metadata captured before their autosave debounce completed.
     await refreshProjects();
     if (seq !== openSeq.current) return;
-    const p = await loadProject(id);
+    const stored = await loadProject(id);
     if (seq !== openSeq.current) return;
-    if (!p || trashBusyIds.current.has(id) || deletedIds.current.has(id)) return;
-    clearHistory();
-    applyCurrent(p);
+    if (!stored || trashBusyIds.current.has(id) || deletedIds.current.has(id)) return;
+    const live = currentRef.current;
+    // A same-project edit can finish while native storage is returning an
+    // earlier revision. Its own save owns persistence, even if already flushed.
+    const editedDuringRead = live?.id === id && live !== beforeRead;
+    const p = editedDuringRead ? live : stored;
+    if (!editedDuringRead) {
+      const hasHistory = historyRef.current.canUndo() || historyRef.current.canRedo();
+      if (hasHistory && (live?.id !== id || canonicalJson(live) !== canonicalJson(stored))) clearHistory();
+      applyCurrent(stored);
+      // Opening older data also persists additive storage migrations.
+      void persistProject(stored);
+    }
     if (review === "impact") {
       const first = incompleteDamageScenarios(p).next().value;
       setPendingSelection(first ? { ...damageSearchHit(p, first.item, first.asset, first.damage), intent: "assessment" } : null);
@@ -2056,14 +2067,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         assessment: "This analysis has no incomplete threat assessments.",
         "initial-above": "This analysis has no initial risks above threshold.",
         "priority-scenarios": "This analysis has no fully assessed high or critical scenarios.",
+        "residual-review": "This analysis has no recorded decisions awaiting a residual risk result.",
         "residual-above": "This analysis has no recorded residual risks above threshold.",
       }[review], "info");
     } else {
       setPendingSelection(null);
     }
-    // Persist additive protected schemas immediately when an older project
-    // is opened, instead of waiting for an unrelated analytical edit.
-    void persistProject(p);
     setView("tara");
   }, [loadProject, clearHistory, applyCurrent, persistProject, projectSaves, refreshProjects, setPendingSelection, toast]);
 

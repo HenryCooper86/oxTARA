@@ -37,6 +37,7 @@ import {
   reportFingerprint,
   reportPublicationState,
   reportReadiness,
+  reportTreatmentRows,
   reportStudioState,
   type ReportReadinessCheck,
 } from "../lib/reporting";
@@ -76,11 +77,16 @@ function GsnTreeView({ node, depth }: { node: GsnNode; depth: number }) {
 type AssessmentOrigin = "preview" | "chooser" | "assessment-quality" | "treatment-decisions";
 
 export type ReportTracePosition = { projectId: string } & (
-  | (SourceListPosition & { claimId: string })
+  | (SourceListPosition & { claimId: string; claimSource: ReportSourceRef })
   | (SourceListPosition & { narrativeId: string; narrativeSource: ReportSourceRef })
   | { treatmentPathId: string }
   | { assessment: ReportSourceRef; origin: AssessmentOrigin; index: number }
 );
+
+function citedButton(panel: HTMLElement, source: ReportSourceRef) {
+  return Array.from(panel.querySelectorAll<HTMLButtonElement>("button[data-source-id]"))
+    .find(button => button.dataset.sourceId === source.id && button.dataset.sourceKind === source.kind);
+}
 
 export function Reports({ returnTrace, onTracePosition }: {
   returnTrace?: ReportTracePosition | null;
@@ -149,8 +155,7 @@ export function Reports({ returnTrace, onTracePosition }: {
       const evidence = narrativeEvidence.current;
       if (evidence && narrativePosition) {
         evidence.open = true;
-        const source = Array.from(evidence.querySelectorAll<HTMLButtonElement>("button[data-source-id]"))
-          .find(button => button.dataset.sourceId === narrativePosition.narrativeSource.id && button.dataset.sourceKind === narrativePosition.narrativeSource.kind);
+        const source = citedButton(evidence, narrativePosition.narrativeSource);
         (source ?? evidence.querySelector("summary"))?.focus();
       } else panel.querySelector("summary")?.focus();
     } else if ("treatmentPathId" in returnTrace) {
@@ -159,11 +164,11 @@ export function Reports({ returnTrace, onTracePosition }: {
       preview.open = true;
       const actions = preview.querySelectorAll<HTMLButtonElement>("[data-treatment-path]");
       const source = Array.from(actions).find(action => action.dataset.treatmentPath === returnTrace.treatmentPathId);
-      (source ?? preview.querySelector<HTMLElement>(".report-treatment-heading") ?? preview.querySelector("summary"))?.focus();
+      (source ?? preview.querySelector<HTMLElement>(".report-treatment-heading") ?? preview.querySelector<HTMLElement>(".report-risk-heading") ?? preview.querySelector("summary"))?.focus();
     } else {
       if (!tracePanel.current) return;
       tracePanel.current.open = true;
-      traceTitle.current?.focus();
+      (citedButton(tracePanel.current, returnTrace.claimSource) ?? traceTitle.current)?.focus();
     }
     onTracePosition?.(null);
   }, [returnTrace, narrativePosition, onTracePosition]);
@@ -519,7 +524,7 @@ export function Reports({ returnTrace, onTracePosition }: {
   const inspectSource = (ref: ReportSourceRef, position: SourceListPosition, origin: "claim" | "narrative") => {
     const rememberSource = () => onTracePosition?.(origin === "narrative" && studio.narrative
       ? { ...position, projectId: project.id, narrativeId: studio.narrative.id, narrativeSource: ref }
-      : { ...position, projectId: project.id, claimId: selectedClaimId });
+      : { ...position, projectId: project.id, claimId: selectedClaimId, claimSource: ref });
     if (ref.kind === "project" && ref.id === project.id && previewRef.current) {
       previewRef.current.open = true;
       previewRef.current.querySelector<HTMLElement>(".report-cover-copy h1")?.focus();
@@ -534,6 +539,9 @@ export function Reports({ returnTrace, onTracePosition }: {
         const outstanding = readiness.checks.find(check => check.id === "assessment-quality");
         intent = outstanding?.sourceRefs.some(source => source.kind === ref.kind && source.id === ref.id)
           ? "assessment" : "treatment";
+      } else if (origin === "claim" && selectedClaim?.id === "C-002" && ref.kind === "attackPath") {
+        const row = reportTreatmentRows(project, app.feasibilityMethod).find(entry => entry.pathId === ref.id);
+        if (row?.decisionComplete && row.residualRisk === null) intent = row.initialRisk === null ? "assessment" : "treatment";
       }
       const goalCoverage = origin === "claim" && selectedClaim?.id === "C-009" && ref.kind === "threat";
       if (openSource([ref], intent, goalCoverage ? "assurance" : undefined)) rememberSource();
