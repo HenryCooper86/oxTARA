@@ -220,6 +220,17 @@ async function run() {
   assert(trainingPath().treatment?.decidedBy === "Keyboard practice reviewer (synthetic)" && !document.querySelector(".treatment-editor-heading")?.textContent?.includes("Unsaved changes"), "Treatment save left stale draft state");
   checks.push("treatment-save");
 
+  await activate(button("Risk register"));
+  const registerSearch = () => document.querySelector<HTMLInputElement>('[aria-label="Search risk register"]');
+  await type(registerSearch(), "AP-001");
+  const reviewDecision = () => button(`Review decision for ${trainingPath().title}`);
+  await activate(reviewDecision());
+  await activate(button("Back to risk register"));
+  assert(registerSearch()?.value === "AP-001" && document.activeElement === reviewDecision(), "Returning from a decision lost the search or keyboard position");
+  await activate(button("Clear filters"));
+  assert(registerSearch()?.value === "" && document.activeElement === registerSearch(), "Clearing register filters lost keyboard focus");
+  checks.push("register-review-return");
+
   const beforeFinish = JSON.stringify(training());
   await activate(button("I've reviewed this · Next"));
   await activate(button("Open report checks"));

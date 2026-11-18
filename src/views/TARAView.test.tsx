@@ -136,6 +136,16 @@ function classOf(markup: string, domId: string): string {
 }
 
 describe("TARAView selection wiring", () => {
+  it("offers the next pending decision once the focused decision has a saved rationale", () => {
+    const project = fixtureProject();
+    const asset = project.items[0].assets[0];
+    asset.damageScenarios[0].impact.operational = 4;
+    const path = asset.threatScenarios[0].attackPaths[0];
+    const target = hit({ kind: "attackPath", id: path.id, threatId: "thr-1", intent: "treatment" });
+    expect(renderWith(target, project)).not.toContain("Next decision ·");
+    path.treatment = { option: "reduce", rationale: "Record the bench result before reassessment." };
+    expect(renderWith(target, project)).toContain(`Next decision · ${asset.threatScenarios[0].attackPaths[1].title}`);
+  });
   it("shows an actionable next task for the unfinished boundary", () => {
     const markup = renderWith(null);
     expect(markup).toContain("Describe this boundary");

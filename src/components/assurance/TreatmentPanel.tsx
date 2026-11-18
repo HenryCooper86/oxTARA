@@ -22,20 +22,20 @@
 // tabs (which unmounts this panel entirely), previously discarded it with no warning. So
 // drafts live per attack path in `draftStore` below, survive this component's unmount, and
 // every path holding one is flagged in the list and in the editor heading.
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { buildRiskRegister } from "../../lib/risk-register";
 import { useApp } from "../../lib/store";
-import { FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, attackFeasibility, attackPathRisk, formatDate, isRiskAcceptable, nowIso } from "../../lib/engine";
+import { FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, assetMaxImpact, attackFeasibility, attackPathRisk, formatDate, impactValue, isRiskAcceptable, nowIso } from "../../lib/engine";
+import { recordRef } from "../../lib/record-refs";
 import { riskModelOf } from "../../lib/risk-model";
 import { TREATMENT_LABELS, recordedResidualRisk, residualRisk, treatmentComplete } from "../../lib/treatment";
 import type {
   Asset, AttackPath, FeasibilityMetrics, ImpactRating, Item, Project, RiskModel, RiskTreatmentOption, RiskValue, FeasibilityMethod, ThreatScenario } from "../../lib/types";
-import { Button, EmptyState, Field, Pill, RiskPill, SegmentedControl, StridePill, TextArea, TextInput } from "../ui";
+import { Button, EmptyState, Field, Pill, RiskPill, SegmentedControl, Select, StridePill, TextArea, TextInput } from "../ui";
 import { FeasGrid, NumSelect } from "../builder/AssetEditor";
 import { IconCheck, IconChevronRight, IconWarning } from "../icons";
 
 const TREATMENT_OPTIONS: RiskTreatmentOption[] = ["avoid", "reduce", "share", "retain"];
-
-const DEFAULT_IMPACT: ImpactRating = { safety: 0, financial: 1, operational: 0, privacy: 0 };
 
 interface TreatmentEntry {
   item: Item;
@@ -68,7 +68,7 @@ function collectTreatmentEntries(project: Project, method: FeasibilityMethod): T
 function residualStatus(risk: RiskValue | null, model: RiskModel): { label: string; tone: "success" | "danger" | "warn" } {
   if (risk === null) return { label: "Residual ratings need review", tone: "warn" };
   return isRiskAcceptable(risk, model)
-    ? { label: "Residual risk acceptable", tone: "success" }
+    ? { label: "Residual risk within threshold", tone: "success" }
     : { label: "Residual risk still requires treatment", tone: "danger" };
 }
 
@@ -193,10 +193,33 @@ export function treatmentDraftDiffers(draft: TreatmentDraft, path: AttackPath): 
     || !sameImpact(draft.residualImpact, recorded.residualImpact);
 }
 
+function TreatmentEmptyState({ project, hasEntries, focused }: { project: Project; hasEntries: boolean; focused: boolean }) {
+  const app = useApp();
+  if (focused) return <EmptyState icon={<IconWarning size={24} />} title="Review the attack path"
+    hint="This path is missing, unassessed, or now within threshold. Return to the assessment before recording a decision." />;
+  if (hasEntries) return <EmptyState title="Select an attack path"
+    hint="Choose a path from the list to record its avoid / reduce / share / retain decision." />;
+
+  const rows = buildRiskRegister(project, app.feasibilityMethod);
+  const incomplete = rows.find((row) => row.status === "assessment");
+  if (rows.length && !incomplete) return <EmptyState icon={<IconCheck size={24} />} title="No treatment required"
+    hint={`Every assessed attack path is within the acceptable risk threshold (risk value ${riskModelOf(project).acceptableMax} or below).`} />;
+  return <EmptyState icon={<IconWarning size={24} />}
+    title={incomplete ? "Assessment incomplete" : "No threats recorded"}
+    hint={incomplete
+      ? `${incomplete.threat} · ${incomplete.assessmentGap}. Complete the assessment to determine whether treatment is needed.`
+      : "Record a threat and assess its paths in Analysis to determine whether treatment is needed."}
+    action={<Button variant="subtle" onClick={() => {
+      app.setPendingSelection(incomplete?.target ?? null);
+      app.setView("tara");
+    }}>{incomplete ? "Review incomplete assessment" : "Open Analysis"}</Button>}
+  />;
+}
+
 export function TreatmentPanel({ project, focusPathId }: { project: Project; focusPathId?: string }) {
   const app = useApp();
   const model = riskModelOf(project);
-  const entries = collectTreatmentEntries(project, app.feasibilityMethod);
+  const entries = useMemo(() => collectTreatmentEntries(project, app.feasibilityMethod), [project, app.feasibilityMethod]);
   const [selectedPathId, setSelectedPathId] = useState<string | null>(() => {
     const hit = app.pendingSelection;
     return hit?.kind === "attackPath" && hit.view === "assurance" ? hit.id : null;
@@ -259,13 +282,7 @@ export function TreatmentPanel({ project, focusPathId }: { project: Project; foc
           <div><span>Risk treatment</span><b>{entries.length} attack path{entries.length === 1 ? "" : "s"}</b></div>
         </div>
         <div className="assurance-nav-body">
-          {entries.length === 0 ? (
-            <EmptyState
-              icon={<IconCheck size={24} />}
-              title="No treatment required"
-              hint={`Every attack path in this analysis is within the acceptable risk threshold (risk value ${model.acceptableMax} or below).`}
-            />
-          ) : (
+          {entries.length > 0 && (
             <div className="treatment-list">
               {entries.map((entry, index) => {
                 const prev = entries[index - 1];
@@ -314,13 +331,7 @@ export function TreatmentPanel({ project, focusPathId }: { project: Project; foc
 
       <section className="assurance-editor" aria-label="Risk treatment editor">
         {!selected ? (
-          <EmptyState
-            icon={entries.length ? <IconWarning size={24} /> : <IconCheck size={24} />}
-            title={focusPathId !== undefined ? "Review the attack path" : entries.length ? "Select an attack path" : "No attack paths require treatment"}
-            hint={focusPathId !== undefined ? "This path is missing, unassessed, or now within threshold. Return to the assessment before recording a decision." : entries.length
-              ? "Choose a path from the list to record its avoid / reduce / share / retain decision."
-              : `Every attack path in scope is already within the acceptable risk threshold (risk value ${model.acceptableMax} or below).`}
-          />
+          <TreatmentEmptyState project={project} hasEntries={entries.length > 0} focused={focusPathId !== undefined} />
         ) : (
           <TreatmentEditor
             key={selected.path.id}
@@ -356,6 +367,8 @@ function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
   const setResidualImpact = (value: ImpactRating | undefined) => update({ residualImpact: value });
 
   const linkedDamage = path.damageScenarioId ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId) : undefined;
+  const initialImpact = linkedDamage ? impactValue(linkedDamage.impact) : assetMaxImpact(asset);
+  const impactSources = linkedDamage ? [linkedDamage] : asset.damageScenarios.filter((damage) => impactValue(damage.impact) === initialImpact);
   const af = treatmentAttackFeasibility(path, app.feasibilityMethod);
   const complete = treatmentComplete(path);
   const canSave = rationale.trim().length > 0;
@@ -419,7 +432,7 @@ function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
         <div className="treatment-section-title"><span>01</span><div><b>Attack path record</b><small>Context carried from the TARA — this is why the initial risk is what it is.</small></div></div>
         <p className="muted small">{path.description || "No description recorded."}</p>
         <div className="row row-wrap gap-8 mb-8">
-          <span className="small"><span className="muted-2">Linked damage scenario:</span> {linkedDamage?.title ?? "— uses asset max impact —"}</span>
+          <span className="small"><span className="muted-2">Initial impact:</span> {initialImpact} · {linkedDamage?.title ?? "Highest impact across asset damage scenarios"}</span>
           <span className="small"><span className="muted-2">Attack feasibility:</span> {af} · risk {risk}</span>
         </div>
         <FeasGrid m={path.feasibility} fullLabels />
@@ -476,10 +489,21 @@ function TreatmentEditor({ entry, draft, dirty, onDraft, onDiscardDraft }: {
         <div className="treatment-residual-block">
           <div className="treatment-residual-head">
             <b>Residual impact</b>
-            {residualImpact
-              ? <Button variant="ghost" size="sm" onClick={() => setResidualImpact(undefined)}>Clear</Button>
-              : <Button variant="ghost" size="sm" onClick={() => setResidualImpact({ ...(linkedDamage?.impact ?? DEFAULT_IMPACT) })}>Rate residual impact</Button>}
+            {residualImpact && <Button variant="ghost" size="sm" onClick={() => setResidualImpact(undefined)}>Clear</Button>}
+            {!residualImpact && impactSources.length === 1 && (
+              <Button variant="ghost" size="sm" onClick={() => setResidualImpact({ ...impactSources[0].impact })}>Rate residual impact</Button>
+            )}
           </div>
+          {!residualImpact && impactSources.length > 1 && (
+            <Field label="Start residual impact from" hint="These damage scenarios share the highest initial impact. Choose which category ratings to use as the starting point.">
+              <Select value="" onChange={(event) => {
+                const source = impactSources.find((damage) => damage.id === event.target.value);
+                if (source) setResidualImpact({ ...source.impact });
+              }} options={[{ value: "", label: "Choose a damage scenario" }, ...impactSources.map((damage) => ({
+                value: damage.id, label: [recordRef(app.current, damage.id), damage.title].filter(Boolean).join(" · "),
+              }))]} />
+            </Field>
+          )}
           {residualImpact && (
             <div className="grid-2">
               {IMPACT_CATEGORY_LABELS.map((c) => (

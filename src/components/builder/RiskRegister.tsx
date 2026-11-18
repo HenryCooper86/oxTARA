@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp, persistenceErrorMessage } from "../../lib/store";
-import { buildRiskRegister, filterRiskRegister, riskRegisterCsv, riskRegisterXlsx, REGISTER_STATUS_LABELS, type RegisterFilter, type RegisterRiskFilter } from "../../lib/risk-register";
+import { buildRiskRegister, filterRiskRegister, riskRegisterCsv, riskRegisterXlsx, REGISTER_STATUS_LABELS, type RegisterFilter, type RegisterRiskFilter, type RegisterReviewPosition, type RiskRegisterRow } from "../../lib/risk-register";
 import { RISK_NAMES } from "../../lib/engine";
 import { slugify } from "../../lib/download";
 import { pickBinaryFile, saveBinaryFile, saveTextFile } from "../../lib/file-exchange";
@@ -17,12 +17,13 @@ import { ControlsRegister } from "./ControlsRegister";
 import { IconBrain, IconDownload, IconSearch } from "../icons";
 import { buildProjectReview, draftProjectReviewNarrative, REVIEW_KIND_LABELS, type ReviewNarrativeDraft } from "../../lib/project-review";
 
+export type RegisterFocus = { mode: "register"; resume?: RegisterReviewPosition } | { mode: "changes" | "controls" | "review"; id?: string };
+
 export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
-  project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit) => void;
-  onTreat?: (target: SearchHit) => void;
-  /** Set by TARAView.tsx when a control search hit opens the register directly on the
-   *  Controls tab, naming the row to highlight there. */
-  focus?: { mode: "register" | "changes" | "controls" | "review"; id?: string };
+  project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit, origin?: RegisterReviewPosition) => void;
+  onTreat?: (target: SearchHit, origin: RegisterReviewPosition) => void;
+  /** A control search target or the position from which a review started. */
+  focus?: RegisterFocus;
 }) {
   const app = useApp();
   const [mode, setMode] = useState<"register" | "changes" | "controls" | "review">(focus?.mode ?? "register");
@@ -30,14 +31,35 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
   // its own pendingSelection-clearing echo), so this needs no echo guard of its own -- same
   // reasoning as every other Tier-1 consuming effect in this codebase.
   useEffect(() => { if (focus) setMode(focus.mode); }, [focus]);
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<RegisterFilter>("all");
-  const [riskFilter, setRiskFilter] = useState<RegisterRiskFilter>("all");
-  const [needsRationale, setNeedsRationale] = useState(false);
+  const resume = focus?.mode === "register" && focus.resume?.projectId === project.id ? focus.resume : undefined;
+  const registerRef = useRef<HTMLElement>(null);
+  const [query, setQuery] = useState(resume?.query ?? "");
+  const [filter, setFilter] = useState<RegisterFilter>(resume?.filter ?? "all");
+  const [riskFilter, setRiskFilter] = useState<RegisterRiskFilter>(resume?.riskFilter ?? "all");
+  const [needsRationale, setNeedsRationale] = useState(resume?.needsRationale ?? false);
   const [exporting, setExporting] = useState(false);
   const exportInFlight = useRef(false);
   const rows = useMemo(() => buildRiskRegister(project, method), [project, method]);
   const visible = useMemo(() => filterRiskRegister(rows, query, filter, riskFilter, needsRationale), [rows, query, filter, riskFilter, needsRationale]);
+  useEffect(() => {
+    if (!resume || !registerRef.current) return;
+    const rows = Array.from(registerRef.current.querySelectorAll<HTMLTableRowElement>("tr[data-review-row]"));
+    const row = rows.find((entry) => entry.dataset.reviewRow === resume.rowId) ?? rows[Math.min(resume.rowIndex, rows.length - 1)];
+    const target = row?.querySelector<HTMLButtonElement>(resume.action === "decision" ? ".register-treatment-action" : ".register-record")
+      ?? row?.querySelector<HTMLButtonElement>(".register-record")
+      ?? registerRef.current.querySelector<HTMLInputElement>('input[type="search"]');
+    target?.focus();
+  }, [resume]);
+  function reviewPosition(row: RiskRegisterRow, rowIndex: number, action: RegisterReviewPosition["action"]): RegisterReviewPosition {
+    return { projectId: project.id, query, filter, riskFilter, needsRationale, rowId: row.id, rowIndex, action };
+  }
+  function clearFilters() {
+    setQuery("");
+    setFilter("all");
+    setRiskFilter("all");
+    setNeedsRationale(false);
+    registerRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+  }
   const counts = rows.reduce((result, row) => { result[row.status]++; return result; }, { assessment: 0, treatment: 0, recorded: 0, acceptable: 0 });
 
   const [importFile, setImportFile] = useState<{ name: string; grid: SheetGrid } | null>(null);
@@ -96,7 +118,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
   };
 
   return (
-    <section className="risk-register" aria-labelledby="risk-register-heading">
+    <section ref={registerRef} className="risk-register" aria-labelledby="risk-register-heading">
       <header className="risk-register-heading">
         <div><span className="section-kicker">Across this analysis</span><h2 id="risk-register-heading">Risk register</h2><p>Review attack paths across every asset. Open a record to inspect its evidence.</p></div>
         {mode === "register" && (
@@ -127,6 +149,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
         <Select aria-label="Filter initial risk" value={riskFilter} onChange={(event) => setRiskFilter(event.target.value as RegisterRiskFilter)} options={[{ value: "all", label: "All risk levels" }, { value: "unassessed", label: "Unassessed" }, ...Object.entries(RISK_NAMES).reverse().map(([value, label]) => ({ value, label }))]} />
         <Select aria-label="Filter risk register" value={filter} onChange={(event) => setFilter(event.target.value as RegisterFilter)} options={[{ value: "all", label: "All review states" }, ...Object.entries(REGISTER_STATUS_LABELS).map(([value, label]) => ({ value, label }))]} />
         <label className="register-check"><input type="checkbox" checked={needsRationale} onChange={(event) => setNeedsRationale(event.target.checked)} />Needs rationale ({rows.filter((row) => row.rationaleGaps.length > 0).length})</label>
+        {(query || filter !== "all" || riskFilter !== "all" || needsRationale) && <Button variant="subtle" size="sm" onClick={clearFilters}>Clear filters</Button>}
       </div>
       <div className="register-result-note"><span role="status">{visible.length} of {rows.length} rows</span><span>Feasibility: {method === "max" ? "maximum" : "average"} · Initial risk, highest first within each review state</span></div>
       <div className="table-wrap register-table-wrap" tabIndex={0} role="region" aria-label="Risk register results">
@@ -134,22 +157,25 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
           <caption className="sr-only">Attack-path risks and assessment gaps across {project.name}</caption>
           <thead><tr><th scope="col">Threat / attack path</th><th scope="col">Asset / boundary</th><th scope="col">Initial</th><th scope="col">Residual</th><th scope="col">Review state</th></tr></thead>
           <tbody>
-            {visible.map((row) => (
-              <tr key={row.id}>
-                <td><button className="table-row-action register-record" onClick={() => onOpen(row.target)} aria-label={`Open ${row.ref ? row.ref + " " : ""}${row.target.kind === "threat" ? row.threat : row.path} for ${row.asset}`}><b><RecordRef value={row.threatRef} /> {row.threat}</b><span><RecordRef value={row.target.kind === "attackPath" ? row.ref : undefined} /> {row.path}</span></button><small>{row.stride}</small></td>
+            {visible.map((row, rowIndex) => (
+              <tr key={row.id} data-review-row={row.id}>
+                <td><button className="table-row-action register-record" onClick={() => onOpen(row.target, reviewPosition(row, rowIndex, "record"))} aria-label={`Open ${row.ref ? row.ref + " " : ""}${row.target.kind === "threat" ? row.threat : row.path} for ${row.asset}`}><b><RecordRef value={row.threatRef} /> {row.threat}</b><span><RecordRef value={row.target.kind === "attackPath" ? row.ref : undefined} /> {row.path}</span></button><small>{row.stride}</small></td>
                 <td><b>{row.asset}</b><small>{row.item}</small></td>
                 <td title={row.impactBasis}>{row.risk === null ? <Pill tone="warn">Unassessed</Pill> : <RiskPill value={row.risk} />}{row.rationaleGaps.length > 0 && <small className="register-gap">No {row.rationaleGaps.join(" or ")} rationale</small>}</td>
                 <td>{row.residual === null ? <span className="muted small">{row.residualNote}</span> : <RiskPill value={row.residual} />}</td>
                 <td><Pill tone={row.status === "assessment" || row.status === "treatment" ? "warn" : "default"}>{REGISTER_STATUS_LABELS[row.status]}</Pill><small>{row.assessmentGap ?? row.decision}</small>
                   {row.risk !== null && !row.acceptable && <Button variant="ghost" size="sm" className="register-treatment-action" ariaLabel={`${row.status === "recorded" ? "Review" : "Record"} decision for ${row.path}`} onClick={() => {
-                    if (onTreat) { onTreat(row.target); return; }
+                    if (onTreat) {
+                      onTreat(row.target, reviewPosition(row, rowIndex, "decision"));
+                      return;
+                    }
                     app.setPendingSelection({ ...row.target, view: "assurance" });
                     app.setView("assurance");
                   }}>{row.status === "recorded" ? "Review decision" : "Record decision"}</Button>}
                 </td>
               </tr>
             ))}
-            {!visible.length && <tr className="table-empty-row"><td colSpan={5}><b>{rows.length ? "No matching assessment rows" : "No threats recorded yet"}</b><p>{rows.length ? "Try another search or review state." : "Add threat scenarios to an asset to build your risk register. Threats without paths will appear as unassessed."}</p>{rows.length > 0 && <Button variant="subtle" size="sm" onClick={() => { setQuery(""); setFilter("all"); setRiskFilter("all"); setNeedsRationale(false); }}>Clear filters</Button>}</td></tr>}
+            {!visible.length && <tr className="table-empty-row"><td colSpan={5}><b>{rows.length ? "No matching assessment rows" : "No threats recorded yet"}</b><p>{rows.length ? "Try another search or review state." : "Add threat scenarios to an asset to build your risk register. Threats without paths will appear as unassessed."}</p></td></tr>}
           </tbody>
         </table>
       </div>

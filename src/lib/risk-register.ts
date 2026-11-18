@@ -10,6 +10,16 @@ import type { FeasibilityMethod, Project, RiskValue } from "./types";
 export type RegisterStatus = "assessment" | "treatment" | "recorded" | "acceptable";
 export type RegisterRiskFilter = "all" | "unassessed" | "1" | "2" | "3" | "4" | "5";
 export type RegisterFilter = RegisterStatus | "all";
+export interface RegisterReviewPosition {
+  action: "decision" | "record";
+  projectId: string;
+  query: string;
+  filter: RegisterFilter;
+  riskFilter: RegisterRiskFilter;
+  needsRationale: boolean;
+  rowId: string;
+  rowIndex: number;
+}
 export const REGISTER_STATUS_LABELS: Record<RegisterStatus, string> = {
   assessment: "Needs assessment", treatment: "Needs decision", recorded: "Decision recorded", acceptable: "Within threshold",
 };

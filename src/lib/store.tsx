@@ -8,6 +8,7 @@ import type { AiSettings, CanvasSavedView, FeasibilityMethod, Project, RiskModel
 import type { Control } from "./types";
 import { LS_CONTROL_LIBRARY, dedupeLibraryControls, libraryControlFromControl, removeLibraryControl, sanitizeLibraryControl, upsertLibraryControl, type LibraryControl } from "./control-library";
 import { newProject, projectMeta } from "./engine";
+import { buildRiskRegister } from "./risk-register";
 import { feasibilityMethodOf, isFeasibilityMethod, withFeasibilityMethod } from "./feasibility-method";
 import { validateImportedProject } from "./project-validate";
 import { createHistory, type History } from "./history";
@@ -216,7 +217,7 @@ interface AppCtx {
   projects: ProjectMeta[];
   refreshProjects: () => Promise<void>;
   current: Project | null;
-  openProject: (id: string) => Promise<void>;
+  openProject: (id: string, review?: "treatment" | "assessment") => Promise<void>;
   closeProject: () => Promise<void>;
   createProject: (data: { name: string; vehicleType: string; description: string; template?: "gateway-training" }) => Promise<Project | null>;
   /** Organisation default applied to newly created analyses; null = ISO default. */
@@ -2008,7 +2009,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return project;
   }, [notifyStorageWarning]);
 
-  const openProject = useCallback(async (id: string) => {
+  const openProject = useCallback(async (id: string, review?: "treatment" | "assessment") => {
     if (trashBusyIds.current.has(id)) return;
     // Sequence guard, same shape as refreshProjects': two rapid opens each await
     // IPC round-trips, and the older request resolving last must not reclaim the
@@ -2037,11 +2038,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!p || trashBusyIds.current.has(id) || deletedIds.current.has(id)) return;
     clearHistory();
     applyCurrent(p);
+    if (review) {
+      const row = buildRiskRegister(p, legacyFeasibilityMethodRef.current).find((entry) => entry.status === review);
+      setPendingSelection(row && review === "treatment" ? { ...row.target, intent: "treatment" } : row?.target ?? null);
+      if (!row) toast(review === "treatment" ? "This analysis has no pending treatment decisions." : "This analysis has no incomplete threat assessments.", "info");
+    } else {
+      setPendingSelection(null);
+    }
     // Persist additive protected schemas immediately when an older project
     // is opened, instead of waiting for an unrelated analytical edit.
     void persistProject(p);
     setView("tara");
-  }, [loadProject, clearHistory, applyCurrent, persistProject, projectSaves, refreshProjects]);
+  }, [loadProject, clearHistory, applyCurrent, persistProject, projectSaves, refreshProjects, setPendingSelection, toast]);
 
   const importProject = useCallback(
     (incoming: Project): Promise<Project | null> => {

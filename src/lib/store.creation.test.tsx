@@ -33,6 +33,7 @@ import { AppProvider, type useApp } from "./store";
 import { newAsset, newItem, newProject } from "./engine";
 import { verifyContinuousAssuranceHistory } from "./continuous-assurance";
 import { DEFAULT_RISK_MODEL } from "./risk-model";
+import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
 
 function render() {
   harness.cursor = 0;
@@ -70,6 +71,25 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe.each(["browser store", "native command boundary"])("Project creation: %s", (backend) => {
+  it("opens the highest outstanding decision or the incomplete record in the requested project", async () => {
+    const paths = [
+      makeAttackPath({ id: "already-recorded", feasibility: FEAS(5), treatment: { option: "reduce", rationale: "Reviewed" } }),
+      makeAttackPath({ id: "moderate", feasibility: FEAS(3) }),
+      makeAttackPath({ id: "urgent", feasibility: FEAS(5) }),
+    ];
+    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ id: "display", damageScenarios: [makeDamage({ impact: IMPACT(4) })], threatScenarios: [
+      makeThreat({ id: "rated", attackPaths: paths }), makeThreat({ id: "unrated", attackPaths: [] }),
+    ] })] })] });
+    await render().importProject(project);
+    await render().openProject(project.id, "treatment");
+    expect(render().consumePendingSelection()).toMatchObject({ id: "urgent", assetId: "display", kind: "attackPath", intent: "treatment" });
+    await render().openProject(project.id, "assessment");
+    expect(render().consumePendingSelection()).toMatchObject({ id: "unrated", assetId: "display", kind: "threat" });
+    const empty = await render().createProject({ name: "Empty", description: "", vehicleType: "" });
+    await render().openProject(empty!.id, "treatment");
+    expect(render().current?.id).toBe(empty!.id);
+    expect(render().pendingSelection).toBeNull();
+  });
   beforeEach(() => { if (backend === "native command boundary") Object.assign(window, { __TAURI_INTERNALS__: {} }); });
   it("persists a complete training copy before opening it, preserving other projects", async () => {
     const existing = newProject({ name: "Existing real analysis" });

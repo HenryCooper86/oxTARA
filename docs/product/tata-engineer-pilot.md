@@ -13,6 +13,8 @@ This guide describes the current workflow. It does not establish Tata acceptance
 
 An initial risk above the threshold stays visible after a decision is recorded. Leave both residual dimensions blank when residual risk has not been assessed. If only one is re-rated, the other retains its initial rating. Save the decision with a rationale to record the result. Completing analysis checks does not approve the report or accept residual risk.
 
+When returning to an assessment, use **Review next decision** on Home to open the highest initial risk still awaiting a treatment decision. After saving, **Next decision** opens the next pending path. Use **Review incomplete assessment** on Home to reach a threat or path with missing assessment inputs. For a scoped review, filter the risk register first. **Next decision** then stays within those filters, and **Back to risk register** restores the list after you inspect a path or edit its decision.
+
 ## Proposed pilot
 
 The requested audience includes all three teams: cybersecurity/TARA, ECU software and functional safety. Invite 4–6 representative engineers covering each role, a reviewer and supplier-evidence responsibilities. Agree the actual Tata business unit and vehicle context first. Run individual 30–45 minute sessions with tasks relevant to each participant, then a shared handoff review. This is a proposed study, not research already conducted.

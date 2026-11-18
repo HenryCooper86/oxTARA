@@ -50,6 +50,26 @@ describe("TreatmentPanel inside Analysis", () => {
     expect(html).not.toContain("First path");
     expect(html).toContain("Review the attack path");
   });
+
+  it("offers only the highest-impact scenarios as starting points when the initial impact is tied", () => {
+    const current = project();
+    const asset = current.items[0].assets[0];
+    asset.damageScenarios = [
+      makeDamage({ title: "Minor interruption", impact: IMPACT(1) }),
+      makeDamage({ title: "Operating loss", impact: { ...IMPACT(0), operational: 4 } }),
+      makeDamage({ title: "Safety loss", impact: IMPACT(4) }),
+    ];
+    const html = renderToStaticMarkup(<TreatmentPanel project={current} focusPathId="first" />);
+    expect(html).toContain("Start residual impact from");
+    const choices = html.slice(html.indexOf("Start residual impact from")).split("</select>")[0];
+    expect(choices).toContain("Operating loss");
+    expect(choices).toContain("Safety loss");
+    expect(choices).not.toContain("Minor interruption");
+    asset.threatScenarios[0].attackPaths[0].damageScenarioId = asset.damageScenarios[1].id;
+    const linked = renderToStaticMarkup(<TreatmentPanel project={current} focusPathId="first" />);
+    expect(linked).not.toContain("Start residual impact from");
+    expect(linked).toContain("Rate residual impact");
+  });
 });
 
 /** A path carrying a fully specified recorded decision, residual ratings included. */
@@ -235,17 +255,33 @@ describe("pruneDrafts", () => {
 });
 
 describe("empty-state hints name the project's own acceptable threshold, not a hardcoded one", () => {
-  // `makeProject()` has one item/asset and no threat scenarios, so `collectTreatmentEntries`
-  // is always empty here — both empty-state hints (the nav aside and the main pane) render
-  // in the same markup.
+  const withinThreshold = () => makeProject({ items: [makeItem({ assets: [makeAsset({
+    damageScenarios: [makeDamage({ impact: IMPACT(0) })], threatScenarios: [makeThreat({ attackPaths: [makeAttackPath({ feasibility: FEAS(1) })] })],
+  })] })] });
   it("reads 'risk value 2 or below' under the ISO/SAE 21434 default model", () => {
-    const html = renderToStaticMarkup(<TreatmentPanel project={makeProject()} />);
+    const html = renderToStaticMarkup(<TreatmentPanel project={withinThreshold()} />);
     expect(html).toContain("risk value 2 or below");
   });
 
   it("reads 'risk value 1 or below' once the project carries the strict risk model", () => {
-    const html = renderToStaticMarkup(<TreatmentPanel project={makeProject({ riskModel: STRICT_RISK_MODEL })} />);
+    const html = renderToStaticMarkup(<TreatmentPanel project={{ ...withinThreshold(), riskModel: STRICT_RISK_MODEL }} />);
     expect(html).toContain("risk value 1 or below");
+  });
+
+  it("directs a project without threats back to Analysis", () => {
+    const html = renderToStaticMarkup(<TreatmentPanel project={makeProject()} />);
+    expect(html).toContain("No threats recorded");
+    expect(html).toContain("Open Analysis");
+    expect(html).not.toContain("No treatment required");
+  });
+
+  it("offers an incomplete threat for review even alongside a genuinely low-risk path", () => {
+    const project = withinThreshold();
+    project.items[0].assets[0].threatScenarios.push(makeThreat({ title: "Workshop display", attackPaths: [] }));
+    const html = renderToStaticMarkup(<TreatmentPanel project={project} />);
+    expect(html).toContain("Assessment incomplete");
+    expect(html).toContain("Review incomplete assessment");
+    expect(html).not.toContain("No treatment required");
   });
 });
 

@@ -40,6 +40,17 @@ describe("Dashboard file exchange controls", () => {
 });
 
 describe("Project portfolio", () => {
+  it("offers record-level actions only for known outstanding work", () => {
+    expect(renderToStaticMarkup(<Dashboard />)).not.toContain("Review next decision");
+    Object.assign(holder.projects[0], { pendingDecisionCount: 2, unassessedThreatCount: 1 });
+    const html = renderToStaticMarkup(<Dashboard />);
+    expect(html).toContain('aria-label="Review next decision (2 pending) in Gateway TARA"');
+    expect(html).toContain('aria-label="Review incomplete assessment (1 threat) in Gateway TARA"');
+    Object.assign(holder.projects[0], { pendingDecisionCount: 0, unassessedThreatCount: 0 });
+    const complete = renderToStaticMarkup(<Dashboard />);
+    expect(complete).not.toContain("Review incomplete assessment");
+    expect(complete).not.toContain("Review next decision");
+  });
   it("presents named project list entries with independent open, export and delete actions", () => {
     const html = renderToStaticMarkup(<Dashboard />);
     expect(html).toContain('<ul class="project-list" aria-label="Your analyses">');

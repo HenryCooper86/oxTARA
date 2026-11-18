@@ -2,11 +2,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { resolveAssetRecordSelection, resolveTaraSelectionOnEffect, useApp, type AssetRecordSelection } from "../lib/store";
 import { newItem, projectReadiness, summarizeProject } from "../lib/engine";
+import { buildRiskRegister, filterRiskRegister, type RegisterReviewPosition } from "../lib/risk-register";
 import { buildGuidedJourney, type BoundaryExample, type BoundaryExampleId } from "../lib/guided-experience";
 import { nextGuidedTask, type GuidedEditorRequest } from "../lib/guided-next-task";
 import type { SearchHit } from "../lib/search";
 import { ItemEditor } from "../components/builder/ItemEditor";
-import { RiskRegister } from "../components/builder/RiskRegister";
+import { RiskRegister, type RegisterFocus } from "../components/builder/RiskRegister";
 import { AssetEditor } from "../components/builder/AssetEditor";
 import { FirstRunChecklist, GuidedStageBanner } from "../components/builder/GuidedJourney";
 import { TreatmentPanel } from "../components/assurance/TreatmentPanel";
@@ -35,11 +36,11 @@ export function TARAView() {
   // `mountSelection` below is: a control hit that mounts this view cold must show the
   // register open on the right tab in the very first render, not one frame later.
   const [showRegister, setShowRegister] = useState(() => app.pendingSelection?.kind === "control");
-  const [treatmentFocus, setTreatmentFocus] = useState<{ projectId: string; pathId: string; fromRegister: boolean } | null>(() =>
+  const [treatmentFocus, setTreatmentFocus] = useState<{ projectId: string; pathId: string; origin?: RegisterReviewPosition } | null>(() =>
     project && app.pendingSelection?.kind === "attackPath" && app.pendingSelection.intent === "treatment"
-      ? { projectId: project.id, pathId: app.pendingSelection.id, fromRegister: false } : null);
+      ? { projectId: project.id, pathId: app.pendingSelection.id } : null);
   const activeTreatment = treatmentFocus?.projectId === project?.id ? treatmentFocus : null;
-  const [registerFocus, setRegisterFocus] = useState<{ mode: "controls"; id: string } | null>(
+  const [registerFocus, setRegisterFocus] = useState<RegisterFocus | null>(
     () => (app.pendingSelection?.kind === "control" ? { mode: "controls", id: app.pendingSelection.id } : null),
   );
   // Seeded at mount from the *unconsumed* pending hit. `app.pendingSelection`
@@ -100,6 +101,17 @@ export function TARAView() {
   const readiness = useMemo(() => (project ? projectReadiness(project, app.feasibilityMethod) : null), [project, app.feasibilityMethod]);
   const journey = useMemo(() => (readiness ? buildGuidedJourney(readiness) : null), [readiness]);
   const nextTask = useMemo(() => (project ? nextGuidedTask(project, app.feasibilityMethod) : null), [project, app.feasibilityMethod]);
+  const nextDecision = useMemo(() => {
+    if (!project || !activeTreatment) return null;
+    const rows = buildRiskRegister(project, app.feasibilityMethod);
+    if (!rows.some((row) => row.target.id === activeTreatment.pathId && row.status === "recorded")) return null;
+    const origin = activeTreatment.origin;
+    const visible = origin ? filterRiskRegister(rows, origin.query, origin.filter, origin.riskFilter, origin.needsRationale) : rows;
+    const rowIndex = visible.findIndex((row) => row.status === "treatment");
+    if (rowIndex < 0) return null;
+    const row = visible[rowIndex];
+    return { row, origin: origin && { ...origin, rowId: row.id, rowIndex } };
+  }, [project, activeTreatment, app.feasibilityMethod]);
   const editorRef = useRef<HTMLDivElement>(null);
 
   // Resets selection to the first item on mount/project-switch, the same as
@@ -161,7 +173,7 @@ export function TARAView() {
     if (projectChanged || pending) setEditorRequest(null);
     if (projectChanged || pending) setTreatmentFocus(
       project && pending?.kind === "attackPath" && pending.intent === "treatment"
-        ? { projectId: project.id, pathId: pending.id, fromRegister: false } : null);
+        ? { projectId: project.id, pathId: pending.id } : null);
     // Handled before `resolveTaraSelectionOnEffect`: that function routes every hit through
     // the item tree (falling back to the first item when the hit carries no itemId of its
     // own), which is exactly wrong for a control -- it has no item or asset to fall back to,
@@ -251,8 +263,8 @@ export function TARAView() {
     setAssetRecordSelection(null);
   };
 
-  const openTreatment = (target: SearchHit, fromRegister = false) => {
-    setTreatmentFocus({ projectId: project.id, pathId: target.id, fromRegister });
+  const openTreatment = (target: SearchHit, origin?: RegisterReviewPosition) => {
+    setTreatmentFocus({ projectId: project.id, pathId: target.id, origin });
     setRegisterFocus(null);
     setShowRegister(false);
     setSelectedItemId(target.itemId ?? null);
@@ -260,6 +272,13 @@ export function TARAView() {
     setAssetRecordSelection(resolveAssetRecordSelection(target));
     editorRef.current?.scrollTo({ top: 0 });
     editorRef.current?.focus();
+  };
+
+  const toggleRegister = () => {
+    setTreatmentFocus(null);
+    if (!showRegister && activeTreatment?.origin) setRegisterFocus({ mode: "register", resume: activeTreatment.origin });
+    else if (showRegister || registerFocus?.mode !== "register") setRegisterFocus(null);
+    setShowRegister(!showRegister);
   };
 
   const continueAnalysis = () => {
@@ -320,7 +339,7 @@ export function TARAView() {
           <span className="section-title section-title-flush">Boundaries</span>
           <Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => openBoundary()}>Add boundary</Button>
         </div>
-        <button type="button" className={`btn btn-sm ${showRegister ? "btn-accent" : "btn-subtle"}`} aria-pressed={showRegister} onClick={() => { setTreatmentFocus(null); setRegisterFocus(null); setShowRegister((current) => !current); }}>Risk register</button>
+        <button type="button" className={`btn btn-sm ${showRegister ? "btn-accent" : "btn-subtle"}`} aria-pressed={showRegister} onClick={toggleRegister}>Risk register</button>
         <div className="tara-tree-list">
           {project.items.length === 0 && (
             <div className="muted small tara-tree-empty">No system boundaries yet.</div>
@@ -371,11 +390,12 @@ export function TARAView() {
       {/* center: editor */}
       <div className="tara-center" ref={editorRef} tabIndex={-1} role="region" aria-label="Analysis editor">
         {showRegister ? (
-          <RiskRegister project={project} method={app.feasibilityMethod} focus={registerFocus ?? undefined} onTreat={(target) => openTreatment(target, true)} onOpen={(target) => {
+          <RiskRegister key={project.id} project={project} method={app.feasibilityMethod} focus={registerFocus ?? undefined} onTreat={openTreatment} onOpen={(target, origin) => {
             setSelectedItemId(target.itemId ?? null);
             setSelectedAssetId(target.assetId ?? null);
             setAssetRecordSelection(resolveAssetRecordSelection(target));
-            setRegisterFocus(null);
+            setRegisterFocus(origin ? { mode: "register", resume: origin } : null);
+            editorRef.current?.focus();
             setShowRegister(false);
           }} />
         ) : project.items.length === 0 ? (
@@ -387,13 +407,27 @@ export function TARAView() {
           />
         ) : (
           <div className="guided-editor-stack">
+            {registerFocus?.mode === "register" && registerFocus.resume?.projectId === project.id && (
+              <div><Button variant="subtle" size="sm" onClick={toggleRegister}>Back to risk register</Button></div>
+            )}
             {journey && nextTask && <GuidedStageBanner journey={journey} nextTask={activeTreatment ? undefined : nextTask} focusedStage={activeTreatment ? "treatment" : undefined} onContinue={activeTreatment ? undefined : continueAnalysis} />}
             {activeTreatment ? (
               <section className="analysis-treatment" aria-label="Record risk treatment">
                 <div className="analysis-treatment-toolbar">
-                  <Button variant="subtle" size="sm" onClick={() => { setTreatmentFocus(null); setShowRegister(activeTreatment.fromRegister); editorRef.current?.focus(); }}>
-                    {activeTreatment.fromRegister ? "Back to risk register" : "Back to assessment"}
+                  <Button variant="subtle" size="sm" onClick={() => {
+                    if (activeTreatment.origin) toggleRegister();
+                    else {
+                      setTreatmentFocus(null);
+                      editorRef.current?.focus();
+                    }
+                  }}>
+                    {activeTreatment.origin ? "Back to risk register" : "Back to assessment"}
                   </Button>
+                  {nextDecision && (
+                    <Button variant="subtle" size="sm" onClick={() => openTreatment(nextDecision.row.target, nextDecision.origin)}>
+                      Next decision · {nextDecision.row.path}
+                    </Button>
+                  )}
                   <span className="muted small">Save the decision when ready. Unsaved edits stay available during this session.</span>
                 </div>
                 <StepHelp topic="treatment" />

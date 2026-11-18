@@ -35,6 +35,7 @@ import { TreatmentPanel } from "../components/assurance/TreatmentPanel";
 import { AssetEditor } from "../components/builder/AssetEditor";
 import { RiskRegister } from "../components/builder/RiskRegister";
 import type { SearchHit } from "../lib/search";
+import type { RegisterReviewPosition } from "../lib/risk-register";
 
 type Element = { type: unknown; props: Record<string, unknown> };
 function collect(node: unknown, out: Element[] = []): Element[] {
@@ -86,14 +87,25 @@ describe("Analysis treatment navigation", () => {
     expect(element(AssetEditor).props).toMatchObject({ itemId: "item", asset: { id: "asset" }, assetRecordSelection: { id: "path" } });
   });
 
-  it("returns register treatment requests to the register", () => {
+  it.each(["Back to risk register", "Risk register"])("restores a decision's register position through %s", (returnAction) => {
     click("Risk register");
     const target: SearchHit = { kind: "attackPath", id: "path", itemId: "item", assetId: "asset", threatId: "threat", label: "Path", context: "Gateway", view: "tara" };
-    (element(RiskRegister).props.onTreat as (hit: SearchHit) => void)(target);
+    const origin: RegisterReviewPosition = { projectId: "project", action: "decision", query: "AP-001", filter: "treatment", riskFilter: "all", needsRationale: true, rowIndex: 0, rowId: "item/asset/threat/path" };
+    (element(RiskRegister).props.onTreat as (hit: SearchHit, position: RegisterReviewPosition) => void)(target, origin);
     expect(element(TreatmentPanel).props.focusPathId).toBe("path");
-    click("Back to risk register");
-    expect(element(RiskRegister)).toBeDefined();
+    click(returnAction);
+    expect(element(RiskRegister).props.focus).toEqual({ mode: "register", resume: origin });
     expect(render().some((node) => node.type === TreatmentPanel)).toBe(false);
+  });
+
+  it("returns an inspected source record to the same filtered register", () => {
+    click("Risk register");
+    const target: SearchHit = { kind: "attackPath", id: "path", itemId: "item", assetId: "asset", threatId: "threat", label: "Path", context: "Gateway", view: "tara" };
+    const origin: RegisterReviewPosition = { projectId: "project", action: "record", query: "Gateway", filter: "all", riskFilter: "3", needsRationale: false, rowIndex: 1, rowId: "item/asset/threat/path" };
+    (element(RiskRegister).props.onOpen as (hit: SearchHit, position: RegisterReviewPosition) => void)(target, origin);
+    expect(element(AssetEditor).props).toMatchObject({ itemId: "item", asset: { id: "asset" } });
+    click("Back to risk register");
+    expect(element(RiskRegister).props.focus).toEqual({ mode: "register", resume: origin });
   });
 
   it("never carries a treatment editor into another project with the same path ids", () => {
