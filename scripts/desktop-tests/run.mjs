@@ -22,7 +22,7 @@ await mkdir(artifacts, { recursive: true });
 // user-supplied root or attach to an already running application/driver.
 const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "oxtara-desktop-tests-")));
 await writeFile(path.join(root, ".oxtara-test-root"), "oxTARA isolated desktop tests\n");
-const report = { platform: process.platform, release: os.release(), arch: os.arch(), startedAt: new Date().toISOString(), checks: [], limitations: ["Instrumented debug executable, not release-installer acceptance", "Native picker cancellation and export dialogs require separate testing", "No power-loss simulation or credential/provider integration"] };
+const report = { platform: process.platform, release: os.release(), arch: os.arch(), startedAt: new Date().toISOString(), checks: [], limitations: ["Instrumented debug executable, not release-installer acceptance", ...(registerPicker ? [] : ["Native register export dialogs require a separate operator-assisted run"]), "No power-loss simulation or credential/provider integration"] };
 let active;
 
 async function until(label, check, timeout = 30_000) {
@@ -333,7 +333,7 @@ try {
       expected.find(entry => entry.id === chosen.id).treatment = chosen.treatment;
       assert.deepEqual(paths(JSON.parse(await readFile(projectPath(project.id), "utf8")).data), expected);
       await stop();
-      await launch("review-reopened");
+      await launch("review-reopened", registerPicker ? pickerBinary : binary);
       assert.deepEqual(await openIncompleteFromHome(), ["2", "3", "1", "4", ""]);
       assert.deepEqual(paths(await currentIs(project.id)), expected);
     });

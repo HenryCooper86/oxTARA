@@ -186,6 +186,21 @@ describe("planRegisterImport", () => {
 });
 
 describe("applyRegisterImport", () => {
+  it("returns only newly applied row destinations in worksheet order", () => {
+    const project = populatedProject();
+    const { rows } = parseRegisterGrid([
+      ["Item", "Asset", "Threat", "Path"],
+      ["Central compute", "Gateway ECU", "Firmware tamper", "Spoof CAN frames"],
+      ["Pilot", "Display", "Continuity", ""],
+      ["Pilot", "Display", "Continuity", "Bench review"],
+      ["Pilot", "Display", "Continuity", "Bench review"],
+    ]);
+    const applied = applyRegisterImport(project, rows);
+    const threat = project.items.find(item => item.name === "Pilot")!.assets[0].threatScenarios[0];
+    expect(applied.createdRowIds).toEqual([threat.id, threat.attackPaths[0].id]);
+    expect(applyRegisterImport(project, rows).createdRowIds).toEqual([]);
+  });
+
   it("creates records in their unassessed defaults and never mutates existing ones", () => {
     const project = populatedProject();
     const before = JSON.stringify(project.items[0]);

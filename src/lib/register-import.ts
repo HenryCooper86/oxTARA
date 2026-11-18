@@ -55,6 +55,8 @@ export interface RegisterImportPlanRow {
 }
 
 export interface RegisterImportPlan {
+  /** One destination per newly added spreadsheet row, in worksheet order. */
+  createdRowIds: string[];
   rows: RegisterImportPlanRow[];
   warnings: string[];
   createCounts: { item: number; asset: number; threat: number; path: number };
@@ -203,6 +205,7 @@ export function applyRegisterImport(project: Project, rows: RegisterImportRow[],
   }
 
   const createdHere = new Set<string>();
+  const createdRowIds: string[] = [];
   const planned: RegisterImportPlanRow[] = [];
   const createCounts = { item: 0, asset: 0, threat: 0, path: 0 };
   for (const row of rows) {
@@ -263,10 +266,11 @@ export function applyRegisterImport(project: Project, rows: RegisterImportRow[],
     }
     for (const level of creates) createCounts[level]++;
     const id = path?.id ?? threat.id;
+    if (creates.length) createdRowIds.push(id);
     const namesChanged = item.name !== row.item || asset.name !== row.asset || threat.title !== row.threat || path?.title !== row.path;
     const projectLocation = namesChanged ? [item.name, asset.name, threat.title, path?.title].filter(Boolean).join(" › ") : undefined;
     planned.push({ row, creates, choices, projectLocation, matchedKind: creates.length ? null : path ? "path" : "threat",
       matchedRef: ref(id) ?? null, alreadyInFile: !creates.length && createdHere.has(id) });
   }
-  return { rows: planned, warnings: [...new Set(rows.flatMap((row) => row.warnings))], createCounts };
+  return { rows: planned, createdRowIds, warnings: [...new Set(rows.flatMap((row) => row.warnings))], createCounts };
 }

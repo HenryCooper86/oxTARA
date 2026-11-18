@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { AppProvider, useApp } from "../../src/lib/store";
 import { newAsset, newAttackPath, newDamage, newItem, newThreat } from "../../src/lib/engine";
+import { createProjectBaseline } from "../../src/lib/governance";
 import { TARAView } from "../../src/views/TARAView";
 import { Shell } from "../../src/components/Shell";
 import { Dashboard } from "../../src/views/Dashboard";
@@ -34,6 +35,21 @@ export async function checkOnboarding() {
     Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(input, value);
     flushSync(() => input.dispatchEvent(new Event(input.tagName === "SELECT" ? "change" : "input", { bubbles: true })));
     await settle();
+  };
+  // Supply the file choice in the headless harness. The register still reads and previews it.
+  const chooseRegisterFile = async (file: File | null) => {
+    const clickElement = HTMLElement.prototype.click;
+    HTMLElement.prototype.click = function () {
+      if (!(this instanceof HTMLInputElement) || this.type !== "file") return clickElement.call(this);
+      if (file) {
+        const selected = new DataTransfer();
+        selected.items.add(file);
+        this.files = selected.files;
+      }
+      this.dispatchEvent(new Event(file ? "change" : "cancel"));
+    };
+    try { await click("Import rows…"); }
+    finally { HTMLElement.prototype.click = clickElement; }
   };
   const guidedModal = async (action: string, title: string) => {
     const before = JSON.stringify(latest.current);
@@ -109,6 +125,48 @@ export async function checkOnboarding() {
     check(JSON.stringify(latest!.current) === practiceBefore, "Practice changed assessment records");
     flushSync(() => latest.setView("tara")); await settle();
     await click("Risk register");
+    const registerBefore = JSON.stringify(latest!.current);
+    const unavailable = new File([], "supplier.csv");
+    unavailable.arrayBuffer = async () => { throw new DOMException("The source file moved", "NotFoundError"); };
+    await chooseRegisterFile(unavailable);
+    check(host.querySelector('.register-import-error[role="alert"]')?.textContent?.includes("The source file moved"), "Register read failure was silent");
+    await chooseRegisterFile(null);
+    check(!host.querySelector(".register-import-error") && !document.querySelector('[role="dialog"]'), "Cancelled retry showed an error or preview");
+
+    const csv = "Item,Asset,Threat,Attack path\nSupplier boundary,Display,Continuity review,Bench observation";
+    const delayed = new File([], "earlier.csv");
+    let releaseRead!: (bytes: ArrayBuffer) => void;
+    delayed.arrayBuffer = () => new Promise(resolve => { releaseRead = resolve; });
+    await chooseRegisterFile(delayed);
+    const replacement = new File([csv], "replacement.csv");
+    replacement.arrayBuffer = async () => new TextEncoder().encode(csv).buffer;
+    await chooseRegisterFile(replacement);
+    const preview = document.querySelector('[role="dialog"]');
+    check(preview?.textContent?.includes("replacement.csv"), "Retry did not open the replacement preview");
+    releaseRead(new TextEncoder().encode(csv).buffer); await settle();
+    check(preview?.isConnected && preview.textContent?.includes("replacement.csv"), "An earlier read replaced the current preview");
+    await click("Cancel", preview!);
+    await chooseRegisterFile(delayed);
+    await click("Controls");
+    releaseRead(new TextEncoder().encode(csv).buffer); await settle();
+    check(!document.querySelector('[role="dialog"]'), "A late register preview opened over Controls");
+    check(JSON.stringify(latest!.current) === registerBefore, "A cancelled or superseded import changed the project");
+    await click("All assessments");
+    await change("Search risk register", "unrelated filter");
+    await chooseRegisterFile(replacement);
+    await click("Import 1 new row", document.querySelector('[role="dialog"]')!);
+    const importedRecord = () => host.querySelector<HTMLSelectElement>(".register-import-followup select");
+    check(importedRecord()?.selectedOptions[0].textContent?.includes("Bench observation"), "Import follow-up missed the created path");
+    check(host.querySelectorAll("tr[data-review-row]").length === 0, "Import removed the active filter");
+    await click("Open imported record");
+    check(document.activeElement?.classList.contains("repair-path-impact"), "Imported path did not focus its missing damage input");
+    await click("Back to risk register");
+    check(document.activeElement?.classList.contains("open-imported-record"), "Return lost focus on the import action");
+    check(host.querySelector<HTMLInputElement>('[aria-label="Search risk register"]')?.value === "unrelated filter", "Import follow-up lost the register search");
+    flushSync(() => latest.undo()); await settle();
+    check(!importedRecord(), "Undo left a link to a removed record");
+    flushSync(() => latest.redo()); await settle();
+    check(importedRecord()?.selectedOptions[0].textContent?.includes("Bench observation"), "Redo lost the imported record");
     await click("Controls");
     const control = latest!.current!.controls[0];
     const ownerLabel = `Owner of ${control.title}`;
@@ -130,6 +188,52 @@ export async function checkOnboarding() {
     check(document.activeElement?.getAttribute("data-threat-id") === source.dataset.threatId, "Returning from threat lost the control link focus");
     check(host.querySelector<HTMLInputElement>('[aria-label="Search controls register"]')?.value === "Release validation"
       && host.querySelector<HTMLSelectElement>('[aria-label="Filter control status"]')?.value === "verified", "Returning from threat lost control filters");
+
+    flushSync(() => latest.commitGovernance(p => createProjectBaseline(p, { name: "Before owner review" }, p.governance!.activeMemberId, "2026-11-01T12:00:00Z")));
+    await settle();
+    flushSync(() => latest.mutateProject(p => {
+      p.controls[0].owner = "Updated validation owner";
+      p.items[0].assets[0].damageScenarios[0].impact = { safety: 0, financial: 0, operational: 0, privacy: 0 };
+    }));
+    await settle();
+    flushSync(() => latest.commitGovernance(p => createProjectBaseline(p, { name: "After owner review" }, p.governance!.activeMemberId, "2026-11-02T12:00:00Z")));
+    await settle();
+    const older = latest!.current!.governance!.baselines.find(entry => entry.name === "Before owner review")!;
+    await click("Changes since baseline");
+    await change("Comparison baseline", older.id);
+    const changeButton = () => Array.from(host.querySelectorAll<HTMLButtonElement>(".assessment-change button"))
+      .find(button => button.getAttribute("aria-label") === `Open changed record ${control.title}`)!;
+    const changeCard = changeButton().closest("article")!;
+    const fields = changeCard.querySelector("details")!;
+    fields.open = true;
+    flushSync(() => changeButton().click()); await settle();
+    check(document.activeElement?.id === `control-row-${control.id}`, "Changed control did not open its register row");
+    const linkedThreat = host.querySelector<HTMLButtonElement>(".controls-table button[data-threat-id]")!;
+    flushSync(() => linkedThreat.click()); await settle();
+    await click("Back to controls register");
+    check(document.activeElement?.getAttribute("data-threat-id") === linkedThreat.dataset.threatId, "Nested inspection lost the control's threat link");
+    await click("Back to comparison");
+    check((host.querySelector('[aria-label="Comparison baseline"]') as HTMLSelectElement).value === older.id, "Comparison reset to latest baseline");
+    check(document.activeElement === changeButton() && changeButton().closest("article")?.querySelector("details")?.open, "Comparison lost the focused action or expanded fields");
+
+    const decisionsOnly = () => host.querySelector<HTMLInputElement>(".assessment-changes-check input")!;
+    flushSync(() => decisionsOnly().click()); await settle();
+    const pathBefore = latest!.current!.items[0].assets[0].threatScenarios[0].attackPaths[0];
+    await click("Open record", host.querySelector(".assessment-change-actions")!);
+    check(document.activeElement?.classList.contains("path-row"), "Changed path did not receive focus");
+    await click("Back to comparison");
+    check(decisionsOnly().checked && document.activeElement?.classList.contains("change-record-action"), "Comparison lost its decision filter or source row");
+    await click("Review decision", host.querySelector(".assessment-change-actions")!);
+    const rationale = host.querySelector<HTMLTextAreaElement>(".analysis-treatment textarea")!;
+    check(rationale?.value === pathBefore.treatment?.rationale, "Decision review opened a different path");
+    const revised = "Updated after reviewing the revised impact evidence.";
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(rationale, revised);
+    flushSync(() => rationale.dispatchEvent(new Event("input", { bubbles: true }))); await settle();
+    await click("Save decision");
+    await click("Back to comparison");
+    check(latest!.current!.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment?.rationale === revised, "Decision edit did not persist");
+    check(decisionsOnly().checked && host.querySelector(".assessment-changes-empty")?.textContent?.includes("No unchanged decisions"), "Completed comparison did not update the filtered list");
+    check(document.activeElement === host.querySelector('[aria-label="Comparison baseline"]'), "Disappearing review row lost keyboard focus");
 
     await latest!.createProject({ name: "Real work", vehicleType: "", description: "" });
     await settle();

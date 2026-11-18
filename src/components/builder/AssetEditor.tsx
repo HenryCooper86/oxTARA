@@ -614,7 +614,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
       }
     };
     const row = document.getElementById(targetId);
-    if (row && !assetRecordSelection.focusRecord && !assetRecordSelection.focusAssessment) { reveal(row); return; }
+    if (row) { reveal(row); return; }
     const raf = requestAnimationFrame(() => {
       const expandedRow = document.getElementById(targetId);
       if (expandedRow) reveal(expandedRow);

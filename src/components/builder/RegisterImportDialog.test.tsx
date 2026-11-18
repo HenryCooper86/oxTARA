@@ -17,7 +17,7 @@ const grid = [
 function render(sheets: WorkbookSheet[] = [{ name: "Register", grid }]) {
   return renderToStaticMarkup(
     <AppProvider>
-      <RegisterImportDialog fileName="register.xlsx" sheets={sheets} project={project} onClose={() => {}} />
+      <RegisterImportDialog fileName="register.xlsx" sheets={sheets} project={project} onClose={() => {}} onImported={() => {}} />
     </AppProvider>,
   );
 }
@@ -56,7 +56,7 @@ describe("RegisterImportDialog", () => {
   it("renders the error state for an unparseable grid without a footer import button", () => {
     const markup = renderToStaticMarkup(
       <AppProvider>
-        <RegisterImportDialog fileName="odd.csv" sheets={[{ name: "odd.csv", grid: [["Item", "Asset"], ["A", "B"]] }]} project={project} onClose={() => {}} />
+        <RegisterImportDialog fileName="odd.csv" sheets={[{ name: "odd.csv", grid: [["Item", "Asset"], ["A", "B"]] }]} project={project} onClose={() => {}} onImported={() => {}} />
       </AppProvider>,
     );
     expect(markup).toContain("no threat column");

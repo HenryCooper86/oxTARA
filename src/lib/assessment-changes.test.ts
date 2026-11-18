@@ -42,13 +42,44 @@ describe("assessment changes since a sealed baseline", () => {
     expect(changes.find((change) => change.state === "removed")).toMatchObject({ target: null, label: baseline.snapshot.items[0].assets[0].threatScenarios[0].attackPaths[0].title });
   });
 
-  it("propagates linked damage changes but ignores unrelated damage when a path has an explicit link", () => {
+  it("compares damage evidence on an asset before any threats or paths exist", () => {
+    const retained = makeDamage({ id: "retained", title: "Display state unavailable", impact: { ...IMPACT(0), operational: 1 } });
+    const removed = makeDamage({ id: "removed", title: "Previous service delay", impact: IMPACT(2) });
+    const asset = makeAsset({ damageScenarios: [retained, removed], threatScenarios: [] });
+    const project = withRecordRefs(makeProject({ items: [makeItem({ assets: [asset] })] }));
+    const snapshot = structuredClone(project);
+    const baseline = { id: "before", name: "Initial scope", createdBy: "owner", createdAt: "2026-11-01", snapshot, digest: sha256(canonicalJson(snapshot)) };
+    const live = project.items[0].assets[0];
+    live.damageScenarios[0].impact.operational = 3;
+    live.damageScenarios[0].impactRationale = "Revised after review";
+    live.damageScenarios[1] = makeDamage({ id: "added", title: "Previous service delay", impact: IMPACT(0) });
+
+    const { valid, changes } = compareAssessmentBaseline(withRecordRefs(project), baseline);
+    expect(valid).toBe(true);
+    expect(changes).toHaveLength(3);
+    expect(changes.some(change => change.decisionNeedsReview)).toBe(false);
+    const changed = changes.find(change => change.state === "changed");
+    expect(changed).toMatchObject({ target: { kind: "damage", id: "retained", itemId: project.items[0].id, assetId: live.id }, ref: snapshot.recordRefs!.byId.retained });
+    expect(changed?.details).toContainEqual({ group: "Damage evidence", field: "Impact › Operational", before: "1", after: "3" });
+    expect(changed?.details).toContainEqual({ group: "Damage evidence", field: "Impact rationale", before: "Not recorded", after: "Revised after review" });
+    const deletion = changes.find(change => change.state === "removed");
+    expect(deletion).toMatchObject({ label: removed.title, target: null, ref: snapshot.recordRefs!.byId.removed });
+    expect(deletion?.details).toContainEqual({ group: "Damage evidence", field: "Impact › Safety", before: "2", after: "Not recorded" });
+    const addition = changes.find(change => change.state === "added");
+    expect(addition).toMatchObject({ target: { id: "added", kind: "damage" } });
+    expect(addition?.details).toContainEqual({ group: "Damage evidence", field: "Impact › Safety", before: "Not recorded", after: "0" });
+    expect(sha256(canonicalJson(snapshot))).toBe(baseline.digest);
+  });
+
+  it("lists unrelated damage independently and flags only the path whose linked evidence changed", () => {
     const { project, baseline, asset, path } = fixture();
     path.damageScenarioId = "damage-1";
     baseline.snapshot.items[0].assets[0].threatScenarios[0].attackPaths[0].damageScenarioId = "damage-1";
     baseline.digest = sha256(canonicalJson(baseline.snapshot));
-    asset.damageScenarios.push(makeDamage({ impact: IMPACT(0) }));
-    expect(compareAssessmentBaseline(project, baseline).changes).toEqual([]);
+    asset.damageScenarios.push(makeDamage({ id: "independent", impact: IMPACT(0) }));
+    expect(compareAssessmentBaseline(project, baseline).changes).toMatchObject([
+      { state: "added", target: { kind: "damage", id: "independent" }, decisionNeedsReview: false },
+    ]);
     asset.damageScenarios[0].impact.safety = 2;
     expect(compareAssessmentBaseline(project, baseline).changes[0]).toMatchObject({ fields: ["Damage evidence"], decisionNeedsReview: true });
   });

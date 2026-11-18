@@ -32,6 +32,18 @@ export async function saveBinaryFile(filename: string, bytes: Uint8Array, kind: 
   return true;
 }
 
+/** Settle the selection first so read errors reach the caller's error handler. */
+function pickBrowserFile(extensions: string[]): Promise<File | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = extensions.map((extension) => `.${extension}`).join(",");
+    input.onchange = () => resolve(input.files?.[0] ?? null);
+    input.oncancel = () => resolve(null);
+    input.click();
+  });
+}
+
 /** Lets the user pick one binary file (.xlsx imports); null when cancelled. */
 export async function pickBinaryFile(filterName: string, extensions: string[]): Promise<{ name: string; bytes: Uint8Array } | null> {
   if (isTauri()) {
@@ -42,17 +54,8 @@ export async function pickBinaryFile(filterName: string, extensions: string[]): 
     const data = await invoke<number[]>("read_binary_file", { path });
     return { name: path.split(/[\\/]/).pop() ?? path, bytes: Uint8Array.from(data) };
   }
-  return new Promise((resolve) => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = extensions.map((extension) => `.${extension}`).join(",");
-    input.onchange = async () => {
-      const file = input.files?.[0];
-      resolve(file ? { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) } : null);
-    };
-    input.oncancel = () => resolve(null);
-    input.click();
-  });
+  const file = await pickBrowserFile(extensions);
+  return file ? { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) } : null;
 }
 
 /** Lets the user pick one text file; null when cancelled. */
@@ -65,20 +68,8 @@ export async function pickTextFile(filterName: string, extensions: string[], max
     const text = await invoke<string>("read_text_file", { path, ...(maxBytes === undefined ? {} : { maxBytes }) });
     return { name: path.split(/[\\/]/).pop() ?? path, text };
   }
-  return new Promise((resolve, reject) => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = extensions.map((extension) => `.${extension}`).join(",");
-    input.onchange = async () => {
-      const file = input.files?.[0];
-      try {
-        if (file && maxBytes !== undefined && file.size > maxBytes) throw new Error(`File exceeds ${maxBytes / 1024} KiB`);
-        resolve(file ? { name: file.name, text: await file.text() } : null);
-      } catch (error) { reject(error); }
-    };
-    // Modern browsers fire `cancel` on a file input when the picker is dismissed with
-    // nothing chosen, so the promise now settles either way instead of hanging forever.
-    input.oncancel = () => resolve(null);
-    input.click();
-  });
+  const file = await pickBrowserFile(extensions);
+  if (!file) return null;
+  if (maxBytes !== undefined && file.size > maxBytes) throw new Error(`File exceeds ${maxBytes / 1024} KiB`);
+  return { name: file.name, text: await file.text() };
 }

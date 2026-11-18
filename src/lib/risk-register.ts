@@ -10,8 +10,15 @@ import type { FeasibilityMethod, Project, RiskValue } from "./types";
 export type RegisterStatus = "assessment" | "treatment" | "recorded" | "acceptable";
 export type RegisterRiskFilter = "all" | "unassessed" | "1" | "2" | "3" | "4" | "5";
 export type RegisterFilter = RegisterStatus | "all" | "residual-review" | "residual-above";
+export interface RegisterImportReview {
+  projectId: string;
+  fileName: string;
+  recordIds: string[];
+  selectedId: string;
+}
+
 export interface RegisterReviewPosition {
-  action: "decision" | "record" | { rationaleId: string };
+  action: "decision" | "record" | "imported" | { rationaleId: string };
   projectId: string;
   query: string;
   filter: RegisterFilter;

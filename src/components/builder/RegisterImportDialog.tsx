@@ -24,11 +24,12 @@ function outcomeOf(plan: RegisterImportPlan["rows"][number]): string {
  * undo-able mutation; risk and treatment columns were already refused at parse time, and the
  * plan shown here is exactly what `applyRegisterImport` performs.
  */
-export function RegisterImportDialog({ fileName, sheets, project, onClose }: {
+export function RegisterImportDialog({ fileName, sheets, project, onClose, onImported }: {
   fileName: string;
   sheets: WorkbookSheet[];
   project: Project;
   onClose: () => void;
+  onImported: (recordIds: string[]) => void;
 }) {
   const app = useApp();
   const [sheetName, setSheetName] = useState(() => {
@@ -63,18 +64,20 @@ export function RegisterImportDialog({ fileName, sheets, project, onClose }: {
   const apply = () => {
     if (!parsed?.ok || !newRows) return;
     const rows = parsed.value.rows;
-    let added = 0;
+    let createdRowIds: string[] = [];
     app.updateProject((current) => {
       if (current !== project) return current;
       const next = structuredClone(current);
-      added = applyRegisterImport(next, rows, selections).rows.filter((row) => row.creates.length).length;
-      return added ? next : current;
+      createdRowIds = applyRegisterImport(next, rows, selections).createdRowIds;
+      return createdRowIds.length ? next : current;
     }, "Import register rows", project.id);
+    const added = createdRowIds.length;
     if (!added) {
       app.toast("The analysis changed. Check the current preview before importing.", "info");
       return;
     }
     app.toast(`Imported ${added} new row${added === 1 ? "" : "s"}`, "success");
+    onImported(createdRowIds);
     onClose();
   };
 

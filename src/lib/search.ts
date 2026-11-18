@@ -156,17 +156,7 @@ function elementLabel(elements: ArchElement[], id: string, fallback: string): st
   return elements.find((element) => element.id === id)?.name ?? fallback;
 }
 
-/**
- * Flattens every searchable record in `project` into one `SearchHit[]`, in
- * spec §4.3's kind order, unranked. Split out from `searchProject` so the
- * traversal itself — the part a missing-kind mutation would hit — is a
- * single, direct, side-effect-free function; ranking is a second, separate
- * pass over its output (`rankSearchHits`). Callers that re-render on every
- * keystroke (GlobalSearch.tsx) should memoize this call on `project` alone
- * and re-run only `rankSearchHits` per keystroke, rather than calling
- * `searchProject` (which re-traverses the whole project every time).
- */
-export function collectSearchHits(project: Project): SearchHit[] {
+export function collectItemSearchHits(project: Project): SearchHit[] {
   const hits: SearchHit[] = [];
 
   for (const item of project.items) {
@@ -203,6 +193,21 @@ export function collectSearchHits(project: Project): SearchHit[] {
     }
   }
 
+  return hits;
+}
+
+/**
+ * Flattens every searchable record in `project` into one `SearchHit[]`, in
+ * spec §4.3's kind order, unranked. Split out from `searchProject` so the
+ * traversal itself — the part a missing-kind mutation would hit — is a
+ * single, direct, side-effect-free function; ranking is a second, separate
+ * pass over its output (`rankSearchHits`). Callers that re-render on every
+ * keystroke (GlobalSearch.tsx) should memoize this call on `project` alone
+ * and re-run only `rankSearchHits` per keystroke, rather than calling
+ * `searchProject` (which re-traverses the whole project every time).
+ */
+export function collectSearchHits(project: Project): SearchHit[] {
+  const hits = collectItemSearchHits(project);
   const usage = controlUsage(project);
   for (const control of project.controls ?? []) {
     const threatRefs = (usage.get(control.id)?.threatIds ?? []).map((id) => recordRef(project, id)).filter((ref): ref is string => !!ref);

@@ -2,7 +2,7 @@ import { assessmentFieldChanges, type AssessmentFieldChange } from "./assessment
 import { ensureProjectControls } from "./controls";
 import { canonicalJson, verifyProjectBaseline } from "./governance";
 import { recordRef } from "./record-refs";
-import type { SearchHit } from "./search";
+import { damageSearchHit, type SearchHit } from "./search";
 import type { Asset, AttackPath, Project, ProjectBaseline, TestEvidenceRecord } from "./types";
 
 export type AssessmentChangeState = "added" | "changed" | "removed";
@@ -43,10 +43,18 @@ export function assessmentRecords(sourceProject: Project): Map<string, Assessmen
       target: { kind: "item", id: item.id, label: item.name, context: project.name, view: "tara", itemId: item.id },
       groups: { "Scope": { name: item.name, description: item.description, components: item.components } }, decision: undefined, hasDecision: false,
     });
-    for (const asset of item.assets) records.set(`asset/${item.id}/${asset.id}`, {
-      target: { kind: "asset", id: asset.id, label: asset.name, context: `${project.name} › ${item.name}`, view: "tara", itemId: item.id, assetId: asset.id },
-      groups: { "Scope": { name: asset.name, description: asset.description, securityProperties: asset.securityProperties } }, decision: undefined, hasDecision: false,
-    });
+    for (const asset of item.assets) {
+      records.set(`asset/${item.id}/${asset.id}`, {
+        target: { kind: "asset", id: asset.id, label: asset.name, context: `${project.name} › ${item.name}`, view: "tara", itemId: item.id, assetId: asset.id },
+        groups: { "Scope": { name: asset.name, description: asset.description, securityProperties: asset.securityProperties } }, decision: undefined, hasDecision: false,
+      });
+      for (const damage of asset.damageScenarios) {
+        records.set(`damage/${item.id}/${asset.id}/${damage.id}`, {
+          target: damageSearchHit(project, item, asset, damage),
+          groups: { "Damage evidence": damage }, decision: undefined, hasDecision: false,
+        });
+      }
+    }
   }
   for (const control of project.controls ?? []) records.set(`control/${control.id}`, {
     target: { kind: "control", id: control.id, label: control.title, context: "Controls registry", view: "tara", ref: recordRef(project, control.id) },
@@ -100,7 +108,7 @@ export function assessmentRecords(sourceProject: Project): Map<string, Assessmen
 function recordSnapshotDetails(record: AssessmentRecord, removed: boolean): AssessmentFieldChange[] {
   const groups = record.target.kind === "attackPath" ? ["Attack path"]
     : record.target.kind === "threat" ? ["Threat and controls", "Attack-path coverage"]
-    : record.target.kind === "control" ? ["Control"] : ["Scope"];
+    : Object.keys(record.groups);
   const values = groups.map((group) => ({ group, value: record.groups[group] }));
   if (record.hasDecision) values.push({ group: "Treatment decision", value: record.decision });
   return values.flatMap(({ group, value }) => assessmentFieldChanges(group, removed ? value : undefined, removed ? undefined : value));

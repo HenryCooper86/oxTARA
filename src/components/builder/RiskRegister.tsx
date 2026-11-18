@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useApp, persistenceErrorMessage } from "../../lib/store";
-import { buildRiskRegister, filterRiskRegister, riskRegisterCsv, riskRegisterXlsx, REGISTER_STATUS_LABELS, type RegisterFilter, type RegisterRiskFilter, type RegisterReviewPosition, type RiskRegisterRow } from "../../lib/risk-register";
+import { buildRiskRegister, filterRiskRegister, riskRegisterCsv, riskRegisterXlsx, REGISTER_STATUS_LABELS, type RegisterFilter, type RegisterRiskFilter, type RegisterReviewPosition, type RegisterImportReview } from "../../lib/risk-register";
 import { RISK_NAMES } from "../../lib/engine";
 import { RegisterExportButtons } from "./RegisterExportButtons";
 import { pickBinaryFile } from "../../lib/file-exchange";
@@ -9,10 +9,10 @@ import { readWorkbookSheets, type WorkbookSheet } from "../../lib/xlsx-reader";
 import { RegisterImportDialog } from "./RegisterImportDialog";
 import { ReviewResponsePanel } from "./ReviewResponsePanel";
 import { IconUpload } from "../icons";
-import type { SearchHit } from "../../lib/search";
+import { collectItemSearchHits, type SearchHit } from "../../lib/search";
 import type { FeasibilityMethod, Project } from "../../lib/types";
 import { Button, Pill, RecordRef, RiskPill, Select } from "../ui";
-import { AssessmentChanges } from "./AssessmentChanges";
+import { AssessmentChanges, type ComparisonPosition } from "./AssessmentChanges";
 import type { ControlReviewPosition } from "../../lib/controls-register";
 import { ControlsRegister } from "./ControlsRegister";
 import { IconBrain, IconSearch } from "../icons";
@@ -20,10 +20,14 @@ import { buildProjectReview, draftProjectReviewNarrative, REVIEW_KIND_LABELS, ty
 
 type ReviewResponseOrigin = { action: "reviewResponse"; projectId: string; pathId: string };
 export type RegisterFocus = { mode: "register"; filter?: RegisterFilter; resume?: RegisterReviewPosition }
-  | { mode: "response"; origin?: ReviewResponseOrigin } | { mode: "controls"; id?: string; origin?: ControlReviewPosition } | { mode: "changes" | "review" };
+  | { mode: "response"; origin?: ReviewResponseOrigin } | { mode: "controls"; id?: string; origin?: ControlReviewPosition; comparison?: ComparisonPosition }
+  | { mode: "changes"; origin?: ComparisonPosition } | { mode: "review" };
 
-export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
-  project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit, origin?: RegisterReviewPosition | ReviewResponseOrigin | ControlReviewPosition) => void;
+export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImport, onImportReview, onReturnToComparison }: {
+  project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit, origin?: RegisterReviewPosition | ReviewResponseOrigin | ControlReviewPosition | ComparisonPosition) => void;
+  onReturnToComparison: (origin: ComparisonPosition) => void;
+  lastImport?: RegisterImportReview;
+  onImportReview: (review: RegisterImportReview) => void;
   onTreat?: (target: SearchHit, origin: RegisterReviewPosition) => void;
   /** A control search target or the position from which a review started. */
   focus?: RegisterFocus;
@@ -36,6 +40,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
   useEffect(() => { if (focus) setMode(focus.mode); }, [focus]);
   const resume = focus?.mode === "register" && focus.resume?.projectId === project.id ? focus.resume : undefined;
   const registerRef = useRef<HTMLElement>(null);
+  const controlComparison = focus?.mode === "controls" ? focus.comparison : undefined;
   const responsePath = focus?.mode === "response" && focus.origin?.projectId === project.id ? focus.origin.pathId : undefined;
   useEffect(() => {
     const panel = registerRef.current?.querySelector(".review-response");
@@ -48,13 +53,26 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
   const [filter, setFilter] = useState<RegisterFilter>(resume?.filter ?? (focus?.mode === "register" ? focus.filter : undefined) ?? "all");
   const [riskFilter, setRiskFilter] = useState<RegisterRiskFilter>(resume?.riskFilter ?? "all");
   const [needsRationale, setNeedsRationale] = useState(resume?.needsRationale ?? false);
+  const importedIds = lastImport?.recordIds;
+  const importedRecords = useMemo(() => {
+    if (!importedIds?.length) return [];
+    const hits = new Map(collectItemSearchHits(project).map(hit => [hit.id, hit]));
+    return importedIds.flatMap(id => hits.get(id) ?? []);
+  }, [importedIds, project]);
+  const selectedImport = importedRecords.find(hit => hit.id === lastImport?.selectedId) ?? importedRecords[0];
   const rows = useMemo(() => buildRiskRegister(project, method), [project, method]);
   const visible = useMemo(() => filterRiskRegister(rows, query, filter, riskFilter, needsRationale), [rows, query, filter, riskFilter, needsRationale]);
   useEffect(() => {
     if (!resume || !registerRef.current) return;
+    const action = resume.action;
+    if (action === "imported") {
+      const target = registerRef.current.querySelector<HTMLButtonElement>(".open-imported-record")
+        ?? registerRef.current.querySelector<HTMLInputElement>('input[type="search"]');
+      target?.focus();
+      return;
+    }
     const rows = Array.from(registerRef.current.querySelectorAll<HTMLTableRowElement>("tr[data-review-row]"));
     const row = rows.find((entry) => entry.dataset.reviewRow === resume.rowId) ?? rows[Math.min(resume.rowIndex, rows.length - 1)];
-    const action = resume.action;
     const target = (typeof action === "object"
       ? Array.from(row?.querySelectorAll<HTMLButtonElement>("button[data-rationale-id]") ?? []).find((button) => button.dataset.rationaleId === action.rationaleId)
       : row?.querySelector<HTMLButtonElement>(action === "decision" ? ".register-treatment-action" : ".register-record"))
@@ -62,8 +80,8 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
       ?? registerRef.current.querySelector<HTMLInputElement>('input[type="search"]');
     target?.focus();
   }, [resume]);
-  function reviewPosition(row: RiskRegisterRow, rowIndex: number, action: RegisterReviewPosition["action"]): RegisterReviewPosition {
-    return { projectId: project.id, query, filter, riskFilter, needsRationale, rowId: row.id, rowIndex, action };
+  function reviewPosition(rowId: string, rowIndex: number, action: RegisterReviewPosition["action"]): RegisterReviewPosition {
+    return { projectId: project.id, query, filter, riskFilter, needsRationale, rowId, rowIndex, action };
   }
   function clearFilters() {
     setQuery("");
@@ -75,16 +93,22 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
   const counts = rows.reduce((result, row) => { result[row.status]++; return result; }, { assessment: 0, treatment: 0, recorded: 0, acceptable: 0 });
 
   const [importFile, setImportFile] = useState<{ name: string; sheets: WorkbookSheet[] } | null>(null);
+  const [importError, setImportError] = useState("");
+  const importRequest = useRef(0);
+  // A read can finish after another file was picked or the engineer left this tab.
+  useLayoutEffect(() => () => { importRequest.current++; }, [mode]);
   const pickImport = async () => {
+    const request = ++importRequest.current;
+    setImportError("");
     try {
       const picked = await pickBinaryFile("Risk register (CSV or Excel)", ["csv", "xlsx"]);
-      if (!picked) return;
+      if (!picked || request !== importRequest.current) return;
       const sheets = picked.name.toLowerCase().endsWith(".csv")
         ? [{ name: picked.name, grid: parseCsv(new TextDecoder().decode(picked.bytes)) }]
         : readWorkbookSheets(picked.bytes);
       setImportFile({ name: picked.name, sheets });
     } catch (error) {
-      app.toast(persistenceErrorMessage("Could not read the file", error), "error");
+      if (request === importRequest.current) setImportError(persistenceErrorMessage("Could not read the register file", error));
     }
   };
 
@@ -107,9 +131,12 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
         <button type="button" aria-pressed={mode === "review"} onClick={() => setMode("review")}>Review draft</button>
         <button type="button" aria-pressed={mode === "response"} onClick={() => setMode("response")}>Review response</button>
       </div>
+      {mode === "controls" && controlComparison && <div><Button variant="subtle" size="sm"
+        onClick={() => onReturnToComparison(controlComparison)}>Back to comparison</Button></div>}
+      {mode === "register" && importError && <p className="register-import-error" role="alert">{importError} Choose Import rows… to try again.</p>}
       {mode === "response" ? <ReviewResponsePanel project={project}
         onOpen={(target) => onOpen(target, { action: "reviewResponse", projectId: project.id, pathId: target.id })} />
-        : mode === "changes" ? <AssessmentChanges project={project} method={method} onOpen={onOpen} />
+        : mode === "changes" ? <AssessmentChanges project={project} method={method} onOpen={onOpen} resume={focus?.mode === "changes" ? focus.origin : controlComparison} />
         : mode === "controls" ? <ControlsRegister project={project} method={method} onOpen={onOpen} focus={focus?.mode === "controls" ? focus : undefined} />
         : mode === "review" ? <ReviewDraftPanel project={project} method={method} onOpen={onOpen} /> : <>
       <div className="register-summary" aria-label="Register overview">
@@ -118,6 +145,17 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
         <div><b>{counts.treatment}</b><span>Need a decision</span></div>
         <div><b>{counts.recorded}</b><span>Decisions recorded</span></div>
       </div>
+      {lastImport && selectedImport && <div className="register-import-followup">
+        <label>New records from {lastImport.fileName}
+          <Select value={selectedImport.id}
+            options={importedRecords.map(hit => ({ value: hit.id, label: [hit.ref, hit.label].filter(Boolean).join(" · ") }))}
+            onChange={event => onImportReview({ ...lastImport, selectedId: event.target.value })} />
+        </label>
+        <Button variant="subtle" size="sm" className="open-imported-record" onClick={() => {
+          const incomplete = rows.some(row => row.target.id === selectedImport.id && row.status === "assessment");
+          onOpen({ ...selectedImport, intent: incomplete ? "assessment" : "inspect" }, reviewPosition(selectedImport.id, -1, "imported"));
+        }}>Open imported record</Button>
+      </div>}
       <div className="register-toolbar">
         <div className="register-search"><IconSearch size={16} /><input type="search" className="input" aria-label="Search risk register" placeholder="Find an asset, threat, attack path, or ID…" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
         <Select aria-label="Filter initial risk" value={riskFilter} onChange={(event) => setRiskFilter(event.target.value as RegisterRiskFilter)} options={[{ value: "all", label: "All risk levels" }, { value: "unassessed", label: "Unassessed" }, ...Object.entries(RISK_NAMES).reverse().map(([value, label]) => ({ value, label }))]} />
@@ -133,13 +171,13 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
           <tbody>
             {visible.map((row, rowIndex) => (
               <tr key={row.id} data-review-row={row.id}>
-                <td><button className="table-row-action register-record" onClick={() => onOpen(row.target, reviewPosition(row, rowIndex, "record"))} aria-label={`Open ${row.ref ? row.ref + " " : ""}${row.target.kind === "threat" ? row.threat : row.path} for ${row.asset}`}><b><RecordRef value={row.threatRef} /> {row.threat}</b><span><RecordRef value={row.target.kind === "attackPath" ? row.ref : undefined} /> {row.path}</span></button><small>{row.stride}</small></td>
+                <td><button className="table-row-action register-record" onClick={() => onOpen(row.target, reviewPosition(row.id, rowIndex, "record"))} aria-label={`Open ${row.ref ? row.ref + " " : ""}${row.target.kind === "threat" ? row.threat : row.path} for ${row.asset}`}><b><RecordRef value={row.threatRef} /> {row.threat}</b><span><RecordRef value={row.target.kind === "attackPath" ? row.ref : undefined} /> {row.path}</span></button><small>{row.stride}</small></td>
                 <td><b>{row.asset}</b><small>{row.item}</small></td>
                 <td title={row.impactBasis}>{row.risk === null ? <Pill tone="warn">Unassessed</Pill> : <RiskPill value={row.risk} />}{row.rationaleGaps.length > 0 && <small className="register-gap">Missing {row.rationaleGaps.join(" and ")} rationale</small>}
                   {needsRationale && (row.rationaleGaps.includes("feasibility") ? [row.target, ...row.missingImpactSources] : row.missingImpactSources).map((source) => (
                     <button key={source.id} type="button" className="table-row-action" data-rationale-id={source.id}
                       aria-label={`Edit ${source.kind === "damage" ? "impact" : "feasibility"} rationale for ${[source.ref, source.label].filter(Boolean).join(" ")}`}
-                      onClick={() => onOpen(source, reviewPosition(row, rowIndex, { rationaleId: source.id }))}>
+                      onClick={() => onOpen(source, reviewPosition(row.id, rowIndex, { rationaleId: source.id }))}>
                       {source.kind === "damage" ? <>Edit <RecordRef value={source.ref} /> {source.label}</> : "Edit feasibility rationale"}
                     </button>
                   ))}
@@ -148,7 +186,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
                 <td><Pill tone={row.status === "assessment" || row.status === "treatment" ? "warn" : "default"}>{REGISTER_STATUS_LABELS[row.status]}</Pill><small>{row.assessmentGap ?? row.decision}</small>
                   {row.decisionAction && <Button variant="ghost" size="sm" className="register-treatment-action" ariaLabel={`${row.decisionAction} for ${row.path}`} onClick={() => {
                     if (onTreat) {
-                      onTreat(row.target, reviewPosition(row, rowIndex, "decision"));
+                      onTreat(row.target, reviewPosition(row.id, rowIndex, "decision"));
                       return;
                     }
                     app.setPendingSelection({ ...row.target, view: "assurance" });
@@ -164,6 +202,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
       <p className="register-footnote">One row per attack path; threats without paths remain visible. “Decision recorded” means an option and rationale exist, not that the residual risk is accepted. Residual risk appears only when explicit ratings are recorded.</p>
       </>}
       {importFile && <RegisterImportDialog fileName={importFile.name} sheets={importFile.sheets} project={project}
+        onImported={recordIds => onImportReview({ projectId: project.id, fileName: importFile.name, recordIds, selectedId: recordIds[0] })}
         onClose={() => setImportFile(null)} />}
     </section>
   );

@@ -1352,6 +1352,9 @@
 .register-summary > div + div { border-left: 1px solid var(--border-default); }
 .register-summary b { font-size: var(--text-xl-size); font-variant-numeric: tabular-nums; }
 .register-summary span { font-size: var(--text-2xs-size); color: var(--text-secondary); }
+.register-import-followup { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-4); }
+.register-import-followup label { display: grid; gap: var(--space-1); max-width: 100%; min-width: 0; overflow-wrap: anywhere; font-size: var(--text-sm-size); }
+.register-import-followup select { min-width: 0; max-width: 100%; }
 .register-toolbar { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .register-search { flex: 1 1 240px; position: relative; }
 .register-search > svg { position: absolute; top: 12px; left: 12px; color: var(--text-tertiary); }
