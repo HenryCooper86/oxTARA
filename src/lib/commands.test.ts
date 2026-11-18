@@ -50,7 +50,7 @@ function stubApp(overrides: Partial<AppContext> = {}): AppContext {
     removeControlFromLibrary: () => {},
     clearControlLibrary: () => {},
     openProject: async () => {},
-    closeProject: () => { app.current = null; },
+    closeProject: async () => { app.current = null; },
     createProject: async () => makeProject(),
     deleteProject: async () => true,
     listTrashedProjects: async () => ({ entries: [], warnings: [] }),

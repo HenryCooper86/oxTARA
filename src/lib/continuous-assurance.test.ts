@@ -200,6 +200,15 @@ describe("BOM, CVE, and VEX lifecycle", () => {
 });
 
 describe("test evidence and change impact", () => {
+  it("excludes evidence needing review from the displayed pass and fail totals", () => {
+    const project = recordTestEvidence(governedWithControl(), {
+      title: "Bench check", type: "integration", outcome: "passed", executedAt: T3,
+    }, "owner", T3);
+    const state = project.continuousAssurance!;
+    expect(continuousAssuranceSummary(state)).toMatchObject({ evidence: 1, passingEvidence: 1, failedEvidence: 0 });
+    state.testEvidence[0].notes = "Changed after sealing";
+    expect(continuousAssuranceSummary(state)).toMatchObject({ evidence: 1, passingEvidence: 0, failedEvidence: 0, invalidEvidence: 1 });
+  });
   it.each(["invalid-time", " "])("rejects an invalid evidence execution time: %j", (executedAt) => {
     expect(() => recordTestEvidence(governedWithControl(), {
       title: "Firmware signature check", type: "penetration", outcome: "passed", executedAt,

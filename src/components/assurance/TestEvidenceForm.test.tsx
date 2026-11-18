@@ -17,9 +17,22 @@ import { makeControl, makeProject } from "../../lib/__fixtures__/project";
 import { withRecordRefs } from "../../lib/record-refs";
 import type { GovernanceRole, Project, ProjectGovernance } from "../../lib/types";
 
-vi.mock("../../lib/store", () => ({
-  useApp: () => ({ commitContinuousAssurance: vi.fn(), toast: vi.fn() }),
+const harness = vi.hoisted(() => ({
+  commit: vi.fn(), toast: vi.fn(), seal: undefined as (() => void) | undefined,
 }));
+
+vi.mock("../../lib/store", async (original) => ({
+  ...await original<typeof import("../../lib/store")>(),
+  useApp: () => ({ commitContinuousAssurance: harness.commit, toast: harness.toast }),
+}));
+
+vi.mock("../ui", async (original) => {
+  const ui = await original<typeof import("../ui")>();
+  return { ...ui, Button: (props: React.ComponentProps<typeof ui.Button>) => {
+    if (props.children === "Seal evidence record") harness.seal = props.onClick as () => void;
+    return <ui.Button {...props} />;
+  } };
+});
 
 function governance(role: GovernanceRole = "analyst"): ProjectGovernance {
   return {
@@ -36,6 +49,33 @@ function project(over: Partial<Project> = {}): Project {
 }
 
 describe("TestEvidenceForm", () => {
+  it("offers first-owner setup inside a new project's evidence form", () => {
+    const html = renderToStaticMarkup(<TestEvidenceForm project={project({ governance: { ...governance(), members: [], activeMemberId: undefined } })} />);
+    expect(html).toContain("Project owner name");
+    expect(html).toContain("Set up project owner");
+  });
+
+  it("offers only eligible existing members when the active role cannot record", () => {
+    const roles = governance("observer");
+    roles.members.push({ ...roles.members[0], id: "owner", name: "Kim", role: "owner" });
+    roles.members.push({ ...roles.members[1], id: "retired", name: "Retired member", active: false });
+    const html = renderToStaticMarkup(<TestEvidenceForm project={project({ governance: roles })} />);
+    expect(html).toContain("Kim");
+    expect(html).not.toContain("Retired member");
+    expect(html).not.toContain("Set up project owner");
+  });
+
+  it("keeps the form open when the store declines a seal", () => {
+    const current = project();
+    const onSealed = vi.fn();
+    harness.commit.mockReturnValueOnce(false);
+    renderToStaticMarkup(<TestEvidenceForm project={current} initialDraft={{ title: "Bench run", outcome: "passed" }} onSealed={onSealed} />);
+    harness.seal!();
+    expect(harness.commit).toHaveBeenCalledWith(expect.any(Function), current.id);
+    expect(onSealed).not.toHaveBeenCalled();
+    expect(harness.toast).toHaveBeenCalledWith(expect.stringContaining("Evidence was not sealed"), "error");
+    expect(harness.toast).not.toHaveBeenCalledWith(EVIDENCE_SEALED_TOAST, "success");
+  });
   it("lists every registry control in the Linked controls field, labelled by reference and title", () => {
     const html = renderToStaticMarkup(<TestEvidenceForm project={project()} />);
     expect(html).toContain("Linked controls");
@@ -74,14 +114,14 @@ describe("TestEvidenceForm", () => {
   });
 
   it("renders the seal button enabled once a permitted member's pre-filled draft has a title and execution time", () => {
-    const html = renderToStaticMarkup(<TestEvidenceForm project={project()} initialDraft={{ title: "TLS suite", executedAt: "2026-01-01T00:00" }} />);
+    const html = renderToStaticMarkup(<TestEvidenceForm project={project()} initialDraft={{ title: "TLS suite", outcome: "passed", executedAt: "2026-01-01T00:00" }} />);
     const button = html.slice(html.indexOf("Seal evidence record") - 300, html.indexOf("Seal evidence record"));
     expect(button).not.toContain('disabled=""');
   });
 
   it("keeps the seal button disabled for the very same pre-filled draft when the acting member lacks permission", () => {
     const html = renderToStaticMarkup(
-      <TestEvidenceForm project={project({ governance: governance("observer") })} initialDraft={{ title: "TLS suite", executedAt: "2026-01-01T00:00" }} />,
+      <TestEvidenceForm project={project({ governance: governance("observer") })} initialDraft={{ title: "TLS suite", outcome: "passed", executedAt: "2026-01-01T00:00" }} />,
     );
     const button = html.slice(html.indexOf("Seal evidence record") - 300, html.indexOf("Seal evidence record"));
     expect(button).toContain('disabled=""');
@@ -89,20 +129,25 @@ describe("TestEvidenceForm", () => {
 });
 
 describe("evidenceFormCanSeal", () => {
+  it("requires an explicit result before sealing", () => {
+    expect(evidenceFormCanSeal({ title: "Run", executedAt: "2026-01-01T12:00", outcome: "" }, true)).toBe(false);
+    expect(() => evidenceFormPayload(fullDraft({ outcome: "" }))).toThrow(/outcome/i);
+  });
+
   it("is false without a title, even when permitted", () => {
-    expect(evidenceFormCanSeal({ title: "", executedAt: "x" }, true)).toBe(false);
+    expect(evidenceFormCanSeal({ title: "", executedAt: "2026-01-01T12:00", outcome: "passed" }, true)).toBe(false);
   });
 
   it("is false without an execution time, even when permitted", () => {
-    expect(evidenceFormCanSeal({ title: "T", executedAt: "" }, true)).toBe(false);
+    expect(evidenceFormCanSeal({ title: "T", executedAt: "", outcome: "passed" }, true)).toBe(false);
   });
 
   it("is false without permission, even with title and execution time", () => {
-    expect(evidenceFormCanSeal({ title: "T", executedAt: "x" }, false)).toBe(false);
+    expect(evidenceFormCanSeal({ title: "T", executedAt: "2026-01-01T12:00", outcome: "passed" }, false)).toBe(false);
   });
 
   it("is true once title, execution time and permission are all present", () => {
-    expect(evidenceFormCanSeal({ title: "T", executedAt: "x" }, true)).toBe(true);
+    expect(evidenceFormCanSeal({ title: "T", executedAt: "2026-01-01T12:00", outcome: "passed" }, true)).toBe(true);
   });
 });
 
@@ -159,10 +204,10 @@ describe("evidenceFormReset", () => {
     expect(reset.notes).toBe("");
   });
 
-  it("keeps type, outcome and executedAt untouched", () => {
+  it("keeps type and executedAt and clears the previous outcome", () => {
     const reset = evidenceFormReset(fullDraft(), new Set());
     expect(reset.type).toBe("integration");
-    expect(reset.outcome).toBe("passed");
+    expect(reset.outcome).toBe("");
     expect(reset.executedAt).toBe("2026-03-04T09:30");
   });
 

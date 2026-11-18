@@ -611,7 +611,7 @@ export function Reports() {
               <b>Default for new analyses</b>
               <p>{app.defaultRiskModel
                 ? `New analyses start with this analysis-captured model — ${riskModelSummary(app.defaultRiskModel)}.`
-                : "New analyses start on the ISO/SAE 21434 default matrix. Capture this analysis's model to make it the default on this device."}</p>
+                : "New analyses start on the oxTARA built-in matrix. Capture this analysis's model to make it the default on this device."}</p>
             </div>
             <div className="report-default-model-actions">
               {project.riskModel
@@ -620,7 +620,7 @@ export function Reports() {
                     Use this analysis's model
                   </Button>
                 : <small>Set a custom model on this analysis first (Edit risk model above).</small>}
-              {app.defaultRiskModel && <Button variant="ghost" size="sm" onClick={() => { app.setDefaultRiskModel(null); app.toast("Default risk model cleared — new analyses use the ISO/SAE 21434 default", "success"); }}>Clear default</Button>}
+              {app.defaultRiskModel && <Button variant="ghost" size="sm" onClick={() => { app.setDefaultRiskModel(null); app.toast("Default risk model cleared — new analyses use the oxTARA built-in matrix", "success"); }}>Clear default</Button>}
             </div>
           </div>
         </div>

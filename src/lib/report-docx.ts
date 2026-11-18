@@ -10,11 +10,11 @@
 // callout block. Cover meta becomes a label/value table instead of pipe-joined lines.
 import { buildDocx, type DocxBlock, type DocxRun } from "./docx";
 import { controlsOf, CONTROL_STATUS_LABELS, isImplemented } from "./controls";
-import { controlEvidenceSummary, evidenceLabel } from "./control-evidence";
+import { controlEvidenceSummary, reportEvidenceLabel } from "./control-evidence";
 import { evidenceReviewStatus, GEN_KIND_LABELS } from "./evidence";
 import {
   ASSESSMENT_MODEL_VERSION,
-  assetMaxImpact,
+  reportPathImpact,
   ATTACK_VECTOR_LABELS,
   attackFeasibility,
   attackPathRisk,
@@ -35,7 +35,7 @@ import {
 import { recordRef } from "./record-refs";
 import { ANNEX_MAPPING_QUALIFIER, ANNEX_MAPPING_STATE_LABELS, annexMapping } from "./annex-mapping";
 import { COVERAGE_QUALIFIER, COVERAGE_STATE_LABELS, standardsCoverage } from "./standards-coverage";
-import { NARRATIVE_FRESHNESS_DETAIL, REPORT_EDITIONS, reportNarrativeView, reportPublicationState, treatmentDecisionRows } from "./reporting";
+import { NARRATIVE_FRESHNESS_DETAIL, REPORT_EDITIONS, reportNarrativeView, reportPublicationState, treatmentDecisionRows, treatmentPathLabel } from "./reporting";
 import { feasibilityMethodOf } from "./feasibility-method";
 import { classificationRatingsComplete, safetyFingerprint } from "./safety";
 import { isDefaultRiskModel, riskModelOf } from "./risk-model";
@@ -226,7 +226,7 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
   // JSON export (`treatmentDecisionRows`): the recorded option, the complete rationale
   // and who decided, when — a decision the reviewer cannot read was never handed over.
   const treatmentRows: (string | number | null)[][] = treatmentDecisionRows(project, method).map((row) => [
-    `${flat(row.threatTitle)} / ${flat(row.pathTitle)}`,
+    flat(treatmentPathLabel(project, row)),
     row.initialRisk,
     row.option ? TREATMENT_LABELS[row.option] : "Undecided",
     row.decisionComplete ? "Yes" : "No",
@@ -301,7 +301,7 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
   }
 
   blocks.push({ kind: "heading", level: 1, text: "8. Methodology" });
-  blocks.push({ kind: "paragraph", runs: runs(`Risk value = f(impact value, attack feasibility value) using the 5×5 matrix below (${isDefaultRiskModel(model) ? "ISO/SAE 21434 style" : "custom risk model"}).`) });
+  blocks.push({ kind: "paragraph", runs: runs(`Risk value = f(impact value, attack feasibility value) using the 5×5 matrix below (${isDefaultRiskModel(model) ? "oxTARA built-in matrix" : "custom risk model"}).`) });
   blocks.push({ kind: "paragraph", runs: runs(`Readiness policy: ${readinessPolicySummary(policy)}.`) });
   blocks.push({
     kind: "table",
@@ -375,17 +375,11 @@ function threatBlocks(
       headers: ["Ref", "Attack path", "Vector", "ET", "SE", "KI", "WO", "EQ", "AF", "Impact", "Risk", "Rationale"],
       rows: threat.attackPaths.map((ap) => {
         const af = attackFeasibility(ap.feasibility, method);
-        const imp = ap.damageScenarioId
-          ? (() => {
-              const d = asset.damageScenarios.find((x) => x.id === ap.damageScenarioId);
-              return d ? impactValue(d.impact) : assetMaxImpact(asset);
-            })()
-          : assetMaxImpact(asset);
         const rv = attackPathRisk(asset, ap, method, model);
         return [
           refOf(ap.id), flat(ap.title), flat(ap.vector), ap.feasibility.elapsedTime, ap.feasibility.specialistExpertise,
           ap.feasibility.knowledge, ap.feasibility.windowOfOpportunity, ap.feasibility.equipment,
-          rv === null ? "—" : af, rv === null ? "—" : imp, rv ?? "Needs assessment", rationale(ap.feasibilityRationale),
+          rv === null ? "—" : af, flat(reportPathImpact(project, asset, ap, rv)), rv ?? "Needs assessment", rationale(ap.feasibilityRationale),
         ];
       }),
     });
@@ -397,7 +391,7 @@ function threatBlocks(
       items: resolved.map(({ control }) => {
         const owner = control.owner?.trim() ? ` · ${control.owner.trim()}` : "";
         const summary = controlEvidenceSummary(project, control.id);
-        const evidence = summary.count ? ` · evidence: ${evidenceLabel(summary)}` : "";
+        const evidence = summary.count ? ` · evidence: ${flat(reportEvidenceLabel(summary, project.reportStudio?.audience))}` : "";
         return runs(`[${recordRef(project, control.id) ?? "—"}] ${flat(control.title)} — ${CONTROL_STATUS_LABELS[control.status]}${owner}${evidence}`);
       }),
     });

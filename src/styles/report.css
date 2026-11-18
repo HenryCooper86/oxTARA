@@ -225,9 +225,8 @@
 .report-claim-status.rejected { color: var(--report-swatch-red-fg); background: var(--report-swatch-red-bg); border-color: var(--report-swatch-red-border); }
 .report-treatment-table { width: 100%; margin-top: 2px; border-collapse: collapse; table-layout: fixed; }
 .report-treatment-table th { padding: 7px 8px; color: var(--report-caption); text-align: left; text-transform: uppercase; letter-spacing: .45px; background: var(--report-table-head-bg); border-bottom: 1px solid var(--report-table-head-line); font-size: var(--text-print-2xs-size); }
-.report-treatment-table td { padding: 8px; color: var(--report-table-body-ink); border-bottom: 1px solid var(--report-table-body-line); vertical-align: top; font-size: var(--text-print-xs-size); }
+.report-treatment-table td { overflow-wrap: anywhere; padding: 8px; color: var(--report-table-body-ink); border-bottom: 1px solid var(--report-table-body-line); vertical-align: top; font-size: var(--text-print-xs-size); }
 .report-treatment-table td > b { display: block; color: var(--report-label-strong); font-size: var(--text-print-sm-size); }.report-treatment-table td > small { display: block; margin-top: 2px; color: var(--report-faint); font-size: var(--text-print-2xs-size); }
-.report-treatment-arrow { margin: 0 4px; color: var(--report-faint); }
 .report-cal-note { margin: 0 0 10px; color: var(--report-muted); font-size: var(--text-print-2xs-size); font-style: italic; }.report-cal-note code { color: var(--report-brand-strong); font: var(--text-print-2xs-size) var(--font-mono); }
 .report-cal-derivation-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .report-cal-derivation-table th, .report-cal-derivation-table td { padding: 7px 8px; text-align: left; font-size: var(--text-print-xs-size); border-bottom: 1px solid var(--report-table-body-line); }
@@ -335,7 +334,7 @@
   /* Keeps the CAL table's own heading and qualifier note glued to the table body — without
      this, a page boundary can land between the heading and the first data row, which is
      not overflow (nothing clips) but reads as a mistake. Targets only the last
-     .report-assurance-subhead (the CAL heading) among the section's four subheadings. */
+     .report-assurance-subhead (the CAL heading) among the section's subheadings. */
   .report-assurance-subhead:last-of-type, .report-cal-note { break-after: avoid; }
   .report-cal-derivation-table { break-before: avoid; }
   .report-claim-marker { display: none !important; }

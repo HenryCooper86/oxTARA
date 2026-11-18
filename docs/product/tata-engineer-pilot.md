@@ -35,6 +35,18 @@ Use the training copy for a short warm-up, then give a fictional gateway scenari
 
 Capture task completion, time, wrong destinations, prompts for help, interpretation errors and a 1–5 ease rating. Record the participant's words, not just a satisfaction score. Proposed acceptance targets to agree before sessions: at least 80% unassisted task completion, no critical misinterpretation of risk/approval, and all participants able to distinguish proposed controls, saved treatment decisions and approval. These are test hypotheses, not established benchmarks.
 
+### First handoff exercise
+
+Give the engineer a fresh project and the following fictional brief. Keep the task table above with the facilitator.
+
+> A vehicle gateway team is reviewing a diagnostic interface. An unauthorized configuration change could interrupt a vehicle function. The team has proposed an access control. Its only recorded test covers a bench prototype. Prepare a draft assessment for the reviewer using the agreed pilot policy. Show what the bench result supports and identify what still needs an engineering decision.
+
+Use the Engineering TARA edition for this exercise and export the draft as Word or Markdown. Give a second participant the exported draft without a walkthrough. Ask them to locate the assessment record behind one risk value and explain whose decision is recorded, what evidence they relied on, and what they would ask for before approval.
+
+For a document-only session using the fictional service display case, give the reviewer the [PDF and task sheet](../../artifacts/pilot-handoff-2026-11-18/reviewer/README.md). The [facilitator notes](../../artifacts/pilot-handoff-2026-11-18/README.md#independent-document-review) contain the scoring criteria.
+
+For each assigned task, record the participant's role, outcome (unassisted, assisted, or incomplete), elapsed time, first intervention, record or export produced, and the participant's explanation. Calculate the unassisted rate using all assigned tasks, including incomplete attempts. Record any instance of treating a proposed control or a saved treatment as approval separately, even when the participant completed the task.
+
 ## Decisions needed from the Tata team
 
 - Actual item/boundary structure, vehicle program and ECU/domain ownership.

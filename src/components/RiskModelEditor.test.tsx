@@ -46,7 +46,7 @@ const HEAT = heatWithCell(0, 4, 7);
 describe("RiskModelEditor read mode", () => {
   it("renders the default summary, an Edit risk model button, and that cell's name from the default model", () => {
     const html = renderToStaticMarkup(<RiskModelEditor project={makeProject()} heat={HEAT} />);
-    expect(html).toContain("ISO/SAE 21434 default · acceptable up to low (2)");
+    expect(html).toContain("oxTARA built-in matrix · acceptable up to low (2)");
     expect(html).toContain("Edit risk model");
     expect(html).toMatch(cellMarkup(7, "Low"));
   });
@@ -69,7 +69,7 @@ describe("RiskModelEditor edit mode", () => {
     expect(html).toContain('aria-label="Acceptable up to"');
     expect(html).toContain('<span class="field-label">Acceptable up to</span>');
     expect(html).toContain("Changing the model re-rates every attack path and demotes an approved report.");
-    expect(html).toContain("Reset to ISO/SAE 21434 default");
+    expect(html).toContain("Reset to oxTARA built-in matrix");
     expect(html).not.toContain('role="alert"');
   });
 
@@ -135,7 +135,7 @@ describe("saveRiskModel", () => {
     mutator(project);
     expect(project.riskModel).toBeUndefined();
 
-    expect(spyToast).toHaveBeenCalledWith("Risk model reset to the ISO/SAE 21434 default");
+    expect(spyToast).toHaveBeenCalledWith("Risk model reset to the oxTARA built-in matrix");
   });
 });
 

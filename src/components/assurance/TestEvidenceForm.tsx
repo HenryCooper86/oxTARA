@@ -5,13 +5,13 @@
 import { useState } from "react";
 import { useApp, persistenceErrorMessage } from "../../lib/store";
 import { recordTestEvidence, TEST_EVIDENCE_OUTCOME_LABELS, TEST_EVIDENCE_TYPE_LABELS } from "../../lib/continuous-assurance";
-import { governanceMemberCan } from "../../lib/governance";
+import { addGovernanceMember, governanceMemberCan, selectGovernanceActor } from "../../lib/governance";
 import { recordRef } from "../../lib/record-refs";
 import type { Project, TestEvidenceOutcome, TestEvidenceType } from "../../lib/types";
 import { Button, Field, RecordRef, Select, TextArea, TextInput } from "../ui";
 
 export interface TestEvidenceDraft {
-  title: string; type: TestEvidenceType; outcome: TestEvidenceOutcome; tool: string; executedAt: string;
+  title: string; type: TestEvidenceType; outcome: TestEvidenceOutcome | ""; tool: string; executedAt: string;
   artifactUri: string; artifactHash: string; componentId: string; vulnerabilityId: string; notes: string; controlIds: string[];
 }
 
@@ -19,15 +19,16 @@ export interface TestEvidenceDraft {
  *  the exact same string instead of two copies that could quietly drift apart. */
 export const EVIDENCE_SEALED_TOAST = "Test evidence sealed";
 
-/** The seal button is enabled only with a title, an execution time and the recordEvidence permission. */
-export function evidenceFormCanSeal(draft: Pick<TestEvidenceDraft, "title" | "executedAt">, canRecord: boolean): boolean {
-  return canRecord && draft.title.trim().length > 0 && draft.executedAt.length > 0;
+/** The seal button is enabled only with a title, an execution time, a selected outcome and recording permission. */
+export function evidenceFormCanSeal(draft: Pick<TestEvidenceDraft, "title" | "executedAt" | "outcome">, canRecord: boolean): boolean {
+  return canRecord && draft.title.trim().length > 0 && Number.isFinite(Date.parse(draft.executedAt)) && draft.outcome !== "";
 }
 
 /** The `recordTestEvidence` input a sealed draft produces -- everything `seal()` needs
  *  beyond the acting member id, pulled out so the ISO conversion and the single-selection
  *  arrays are unit-testable without mounting the component or mocking the store. */
 export function evidenceFormPayload(draft: TestEvidenceDraft) {
+  if (!draft.outcome) throw new Error("Select a test outcome.");
   return {
     title: draft.title, type: draft.type, outcome: draft.outcome, tool: draft.tool,
     executedAt: new Date(draft.executedAt).toISOString(), artifactUri: draft.artifactUri, artifactHash: draft.artifactHash, notes: draft.notes,
@@ -38,12 +39,12 @@ export function evidenceFormPayload(draft: TestEvidenceDraft) {
 }
 
 /** The draft a form resets to right after a successful seal: every one-shot field goes
- *  blank, `type`/`outcome`/`executedAt` stay (the next record is often the same kind, run
+ *  blank, `type`/`executedAt` stay (the next record is often the same kind, run
  *  around the same time), and only the LOCKED control ids survive -- an id the user
  *  picked themselves is a per-record choice that shouldn't carry into the next record. */
 export function evidenceFormReset(draft: TestEvidenceDraft, locked: ReadonlySet<string>): TestEvidenceDraft {
   return {
-    ...draft, title: "", tool: "", artifactUri: "", artifactHash: "", componentId: "", vulnerabilityId: "", notes: "",
+    ...draft, title: "", outcome: "", tool: "", artifactUri: "", artifactHash: "", componentId: "", vulnerabilityId: "", notes: "",
     controlIds: draft.controlIds.filter((id) => locked.has(id)),
   };
 }
@@ -60,6 +61,46 @@ function pad(value: number): string {
  *  "now" read as a wrong time everywhere off UTC. */
 export function localDateTimeValue(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function EvidenceRecordingRole({ project }: { project: Project }) {
+  const app = useApp();
+  const [name, setName] = useState("");
+  const governance = project.governance;
+
+  function configure(memberId?: string) {
+    try {
+      app.commitGovernance((current) => {
+        if (current.id !== project.id) throw new Error("The open project has changed.");
+        const roles = current.governance;
+        if (memberId && roles && governanceMemberCan(roles, memberId, "recordEvidence")) {
+          return selectGovernanceActor(current, memberId);
+        }
+        if (!memberId && roles?.members.length === 0) return addGovernanceMember(current, { name, role: "owner" });
+        throw new Error("The project roles have changed. Check the current recording role.");
+      });
+    } catch (error) {
+      app.toast(persistenceErrorMessage("Could not set the recording role", error), "error");
+    }
+  }
+
+  if (governance?.members.length === 0) return (
+    <div className="continuous-form">
+      <Field label="Project owner name" hint="Set up the first local project owner to record evidence.">
+        <TextInput value={name} onChange={(event) => setName(event.target.value)} />
+      </Field>
+      <Button variant="subtle" disabled={!name.trim()} onClick={() => configure()}>Set up project owner</Button>
+    </div>
+  );
+  const eligible = governance?.members.filter((member) => governanceMemberCan(governance, member.id, "recordEvidence")) ?? [];
+  return eligible.length ? (
+    <Field label="Record evidence as" hint="Selecting a member changes the active role for this project.">
+      <Select value="" onChange={(event) => configure(event.target.value)} options={[
+        { value: "", label: "Select a local project member" },
+        ...eligible.map((member) => ({ value: member.id, label: `${member.name} · ${member.role}` })),
+      ]} />
+    </Field>
+  ) : <p className="field-hint">Configure an active evidence-recording role in Governance.</p>;
 }
 
 export function TestEvidenceForm({ project, initialControlIds = [], lockedControlIds = [], initialDraft, onSealed }: {
@@ -79,7 +120,7 @@ export function TestEvidenceForm({ project, initialControlIds = [], lockedContro
   const canRecordEvidence = governance ? governanceMemberCan(governance, activeId, "recordEvidence") : false;
   const locked = new Set(lockedControlIds);
   const [draft, setDraft] = useState<TestEvidenceDraft>(() => ({
-    title: "", type: "integration", outcome: "passed", tool: "", executedAt: localDateTimeValue(new Date()),
+    title: "", type: "integration", outcome: "", tool: "", executedAt: localDateTimeValue(new Date()),
     artifactUri: "", artifactHash: "", componentId: "", vulnerabilityId: "", notes: "", controlIds: [...new Set(initialControlIds)],
     ...initialDraft,
   }));
@@ -90,7 +131,14 @@ export function TestEvidenceForm({ project, initialControlIds = [], lockedContro
 
   const seal = () => {
     try {
-      app.commitContinuousAssurance((current) => recordTestEvidence(current, evidenceFormPayload(draft), activeId));
+      const committed = app.commitContinuousAssurance((current) => {
+        if (current.governance?.activeMemberId !== activeId) throw new Error("The active project member has changed. Check the recording role.");
+        return recordTestEvidence(current, evidenceFormPayload(draft), activeId);
+      }, project.id);
+      if (!committed) {
+        app.toast("Evidence was not sealed. The project is busy or no longer open.", "error");
+        return;
+      }
       app.toast(EVIDENCE_SEALED_TOAST, "success");
       setDraft((current) => evidenceFormReset(current, locked));
       onSealed?.();
@@ -102,10 +150,13 @@ export function TestEvidenceForm({ project, initialControlIds = [], lockedContro
   const controls = project.controls ?? [];
   return (
     <div className="continuous-form">
+      {canRecordEvidence
+        ? <p className="field-hint">Recording as {governance?.members.find((member) => member.id === activeId)?.name}</p>
+        : <EvidenceRecordingRole project={project} />}
       <Field label="Evidence title"><TextInput value={draft.title} onChange={(e) => set("title", e.target.value)} placeholder="TLS regression suite" /></Field>
       <div className="continuous-form-row">
         <Field label="Type"><Select value={draft.type} onChange={(e) => set("type", e.target.value as TestEvidenceType)} options={(Object.keys(TEST_EVIDENCE_TYPE_LABELS) as TestEvidenceType[]).map((t) => ({ value: t, label: TEST_EVIDENCE_TYPE_LABELS[t] }))} /></Field>
-        <Field label="Outcome"><Select value={draft.outcome} onChange={(e) => set("outcome", e.target.value as TestEvidenceOutcome)} options={(Object.keys(TEST_EVIDENCE_OUTCOME_LABELS) as TestEvidenceOutcome[]).map((o) => ({ value: o, label: TEST_EVIDENCE_OUTCOME_LABELS[o] }))} /></Field>
+        <Field label="Outcome"><Select value={draft.outcome} onChange={(e) => set("outcome", e.target.value as TestEvidenceOutcome)} options={[{ value: "", label: "Select test outcome" }, ...(Object.keys(TEST_EVIDENCE_OUTCOME_LABELS) as TestEvidenceOutcome[]).map((o) => ({ value: o, label: TEST_EVIDENCE_OUTCOME_LABELS[o] }))]} /></Field>
       </div>
       <Field label="Executed at"><TextInput type="datetime-local" value={draft.executedAt} onChange={(e) => set("executedAt", e.target.value)} /></Field>
       <Field label="Tool or lab"><TextInput value={draft.tool} onChange={(e) => set("tool", e.target.value)} placeholder="pytest 8.3 / supplier lab" /></Field>
@@ -126,7 +177,6 @@ export function TestEvidenceForm({ project, initialControlIds = [], lockedContro
       <Field label="Artifact URI"><TextInput value={draft.artifactUri} onChange={(e) => set("artifactUri", e.target.value)} placeholder="artifact://ci/run/1842" /></Field>
       <Field label="Artifact hash"><TextInput value={draft.artifactHash} onChange={(e) => set("artifactHash", e.target.value)} placeholder="sha256:…" /></Field>
       <Field label="Notes"><TextArea rows={3} value={draft.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
-      {!canRecordEvidence && <p className="field-hint">Recording evidence requires a project role with permission. Configure roles in Governance.</p>}
       <Button disabled={!evidenceFormCanSeal(draft, canRecordEvidence)} onClick={seal}>Seal evidence record</Button>
     </div>
   );

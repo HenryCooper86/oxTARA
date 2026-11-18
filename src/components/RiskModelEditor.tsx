@@ -55,7 +55,7 @@ export function editorValidation(draft: RiskModel): string | null {
 
 /**
  * Applies a draft risk model to a project, in place. Deletes `riskModel` when the draft is
- * the ISO/SAE 21434 default — so a reset project keeps the same fingerprint and baselines an
+ * the oxTARA built-in matrix — so a reset project keeps the same fingerprint and baselines an
  * untouched project always had — and otherwise stores a fresh copy of the draft, never the
  * draft object itself (a later edit to the caller's draft state must not reach into the
  * project) and never a shared frozen object (the default, or a test fixture).
@@ -77,7 +77,7 @@ export const RISK_MODEL_EDIT_LABEL = "Update risk model";
  */
 export function saveRiskModel(app: Pick<AppContext, "mutateProject" | "toast">, draft: RiskModel): void {
   app.mutateProject((p) => applyRiskModel(p, draft), RISK_MODEL_EDIT_LABEL);
-  app.toast(isDefaultRiskModel(draft) ? "Risk model reset to the ISO/SAE 21434 default" : "Risk model updated — every risk value now follows it");
+  app.toast(isDefaultRiskModel(draft) ? "Risk model reset to the oxTARA built-in matrix" : "Risk model updated — every risk value now follows it");
 }
 
 /** One heatmap grid: the axis header row plus a row per feasibility value. In read mode a
@@ -194,7 +194,7 @@ export function RiskModelEditor({ project, heat, initialEditing = false, initial
             onChange={(e) => changeThreshold(Number(e.target.value) as AcceptableRiskMax)}
           />
         </Field>
-        <Button variant="ghost" size="sm" icon={<IconRefresh size={14} />} onClick={resetToDefault}>Reset to ISO/SAE 21434 default</Button>
+        <Button variant="ghost" size="sm" icon={<IconRefresh size={14} />} onClick={resetToDefault}>Reset to oxTARA built-in matrix</Button>
         <Button variant="primary" size="sm" icon={<IconCheck size={14} />} onClick={save} disabled={!!validation || unchanged}>Save</Button>
         <Button variant="ghost" size="sm" onClick={cancel}>Cancel</Button>
       </div>

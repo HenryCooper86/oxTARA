@@ -75,6 +75,7 @@ function importPorts(defaultMethod: FeasibilityMethod) {
     captureFeasibilityMethod: (p) => withFeasibilityMethod(p, defaultMethod),
     validatePrepared: validateImportedProject,
     persistProject: async (p) => { persisted.push(p); return true; },
+    shouldOpen: () => true,
     finishReplacement: () => {},
     refreshProjects: async () => {},
     clearHistory: () => {},

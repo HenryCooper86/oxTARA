@@ -6,7 +6,7 @@ import {
   ATTACK_VECTOR_LABELS,
   CLAIM_STATUS_LABELS,
   RISK_NAMES,
-  assetMaxImpact,
+  reportPathImpact,
   attackFeasibility,
   attackPathRisk,
   hasRationale,
@@ -24,7 +24,7 @@ import {
 } from "../lib/reporting";
 import { assuranceState, goalComplete } from "../lib/assurance";
 import { CONTROL_STATUS_LABELS, controlsOf, controlUsage, isImplemented } from "../lib/controls";
-import { controlEvidenceSummary, evidenceLabel } from "../lib/control-evidence";
+import { controlEvidenceSummary, reportEvidenceLabel } from "../lib/control-evidence";
 import { recordRef } from "../lib/record-refs";
 import { riskModelOf, riskModelSummary } from "../lib/risk-model";
 import { readinessPolicyOf, readinessPolicySummary } from "../lib/readiness-policy";
@@ -263,7 +263,7 @@ export function ReportDocument({
           <h2>{showSupplier ? "Shared risks and expected treatment" : "Priority threat scenarios"}</h2>
         </div>
         <table className="report-risk-table">
-          <thead><tr><th>Risk</th><th>Asset / threat scenario</th><th>Attack paths</th><th>Controls</th><th>Treatment</th></tr></thead>
+          <thead><tr><th>Risk</th><th>Asset / threat scenario</th><th>Attack paths</th><th>Controls</th><th>Control coverage</th></tr></thead>
           <tbody>
             {visibleRisks.length ? visibleRisks.map((risk) => (
               <tr key={risk.threatId}>
@@ -284,7 +284,7 @@ export function ReportDocument({
         {/* Always printed, regardless of edition: every risk band on this sheet (this
             table, the priority-risk table, the engineering detail tables) is read
             against this exact matrix and threshold, so a reader needs it in view even
-            when the assurance-only treatment-decision table (section 07) is not shown. */}
+            when the detailed treatment decisions are omitted. */}
         <div className="report-risk-model">
           <div className="report-risk-model-head">
             <h3>Risk model</h3>
@@ -356,8 +356,6 @@ export function ReportDocument({
                         <tbody>
                           {threat.attackPaths.map((path) => {
                             const risk = attackPathRisk(asset, path, method, model);
-                            const linked = path.damageScenarioId ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId) : undefined;
-                            const impact = risk === null ? "—" : linked ? impactValue(linked.impact) : assetMaxImpact(asset);
                             const f = path.feasibility;
                             return (
                               <tr key={path.id}>
@@ -366,7 +364,7 @@ export function ReportDocument({
                                 <td>{path.vector}</td>
                                 <td>{f.elapsedTime}</td><td>{f.specialistExpertise}</td><td>{f.knowledge}</td><td>{f.windowOfOpportunity}</td><td>{f.equipment}</td>
                                 <td>{risk === null ? "—" : attackFeasibility(f, method)}</td>
-                                <td>{impact}</td>
+                                <td>{reportPathImpact(project, asset, path, risk)}</td>
                                 <td>{risk === null ? <span className="report-treatment-state gap">Needs assessment</span> : <RiskBand risk={risk} />}</td>
                                 <td><Rationale text={path.feasibilityRationale} /></td>
                               </tr>
@@ -405,7 +403,7 @@ export function ReportDocument({
                         <td>{CONTROL_STATUS_LABELS[control.status]}</td>
                         <td>{control.owner?.trim() || "—"}</td>
                         <td>{threats.length ? threats.join(", ") : "Unlinked"}</td>
-                        <td>{evidenceLabel(controlEvidenceSummary(project, control.id))}</td>
+                        <td>{reportEvidenceLabel(controlEvidenceSummary(project, control.id), studio.audience)}</td>
                       </tr>
                     );
                   })}
@@ -413,6 +411,36 @@ export function ReportDocument({
               </table>
             </div>
           ) : null}
+
+          <div className="report-assurance-subhead"><h3>Risk treatment decisions</h3></div>
+          <table className="report-treatment-table">
+            <thead><tr><th>Threat / attack path</th><th>Initial and residual risk</th><th>Treatment decision</th></tr></thead>
+            <tbody>
+              {treatmentRows.length ? treatmentRows.map((row) => (
+                <tr key={row.pathId}>
+                  <td><b><code className="record-ref">{refOf(row.pathId) ?? "—"}</code> {row.pathTitle}</b><small>{row.threatTitle}</small></td>
+                  <td>
+                    <b>Initial {row.initialRisk} · {RISK_NAMES[row.initialRisk]}</b>
+                    <small>Residual · {row.residualRisk === null ? "Not rated" : `${row.residualRisk} · ${RISK_NAMES[row.residualRisk]}`}</small>
+                  </td>
+                  <td>
+                    {row.option ? (
+                      <>
+                        <b>{TREATMENT_LABELS[row.option]}</b>
+                        <div>{row.decisionComplete ? row.rationale : "Decision incomplete · missing rationale"}</div>
+                        <small>{row.decidedBy?.trim() ? `Decided by ${row.decidedBy.trim()}` : "Decider not recorded"}</small>
+                        <small>{row.decidedAt?.trim() || "Date not recorded"}</small>
+                      </>
+                    ) : <span className="report-treatment-state gap">Undecided</span>}
+                  </td>
+                </tr>
+              )) : <tr><td colSpan={3}>No assessed attack paths exceed the acceptable risk threshold.</td></tr>}
+            </tbody>
+          </table>
+          <div className="report-table-note">
+            <span>Paths with initial risk above {model.acceptableMax} require a treatment decision with rationale.</span>
+            <ClaimMarker id="C-008" active={selectedClaimId === "C-008"} onSelect={onSelectClaim} />
+          </div>
         </section>
       )}
 
@@ -487,7 +515,7 @@ export function ReportDocument({
         <section className="report-paper-section report-page-break">
           <div className="report-section-heading">
             <span>07 · Assurance case</span>
-            <h2>Cybersecurity goals, claims and treatment</h2>
+            <h2>Cybersecurity goals and claims</h2>
           </div>
           <div className="report-evidence-summary">
             <p>{assurance.goals.length} cybersecurity goal{assurance.goals.length === 1 ? "" : "s"} and {assurance.claims.length} cybersecurity claim{assurance.claims.length === 1 ? "" : "s"} are recorded, arguing coverage of the priority threat scenarios in section 03.</p>
@@ -536,31 +564,6 @@ export function ReportDocument({
                 </div>
               );
             }) : <p className="report-empty-note">No cybersecurity claims are recorded.</p>}
-          </div>
-
-          <div className="report-assurance-subhead"><h3>Risk treatment decisions</h3></div>
-          <table className="report-treatment-table">
-            <thead><tr><th>Threat / attack path</th><th>Risk (initial → residual)</th><th>Treatment decision</th></tr></thead>
-            <tbody>
-              {treatmentRows.length ? treatmentRows.map((row) => (
-                <tr key={row.pathId}>
-                  <td><b><code className="record-ref">{refOf(row.pathId) ?? "—"}</code> {row.threatTitle}</b><small>{row.pathTitle}</small></td>
-                  <td>
-                    <RiskBand risk={row.initialRisk} />
-                    {row.residualRisk !== null && <><span className="report-treatment-arrow">→</span><RiskBand risk={row.residualRisk} /></>}
-                  </td>
-                  <td>
-                    {row.option
-                      ? <><b>{TREATMENT_LABELS[row.option]}</b><small>{row.rationale || "No rationale recorded"}</small></>
-                      : <span className="report-treatment-state gap">Undecided</span>}
-                  </td>
-                </tr>
-              )) : <tr><td colSpan={3}>No attack paths currently exceed the acceptable risk threshold.</td></tr>}
-            </tbody>
-          </table>
-          <div className="report-table-note">
-            <span>Every risk requiring treatment (risk value &gt; {model.acceptableMax}) needs an explicit avoid / reduce / share / retain decision with rationale.</span>
-            <ClaimMarker id="C-008" active={selectedClaimId === "C-008"} onSelect={onSelectClaim} />
           </div>
 
           <div className="report-assurance-subhead"><h3>CAL determination table (ISO/SAE 21434:2021 Annex E)</h3></div>

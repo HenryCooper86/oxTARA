@@ -6,7 +6,7 @@ import type {
 } from "./types";
 import { evidenceReviewStatus, GEN_KIND_LABELS } from "./evidence";
 import { controlsOf, CONTROL_STATUS_LABELS, isImplemented } from "./controls";
-import { controlEvidenceSummary, evidenceLabel } from "./control-evidence";
+import { controlEvidenceSummary, reportEvidenceLabel } from "./control-evidence";
 import { recordRef } from "./record-refs";
 import { RISK_LABELS, RISK_NAMES } from "./risk-labels";
 import { DEFAULT_RISK_MODEL, isDefaultRiskModel, riskModelOf } from "./risk-model";
@@ -15,7 +15,7 @@ import { CAL_TABLE, TREATMENT_LABELS, treatmentSummary } from "./treatment";
 import { isTreated, readinessPolicyOf, readinessPolicySummary, treatingControls, treatmentPolicyHint } from "./readiness-policy";
 import { ANNEX_MAPPING_QUALIFIER, annexMapping, annexMappingMarkdown } from "./annex-mapping";
 import { COVERAGE_QUALIFIER, coverageMarkdown, standardsCoverage } from "./standards-coverage";
-import { NARRATIVE_FRESHNESS_DETAIL, reportNarrativeView, reportPublicationState, treatmentDecisionRows } from "./reporting";
+import { NARRATIVE_FRESHNESS_DETAIL, reportNarrativeView, reportPublicationState, treatmentDecisionRows, treatmentPathLabel } from "./reporting";
 import { classificationRatingsComplete, safetyFingerprint } from "./safety";
 import { feasibilityMethodOf } from "./feasibility-method";
 
@@ -191,6 +191,17 @@ export function isRiskAcceptable(r: RiskValue | null, model: RiskModel = DEFAULT
 export function assetMaxImpact(asset: Asset): number {
   if (asset.damageScenarios.length === 0) return 1;
   return Math.max(...asset.damageScenarios.map((d) => impactValue(d.impact)));
+}
+
+/** Identify the source of the impact shown in a report's attack-path row. */
+export function reportPathImpact(project: Project, asset: Asset, path: AttackPath, risk: RiskValue | null): string {
+  if (path.damageScenarioId) {
+    const damage = asset.damageScenarios.find(candidate => candidate.id === path.damageScenarioId);
+    if (!damage) return "— (linked damage scenario missing)";
+    const source = recordRef(project, damage.id) ?? damage.title;
+    return `${risk === null ? "—" : impactValue(damage.impact)} (${source})`;
+  }
+  return risk === null ? "—" : `${assetMaxImpact(asset)} (asset maximum)`;
 }
 
 /** Calculation semantics are versioned independently from stored engineering records. */
@@ -506,6 +517,12 @@ function esc(s: string): string {
   return s.replace(/\|/g, "\\|").replace(/\n/g, " ");
 }
 
+// Evidence notes are free text. Keep markup and line breaks inside the control entry.
+function markdownEvidenceText(text: string): string {
+  return text.replace(/[\r\n]+/g, " ")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/[\\`*_[\]~|]/g, "\\$&");
+}
 
 export function generateReport(p: Project, method: FeasibilityMethod): string {
   // The project's stored feasibility method, when set, is the analysis's own choice and
@@ -656,15 +673,9 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
           push("|---|---|---|---|---|---|---|---|---|---|---|---|");
           threat.attackPaths.forEach((ap) => {
             const af = attackFeasibility(ap.feasibility, method);
-            const imp = ap.damageScenarioId
-              ? (() => {
-                  const d = asset.damageScenarios.find((x) => x.id === ap.damageScenarioId);
-                  return d ? impactValue(d.impact) : assetMaxImpact(asset);
-                })()
-              : assetMaxImpact(asset);
             const rv = attackPathRisk(asset, ap, method, model);
             push(
-              `| ${refOf(ap.id)} | ${esc(ap.title)} | ${esc(ap.vector)} | ${ap.feasibility.elapsedTime} | ${ap.feasibility.specialistExpertise} | ${ap.feasibility.knowledge} | ${ap.feasibility.windowOfOpportunity} | ${ap.feasibility.equipment} | ${rv === null ? "—" : af} | ${rv === null ? "—" : imp} | **${rv ?? "Needs assessment"}** | ${rationale(ap.feasibilityRationale)} |`,
+              `| ${refOf(ap.id)} | ${esc(ap.title)} | ${esc(ap.vector)} | ${ap.feasibility.elapsedTime} | ${ap.feasibility.specialistExpertise} | ${ap.feasibility.knowledge} | ${ap.feasibility.windowOfOpportunity} | ${ap.feasibility.equipment} | ${rv === null ? "—" : af} | ${esc(reportPathImpact(p, asset, ap, rv))} | **${rv ?? "Needs assessment"}** | ${rationale(ap.feasibilityRationale)} |`,
             );
           });
         }
@@ -675,7 +686,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
           resolved.forEach(({ control }) => {
             const owner = control.owner?.trim() ? ` · ${esc(control.owner.trim())}` : "";
             const summary = controlEvidenceSummary(p, control.id);
-            const evidence = summary.count ? ` · evidence: ${evidenceLabel(summary)}` : "";
+            const evidence = summary.count ? ` · evidence: ${markdownEvidenceText(reportEvidenceLabel(summary, p.reportStudio?.audience))}` : "";
             push(`- [${recordRef(p, control.id) ?? "—"}] ${esc(control.title)} — ${CONTROL_STATUS_LABELS[control.status]}${owner}${evidence}`);
           });
         }
@@ -752,7 +763,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   // complete rationale and who decided, when — a decision an auditor cannot read is a
   // decision that was never handed over.
   const treatmentRows = treatmentDecisionRows(p, method).map((row) =>
-    `| ${esc(row.threatTitle)} / ${esc(row.pathTitle)} | ${row.initialRisk} | ${row.option ? TREATMENT_LABELS[row.option] : "Undecided"} | ${row.decisionComplete ? "Yes" : "No"} | ${rationale(row.rationale)} | ${row.decidedBy?.trim() ? esc(row.decidedBy.trim()) : "—"} | ${row.decidedAt ? esc(row.decidedAt) : "—"} | ${row.residualRisk ?? "Not rated"} |`,
+    `| ${esc(treatmentPathLabel(p, row))} | ${row.initialRisk} | ${row.option ? TREATMENT_LABELS[row.option] : "Undecided"} | ${row.decisionComplete ? "Yes" : "No"} | ${rationale(row.rationale)} | ${row.decidedBy?.trim() ? esc(row.decidedBy.trim()) : "—"} | ${row.decidedAt ? esc(row.decidedAt) : "—"} | ${row.residualRisk ?? "Not rated"} |`,
   );
   if (treatmentRows.length === 0) {
     push(`_No attack paths currently exceed the acceptable risk threshold (risk value ≤ ${model.acceptableMax})._`);
@@ -815,7 +826,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   push();
   push("## 8. Methodology");
   push();
-  push(`Risk value = f(impact value, attack feasibility value) using the 5×5 matrix below (${isDefaultRiskModel(model) ? "ISO/SAE 21434 style" : "custom risk model"}).`);
+  push(`Risk value = f(impact value, attack feasibility value) using the 5×5 matrix below (${isDefaultRiskModel(model) ? "oxTARA built-in matrix" : "custom risk model"}).`);
   push();
   push(`Readiness policy: ${readinessPolicySummary(policy)}.`);
   push();

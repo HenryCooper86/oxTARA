@@ -197,7 +197,7 @@ export function Settings() {
         <div className="settings-toggle-row">
           <div>
             <b>Default risk model for new analyses</b>
-            <p>{app.defaultRiskModel ? riskModelSummary(app.defaultRiskModel) : "None — new analyses use the ISO/SAE 21434 default matrix."}</p>
+            <p>{app.defaultRiskModel ? riskModelSummary(app.defaultRiskModel) : "None — new analyses use the oxTARA built-in matrix."}</p>
           </div>
           {app.defaultRiskModel && <Button variant="ghost" size="sm" onClick={() => { app.setDefaultRiskModel(null); app.toast("Default risk model cleared", "success"); }}>Clear</Button>}
         </div>

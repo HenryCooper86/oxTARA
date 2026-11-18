@@ -63,7 +63,7 @@ export function riskModelSummary(model: RiskModel): string {
   // Lower-cased: RISK_NAMES is title case for standalone labels ("Low"), and this reads
   // mid-sentence. One source for the word either way, so a renamed level renames here too.
   const threshold = `acceptable up to ${RISK_NAMES[model.acceptableMax].toLowerCase()} (${model.acceptableMax})`;
-  return `${isDefaultRiskModel(model) ? "ISO/SAE 21434 default" : "Custom matrix"} · ${threshold}`;
+  return `${isDefaultRiskModel(model) ? "oxTARA built-in matrix" : "Custom matrix"} · ${threshold}`;
 }
 
 

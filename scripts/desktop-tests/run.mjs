@@ -164,7 +164,8 @@ try {
       await currentIs(project.id, "Retained after failed save");
       await call("save");
       await until("visible save error", async () => (await call("snapshot")).saveState === "error");
-      assert.equal((await call("snapshot")).current.description, "Retained after failed save");
+      await call("close");
+      await currentIs(project.id, "Retained after failed save");
     } finally {
       await rm(projects, { force: true });
       await rename(held, projects);

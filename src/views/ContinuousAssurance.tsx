@@ -30,6 +30,7 @@ import {
   setChangeImpactStatus,
   updateBomComponent,
   updateVulnerability,
+  validTestEvidence,
 } from "../lib/continuous-assurance";
 import { evidenceTone } from "../lib/control-evidence";
 import { governanceMemberCan, governancePermissions, selectGovernanceActor } from "../lib/governance";
@@ -54,7 +55,8 @@ const IMPACT_OPTIONS = (Object.keys(CHANGE_IMPACT_LEVEL_LABELS) as ChangeImpactL
 const ASSURANCE_DATE_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 function shortDate(value: string): string {
-  return ASSURANCE_DATE_FORMAT.format(new Date(value));
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? ASSURANCE_DATE_FORMAT.format(time) : "Unknown time";
 }
 
 function severityTone(severity: VulnerabilitySeverity): "default" | "info" | "warn" | "danger" {
@@ -253,9 +255,13 @@ export function ContinuousAssurance() {
     ? state.components.filter((component) => selectedVulnerability.componentIds.includes(component.id))
     : [];
 
+  const projectId = project.id;
   function commit(change: (current: Project) => Project, success: string): boolean {
     try {
-      app.commitContinuousAssurance(change);
+      if (!app.commitContinuousAssurance(change, projectId)) {
+        app.toast("Change was not applied. The project is busy or no longer open.", "error");
+        return false;
+      }
       app.toast(success, "success");
       return true;
     } catch (error) {
@@ -385,7 +391,7 @@ export function ContinuousAssurance() {
       <div className="continuous-metrics">
         <div><span>BOM components</span><b>{summary.components}</b><small>versioned inventory records</small></div>
         <div><span>Open CVEs</span><b>{summary.openVulnerabilities}</b><small>affected or unassessed</small></div>
-        <div><span>Test evidence</span><b>{summary.evidence}</b><small>{summary.passingEvidence} passed · {summary.failedEvidence} failed</small></div>
+        <div><span>Test evidence</span><b>{summary.evidence}</b><small>{summary.passingEvidence} passed · {summary.failedEvidence} failed{summary.invalidEvidence > 0 && ` · ${summary.invalidEvidence} for review`}</small></div>
         <div><span>Open changes</span><b>{summary.openChanges}</b><small>awaiting review or approval</small></div>
       </div>
 
@@ -497,29 +503,40 @@ export function ContinuousAssurance() {
       {tab === "evidence" && (
         <div className="continuous-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="continuous-panel">
-            <div className="continuous-panel-head"><div><span>Verification artifacts</span><b>Immutable test evidence</b></div><Pill>{summary.evidence} sealed</Pill></div>
+            <div className="continuous-panel-head"><div><span>Verification artifacts</span><b>Immutable test evidence</b></div><Pill>{summary.evidence} {summary.evidence === 1 ? "record" : "records"}</Pill></div>
             {state.testEvidence.length === 0 ? (
               <div className="continuous-empty"><IconBadgeCheck size={24} /><b>No evidence sealed</b><span>Record test results and artifact provenance against components, CVEs, or TARA threats.</span></div>
             ) : (
               <div className="continuous-record-list">
-                {[...state.testEvidence].reverse().map((record) => <article id={`continuous-evidence-${record.id}`} tabIndex={-1} className={`continuous-record ${searchTarget === `evidence-${record.id}` ? "is-search-target" : ""}`} key={record.id}>
-                  <div className="continuous-record-icon"><IconBadgeCheck size={19} /></div>
-                  <div className="continuous-record-main"><span>{TEST_EVIDENCE_TYPE_LABELS[record.type]} · executed {shortDate(record.executedAt)}</span><b>{record.title}</b><p>{record.tool || "Tool not recorded"}{record.notes ? ` · ${record.notes}` : ""}</p><code>sha256:{record.recordDigest}</code></div>
-                  <div className="continuous-record-meta"><Pill tone={evidenceTone(record.outcome)}>{TEST_EVIDENCE_OUTCOME_LABELS[record.outcome]}</Pill><small>{record.componentIds.map((id) => componentNames.get(id)).filter(Boolean).join(", ") || "Project-wide"}</small>{(() => {
-                    // Only ids that still resolve to a reference are shown -- a control
-                    // deleted after the evidence sealed it must not surface its raw,
-                    // meaningless id. Same rule `search.ts`'s testEvidence hit applies.
-                    const controlRefs = (record.controlIds ?? []).map((id) => recordRef(project, id)).filter((ref): ref is string => !!ref);
-                    return controlRefs.length ? <small>{controlRefs.join(", ")}</small> : null;
-                  })()}</div>
-                </article>)}
+                {[...state.testEvidence].reverse().map((record) => {
+                  const valid = validTestEvidence(record);
+                  const controlRefs = (record.controlIds ?? []).map((id) => recordRef(project, id)).filter(Boolean);
+                  const components = record.componentIds.map((id) => componentNames.get(id)).filter(Boolean);
+                  return (
+                    <article id={`continuous-evidence-${record.id}`} tabIndex={-1} className={`continuous-record ${searchTarget === `evidence-${record.id}` ? "is-search-target" : ""}`} key={record.id}>
+                      <div className="continuous-record-icon"><IconBadgeCheck size={19} /></div>
+                      <div className="continuous-record-main">
+                        <span>{TEST_EVIDENCE_TYPE_LABELS[record.type]} · executed {shortDate(record.executedAt)}</span>
+                        <b>{record.title}</b>
+                        <p>{record.tool || "Tool not recorded"}{record.notes ? ` · ${record.notes}` : ""}</p>
+                        <small>Evidence ID {record.id}</small>
+                        <code>sha256:{record.recordDigest}</code>
+                      </div>
+                      <div className="continuous-record-meta">
+                        <Pill tone={valid ? evidenceTone(record.outcome) : "danger"}>{valid ? TEST_EVIDENCE_OUTCOME_LABELS[record.outcome] : "Evidence needs review"}</Pill>
+                        <small>{components.join(", ") || "Project-wide"}</small>
+                        {controlRefs.length > 0 && <small>{controlRefs.join(", ")}</small>}
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             )}
           </section>
           <aside className="continuous-panel continuous-side-panel">
             <div className="continuous-panel-head"><div><span>Irreversible action</span><b>Seal test evidence</b></div><IconBadgeCheck size={18} /></div>
             <div className="continuous-warning"><IconWarning size={17} /><span>Evidence cannot be edited or deleted. Corrections must be recorded as a new evidence entry.</span></div>
-            <TestEvidenceForm project={project} />
+            <TestEvidenceForm key={project.id} project={project} />
           </aside>
         </div>
       )}

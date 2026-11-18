@@ -2,12 +2,11 @@ import { describe, expect, it } from "vitest";
 import { newProject, generateReport } from "./engine";
 import { populateGatewayTraining } from "./training-example";
 import { projectPackage, parseProjectFile } from "./project-file";
-import { treatmentDecisionRows, reportReadiness } from "./reporting";
+import { treatmentDecisionRows, reportReadiness, reportFingerprint, reportStudioState } from "./reporting";
 import { controlEvidenceSummary } from "./control-evidence";
 import { validateImportedProject } from "./project-validate";
 import { generateReportDocx } from "./report-docx";
 import { readZipParts } from "./ooxml-test-utils";
-import { reportFingerprint } from "./reporting";
 import { eventReferencesComplete, classificationRatingsComplete } from "./safety";
 
 const example = () => populateGatewayTraining(newProject({ name: "Training" }));
@@ -47,6 +46,29 @@ describe("Gateway training example", () => {
     const original = reportFingerprint(project, "max");
     project.trainingExample!.version = 2;
     expect(reportFingerprint(project, "max")).not.toBe(original);
+  });
+  it.each(["engineering", "audit", "supplier", "executive"] as const)("preserves treatment references and evidence detail for the %s handoff", audience => {
+    const project = example();
+    project.reportStudio = { ...reportStudioState(project), audience };
+    const threat = project.items[0].assets[0].threatScenarios[0];
+    const path = threat.attackPaths[0];
+    const pathRef = project.recordRefs!.byId[path.id];
+    const evidence = project.continuousAssurance!.testEvidence[0];
+    const markdown = generateReport(project, "max");
+    const word = readZipParts(generateReportDocx(project, "max")).get("word/document.xml")!;
+    for (const report of [markdown.replace(/\\_/g, "_"), word]) {
+      expect(report).toContain("5 (DS-001)");
+      const decisions = report.slice(report.indexOf("Risk treatment decisions"));
+      expect(decisions).toContain(`[${pathRef}] ${threat.title} / ${path.title}`);
+      if (audience === "engineering" || audience === "audit") {
+        expect(report).toContain(evidence.title);
+        expect(report).toContain(`Evidence ID ${evidence.id}`);
+        expect(report).toContain(evidence.notes);
+      } else {
+        expect(report).not.toContain(`Evidence ID ${evidence.id}`);
+        expect(report).not.toContain(evidence.notes);
+      }
+    }
   });
   it("rejects malformed training provenance at the import boundary", () => {
     expect(parseProjectFile(JSON.stringify({ ...example(), trainingExample: { id: "gateway", version: "1" } })).ok).toBe(false);

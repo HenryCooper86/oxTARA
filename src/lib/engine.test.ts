@@ -682,7 +682,7 @@ describe("generateReport references and rationale", () => {
     // cell's) is actually proven: makeDamage's default impact is IMPACT(0) (impact
     // value 1, no ASIL) and makeAttackPath defaults to FEAS(3) over "adjacent network".
     expect(md).toContain("| — | D | 0 | 0 | 0 | 0 | 1 | — | — |");
-    expect(md).toContain("| — | P | adjacent network | 3 | 3 | 3 | 3 | 3 | 3 | 1 | **1** | — |");
+    expect(md).toContain("| — | P | adjacent network | 3 | 3 | 3 | 3 | 3 | 3 | 1 (asset maximum) | **1** | — |");
   });
 
   it("prints the impact and feasibility of the path that produces the max risk, not the asset max or the first path", () => {
@@ -881,8 +881,8 @@ describe("custom risk model", () => {
     expect(md).toContain("| Connectivity | Fleet telemetry | Passive tracking | 2 | 1 | **2** |");
     // 3. Item analysis — threat heading and attack path table
     expect(md).toContain("Rogue update** (STRIDE: Tampering) — risk value **5** (Critical, priority Critical)");
-    expect(md).toContain("| Injected firmware | adjacent network | 1 | 1 | 1 | 1 | 1 | 1 | 5 | **5** | — |");
-    expect(md).toContain("| Sniffed link | adjacent network | 1 | 1 | 1 | 1 | 1 | 1 | 2 | **2** | — |");
+    expect(md).toContain("| Injected firmware | adjacent network | 1 | 1 | 1 | 1 | 1 | 1 | 5 (asset maximum) | **5** | — |");
+    expect(md).toContain("| Sniffed link | adjacent network | 1 | 1 | 1 | 1 | 1 | 1 | 2 (asset maximum) | **2** | — |");
     // 4. Risk treatment — both are above `strict`'s acceptable max of 1, so both are open
     expect(md).toContain("- **Critical** Connectivity / Telematics ECU / Rogue update");
     expect(md).toContain("- **Low** Connectivity / Fleet telemetry / Passive tracking");
@@ -898,8 +898,8 @@ describe("custom risk model", () => {
     expect(md).toContain("| Connectivity | Telematics ECU | Rogue update | 5 | 1 | **2** |");
     expect(md).toContain("| Connectivity | Fleet telemetry | Passive tracking | 2 | 1 | **1** |");
     expect(md).toContain("Rogue update** (STRIDE: Tampering) — risk value **2** (Low, priority Low)");
-    expect(md).toContain("| Injected firmware | adjacent network | 1 | 1 | 1 | 1 | 1 | 1 | 5 | **2** | — |");
-    expect(md).toContain("| Sniffed link | adjacent network | 1 | 1 | 1 | 1 | 1 | 1 | 2 | **1** | — |");
+    expect(md).toContain("| Injected firmware | adjacent network | 1 | 1 | 1 | 1 | 1 | 1 | 5 (asset maximum) | **2** | — |");
+    expect(md).toContain("| Sniffed link | adjacent network | 1 | 1 | 1 | 1 | 1 | 1 | 2 (asset maximum) | **1** | — |");
     // Both are within the default's acceptable max of 2, so nothing is open and no
     // treatment decision is due.
     expect(md).not.toContain("- **Low** Connectivity / Telematics ECU / Rogue update");

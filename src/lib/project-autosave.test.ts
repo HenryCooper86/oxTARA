@@ -40,6 +40,7 @@ describe("project saves at shutdown", () => {
       persistProject: saves.save,
       refreshProjects: async () => { refreshStarted.resolve(); if (phase === "refresh") await refreshing.promise; },
       clearHistory: () => {}, applyCurrent: (project) => { currentRef.current = project; }, setView: () => {},
+      shouldOpen: () => true,
       finishReplacement: (project) => { void saves.save(project); },
     }, makeProject({ id: "analysis", name: "Imported replacement" }));
     await (phase === "persist" ? firstWriteStarted.promise : refreshStarted.promise);

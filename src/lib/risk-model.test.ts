@@ -66,7 +66,7 @@ describe("summary and equality", () => {
   it("recognises the default by value and describes both cases", () => {
     expect(isDefaultRiskModel({ matrix: DEFAULT_RISK_MODEL.matrix.map((r) => [...r]), acceptableMax: 2 })).toBe(true);
     expect(isDefaultRiskModel(custom())).toBe(false);
-    expect(riskModelSummary(DEFAULT_RISK_MODEL)).toBe("ISO/SAE 21434 default · acceptable up to low (2)");
+    expect(riskModelSummary(DEFAULT_RISK_MODEL)).toBe("oxTARA built-in matrix · acceptable up to low (2)");
     expect(riskModelSummary(custom())).toBe("Custom matrix · acceptable up to medium (3)");
   });
 });

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { FEAS, IMPACT, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
 import { generateReportDocx } from "./report-docx";
 import { readZipParts } from "./ooxml-test-utils";
-import { attackPathRisk, summarizeProject, threatRisk } from "./engine";
+import { withRecordRefs } from "./record-refs";
+import { attackPathRisk, generateReport, summarizeProject, threatRisk } from "./engine";
 import { riskModelOf } from "./risk-model";
 import { reportFingerprint, reportStudioState, treatmentDecisionRows } from "./reporting";
 import { functionalSafetyState, newHazardousEvent, safetyFingerprint } from "./safety";
@@ -113,6 +114,19 @@ describe("generateReportDocx", () => {
     expect(document).toContain("verified against the standard text on 2026-09-08");
     // The default matrix's top-right cell.
     expect(document).toContain(`<w:t xml:space="preserve">${model.matrix[4][4]}</w:t>`);
+  });
+
+  it("identifies the selected damage scenario when two have the same impact", () => {
+    const draft = richProject();
+    const asset = draft.items[0].assets[0];
+    const second = makeDamage({ title: "Second consequence", impact: { ...asset.damageScenarios[0].impact } });
+    asset.damageScenarios.push(second);
+    for (const path of asset.threatScenarios[0].attackPaths) path.damageScenarioId = second.id;
+    const numbered = withRecordRefs(draft);
+    for (const report of [generateReport(numbered, "max"), documentOf(numbered)]) {
+      expect(report).toContain("5 (DS-002)");
+      expect(report).not.toContain("5 (DS-001)");
+    }
   });
 
   it("computes the same risk numbers the engine computes", () => {

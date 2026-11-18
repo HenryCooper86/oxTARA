@@ -189,8 +189,12 @@ export function Library() {
     const skipped = pack.bomPreset.filter((entry) => present.has(platformBomRef(pack.id, entry.name))).length;
     const added = pack.bomPreset.length - skipped;
     try {
-      app.commitContinuousAssurance((current) =>
-        seedPlatformBom(current, pack, current.governance?.activeMemberId).project);
+      const committed = app.commitContinuousAssurance((current) =>
+        seedPlatformBom(current, pack, current.governance?.activeMemberId).project, project.id);
+      if (!committed) {
+        app.toast("BOM was not updated. The project is busy or no longer open.", "error");
+        return;
+      }
       app.toast(added === 0
         ? `${pack.vendor} BOM entries are already in this analysis`
         : `${added} ${pack.vendor} component${added === 1 ? "" : "s"} added to the product BOM${skipped ? ` · ${skipped} already present` : ""}`, "success");

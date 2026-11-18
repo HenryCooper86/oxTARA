@@ -1282,6 +1282,7 @@ function importProjectHarness(overrides: Partial<ImportProjectPorts> = {}) {
     validatePrepared: () => null,
     captureFeasibilityMethod: (p) => withFeasibilityMethod(p, "average"),
     persistProject: async (_p) => { calls.push("persistProject"); return true; },
+    shouldOpen: () => true,
     finishReplacement: () => {},
     refreshProjects: async () => { calls.push("refreshProjects"); },
     clearHistory: () => { calls.push("clearHistory"); },

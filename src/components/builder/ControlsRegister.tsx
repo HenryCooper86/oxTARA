@@ -183,7 +183,7 @@ export function ControlsRegister({ project, method, onOpen, highlightId }: { pro
       </div>
       <p className="register-footnote">One row per control. Status and owner track implementation and are editable here; threat risk is read-only and comes from the assessed attack paths.</p>
       <Modal open={evidenceModal !== null} title={evidenceModal?.title ?? ""} onClose={() => setEvidenceFor(null)}>
-        {evidenceModal && <TestEvidenceForm project={project} initialControlIds={evidenceModal.initialControlIds} lockedControlIds={evidenceModal.lockedControlIds} onSealed={() => setEvidenceFor(null)} />}
+        {evidenceModal && <TestEvidenceForm key={project.id} project={project} initialControlIds={evidenceModal.initialControlIds} lockedControlIds={evidenceModal.lockedControlIds} onSealed={() => setEvidenceFor(null)} />}
       </Modal>
     </section>
   );

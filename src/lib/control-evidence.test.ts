@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { controlEvidenceAdvisories, controlEvidenceSummary, evidenceForControl, evidenceLabel, evidenceTone } from "./control-evidence";
+import { controlEvidenceAdvisories, controlEvidenceSummary, evidenceForControl, evidenceLabel, reportEvidenceLabel, evidenceTone } from "./control-evidence";
 import { makeControl, makeProject, sealTestEvidence } from "./__fixtures__/project";
 import type { Project, TestEvidenceRecord } from "./types";
 import { reportReadiness } from "./reporting";
@@ -74,6 +74,7 @@ describe("controlEvidenceSummary and evidenceLabel", () => {
     const project = projectWith([record]);
     const summary = controlEvidenceSummary(project, "c1");
     expect(summary.passed).toBe(0);
+    expect(reportEvidenceLabel(summary)).toBe("1 · Evidence needs review");
     expect(evidenceLabel(summary)).toMatch(/needs review/i);
     expect(controlEvidenceAdvisories(project)).toMatchObject([{ controlId: "c1", kind: "invalid" }]);
     expect(reportReadiness(project, "max").checks.find((check) => check.id === "control-evidence")).toMatchObject({ state: "blocking" });

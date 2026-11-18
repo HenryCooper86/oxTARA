@@ -217,7 +217,7 @@ interface AppCtx {
   refreshProjects: () => Promise<void>;
   current: Project | null;
   openProject: (id: string) => Promise<void>;
-  closeProject: () => void;
+  closeProject: () => Promise<void>;
   createProject: (data: { name: string; vehicleType: string; description: string; template?: "gateway-training" }) => Promise<Project | null>;
   /** Organisation default applied to newly created analyses; null = ISO default. */
   defaultRiskModel: RiskModel | null;
@@ -814,6 +814,7 @@ export interface ImportProjectPorts {
   validatePrepared: (p: Project) => string | null;
   persistProject: (p: Project) => Promise<boolean>;
   finishReplacement: (p: Project) => void;
+  shouldOpen: () => boolean;
   refreshProjects: () => Promise<void>;
   clearHistory: () => void;
   applyCurrent: (p: Project) => void;
@@ -837,7 +838,6 @@ export async function importProjectVia(ports: ImportProjectPorts, incoming: Proj
   }
   if (!await ports.persistProject(p)) return null;
   await ports.refreshProjects();
-  ports.clearHistory();
   // See the docblock above: an edit to the old project during either of the
   // two awaits just above could have re-armed the timer for this same id.
   if (ports.saveTimer.current && ports.currentRef.current?.id === incoming.id) {
@@ -848,8 +848,14 @@ export async function importProjectVia(ports: ImportProjectPorts, incoming: Proj
   // re-marks the id with the imported snapshot, displacing any superseded
   // edit (proven by project-autosave.test.ts's "edited during import" test).
   ports.finishReplacement(p);
-  ports.applyCurrent(p);
-  ports.setView("tara");
+  const shouldOpen = ports.shouldOpen();
+  // A replacement of the active project still updates its records if the
+  // user navigated to another view while the file was being saved.
+  if (shouldOpen || ports.currentRef.current?.id === p.id) {
+    ports.clearHistory();
+    ports.applyCurrent(p);
+  }
+  if (shouldOpen) ports.setView("tara");
   return p;
 }
 
@@ -1550,8 +1556,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [toast]);
 
   const refreshSeq = useRef(0);
-  // Same discipline for workspace transitions (open/create/close): see openProject.
+  // Share one sequence across project changes and explicit view navigation.
   const openSeq = useRef(0);
+  const navigate = useCallback((next: View) => {
+    ++openSeq.current;
+    setView(next);
+  }, []);
   const refreshProjects = useCallback(async () => {
     // Only the newest refresh may publish. Every call captures the fallback at
     // call time and awaits an IPC round-trip, and this round has a trigger that
@@ -1953,7 +1963,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const due = dueAssuranceMonitors(continuousAssuranceStateOf(project), new Date().toISOString());
     for (const monitor of due) {
       try {
-        commitContinuousAssurance((latest) => runAssuranceMonitor(latest, monitor.id, governance.activeMemberId));
+        const committed = commitContinuousAssurance((latest) => runAssuranceMonitor(latest, monitor.id, governance.activeMemberId), project.id);
+        if (!committed) return;
         toast(`"${monitor.name}" monitor ran — check Continuous Operations`, "info");
       } catch {
         // A raced pause/delete between the due check and the run is not an error worth a toast.
@@ -2040,6 +2051,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       // Hold the same lifecycle lock through replacement. An import already in
       // flight must not reopen an ID after a concurrent move archived it.
+      const seq = ++openSeq.current;
       trashBusyIds.current.add(incoming.id);
       return importProjectVia(
         {
@@ -2048,6 +2060,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           captureFeasibilityMethod: (project) => withFeasibilityMethod(project, feasibilityMethodRef.current),
           validatePrepared: validateImportedProject,
           persistProject, refreshProjects, clearHistory, applyCurrent, setView,
+          shouldOpen: () => seq === openSeq.current,
           finishReplacement: (project) => { void persistProject(project); },
         },
         incoming,
@@ -2056,17 +2069,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [persistProject, refreshProjects, clearHistory, applyCurrent, toast],
   );
 
-  const closeProject = useCallback(() => {
+  const closeProject = useCallback(async () => {
     // Invalidate any open still in flight: it must not re-apply its project
     // after the user has already left the workspace.
-    ++openSeq.current;
-    if (saveTimer.current) { window.clearTimeout(saveTimer.current); saveTimer.current = null; }
-    const p = currentRef.current;
-    if (p) projectSaves.markDirty(p);
-    void projectSaves.flush().then(refreshProjects);
+    const seq = ++openSeq.current;
+    if (saveTimer.current) {
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+      saveTimerProject.current = null;
+    }
+    if (!await projectSaves.flush() || seq !== openSeq.current) return;
     clearHistory();
     applyCurrent(null);
     setView("dashboard");
+    await refreshProjects();
   }, [projectSaves, refreshProjects, clearHistory, applyCurrent]);
 
   const createProject = useCallback(
@@ -2186,7 +2202,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [toast]);
 
   const ctx: AppCtx = {
-    view, setView,
+    view, setView: navigate,
     projects, refreshProjects,
     current, openProject, closeProject, createProject, defaultRiskModel, setDefaultRiskModel, controlLibrary, saveControlToLibrary, removeControlFromLibrary, clearControlLibrary, deleteProject, listTrashedProjects, restoreTrashedProject, purgeTrashedProject, loadProject, importProject,
     updateProject, updateCanvasSavedViews, previewCanvasCommand, executeCanvasCommand, mutateProject, importTeamApproval, commitGovernance, commitContinuousAssurance, undo, redo, canUndo, canRedo, saveNow, saveState,

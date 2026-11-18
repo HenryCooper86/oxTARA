@@ -54,7 +54,7 @@ async function run() {
       const saveMs = await time(() => app.saveNow());
       const stored = JSON.parse(localStorage.getItem("tara-agent.projects.v1") ?? "[]");
       if (stored[0]?.items[0].description !== `Trial ${trial} edited revision 4`) throw new Error("Timed save did not persist the latest edit");
-      const reopenMs = await time(async () => { flushSync(() => app.closeProject()); await app.openProject(project.id); await frame(); });
+      const reopenMs = await time(async () => { await app.closeProject(); await app.openProject(project.id); await frame(); });
       if (app!.current?.items[0].description !== `Trial ${trial} edited revision 4`) throw new Error("Reopened project lost the latest edit");
       if (trial >= 0) trials.push({ mountMs, importAndRenderMs, editMs: edits, saveMs, reopenMs });
       await app!.saveNow();

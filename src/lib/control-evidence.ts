@@ -6,10 +6,12 @@
 // the count, the latest outcome and the advisories cannot disagree. A merge (`mergeControls`,
 // `./controls`) never rewrites a sealed record's `controlIds`, so a record naming a
 // merged-away id is matched here via the survivor's `Control.mergedIds` instead.
-import { TEST_EVIDENCE_OUTCOME_LABELS, verifyTestEvidence } from "./continuous-assurance";
+import { TEST_EVIDENCE_OUTCOME_LABELS, validTestEvidence } from "./continuous-assurance";
 import { findControl } from "./controls";
 import { recordRef } from "./record-refs";
-import type { Project, TestEvidenceOutcome, TestEvidenceRecord } from "./types";
+import type { Project, ReportAudience, TestEvidenceOutcome, TestEvidenceRecord } from "./types";
+
+export { validTestEvidence as validControlEvidence } from "./continuous-assurance";
 
 export interface ControlEvidenceSummary {
   count: number;
@@ -17,7 +19,7 @@ export interface ControlEvidenceSummary {
   failed: number;
   /** Present when a record has a broken digest or an unusable execution/recording time. */
   invalid?: number;
-  latest?: { id: string; title: string; outcome: TestEvidenceOutcome; executedAt: string };
+  latest?: { id: string; title: string; outcome: TestEvidenceOutcome; executedAt: string; notes?: string };
 }
 
 export interface ControlEvidenceAdvisory {
@@ -26,12 +28,6 @@ export interface ControlEvidenceAdvisory {
   title: string;
   /** `invalid`: evidence cannot be trusted. `unverified`: no current pass. `failing`: latest failed. */
   kind: "invalid" | "unverified" | "failing";
-}
-
-export function validControlEvidence(record: TestEvidenceRecord): boolean {
-  return Number.isFinite(Date.parse(record.executedAt))
-    && Number.isFinite(Date.parse(record.recordedAt))
-    && verifyTestEvidence(record);
 }
 
 /** The control's evidence, newest `executedAt` first, then newest `recordedAt`. Records without
@@ -49,7 +45,7 @@ export function evidenceForControl(project: Pick<Project, "continuousAssurance" 
 
 export function controlEvidenceSummary(project: Pick<Project, "continuousAssurance" | "controls">, controlId: string): ControlEvidenceSummary {
   const records = evidenceForControl(project, controlId);
-  const validRecords = records.filter(validControlEvidence);
+  const validRecords = records.filter(validTestEvidence);
   const invalid = records.length - validRecords.length;
   const latest = records[0];
   return {
@@ -57,7 +53,7 @@ export function controlEvidenceSummary(project: Pick<Project, "continuousAssuran
     passed: validRecords.filter((record) => record.outcome === "passed").length,
     failed: validRecords.filter((record) => record.outcome === "failed").length,
     ...(invalid ? { invalid } : {}),
-    ...(latest ? { latest: { id: latest.id, title: latest.title, outcome: latest.outcome, executedAt: latest.executedAt } } : {}),
+    ...(latest ? { latest: { id: latest.id, title: latest.title, outcome: latest.outcome, executedAt: latest.executedAt, notes: latest.notes } } : {}),
   };
 }
 
@@ -77,6 +73,15 @@ export function controlEvidenceAdvisories(project: Project): ControlEvidenceAdvi
 export function evidenceLabel(summary: ControlEvidenceSummary): string {
   if (summary.invalid) return `${summary.count} · Evidence needs review`;
   return summary.latest ? `${summary.count} · ${TEST_EVIDENCE_OUTCOME_LABELS[summary.latest.outcome]}` : "—";
+}
+
+/** The engineering and audit editions include the latest test's recorded limitations. */
+export function reportEvidenceLabel(summary: ControlEvidenceSummary, audience: ReportAudience = "engineering"): string {
+  const label = evidenceLabel(summary);
+  const latest = summary.latest;
+  if (!latest || summary.invalid || (audience !== "engineering" && audience !== "audit")) return label;
+  const notes = typeof latest.notes === "string" ? latest.notes.trim() : "";
+  return `${label} · Latest test: ${latest.title} (${latest.executedAt}). Evidence ID ${latest.id}. ${notes || "No test notes recorded."}`;
 }
 
 export function evidenceTone(outcome: TestEvidenceOutcome, summary?: ControlEvidenceSummary): "default" | "success" | "warn" | "danger" {

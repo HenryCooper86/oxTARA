@@ -13,6 +13,7 @@ import { feasibilityMethodOf } from "./feasibility-method";
 import { controlsOf, isImplemented } from "./controls";
 import { controlEvidenceAdvisories } from "./control-evidence";
 import { activeProvider, OFFLINE_PROVIDER, providerCandidates } from "./providers";
+import { recordRef } from "./record-refs";
 import { riskModelOf } from "./risk-model";
 import { isDefaultReadinessPolicy, isTreated, readinessPolicyOf } from "./readiness-policy";
 import { annexMapping, type AnnexMappingResult } from "./annex-mapping";
@@ -456,6 +457,12 @@ export interface TreatmentDecisionRow {
   decidedAt?: string;
   /** Null until explicit valid residual ratings accompany a complete decision. */
   residualRisk: RiskValue | null;
+}
+
+export function treatmentPathLabel(project: Project, row: TreatmentDecisionRow): string {
+  const ref = recordRef(project, row.pathId);
+  const title = `${row.threatTitle.trim()} / ${row.pathTitle.trim()}`;
+  return ref ? `[${ref}] ${title}` : title;
 }
 
 /**

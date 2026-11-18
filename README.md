@@ -5,8 +5,8 @@ threats in automotive applications, following the **ISO/SAE 21434** Threat Analy
 Assessment methodology.
 
 Built with [Tauri v2](https://v2.tauri.app), React + TypeScript, and Rust. It targets **Windows,
-macOS and Linux** — released installers currently cover macOS and Windows, with Linux built from
-source — and it ships with a multi-provider AI assistant supporting OpenAI-compatible APIs,
+macOS and Linux**. Build from source using the steps below. The macOS and Windows installers
+are pending publication. The multi-provider AI assistant supports OpenAI-compatible APIs,
 Anthropic, Gemini, local [Ollama](https://ollama.com), and a curated built-in automotive threat
 knowledge base — so it works fully offline too.
 
@@ -175,8 +175,8 @@ against the public key embedded at build time. Releases are cut by pushing a `v*
 [docs/release.md](docs/release.md) for the one-time secrets (updater key, Apple signing and
 notarization, optional Windows certificate).
 
-Release builds currently produce the macOS (aarch64 + x86_64) and Windows installers plus the
-updater manifest; Linux builds are made from source.
+The release workflow targets macOS (Apple silicon and Intel) and Windows and packages the updater
+manifest. Linux users can build from source.
 
 ## Configuring model providers
 
@@ -318,8 +318,10 @@ Two complementary analyses are combined:
   and carried into safety goals after explicit review; it is never calculated from cybersecurity
   risk. Cybersecurity damage scenarios are linked as trace evidence through the TARA↔HARA interface.
 
-Risk value is computed as `f(impact value, attack feasibility value)` using a 5×5 matrix (ISO/SAE
-21434 style). New analyses default to the **average** of the five metrics; **maximum** remains
+Risk value is computed as `f(impact value, attack feasibility value)` using the project’s 5×5 matrix.
+The oxTARA built-in matrix is the starting policy. Confirm the matrix and acceptance threshold with
+your methodology owner before using them for engineering decisions. New analyses default to the
+**average** of the five metrics. **Maximum** remains
 available as a conservative choice. Settings separates the current analysis's method from the
 device default for future analyses. The selected method is stored with the project and travels
 with exported files; changing the future default never re-rates existing work.

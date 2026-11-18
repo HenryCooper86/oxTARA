@@ -142,7 +142,7 @@ describe("ReportDocument — cybersecurity claim goal links", () => {
     // renders as raw text elsewhere on the sheet (line ~102), so an unscoped
     // ">draft<" check would false-fail against that, unrelated field.
     const html = renderReport(projectWithClaimLinkStates());
-    const section = html.slice(html.indexOf("Cybersecurity claims"), html.indexOf("Risk treatment decisions"));
+    const section = html.slice(html.indexOf("<h3>Cybersecurity claims · clause 9.5</h3>"), html.indexOf("<h3>CAL determination table"));
     expect(occurrences(section, ">Draft<")).toBe(3);
     expect(occurrences(section, ">draft<")).toBe(0);
   });
@@ -182,6 +182,42 @@ describe("engineering edition detail tables", () => {
     expect(section).toContain('<code class="record-ref">AP-001</code>');
   });
 
+  it.each([renderEngineering, renderReport])("hands over the decision and its attribution, including an unrated residual, on the printed sheet", (render) => {
+    const project = withRecordRefs(projectWithClaimLinkStates());
+    const path = project.items[0].assets[0].threatScenarios[0].attackPaths[0];
+    path.treatment = { option: "reduce", rationale: "Await the next bench run.", decidedBy: "Bench reviewer", decidedAt: "2026-11-18T03:10:00Z" };
+    const html = render(project);
+    const table = html.match(/<table class="report-treatment-table">[\s\S]*?<\/table>/)?.[0] ?? "";
+    for (const detail of ["AP-001", "5 · Critical", "Not rated", "Reduce", "Await the next bench run.", "Bench reviewer", "2026-11-18T03:10:00Z"]) {
+      expect(table).toContain(detail);
+    }
+    expect(occurrences(html, 'class="report-treatment-table"')).toBe(1);
+  });
+
+  it("prints incomplete decisions and missing attribution without implying a residual rating", () => {
+    const project = projectWithClaimLinkStates();
+    project.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment = { option: "reduce", rationale: "  ", residualFeasibility: FEAS(1) };
+    const html = renderEngineering(project);
+    const table = html.match(/<table class="report-treatment-table">[\s\S]*?<\/table>/)?.[0] ?? "";
+    for (const detail of ["Reduce", "Decision incomplete", "Decider not recorded", "Date not recorded", "Not rated"]) expect(table).toContain(detail);
+  });
+
+  it("keeps a rated decision and an undecided path distinct on a multi-path handoff", () => {
+    const project = projectWithClaimLinkStates();
+    const paths = project.items[0].assets[0].threatScenarios[0].attackPaths;
+    paths[0].treatment = { option: "reduce", rationale: "Reviewed the bench run.", residualFeasibility: FEAS(1) };
+    paths.push(makeAttackPath({ title: "Second path", feasibility: FEAS(5) }));
+    const html = renderEngineering(withRecordRefs(project));
+    const table = html.match(/<table class="report-treatment-table">[\s\S]*?<\/table>/)?.[0] ?? "";
+    const rows = table.match(/<tr>[\s\S]*?<\/tr>/g) ?? [];
+    const rated = rows.find((row) => row.includes("AP-001"));
+    const undecided = rows.find((row) => row.includes("AP-002"));
+    expect(rated).toContain("Residual · 2 · Low");
+    expect(rated).toContain("Reviewed the bench run.");
+    expect(undecided).toContain("Undecided");
+    expect(undecided).toContain("Residual · Not rated");
+  });
+
   it("renders an unassessed attack path as a gap instead of a false rating", () => {
     // damageScenarioId points at a record that doesn't exist on the asset, so
     // assessmentGap is non-null and attackPathRisk returns null for this path.
@@ -189,8 +225,7 @@ describe("engineering edition detail tables", () => {
     const project = withRecordRefs(makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [makeThreat({ attackPaths: [path] })] })] })] }));
     const html = renderEngineering(project);
     expect(html).toContain('<span class="report-treatment-state gap">Needs assessment</span>');
-    // AF and Impact cells both fall back to the em-dash placeholder for an unassessed path.
-    expect(html).toContain("<td>—</td><td>—</td>");
+    expect(html).toContain("<td>—</td><td>— (linked damage scenario missing)</td>");
   });
 
   it("prints each linked control's status and owner under the threat, engineering-only", () => {
@@ -282,7 +317,7 @@ describe("priority-risk table mitigation coverage label", () => {
 });
 
 /** One attack path rated FEAS(1) against a damage scenario rated IMPACT(4): risk 2
- * (acceptable) under the ISO/SAE 21434 default matrix, risk 5 under `STRICT_RISK_MODEL` —
+ * (acceptable) under the oxTARA built-in matrix, risk 5 under `STRICT_RISK_MODEL` —
  * see that fixture's own doc comment. Passing `riskModel` threads it onto the project. */
 function projectWithFeas1Impact4(riskModel?: Project["riskModel"]): Project {
   const damage = makeDamage({ impact: IMPACT(4) });
@@ -294,9 +329,9 @@ function projectWithFeas1Impact4(riskModel?: Project["riskModel"]): Project {
 }
 
 describe("the project's risk model prints on the report", () => {
-  it("prints the ISO/SAE 21434 default summary and threshold, and keeps a risk-2 path out of the priority count", () => {
+  it("prints the oxTARA built-in matrix summary and threshold, and keeps a risk-2 path out of the priority count", () => {
     const html = renderReport(projectWithFeas1Impact4());
-    expect(html).toContain("ISO/SAE 21434 default");
+    expect(html).toContain("oxTARA built-in matrix");
     expect(html).toContain("risk value &gt; 2");
     // The threat's own risk band reads risk 2 ("Low"), not risk 5 ("Critical") -- see the
     // strict-model case below for the same path rated the other way.
@@ -464,7 +499,7 @@ describe("controls appendix", () => {
     project.continuousAssurance = {
       ...(project.continuousAssurance ?? ({} as never)),
       testEvidence: [sealTestEvidence({
-        id: "e1", title: "Boot test", type: "integration", outcome: "passed", executedAt: "2026-01-01T00:00:00.000Z",
+        id: "e1", title: "Boot test", notes: "Prototype bench only.", type: "integration", outcome: "passed", executedAt: "2026-01-01T00:00:00.000Z",
         recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner", componentIds: [], vulnerabilityIds: [], threatIds: [],
         controlIds: ["evidenced"],
       })],
@@ -474,6 +509,8 @@ describe("controls appendix", () => {
     const section = html.slice(html.indexOf("report-controls-table"));
     expect(section).toContain("<th>Evidence</th>");
     expect(section).toContain("1 · Passed");
+    expect(section).toContain("Boot test");
+    expect(section).toContain("Prototype bench only.");
     expect(section).toContain(">—<");
   });
 });

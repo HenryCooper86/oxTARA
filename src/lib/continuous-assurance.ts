@@ -143,6 +143,12 @@ export function verifyTestEvidence(record: TestEvidenceRecord): boolean {
   return recordDigest === sha256(canonicalJson(unsigned));
 }
 
+export function validTestEvidence(record: TestEvidenceRecord): boolean {
+  return Number.isFinite(Date.parse(record.executedAt))
+    && Number.isFinite(Date.parse(record.recordedAt))
+    && verifyTestEvidence(record);
+}
+
 export function verifySealedAssuranceRecord<T extends { recordDigest: string }>(record: T): boolean {
   const { recordDigest, ...unsigned } = record;
   return recordDigest === sha256(canonicalJson(unsigned));
@@ -764,14 +770,16 @@ export function continuousAssuranceSummary(state: ContinuousAssuranceState) {
       return !latest || latest.status === "affected" || latest.status === "underInvestigation";
     }),
   ).length;
+  const validEvidence = state.testEvidence.filter(validTestEvidence);
   return {
     components: state.components.length,
     vulnerabilities: state.vulnerabilities.length,
     openVulnerabilities,
     vexStatements: state.vexStatements.length,
     evidence: state.testEvidence.length,
-    passingEvidence: state.testEvidence.filter((record) => record.outcome === "passed").length,
-    failedEvidence: state.testEvidence.filter((record) => record.outcome === "failed").length,
+    invalidEvidence: state.testEvidence.length - validEvidence.length,
+    passingEvidence: validEvidence.filter((record) => record.outcome === "passed").length,
+    failedEvidence: validEvidence.filter((record) => record.outcome === "failed").length,
     openChanges: state.changeImpacts.filter((assessment) => assessment.status !== "approved" && assessment.status !== "implemented").length,
     knowledge: new Set(state.knowledgeRevisions.map((revision) => revision.knowledgeId)).size,
     knowledgeApplications: state.knowledgeApplications.length,

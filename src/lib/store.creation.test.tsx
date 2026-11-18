@@ -123,7 +123,7 @@ describe.each(["browser store", "native command boundary"])("Project creation: %
     expect((await render().loadProject(edited!.id))?.items[0].assets[0].name).toBe("Unsaved asset");
   });
 
-  it.each(["create", "open"])("keeps unsaved work open when its save fails during %s", async (transition) => {
+  it.each(["create", "open", "close"])("keeps unsaved work open when its save fails during %s", async (transition) => {
     const other = await render().createProject({ name: "Other", vehicleType: "", description: "" });
     const edited = await render().createProject({ name: "Edited", vehicleType: "", description: "" });
     render().mutateProject(p => { p.description = "Still unsaved"; });
@@ -142,7 +142,9 @@ describe.each(["browser store", "native command boundary"])("Project creation: %
       });
     }
     if (transition === "create") expect(await render().createProject({ name: "Next", vehicleType: "", description: "" })).toBeNull();
-    else await render().openProject(other!.id);
+    else if (transition === "open") await render().openProject(other!.id);
+    else await render().closeProject();
+    expect(render().canUndo).toBe(true);
     expect(render().current).toMatchObject({ id: edited!.id, description: "Still unsaved" });
     expect(render().saveState).toBe("error");
   });
@@ -217,5 +219,40 @@ describe.each(["browser store", "native command boundary"])("Project creation: %
     expect(render().current).toMatchObject({ id: project!.id, description: "Unsaved work" });
     expect((await render().listTrashedProjects()).entries).toHaveLength(0);
     expect(render().saveState).toBe("error");
+  });
+});
+
+describe("navigation while an import is refreshing the portfolio", () => {
+  it.each(["close", "open", "settings", "replace in settings"] as const)("honors a later %s and keeps the imported file", async (destination) => {
+    Object.assign(window, { __TAURI_INTERNALS__: {} });
+    const other = await render().createProject({ name: "Other", vehicleType: "", description: "" });
+    const original = await render().createProject({ name: "Original", vehicleType: "", description: "" });
+    const incoming = destination === "replace in settings" ? { ...original!, name: "Imported" } : newProject({ name: "Imported" });
+    let startRefresh!: () => void;
+    let resumeRefresh!: () => void;
+    const refreshStarted = new Promise<void>(resolve => { startRefresh = resolve; });
+    const resume = new Promise<void>(resolve => { resumeRefresh = resolve; });
+    const invoke = harness.invoke.getMockImplementation()!;
+    let firstRefresh = true;
+    harness.invoke.mockImplementation(async (command, args) => {
+      if (command === "list_project_data" && firstRefresh) {
+        firstRefresh = false;
+        startRefresh();
+        await resume;
+      }
+      return invoke(command, args);
+    });
+    const importing = render().importProject(incoming);
+    await refreshStarted;
+    if (destination === "close") await render().closeProject();
+    if (destination === "open") await render().openProject(other!.id);
+    if (destination === "settings" || destination === "replace in settings") render().setView("settings");
+    resumeRefresh();
+    expect((await importing)?.id).toBe(incoming.id);
+    expect(native.get(incoming.id)?.name).toBe("Imported");
+    if (destination === "close") expect(render()).toMatchObject({ current: null, view: "dashboard" });
+    if (destination === "open") expect(render()).toMatchObject({ current: { id: other!.id }, view: "tara" });
+    if (destination === "replace in settings") expect(render()).toMatchObject({ current: { id: original!.id, name: "Imported" }, view: "settings", canUndo: false });
+    if (destination === "settings") expect(render()).toMatchObject({ current: { id: original!.id }, view: "settings" });
   });
 });
