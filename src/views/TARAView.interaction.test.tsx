@@ -105,7 +105,7 @@ describe("Analysis treatment navigation", () => {
     (element(RiskRegister).props.onOpen as (hit: SearchHit, position: typeof origin) => void)(target, origin);
     expect(element(AssetEditor).props.assetRecordSelection).toMatchObject({ id: "path" });
     click(returnAction);
-    expect(element(RiskRegister).props.focus).toEqual({ mode: "changes", origin });
+    expect(element(RiskRegister).props.focus).toEqual({ mode: "response", origin });
   });
 
   it("returns an inspected source record to the same filtered register", () => {

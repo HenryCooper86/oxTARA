@@ -10,14 +10,18 @@ import { fileURLToPath } from "node:url";
 import { DesktopClient } from "./client.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const reviewPicker = process.argv.includes("--review-picker");
 const binary = await realpath(path.join(repo, "src-tauri/target/debug", process.platform === "win32" ? "tara-agent.exe" : "tara-agent"));
+const pickerBinary = process.platform === "darwin" && reviewPicker
+  ? await realpath(path.join(path.dirname(binary), "bundle/macos/oxTARA Desktop Tests.app/Contents/MacOS/tara-agent"))
+  : binary;
 const artifacts = path.join(repo, "artifacts/desktop-tests");
 await mkdir(artifacts, { recursive: true });
 // Only this runner-created root is ever modified or removed. Never accept a
 // user-supplied root or attach to an already running application/driver.
 const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "oxtara-desktop-tests-")));
 await writeFile(path.join(root, ".oxtara-test-root"), "oxTARA isolated desktop tests\n");
-const report = { platform: process.platform, release: os.release(), arch: os.arch(), startedAt: new Date().toISOString(), checks: [], limitations: ["Instrumented debug executable, not release-installer acceptance", "App-level cancellation only; native file pickers require manual testing", "No power-loss simulation or credential/provider integration"] };
+const report = { platform: process.platform, release: os.release(), arch: os.arch(), startedAt: new Date().toISOString(), checks: [], limitations: ["Instrumented debug executable, not release-installer acceptance", "Native picker cancellation and export dialogs require separate testing", "No power-loss simulation or credential/provider integration"] };
 let active;
 
 async function until(label, check, timeout = 30_000) {
@@ -40,10 +44,10 @@ async function reservePort() {
   return port;
 }
 
-async function launch(label) {
+async function launch(label, executable = binary) {
   const port = await reservePort();
   const log = createWriteStream(path.join(artifacts, `${label}.log`));
-  const child = spawn(binary, [], { cwd: repo, env: { ...process.env, OXTARA_TEST_DATA_DIR: root, TAURI_WEBDRIVER_PORT: String(port) }, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(executable, [], { cwd: repo, env: { ...process.env, OXTARA_TEST_DATA_DIR: root, TAURI_WEBDRIVER_PORT: String(port) }, stdio: ["ignore", "pipe", "pipe"] });
   const client = new DesktopClient(`http://127.0.0.1:${port}`);
   active = { child, client, log, error: null };
   const state = active;
@@ -56,7 +60,14 @@ async function launch(label) {
     catch { return false; }
   });
   await client.start();
-  await until("application test bridge", () => client.execute("return !!window.__oxtaraDesktop && !!window.__TAURI__?.core;"));
+  quick.session = client.session;
+  await until("application test bridge", async () => {
+    try { return await quick.execute("return !!window.__oxtaraDesktop && !!window.__TAURI__?.core;"); }
+    catch (error) {
+      if (error.name === "TimeoutError") return false;
+      throw error;
+    }
+  });
   const info = await native("desktop_test_info");
   assert.equal(info.identifier, "com.oxtara.taraagent.desktop-tests");
   assert.equal(info.backend, "native");
@@ -254,12 +265,74 @@ try {
     assert.equal((await savedPath()).feasibility.windowOfOpportunity, 4);
   });
   await stop();
-  await launch("restarted-session");
+  await launch("restarted-session", pickerBinary);
   await check("Home reopens the partial assessment in a new process and focuses its next unrated factor", async () => {
     assert.deepEqual(await openIncompleteFromHome(), ["2", "3", "1", "4", ""]);
     await currentIs(project.id, "Restored and saved");
     await call("save");
   });
+  if (reviewPicker) {
+    await check("select a returned file, inspect its source, adopt one decision and reopen", async () => {
+      const source = (await call("snapshot")).current;
+      const paths = assessment => assessment.items[0].assets[0].threatScenarios[0].attackPaths;
+      const returned = structuredClone(source);
+      const chosen = paths(returned).find(entry => entry.id === "desktop-partial");
+      const other = paths(returned).find(entry => entry.id !== chosen.id);
+      chosen.treatment = { option: "reduce", rationale: "Track the agreed verification action.", residualFeasibility: { ...other.treatment.residualFeasibility } };
+      chosen.feasibility.equipment = 3;
+      delete other.treatment.residualFeasibility;
+      const filename = path.join(root, "review-response.json");
+      await writeFile(filename, JSON.stringify(returned));
+
+      const button = (label, scope = "main") => until(label, () => active.client.execute(`
+        const buttons = Array.from(document.querySelector(arguments[1])?.querySelectorAll("button") ?? []);
+        const target = buttons.find(el => el.textContent.trim() === arguments[0] && !el.disabled);
+        if (!target) return false;
+        target.click();
+        return true;
+      `, [label, scope]));
+      const row = id => `[data-response-path="${id}"]`;
+      const checkbox = id => `${row(id)} input[type=checkbox]`;
+      await button("Risk register");
+      await button("Review response", ".register-view-switch");
+      console.log("Select this returned file in the desktop file picker:", filename);
+      await button("Load review response…", ".review-response");
+      await until("operator selects returned file", () => active.client.execute(`
+        const error = document.querySelector(".review-response [role=alert]");
+        if (error) throw new Error(error.textContent);
+        return document.querySelectorAll("[data-response-path]").length === 2;
+      `), 180_000);
+      assert.deepEqual(await active.client.execute(`
+        return Array.from(arguments).map(selector => document.querySelector(selector).checked);
+      `, [checkbox(chosen.id), checkbox(other.id)]), [false, false]);
+      const summaries = await active.client.execute(`
+        return Array.from(arguments).map(selector => document.querySelector(selector).textContent);
+      `, [row(chosen.id), row(other.id)]);
+      assert.match(summaries[0], /If adopted Needs assessment/);
+      assert.match(summaries[1], /Clears recorded residual ratings/);
+      assert.match(summaries[1], /Current Low \(2\) · If adopted Not rated/);
+      await active.client.execute("document.querySelector(arguments[0]).click(); return true;", [checkbox(chosen.id)]);
+      await button("Open record", row(chosen.id));
+      await button("Back to review response");
+      await until("selected decision and keyboard focus restored", () => active.client.execute(`
+        return document.querySelector(arguments[0])?.checked && !document.querySelector(arguments[1])?.checked
+          && document.activeElement === document.querySelector(arguments[2] + " button");
+      `, [checkbox(chosen.id), checkbox(other.id), row(chosen.id)]));
+      assert.deepEqual(paths((await call("snapshot")).current), paths(source));
+      await button("Adopt 1 decision", ".review-response");
+      await until("remaining response available for later", () => active.client.execute(`
+        return !document.querySelector(arguments[0]) && !!document.querySelector(arguments[1]);
+      `, [row(chosen.id), row(other.id)]));
+      await closeNativeWindow();
+      const expected = structuredClone(paths(source));
+      expected.find(entry => entry.id === chosen.id).treatment = chosen.treatment;
+      assert.deepEqual(paths(JSON.parse(await readFile(projectPath(project.id), "utf8")).data), expected);
+      await stop();
+      await launch("review-reopened");
+      assert.deepEqual(await openIncompleteFromHome(), ["2", "3", "1", "4", ""]);
+      assert.deepEqual(paths(await currentIs(project.id)), expected);
+    });
+  }
   await stop();
   await launch("recovery-session");
   await check("corrupt primary recovers the valid backup and reports recovery", async () => {

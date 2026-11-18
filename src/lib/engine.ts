@@ -2,7 +2,7 @@
 import type {
   AttackPath, AttackVector, Asset, Asil, CybersecurityClaimStatus, DamageScenario, FeasibilityMethod, FeasibilityMetrics,
   ImpactRating, InitialFeasibilityMetrics, Item, Project, ProjectMeta, ProjectReadiness, ProjectSummary, ReadinessStep, RiskModel, RiskValue,
-  SecProp, StrideCat, ThreatScenario,
+  ReportSourceRef, SecProp, StrideCat, ThreatScenario,
 } from "./types";
 import { evidenceReviewStatus, GEN_KIND_LABELS } from "./evidence";
 import { controlsOf, CONTROL_STATUS_LABELS, isImplemented } from "./controls";
@@ -11,7 +11,7 @@ import { recordRef } from "./record-refs";
 import { RISK_LABELS, RISK_NAMES } from "./risk-labels";
 import { DEFAULT_RISK_MODEL, isDefaultRiskModel, riskModelOf } from "./risk-model";
 import { uid } from "./uid";
-import { CAL_TABLE, TREATMENT_LABELS, treatmentSummary } from "./treatment";
+import { CAL_TABLE, TREATMENT_LABELS, pendingTreatmentNote, treatmentSummary } from "./treatment";
 import { isTreated, readinessPolicyOf, readinessPolicySummary, treatingControls, treatmentPolicyHint } from "./readiness-policy";
 import { ANNEX_MAPPING_QUALIFIER, annexMapping, annexMappingMarkdown } from "./annex-mapping";
 import { COVERAGE_QUALIFIER, coverageMarkdown, standardsCoverage } from "./standards-coverage";
@@ -243,6 +243,21 @@ export function assessmentGap(asset: Asset, path: AttackPath | null): string | n
       ? "Feasibility ratings incomplete" : "Feasibility ratings need review";
   }
   return null;
+}
+
+/** Actionable sources for incomplete risk assessments, including threats without a path. */
+export function incompleteAssessmentRefs(project: Project): ReportSourceRef[] {
+  const refs: ReportSourceRef[] = [];
+  for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
+    for (const path of threat.attackPaths.length ? threat.attackPaths : [null]) {
+      const gap = assessmentGap(asset, path);
+      if (!gap) continue;
+      const record = path ?? threat;
+      refs.push({ kind: path ? "attackPath" : "threat", id: record.id,
+        label: `${recordRef(project, record.id) ?? record.id} · ${record.title} — ${gap}` });
+    }
+  }
+  return refs;
 }
 
 export function attackPathRisk(asset: Asset, path: AttackPath, method: FeasibilityMethod, model: RiskModel = DEFAULT_RISK_MODEL): RiskValue | null {
@@ -638,6 +653,12 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
     }
   }
   push();
+  const gaps = incompleteAssessmentRefs(p);
+  if (gaps.length) {
+    push("### Outstanding assessments");
+    for (const gap of gaps) push(`- ${markdownEvidenceText(gap.label)}`);
+    push();
+  }
   push("## 3. Item analysis");
   p.items.forEach((item, i) => {
     push();
@@ -730,7 +751,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   // would silently drop every element past the first — JS discards extra arguments to
   // a fixed-arity function rather than erroring. Push straight onto `L` for a spread.
   if (open.length) L.push(...open);
-  else push(sum.unassessedThreatCount ? "Complete the unassessed scenarios before concluding on risk acceptance." : `All assessed risks are within acceptable range (risk value ≤ ${model.acceptableMax}).`);
+  else push(sum.threatCount === 0 ? "No threat scenarios have been assessed." : sum.unassessedThreatCount ? "Complete the unassessed scenarios before concluding on risk acceptance." : `All assessed risks are within acceptable range (risk value ≤ ${model.acceptableMax}).`);
   push();
   push("## 5. Cybersecurity assurance case (ISO/SAE 21434 clauses 9.4–9.5)");
   push();
@@ -780,7 +801,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
     `| ${esc(treatmentPathLabel(p, row))} | ${row.initialRisk} | ${row.option ? TREATMENT_LABELS[row.option] : "Undecided"} | ${row.decisionComplete ? "Yes" : "No"} | ${rationale(row.rationale)} | ${row.decidedBy?.trim() ? esc(row.decidedBy.trim()) : "—"} | ${row.decidedAt ? esc(row.decidedAt) : "—"} | ${row.residualRisk ?? "Not rated"} |`,
   );
   if (treatmentRows.length === 0) {
-    push(`_No attack paths currently exceed the acceptable risk threshold (risk value ≤ ${model.acceptableMax})._`);
+    push(`_${pendingTreatmentNote(sum.threatCount > 0, gaps.length > 0) || `No attack paths currently exceed the acceptable risk threshold (risk value ≤ ${model.acceptableMax}).`}_`);
   } else {
     push("| Threat / attack path | Initial risk | Treatment | Decision recorded | Decision rationale | Decided by | Decided at | Residual risk |");
     push("|---|---|---|---|---|---|---|---|");

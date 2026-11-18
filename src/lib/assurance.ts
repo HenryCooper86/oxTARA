@@ -8,7 +8,7 @@
 // adding a second import cycle).
 import { attackPathRisk, isRiskAcceptable, nowIso, uid } from "./engine";
 import { riskModelOf } from "./risk-model";
-import { treatmentComplete } from "./treatment";
+import { pendingTreatmentNote, treatmentComplete } from "./treatment";
 import { feasibilityMethodOf } from "./feasibility-method";
 // Type-only, so nothing is imported at runtime and no import cycle is created (search.ts
 // does not import this module, but the type-only form makes that impossible to regress).
@@ -381,12 +381,17 @@ export function assuranceReadiness(project: Project, method: FeasibilityMethod):
 
   const undecidedTreatmentPathIds: string[] = [];
   let treatmentRequired = 0;
+  let hasThreats = false;
+  let incompleteRisk = false;
   for (const item of project.items) {
     for (const asset of item.assets) {
       for (const threat of asset.threatScenarios) {
+        hasThreats = true;
+        if (!threat.attackPaths.length) incompleteRisk = true;
         for (const path of threat.attackPaths) {
           const initialRisk = attackPathRisk(asset, path, method, model);
-          if (initialRisk === null || isRiskAcceptable(initialRisk, model)) continue;
+          if (initialRisk === null) { incompleteRisk = true; continue; }
+          if (isRiskAcceptable(initialRisk, model)) continue;
           treatmentRequired++;
           if (!treatmentComplete(path)) undecidedTreatmentPathIds.push(path.id);
         }
@@ -394,6 +399,7 @@ export function assuranceReadiness(project: Project, method: FeasibilityMethod):
     }
   }
 
+  const pendingTreatment = incompleteRisk ? pendingTreatmentNote(hasThreats, true) : "";
   const checks: AssuranceReadinessCheck[] = [
     {
       id: "case-started",
@@ -417,11 +423,11 @@ export function assuranceReadiness(project: Project, method: FeasibilityMethod):
       id: "treatment-decisions",
       label: "Risk-treatment decisions",
       detail: treatmentRequired === 0
-        ? "No attack path exceeds the acceptable-risk threshold; no treatment decision is required."
+        ? pendingTreatment || (hasThreats ? "No attack path exceeds the acceptable-risk threshold; no treatment decision is required." : "No threat scenarios are recorded for this check.")
         : undecidedTreatmentPathIds.length
           ? `${undecidedTreatmentPathIds.length} of ${treatmentRequired} attack path${treatmentRequired === 1 ? "" : "s"} above the acceptable-risk threshold ${undecidedTreatmentPathIds.length === 1 ? "needs" : "need"} an avoid, reduce, share or retain decision with rationale.`
-          : `Every attack path above the acceptable-risk threshold (${treatmentRequired}) carries a treatment decision with rationale.`,
-      state: undecidedTreatmentPathIds.length ? "blocking" : "passed",
+          : `Every attack path above the acceptable-risk threshold (${treatmentRequired}) carries a treatment decision with rationale.${pendingTreatment ? ` ${pendingTreatment}` : ""}`,
+      state: undecidedTreatmentPathIds.length ? "blocking" : pendingTreatment ? "warning" : "passed",
       refIds: undecidedTreatmentPathIds,
     },
     {

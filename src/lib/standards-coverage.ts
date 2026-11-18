@@ -19,7 +19,8 @@ import { assuranceReadiness, assuranceSummary } from "./assurance";
 import { continuousAssuranceSummary } from "./continuous-assurance";
 import { riskModelOf } from "./risk-model";
 import { safetyReadiness, safetySummary } from "./safety";
-import { treatmentSummary } from "./treatment";
+import { incompleteAssessmentRefs, validFeasibility } from "./engine";
+import { pendingTreatmentNote, treatmentSummary } from "./treatment";
 import { feasibilityMethodOf } from "./feasibility-method";
 import type { FeasibilityMethod, Project } from "./types";
 
@@ -56,6 +57,11 @@ export function standardsCoverage(project: Project, method: FeasibilityMethod): 
   const threats = assets.flatMap((asset) => asset.threatScenarios);
   const paths = threats.flatMap((threat) => threat.attackPaths);
   const damageScenarios = assets.flatMap((asset) => asset.damageScenarios);
+  const gaps = incompleteAssessmentRefs(project);
+  const ratedPaths = paths.filter(path => validFeasibility(path.feasibility)).length;
+  const calculatedPaths = paths.length - gaps.filter(ref => ref.kind === "attackPath").length;
+  const pathless = threats.filter(threat => threat.attackPaths.length === 0).length;
+  const pendingTreatment = pendingTreatmentNote(threats.length > 0, gaps.length > 0);
   const treatment = treatmentSummary(project, method);
   const assurance = assuranceReadiness(project, method);
   const assuranceCounts = assuranceSummary(project);
@@ -114,28 +120,30 @@ export function standardsCoverage(project: Project, method: FeasibilityMethod): 
       activity: "Attack path analysis and feasibility rating",
       standards: ["ISO/SAE 21434:2021"],
       workspace: "TARA Builder / Risk register",
-      state: state(paths.length > 0 && threats.every((threat) => threat.attackPaths.length > 0), paths.length > 0),
-      detail: paths.length
-        ? `${paths.length} attack path${paths.length === 1 ? "" : "s"} rated on the five feasibility metrics${threats.some((threat) => threat.attackPaths.length === 0) ? `; ${threats.filter((threat) => threat.attackPaths.length === 0).length} threat${threats.filter((threat) => threat.attackPaths.length === 0).length === 1 ? " has" : "s have"} none` : ""}.`
-        : "No attack path analysed.",
+      state: state(paths.length > 0 && ratedPaths === paths.length && !pathless, paths.length > 0),
+      detail: paths.length && ratedPaths === paths.length && !pathless
+        ? `${paths.length} attack path${paths.length === 1 ? "" : "s"} rated on the five feasibility metrics.`
+        : `${ratedPaths} of ${paths.length} paths have all five feasibility ratings.${pathless ? ` ${pathless} threat scenario${pathless === 1 ? " has" : "s have"} no path.` : ""}`,
     },
     {
       id: "risk-values",
       activity: "Risk value determination (impact × feasibility)",
       standards: ["ISO/SAE 21434:2021"],
       workspace: "Risk engine / Reports — Risk matrix",
-      state: paths.length > 0 && damageScenarios.length > 0 ? "present" : "missing",
-      detail: `Risk values derive from the project's risk matrix (risk value > ${model.acceptableMax} requires a treatment decision)${paths.length && damageScenarios.length ? "" : "; recorded evidence is incomplete, so unassessed results are reported rather than calculated low"}.`,
+      state: state(calculatedPaths > 0 && !gaps.length, calculatedPaths > 0),
+      detail: !pendingTreatment
+        ? `Risk values derive from the project's risk matrix (risk value > ${model.acceptableMax} requires a treatment decision).`
+        : `${calculatedPaths} of ${paths.length} paths have enough evidence to calculate initial risk using the project matrix. Values above ${model.acceptableMax} require a treatment decision.`,
     },
     {
       id: "treatment",
       activity: "Risk treatment decisions (avoid / reduce / share / retain)",
       standards: ["ISO/SAE 21434:2021"],
       workspace: "Treatment workbench / Risk register",
-      state: !treatment.required ? "present" : treatment.required === treatment.decided ? "present" : anyDecision ? "attention" : "missing",
+      state: treatment.required > treatment.decided ? (anyDecision ? "attention" : "missing") : pendingTreatment ? (threats.length ? "attention" : "missing") : "present",
       detail: !treatment.required
-        ? "No attack path exceeds the acceptable risk threshold; no formal decision is required."
-        : `${treatment.decided} of ${treatment.required} attack path${treatment.required === 1 ? "" : "s"} above the threshold carr${treatment.required === 1 ? "ies" : "y"} a recorded decision with a rationale.`,
+        ? pendingTreatment || "No attack path exceeds the acceptable risk threshold; no formal decision is required."
+        : `${treatment.decided} of ${treatment.required} attack path${treatment.required === 1 ? "" : "s"} above the threshold carr${treatment.required === 1 ? "ies" : "y"} a recorded decision with a rationale.${pendingTreatment ? ` ${pendingTreatment}` : ""}`,
     },
     {
       id: "assurance-case",

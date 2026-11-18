@@ -19,7 +19,7 @@ import { buildProjectReview, draftProjectReviewNarrative, REVIEW_KIND_LABELS, ty
 
 type ReviewResponseOrigin = { action: "reviewResponse"; projectId: string; pathId: string };
 export type RegisterFocus = { mode: "register"; resume?: RegisterReviewPosition }
-  | { mode: "changes"; origin?: ReviewResponseOrigin } | { mode: "controls" | "review"; id?: string };
+  | { mode: "response"; origin?: ReviewResponseOrigin } | { mode: "changes" | "controls" | "review"; id?: string };
 
 export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
   project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit, origin?: RegisterReviewPosition | ReviewResponseOrigin) => void;
@@ -28,14 +28,14 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
   focus?: RegisterFocus;
 }) {
   const app = useApp();
-  const [mode, setMode] = useState<"register" | "changes" | "controls" | "review">(focus?.mode ?? "register");
+  const [mode, setMode] = useState<RegisterFocus["mode"]>(focus?.mode ?? "register");
   // `focus` only changes reference when TARAView.tsx applies a fresh selection (never on
   // its own pendingSelection-clearing echo), so this needs no echo guard of its own -- same
   // reasoning as every other Tier-1 consuming effect in this codebase.
   useEffect(() => { if (focus) setMode(focus.mode); }, [focus]);
   const resume = focus?.mode === "register" && focus.resume?.projectId === project.id ? focus.resume : undefined;
   const registerRef = useRef<HTMLElement>(null);
-  const responsePath = focus?.mode === "changes" && focus.origin?.projectId === project.id ? focus.origin.pathId : undefined;
+  const responsePath = focus?.mode === "response" && focus.origin?.projectId === project.id ? focus.origin.pathId : undefined;
   useEffect(() => {
     const panel = registerRef.current?.querySelector(".review-response");
     if (!responsePath || !panel) return;
@@ -143,9 +143,11 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus }: {
         <button type="button" aria-pressed={mode === "changes"} onClick={() => setMode("changes")}>Changes since baseline</button>
         <button type="button" aria-pressed={mode === "controls"} onClick={() => setMode("controls")}>Controls</button>
         <button type="button" aria-pressed={mode === "review"} onClick={() => setMode("review")}>Review draft</button>
+        <button type="button" aria-pressed={mode === "response"} onClick={() => setMode("response")}>Review response</button>
       </div>
-      {mode === "changes" ? <><ReviewResponsePanel project={project}
-        onOpen={(target) => onOpen(target, { action: "reviewResponse", projectId: project.id, pathId: target.id })} /><AssessmentChanges project={project} method={method} onOpen={onOpen} /></>
+      {mode === "response" ? <ReviewResponsePanel project={project}
+        onOpen={(target) => onOpen(target, { action: "reviewResponse", projectId: project.id, pathId: target.id })} />
+        : mode === "changes" ? <AssessmentChanges project={project} method={method} onOpen={onOpen} />
         : mode === "controls" ? <ControlsRegister project={project} method={method} onOpen={onOpen} highlightId={focus?.mode === "controls" ? focus.id : undefined} />
         : mode === "review" ? <ReviewDraftPanel project={project} method={method} onOpen={onOpen} /> : <>
       <div className="register-summary" aria-label="Register overview">

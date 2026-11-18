@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { attackPathRisk, generateReport, isRiskAcceptable, summarizeProject, threatRisk } from "./engine";
 import { priorityRisks, reportClaims, reportExport, reportReadiness } from "./reporting";
+import { generateReportDocx } from "./report-docx";
+import { readZipParts } from "./ooxml-test-utils";
+import { standardsCoverage } from "./standards-coverage";
+import { withRecordRefs } from "./record-refs";
 import { residualRisk } from "./treatment";
 import { buildRiskRegister } from "./risk-register";
 import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
@@ -27,12 +31,34 @@ describe("assessment quality across product surfaces", () => {
     expect(priorityRisks(project, "max")[0]).toMatchObject({ risk: null, treatmentState: "assessment" });
     expect(buildRiskRegister(project, "max")[0].risk).toBeNull();
     const check = reportReadiness(project, "max").checks.find((entry) => entry.id === "assessment-quality");
-    expect(check).toMatchObject({ state: "blocking", sourceRefs: [{ kind: "threat", id: threat.id }] });
+    expect(check).toMatchObject({ state: "blocking", sourceRefs: [gap === "no paths" ? { kind: "threat", id: threat.id } : { kind: "attackPath", id: path.id }] });
     const report = generateReport(project, "max");
     expect(report).toContain("Needs assessment");
     expect(report).not.toContain("All risks are within acceptable range");
     expect(report).not.toContain("undefined");
     expect(reportClaims(project, "max").find((claim) => claim.id === "C-002")?.statement).toContain("1 threat scenario needs assessment");
+  });
+
+  it("traces an unfinished rating in exports and keeps treatment requirements pending", () => {
+    const { project, path } = fixture();
+    path.feasibility.equipment = null;
+    path.title = "Display timing review";
+    const p = withRecordRefs(project);
+    const ref = p.recordRefs!.byId[path.id];
+    const claim = reportClaims(p, "max").find(c => c.id === "C-008")!;
+    expect(claim.statement).toContain("determine which paths require treatment");
+    expect(claim.sourceRefs).toMatchObject([{ kind: "attackPath", id: path.id }]);
+    for (const content of [generateReport(p, "max"), readZipParts(generateReportDocx(p, "max")).get("word/document.xml")!]) {
+      expect(content).toContain("Outstanding assessments");
+      expect(content).toContain(ref + " · Display timing review — Feasibility ratings incomplete");
+      expect(content).toContain("determine which paths require treatment");
+      expect(content).not.toContain("No attack paths currently exceed");
+    }
+    expect(reportReadiness(p, "max").checks.find(c => c.id === "treatment-decisions")?.state).toBe("warning");
+    const coverage = Object.fromEntries(standardsCoverage(p, "max").map(row => [row.id, row]));
+    expect(coverage["attack-paths"].state).toBe("attention");
+    expect(coverage["risk-values"].state).toBe("missing");
+    expect(coverage.treatment.state).toBe("attention");
   });
 
   it("does not hide an unassessed path behind its assessed sibling", () => {

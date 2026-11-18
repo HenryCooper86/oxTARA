@@ -3,6 +3,7 @@ import { evidenceCounts, evidenceFingerprint } from "./evidence";
 import {
   ASSESSMENT_MODEL_VERSION,
   attackPathRisk,
+  incompleteAssessmentRefs,
   isRiskAcceptable,
   projectReadiness,
   summarizeProject,
@@ -34,7 +35,7 @@ import {
   assuranceState,
   assuranceSummary,
 } from "./assurance";
-import { CAL_QUALIFIER, CAL_TABLE, recordedResidualRisk, treatmentComplete, treatmentSummary } from "./treatment";
+import { CAL_QUALIFIER, CAL_TABLE, pendingTreatmentNote, recordedResidualRisk, treatmentComplete, treatmentSummary } from "./treatment";
 import type {
   AiEvidenceAssurance,
   AiEvidenceProviderTrace,
@@ -161,6 +162,10 @@ function analysisFingerprintPayload(project: Project, method: FeasibilityMethod)
       version: project.version,
       standard: project.standard,
       items: project.items,
+      // Older reports could declare treatment unnecessary before risk was assessed.
+      // Recheck only baselines and narratives whose conclusion could have changed.
+      ...(!project.items.some(item => item.assets.some(asset => asset.threatScenarios.length))
+        || incompleteAssessmentRefs(project).length ? { incompleteRiskReportingVersion: 1 } : {}),
       architecture: project.architecture,
       functionalSafety: project.functionalSafety,
       // The versioned safety fingerprint, not just the raw records: HARA semantics can
@@ -584,7 +589,8 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
   const assets = project.items.flatMap((item) => item.assets);
   const threats = assets.flatMap((asset) => asset.threatScenarios.map((threat) => ({ asset, threat })));
   const highWithoutTreatment = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, effectiveMethod, model); return risk !== null && !isRiskAcceptable(risk, model); }) && !isTreated(project, threat, policy));
-  const unassessed = threats.filter(({ asset, threat }) => threatRisk(asset, threat, effectiveMethod, model) === null);
+  const outstanding = incompleteAssessmentRefs(project);
+  const pendingTreatment = pendingTreatmentNote(threats.length > 0, outstanding.length > 0);
   const withoutPaths = threats.filter(({ threat }) => threat.attackPaths.length === 0);
   const studio = reportStudioState(project);
   // Freshness of the saved narrative against the current analysis — the narrative
@@ -624,9 +630,9 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
   const checks: ReportReadinessCheck[] = [
     {
       id: "assessment-quality", label: "Assessment quality",
-      detail: unassessed.length ? `${unassessed.length} threat scenario(s) have missing paths, missing damage evidence, broken damage links, or invalid ratings.` : "Every threat has valid impact and feasibility evidence.",
-      state: unassessed.length ? "blocking" : threats.length ? "passed" : "warning",
-      sourceRefs: unassessed.map(({ threat }) => ({ kind: "threat", id: threat.id, label: threat.title })),
+      detail: outstanding.length ? `${outstanding.length} assessment record${outstanding.length === 1 ? " needs" : "s need"} attention. ${outstanding[0].label}` : threats.length ? "Every threat has valid impact and feasibility evidence." : "Record a threat scenario to assess its risk.",
+      state: outstanding.length ? "blocking" : threats.length ? "passed" : "warning",
+      sourceRefs: outstanding,
     },
     {
       id: "scope",
@@ -672,15 +678,15 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
       id: "treatment-decisions",
       label: "Treatment-decision completeness",
       detail: !treatmentDecisions.required
-        ? "No attack path exceeds the acceptable risk threshold; no formal risk-treatment decision is required."
-        : undecidedCount
+        ? (pendingTreatment || "No attack path exceeds the acceptable risk threshold; no formal risk-treatment decision is required.")
+        : (undecidedCount
           ? `${undecidedCount} of ${treatmentDecisions.required} attack path${treatmentDecisions.required === 1 ? "" : "s"} above the acceptable risk threshold ${undecidedCount === 1 ? "has" : "have"} no recorded avoid / reduce / share / retain decision with a rationale.`
-          : `Every attack path above the acceptable risk threshold (${treatmentDecisions.required}) carries a recorded decision with a rationale.`,
-      state: undecidedCount ? "blocking" : "passed",
+          : `Every attack path above the acceptable risk threshold (${treatmentDecisions.required}) carries a recorded decision with a rationale.`) + (pendingTreatment ? ` ${pendingTreatment}` : ""),
+      state: undecidedCount ? "blocking" : pendingTreatment ? "warning" : "passed",
       // The undecided paths when there are any — the rows an engineer has to act on — and
       // otherwise the decided ones, which are the evidence for the pass. Empty only when
       // no path requires a decision at all, where there is nothing to trace.
-      sourceRefs: (undecidedRows.length ? undecidedRows : treatmentRows).map((row) => ({
+      sourceRefs: !undecidedRows.length && outstanding.length ? outstanding : (undecidedRows.length ? undecidedRows : treatmentRows).map((row) => ({
         kind: "attackPath" as const,
         id: row.pathId,
         label: `${row.threatTitle} — ${row.pathTitle}`,
@@ -828,6 +834,8 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
   const architecture = project.architecture;
   const evidence = evidenceCounts(project);
   const treatmentRows = treatmentDecisionRows(project, effectiveMethod);
+  const outstanding = incompleteAssessmentRefs(project);
+  const pendingTreatment = pendingTreatmentNote(summary.threatCount > 0, outstanding.length > 0);
   const decidedCount = treatmentRows.filter((row) => row.decisionComplete).length;
   const undecidedCount = treatmentRows.length - decidedCount;
   const assurance = assuranceState(project);
@@ -901,11 +909,11 @@ export function reportClaims(project: Project, method: FeasibilityMethod): Repor
       id: "C-008",
       title: "Treatment-decision completeness",
       statement: treatmentRows.length
-        ? `${treatmentRows.length} attack path${treatmentRows.length === 1 ? "" : "s"} exceed${treatmentRows.length === 1 ? "s" : ""} the acceptable risk threshold; ${decidedCount} of ${treatmentRows.length} carr${decidedCount === 1 ? "ies" : "y"} a recorded ISO/SAE 21434 risk-treatment decision${undecidedCount ? `, leaving ${undecidedCount} undecided` : ""}.`
-        : "No attack paths currently exceed the acceptable risk threshold; a formal risk-treatment decision is not required.",
+        ? `${treatmentRows.length} attack path${treatmentRows.length === 1 ? "" : "s"} exceed${treatmentRows.length === 1 ? "s" : ""} the acceptable risk threshold; ${decidedCount} of ${treatmentRows.length} carr${decidedCount === 1 ? "ies" : "y"} a recorded ISO/SAE 21434 risk-treatment decision${undecidedCount ? `, leaving ${undecidedCount} undecided` : ""}.${pendingTreatment ? ` ${pendingTreatment}` : ""}`
+        : pendingTreatment || "No attack paths currently exceed the acceptable risk threshold; a formal risk-treatment decision is not required.",
       kind: "treatment",
       confidence: "deterministic",
-      sourceRefs: treatmentRows.map((row) => ({ kind: "attackPath", id: row.pathId, label: `${row.threatTitle} — ${row.pathTitle}` })),
+      sourceRefs: [...treatmentRows.map((row) => ({ kind: "attackPath" as const, id: row.pathId, label: `${row.threatTitle} — ${row.pathTitle}` })), ...outstanding],
     },
     {
       id: "C-009",

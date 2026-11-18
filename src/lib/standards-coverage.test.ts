@@ -17,7 +17,8 @@ describe("standardsCoverage", () => {
     const rows = standardsCoverage(makeProject({ description: "", items: [] }), "max");
     // The 21434/26262 work-product rows plus GB 44495 (a TARA evidence row) are missing;
     // UN R155 and GB 44496 are honestly out of scope (organizational CSMS / SUMS).
-    expect(rows.filter((row) => row.state === "missing")).toHaveLength(12);
+    expect(rows.find(row => row.id === "treatment")?.state).toBe("missing");
+    expect(rows.filter((row) => row.state === "missing")).toHaveLength(13);
     const r155 = rows.find((row) => row.id === "un-r155")!;
     expect(r155.state).toBe("out-of-scope");
     expect(r155.standards).toEqual(["UN R155"]);

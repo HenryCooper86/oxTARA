@@ -20,6 +20,7 @@ import {
   attackPathRisk,
   CLAIM_STATUS_LABELS,
   controllingRiskFactors,
+  incompleteAssessmentRefs,
   damageAsil,
   hasRationale,
   impactValue,
@@ -40,7 +41,7 @@ import { feasibilityMethodOf } from "./feasibility-method";
 import { classificationRatingsComplete, safetyFingerprint } from "./safety";
 import { isDefaultRiskModel, riskModelOf } from "./risk-model";
 import { readinessPolicyOf, readinessPolicySummary, treatingControls } from "./readiness-policy";
-import { CAL_QUALIFIER, CAL_TABLE, TREATMENT_LABELS } from "./treatment";
+import { CAL_QUALIFIER, CAL_TABLE, pendingTreatmentNote, TREATMENT_LABELS } from "./treatment";
 import type { FeasibilityMethod, Project, RiskValue, ThreatScenario } from "./types";
 
 /** Newlines become spaces, matching the Markdown report's `esc()` flattening of cell text. */
@@ -151,6 +152,11 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
     }))),
   });
 
+  const gaps = incompleteAssessmentRefs(project);
+  if (gaps.length) {
+    blocks.push({ kind: "heading", level: 2, text: "Outstanding assessments" });
+    blocks.push({ kind: "bullets", items: gaps.map(gap => runs(gap.label)) });
+  }
   blocks.push({ kind: "heading", level: 1, text: "3. Item analysis" });
   project.items.forEach((item, i) => {
     blocks.push({ kind: "heading", level: 2, text: `3.${i + 1} Item: ${item.name}` });
@@ -198,7 +204,7 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
   if (open.length) blocks.push({ kind: "bullets", items: open });
   else blocks.push({
     kind: "paragraph",
-    runs: runs(sum.unassessedThreatCount ? "Complete the unassessed scenarios before concluding on risk acceptance." : `All assessed risks are within acceptable range (risk value ≤ ${model.acceptableMax}).`),
+    runs: runs(sum.threatCount === 0 ? "No threat scenarios have been assessed." : sum.unassessedThreatCount ? "Complete the unassessed scenarios before concluding on risk acceptance." : `All assessed risks are within acceptable range (risk value ≤ ${model.acceptableMax}).`),
   });
 
   blocks.push({ kind: "heading", level: 1, text: "5. Cybersecurity assurance case (ISO/SAE 21434 clauses 9.4–9.5)" });
@@ -236,7 +242,7 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
     row.residualRisk ?? "Not rated",
   ]);
   if (treatmentRows.length === 0) {
-    blocks.push({ kind: "paragraph", runs: runs(`No attack paths currently exceed the acceptable risk threshold (risk value ≤ ${model.acceptableMax}).`) });
+    blocks.push({ kind: "paragraph", runs: runs(pendingTreatmentNote(sum.threatCount > 0, gaps.length > 0) || `No attack paths currently exceed the acceptable risk threshold (risk value ≤ ${model.acceptableMax}).`) });
   } else {
     blocks.push({ kind: "table", headers: ["Threat / attack path", "Initial risk", "Treatment", "Decision recorded", "Decision rationale", "Decided by", "Decided at", "Residual risk"], rows: treatmentRows });
   }

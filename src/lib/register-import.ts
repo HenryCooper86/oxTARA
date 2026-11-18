@@ -14,6 +14,7 @@
 //     matched record is never edited except by gaining a genuinely new attack path.
 import { newAsset, newAttackPath, newItem, newThreat, STRIDE_LABELS } from "./engine";
 import type { Asset, AttackPath, Item, StrideCat, ThreatScenario, Project } from "./types";
+import { columnLetter } from "./xlsx";
 import type { SheetCell } from "./xlsx-reader";
 
 export interface RegisterImportRow {
@@ -33,14 +34,24 @@ export interface RegisterImportRow {
   warnings: string[];
 }
 
+export type ImportRecordKind = "item" | "asset" | "threat" | "path";
+export type ImportSelections = Record<number, Partial<Record<ImportRecordKind, string>>>;
+interface MatchChoice {
+  kind: ImportRecordKind;
+  options: { value: string; label: string }[];
+  selectedId: string;
+}
+
 export interface RegisterImportPlanRow {
   row: RegisterImportRow;
   /** The path (or threat, for path-less rows) this row resolves to, when it already exists. */
   matchedKind: "path" | "threat" | null;
   matchedRef: string | null;
   alreadyInFile?: boolean;
+  choices: MatchChoice[];
+  projectLocation?: string;
   /** Records this row would create, outermost first. */
-  creates: ("item" | "asset" | "threat" | "path")[];
+  creates: ImportRecordKind[];
 }
 
 export interface RegisterImportPlan {
@@ -59,7 +70,7 @@ const COLUMN_ALIASES: Record<keyof Omit<RegisterImportRow, "index" | "warnings">
   threatRef: ["threat ref"],
   itemId: ["item id"], assetId: ["asset id"], threatId: ["threat id"], recordId: ["record id"],
   stride: ["stride", "stride category"],
-  rationale: ["feasibility rationale", "rationale", "attack rationale"],
+  rationale: ["feasibility rationale", "attack rationale", "rationale"],
 };
 
 const IGNORED_COLUMNS: { aliases: string[]; warning: string }[] = [
@@ -93,7 +104,7 @@ function text(cell: SheetCell | undefined): string | undefined {
  * recognized-but-unimportable ones produce one warning each; rows without a threat are
  * returned as `skipped` (there is nothing to hang them on).
  */
-export function parseRegisterGrid(grid: SheetCell[][]): { rows: RegisterImportRow[]; skipped: RegisterImportRow[]; warnings: string[] } {
+export function parseRegisterGrid(grid: SheetCell[][], { useGenericRationale = false } = {}) {
   const header = grid[0] ?? [];
   const index = new Map<string, number>();
   header.forEach((cell, position) => {
@@ -111,6 +122,14 @@ export function parseRegisterGrid(grid: SheetCell[][]): { rows: RegisterImportRo
   const columns = Object.fromEntries(
     Object.entries(COLUMN_ALIASES).map(([key, aliases]) => [key, locate(aliases)]),
   ) as Record<keyof typeof COLUMN_ALIASES, number | undefined>;
+  const rationaleIndex = columns.rationale;
+  const rationaleColumn = rationaleIndex === undefined ? null : {
+    index: rationaleIndex, name: String(header[rationaleIndex]).trim(), generic: normalizeHeader(header[rationaleIndex]) === "rationale",
+  };
+  if (rationaleColumn?.generic && !useGenericRationale) columns.rationale = undefined;
+  const usedColumns = new Set(Object.values(columns));
+  const unusedColumns = header.flatMap((cell, i) =>
+    text(cell) && !usedColumns.has(i) ? [`${columnLetter(i)} · ${text(cell)}`] : []);
   const warnings: string[] = [];
   for (const ignored of IGNORED_COLUMNS) {
     if (locate(ignored.aliases) !== undefined) warnings.push(ignored.warning);
@@ -151,16 +170,16 @@ export function parseRegisterGrid(grid: SheetCell[][]): { rows: RegisterImportRo
     }
     rows.push(row);
   });
-  return { rows, skipped, warnings };
+  return { rows, skipped, warnings, rationaleColumn, unusedColumns };
 }
 
 /** Preview needs only the editable hierarchy. Sealed evidence, reports and other project
  * data are never cloned; the same merge runs on these arrays and on the real transaction. */
-export function planRegisterImport(project: Project, rows: RegisterImportRow[]): RegisterImportPlan {
+export function planRegisterImport(project: Project, rows: RegisterImportRow[], selections: ImportSelections = {}): RegisterImportPlan {
   const items = project.items.map((item) => ({ ...item, assets: item.assets.map((asset) => ({
     ...asset, threatScenarios: asset.threatScenarios.map((threat) => ({ ...threat, attackPaths: [...threat.attackPaths] })),
   })) }));
-  return applyRegisterImport({ ...project, items }, rows);
+  return applyRegisterImport({ ...project, items }, rows, selections);
 }
 
 type ThreatLocation = { item: Item; asset: Asset; threat: ThreatScenario };
@@ -168,7 +187,7 @@ const nameKey = (name: string) => name.trim().toLocaleLowerCase();
 
 /** Stable IDs identify an exported record across renames. Bare short references from legacy
  * sheets are project-local. When an exported ID is foreign, match by names or create. */
-export function applyRegisterImport(project: Project, rows: RegisterImportRow[]): RegisterImportPlan {
+export function applyRegisterImport(project: Project, rows: RegisterImportRow[], selections: ImportSelections = {}): RegisterImportPlan {
   const ref = (id: string) => project.recordRefs?.byId[id];
   const items = new Map(project.items.map((item) => [item.id, item]));
   const assets = new Map<string, { item: Item; asset: Asset }>();
@@ -194,40 +213,59 @@ export function applyRegisterImport(project: Project, rows: RegisterImportRow[])
     const threatId = row.threatId ?? (!row.recordId ? refs.get(row.threatRef ?? "") : undefined);
     const location = threats.get(pathHit?.threat.id ?? recordId ?? "") ?? threats.get(threatId ?? "");
     const assetLocation = location ?? assets.get(row.assetId ?? "");
-    let item = assetLocation?.item ?? items.get(row.itemId ?? "") ?? project.items.find((i) => nameKey(i.name) === nameKey(row.item));
+    const choices: MatchChoice[] = [];
+    function byName<T extends Item | Asset | ThreatScenario | AttackPath>(kind: ImportRecordKind, records: T[] | undefined): T | undefined {
+      const name = row[kind];
+      if (!name || !records) return undefined;
+      const key = nameKey(name);
+      const candidates = records.filter(record => nameKey("name" in record ? record.name : record.title) === key);
+      const chosenId = selections[row.index]?.[kind];
+      const selected = chosenId ? candidates.find(record => record.id === chosenId) : undefined;
+      if (candidates.length < 2 && (!chosenId || selected)) return candidates[0];
+      choices.push({
+        kind, selectedId: selected?.id ?? "",
+        options: candidates.map(record => ({
+          value: record.id, label: [ref(record.id) ?? record.id, record.description?.trim()].filter(Boolean).join(" · "),
+        })),
+      });
+      return selected;
+    }
+    let item = assetLocation?.item ?? items.get(row.itemId ?? "") ?? byName("item", project.items);
+    let asset = assetLocation?.asset ?? byName("asset", item?.assets);
+    let threat = location?.threat ?? byName("threat", asset?.threatScenarios);
+    let path = pathHit?.path ?? byName("path", threat?.attackPaths);
+    if (choices.some(choice => !choice.selectedId)) {
+      planned.push({ row, creates, choices, matchedKind: null, matchedRef: null });
+      continue;
+    }
     if (!item) {
       item = newItem({ name: row.item });
       project.items.push(item);
       creates.push("item");
     }
-    let asset = assetLocation?.asset ?? item.assets.find((a) => nameKey(a.name) === nameKey(row.asset));
     if (!asset) {
       asset = newAsset({ name: row.asset });
       item.assets.push(asset);
       creates.push("asset");
     }
-    let threat = location?.threat ?? asset.threatScenarios.find((t) => nameKey(t.title) === nameKey(row.threat));
     if (!threat) {
       threat = newThreat({ title: row.threat, stride: strideOf(row.stride) });
       asset.threatScenarios.push(threat);
       createdHere.add(threat.id);
       creates.push("threat");
     }
-    let path = pathHit?.path;
     if (!path && row.path) {
-      const title = nameKey(row.path);
-      path = threat.attackPaths.find((p) => nameKey(p.title) === title);
-      if (!path) {
-        path = newAttackPath({ title: row.path });
-        if (row.rationale) path.feasibilityRationale = row.rationale;
-        threat.attackPaths.push(path);
-        createdHere.add(path.id);
-        creates.push("path");
-      }
+      path = newAttackPath({ title: row.path });
+      if (row.rationale) path.feasibilityRationale = row.rationale;
+      threat.attackPaths.push(path);
+      createdHere.add(path.id);
+      creates.push("path");
     }
     for (const level of creates) createCounts[level]++;
     const id = path?.id ?? threat.id;
-    planned.push({ row, creates, matchedKind: creates.length ? null : path ? "path" : "threat",
+    const namesChanged = item.name !== row.item || asset.name !== row.asset || threat.title !== row.threat || path?.title !== row.path;
+    const projectLocation = namesChanged ? [item.name, asset.name, threat.title, path?.title].filter(Boolean).join(" › ") : undefined;
+    planned.push({ row, creates, choices, projectLocation, matchedKind: creates.length ? null : path ? "path" : "threat",
       matchedRef: ref(id) ?? null, alreadyInFile: !creates.length && createdHere.has(id) });
   }
   return { rows: planned, warnings: [...new Set(rows.flatMap((row) => row.warnings))], createCounts };

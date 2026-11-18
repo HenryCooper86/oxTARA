@@ -275,7 +275,7 @@ export function TARAView() {
     editorRef.current?.focus();
   };
 
-  const fromReviewResponse = registerFocus?.mode === "changes" && registerFocus.origin?.projectId === project.id;
+  const fromReviewResponse = registerFocus?.mode === "response" && registerFocus.origin?.projectId === project.id;
   const toggleRegister = () => {
     setTreatmentFocus(null);
     if (!showRegister && activeTreatment?.origin) setRegisterFocus({ mode: "register", resume: activeTreatment.origin });
@@ -400,7 +400,7 @@ export function TARAView() {
             if (typeof origin?.action === "object") setEditorRequest({
               projectId: project.id, action: target.kind === "damage" ? "edit-damage" : "edit-path", target, focusRationale: true,
             });
-            if (origin?.action === "reviewResponse") setRegisterFocus({ mode: "changes", origin });
+            if (origin?.action === "reviewResponse") setRegisterFocus({ mode: "response", origin });
             else setRegisterFocus(origin ? { mode: "register", resume: origin } : null);
             editorRef.current?.focus();
             setShowRegister(false);

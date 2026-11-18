@@ -9,6 +9,7 @@ import {
   reportPathImpact,
   attackFeasibility,
   attackPathRisk,
+  incompleteAssessmentRefs,
   hasRationale,
   impactValue,
   isRiskAcceptable,
@@ -28,7 +29,7 @@ import { controlEvidenceSummary, reportEvidenceLabel } from "../lib/control-evid
 import { recordRef } from "../lib/record-refs";
 import { riskModelOf, riskModelSummary } from "../lib/risk-model";
 import { readinessPolicyOf, readinessPolicySummary } from "../lib/readiness-policy";
-import { CAL_QUALIFIER, CAL_TABLE, TREATMENT_LABELS } from "../lib/treatment";
+import { CAL_QUALIFIER, CAL_TABLE, pendingTreatmentNote, TREATMENT_LABELS } from "../lib/treatment";
 import type { FeasibilityMethod, Project, ReportStudioState, RiskValue } from "../lib/types";
 import {
   ASIL_META,
@@ -105,6 +106,7 @@ export function ReportDocument({
   onSelectClaim: (id: string) => void;
 }) {
   const summary = summarizeProject(project, method);
+  const outstanding = incompleteAssessmentRefs(project);
   const model = riskModelOf(project);
   const edition = REPORT_EDITIONS[studio.audience];
   // The decision-signal callout below states an obligation ("N scenarios require treatment
@@ -281,6 +283,10 @@ export function ReportDocument({
           <ClaimMarker id="C-003" active={selectedClaimId === "C-003"} onSelect={onSelectClaim} />
           <ClaimMarker id="C-007" active={selectedClaimId === "C-007"} onSelect={onSelectClaim} />
         </div>
+        {outstanding.length > 0 && <div>
+          <h3>Outstanding assessments</h3>
+          <ul>{outstanding.map(ref => <li key={ref.id}>{ref.label}</li>)}</ul>
+        </div>}
         {/* Always printed, regardless of edition: every risk band on this sheet (this
             table, the priority-risk table, the engineering detail tables) is read
             against this exact matrix and threshold, so a reader needs it in view even
@@ -434,7 +440,7 @@ export function ReportDocument({
                     ) : <span className="report-treatment-state gap">Undecided</span>}
                   </td>
                 </tr>
-              )) : <tr><td colSpan={3}>No assessed attack paths exceed the acceptable risk threshold.</td></tr>}
+              )) : <tr><td colSpan={3}>{pendingTreatmentNote(summary.threatCount > 0, outstanding.length > 0) || "No assessed attack paths exceed the acceptable risk threshold."}</td></tr>}
             </tbody>
           </table>
           <div className="report-table-note">

@@ -3,7 +3,7 @@ import { ensureProjectControls } from "./controls";
 import { canonicalJson, verifyProjectBaseline } from "./governance";
 import { recordRef } from "./record-refs";
 import type { SearchHit } from "./search";
-import type { AttackPath, Project, ProjectBaseline, TestEvidenceRecord } from "./types";
+import type { Asset, AttackPath, Project, ProjectBaseline, TestEvidenceRecord } from "./types";
 
 export type AssessmentChangeState = "added" | "changed" | "removed";
 export interface AssessmentChange {
@@ -21,6 +21,7 @@ interface AssessmentRecord {
   target: SearchHit;
   groups: Record<string, unknown>;
   decision: AttackPath["treatment"];
+  pathSource?: { asset: Asset; path: AttackPath };
   hasDecision: boolean;
 }
 
@@ -88,7 +89,7 @@ export function assessmentRecords(sourceProject: Project): Map<string, Assessmen
             "Architecture evidence": architecture,
           } : { "Attack-path coverage": threat.attackPaths.map((entry) => entry.id).sort() }),
         },
-        decision: path?.treatment, hasDecision: !!path?.treatment,
+        decision: path?.treatment, hasDecision: !!path?.treatment, ...(path && { pathSource: { asset, path } }),
       });
     }
   }

@@ -54,6 +54,12 @@ export function treatmentComplete(path: AttackPath): boolean {
   return treatment.rationale.trim().length > 0;
 }
 
+/** A zero count of known decisions is conclusive only after risk is assessed. */
+export function pendingTreatmentNote(hasThreats: boolean, hasIncompleteRisk: boolean): string {
+  if (!hasThreats) return "Record threat scenarios and assess their risks to determine which paths require treatment.";
+  return hasIncompleteRisk ? "Complete the outstanding assessments to determine which paths require treatment." : "";
+}
+
 export interface TreatmentSummary {
   /** Attack paths whose initial risk exceeds the acceptable threshold (`isRiskAcceptable`). */
   required: number;

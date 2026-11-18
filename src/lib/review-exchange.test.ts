@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { FEAS, IMPACT, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
+import { FEAS, IMPACT, STRICT_RISK_MODEL, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
 import { applyReviewerDecisions, reviewResponseDiff } from "./review-exchange";
+import { buildRiskRegister } from "./risk-register";
 import { withRecordRefs } from "./record-refs";
 import type { Project } from "./types";
 
@@ -118,6 +119,44 @@ describe("reviewing the basis of a returned decision", () => {
       expect.objectContaining({ field: "Decided by", after: "Workshop reviewer" }),
     ]));
     expect(change.basisChanged).toBe(true);
+  });
+
+  it("flags a returned decision that removes recorded residual ratings even when its summary is identical", () => {
+    const current = projectWithDecision(true);
+    const returned = structuredClone(current);
+    current.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment!.residualFeasibility = FEAS(1);
+    const change = reviewResponseDiff(current, returned).decisions[0];
+    expect(change.before).toBe(change.after);
+    expect(change.basisChanged).toBe(false);
+    expect(change.replacesResidualRatings).toBe(true);
+    expect(change.residual).toEqual({ current: 2, proposed: null, currentRated: true, proposedRated: false });
+  });
+
+  it("previews the result on local evidence and the local matrix, including an unfinished assessment", () => {
+    const current = projectWithDecision(true);
+    const returned = structuredClone(current);
+    current.riskModel = STRICT_RISK_MODEL;
+    const proposed = returned.items[0].assets[0].threatScenarios[0].attackPaths[0];
+    proposed.treatment!.residualFeasibility = FEAS(1);
+    expect(buildRiskRegister(returned, "average").find(row => row.target.id === proposed.id)?.residual).toBe(2);
+    const change = reviewResponseDiff(current, returned).decisions[0];
+    expect(change.replacesResidualRatings).toBe(false);
+    expect(change.residual).toEqual({ current: null, proposed: 5, currentRated: false, proposedRated: true });
+    const adopted = structuredClone(current);
+    applyReviewerDecisions(adopted, returned, [proposed.id]);
+    expect(buildRiskRegister(adopted, "average").find(row => row.target.id === proposed.id)?.residual).toBe(change.residual?.proposed);
+    current.items[0].assets[0].threatScenarios[0].attackPaths[0].feasibility.equipment = null;
+    expect(reviewResponseDiff(current, returned).decisions[0].residual?.proposed).toBeNull();
+  });
+
+  it("flags a change to a recorded zero even when the calculated risk stays the same", () => {
+    const current = projectWithDecision(true);
+    current.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment!.residualImpact = IMPACT(3);
+    const returned = structuredClone(current);
+    returned.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment!.residualImpact!.privacy = 1;
+    const change = reviewResponseDiff(current, returned).decisions[0];
+    expect(change.replacesResidualRatings).toBe(true);
+    expect(change.residual?.current).toBe(change.residual?.proposed);
   });
 
   it("never offers to erase a local decision or adopt a blank rationale or a different project's decision", () => {

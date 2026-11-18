@@ -429,7 +429,11 @@ export function Reports() {
     const hits = collectSearchHits(project);
     const hit = check.sourceRefs.map((ref) => hits.find((entry) => entry.kind === ref.kind && entry.id === ref.id)).find(Boolean);
     if (hit) {
-      app.setPendingSelection(check.id === "treatment-decisions" ? { ...hit, intent: "treatment" } : hit);
+      if (hit.kind === "attackPath" && (check.id === "assessment-quality" || (check.id === "treatment-decisions" && check.state === "warning"))) {
+        app.setPendingSelection({ ...hit, intent: "assessment" });
+      } else {
+        app.setPendingSelection(check.id === "treatment-decisions" ? { ...hit, intent: "treatment" } : hit);
+      }
       app.setView(hit.view);
       return;
     }

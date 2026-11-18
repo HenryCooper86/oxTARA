@@ -52,6 +52,37 @@ describe("parseRegisterGrid", () => {
     expect(parsed.rows[0]).not.toHaveProperty("risk");
   });
 
+  it("requires a choice before a generic rationale becomes feasibility evidence", () => {
+    const grid = [["Threat", "Attack path", "Treatment", "Rationale", "Supplier owner"],
+      ["Display timing", "Display review", "Retain", "Decision signed at workshop", "Team A"]];
+    const preview = parseRegisterGrid(grid);
+    expect(preview.rows[0].rationale).toBeUndefined();
+    expect(preview.rationaleColumn).toMatchObject({ index: 3, name: "Rationale", generic: true });
+    expect(preview.unusedColumns).toEqual(["C · Treatment", "D · Rationale", "E · Supplier owner"]);
+    const project = newProject({ items: [] });
+    applyRegisterImport(project, preview.rows);
+    const path = project.items[0].assets[0].threatScenarios[0].attackPaths[0];
+    expect(path.feasibilityRationale).toBeUndefined();
+    expect(path.treatment).toBeUndefined();
+
+    const confirmed = parseRegisterGrid(grid, { useGenericRationale: true });
+    expect(confirmed.unusedColumns).toEqual(["C · Treatment", "E · Supplier owner"]);
+    const fresh = newProject({ items: [] });
+    applyRegisterImport(fresh, confirmed.rows);
+    expect(fresh.items[0].assets[0].threatScenarios[0].attackPaths[0].feasibilityRationale).toBe("Decision signed at workshop");
+    applyRegisterImport(project, confirmed.rows);
+    expect(path.feasibilityRationale).toBeUndefined();
+  });
+
+  it("uses a specific attack rationale before a generic one and identifies duplicate columns by position", () => {
+    const grid = [["Threat", "Path", "Rationale", "Attack rationale", "Attack rationale"],
+      ["Display timing", "Display review", "Decision reason", "Measured in review", "Second explanation"]];
+    const preview = parseRegisterGrid(grid, { useGenericRationale: true });
+    expect(preview.rows[0].rationale).toBe("Measured in review");
+    expect(preview.rationaleColumn).toMatchObject({ index: 3, generic: false });
+    expect(preview.unusedColumns).toEqual(["C · Rationale", "E · Attack rationale"]);
+  });
+
   it("throws when no threat-like column exists", () => {
     expect(() => parseRegisterGrid(gridOf([["Item", "Asset"], ["A", "B"]]))).toThrow(/no threat column/i);
   });
@@ -78,6 +109,51 @@ describe("planRegisterImport", () => {
     expect(parsed.rows.length).toBe(rows.length);
     expect(plan.rows.every((row) => row.matchedKind !== null)).toBe(true);
     expect(plan.createCounts).toEqual({ item: 0, asset: 0, threat: 0, path: 0 });
+  });
+
+  it("keeps an ambiguous row out of the import until the engineer chooses its destination", () => {
+    const first = makeAsset({ name: "Display", description: "Driver display", threatScenarios: [] });
+    const second = makeAsset({ name: " DISPLAY ", description: "Rear display", threatScenarios: [] });
+    const p = withRecordRefs(makeProject({ items: [makeItem({ name: "Cabin", assets: [first, second] })] }));
+    const rows = parseRegisterGrid([["Item", "Asset", "Threat", "Path"],
+      ["Cabin", "display", "Timing review", "Workshop finding"], ["Cabin", "Audio", "Volume review", ""]]).rows;
+    const preview = planRegisterImport(p, rows);
+    expect(preview.rows[0].creates).toEqual([]);
+    expect(preview.rows[0].choices[0]).toMatchObject({ kind: "asset", selectedId: "", options: [
+      { value: first.id, label: expect.stringContaining("Driver display") },
+      { value: second.id, label: expect.stringContaining("Rear display") },
+    ] });
+    const renamed = structuredClone(p);
+    renamed.items[0].assets[1].name = "Renamed display";
+    const stalePreview = applyRegisterImport(renamed, rows, { 0: { asset: second.id } });
+    expect(stalePreview.rows[0].choices[0]).toMatchObject({ kind: "asset", selectedId: "" });
+    expect(renamed.items[0].assets[0].threatScenarios).toHaveLength(0);
+    const untouched = structuredClone(p);
+    applyRegisterImport(untouched, rows);
+    expect(untouched.items[0].assets.map(a => a.threatScenarios.length)).toEqual([0, 0, 1]);
+    const selection = { 0: { asset: second.id } };
+    expect(planRegisterImport(p, rows, selection).rows[0].creates).toEqual(["threat", "path"]);
+    applyRegisterImport(p, rows, selection);
+    expect(first.threatScenarios).toHaveLength(0);
+    expect(second.threatScenarios[0].attackPaths[0].title).toBe("Workshop finding");
+    expect(planRegisterImport(p, rows, selection).createCounts.path).toBe(0);
+  });
+
+  it("resolves duplicate names from the outside in and honors a stable record ID across duplicate parents", () => {
+    const first = makeItem({ name: "Cabin", assets: [] });
+    const second = makeItem({ name: "Cabin", assets: [] });
+    const threats = [makeThreat({ title: "Timing", attackPaths: [] }), makeThreat({ title: "Timing", attackPaths: [] })];
+    second.assets.push(makeAsset({ name: "Display", threatScenarios: threats }));
+    const p = withRecordRefs(makeProject({ items: [first, second] }));
+    const rows = parseRegisterGrid([["Item", "Asset", "Threat", "Path"], ["Cabin", "Display", "Timing", "Pending review"]]).rows;
+    expect(planRegisterImport(p, rows).rows[0].choices.map(c => c.kind)).toEqual(["item"]);
+    const stale = { 0: { item: second.id, threat: "missing" } };
+    expect(applyRegisterImport(p, rows, stale).rows[0].creates).toEqual([]);
+    expect(planRegisterImport(p, rows, stale).rows[0].choices.map(c => c.kind)).toEqual(["item", "threat"]);
+    const anchored = [{ ...rows[0], threatId: threats[1].id }];
+    expect(applyRegisterImport(p, anchored).rows[0].choices).toEqual([]);
+    expect(threats.map(t => t.attackPaths.length)).toEqual([0, 1]);
+    expect(first.assets).toHaveLength(0);
   });
 
   it("plans the full creation chain for a fresh project, deduplicated across rows", () => {
@@ -157,6 +233,7 @@ describe("applyRegisterImport", () => {
     ]));
     const plan = planRegisterImport(project, parsed.rows);
     expect(plan.rows[0].matchedKind).toBe("path");
+    expect(plan.rows[0].projectLocation).toBe("Central compute › Gateway ECU › Firmware tamper › Spoof CAN frames");
     expect(plan.rows[0].creates).toEqual([]);
     applyRegisterImport(project, parsed.rows);
     // The row landed on the referenced records — no duplicate chain under the drifted names.
@@ -235,7 +312,7 @@ describe("spreadsheet handoffs", () => {
     expect(imported.project.items[0].assets[0].threatScenarios[0].attackPaths[1].feasibility).toEqual(path.feasibility);
     expect(generateReport(project, "max")).toContain("2 | 2 | 2 | 2 | — | — | — | **Needs assessment**");
     const docx = readZipParts(generateReportDocx(project, "max")).get("word/document.xml")!;
-    const wordRow = docx.split("<w:tr>").find((row) => row.includes("Workshop observation"))!.split("</w:tr>")[0];
+    const wordRow = docx.split("<w:tr>").find((row) => row.includes(">Workshop observation</w:t>"))!.split("</w:tr>")[0];
     expect(Array.from(wordRow.matchAll(/<w:t[^>]*>([^<>]+)<\/w:t>/g), (match) => match[1]).slice(3, 11))
       .toEqual(["2", "2", "2", "2", "—", "—", "—", "Needs assessment"]);
     expect(attackPathRisk(asset, path, "average")).toBeNull();

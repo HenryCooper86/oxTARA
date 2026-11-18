@@ -3,7 +3,8 @@ import { useApp } from "../../lib/store";
 import { pickTextFile } from "../../lib/file-exchange";
 import { parseProjectFile } from "../../lib/project-file";
 import { applyReviewerDecisions, reviewResponseDiff, type ReviewerDecisionChange } from "../../lib/review-exchange";
-import type { Project } from "../../lib/types";
+import { RISK_NAMES } from "../../lib/risk-labels";
+import type { Project, RiskValue } from "../../lib/types";
 import type { SearchHit } from "../../lib/search";
 import { Button, Pill } from "../ui";
 import { IconCheck, IconUpload, IconWarning } from "../icons";
@@ -24,6 +25,11 @@ export function ReviewResponseWorkspace({ children }: { children: React.ReactNod
   return <ReviewFileContext.Provider value={state}>{children}</ReviewFileContext.Provider>;
 }
 
+function residualLabel(value: RiskValue | null, hasRatings: boolean) {
+  if (value === null) return hasRatings ? "Needs assessment" : "Not rated";
+  return `${RISK_NAMES[value]} (${value})`;
+}
+
 /** Preview and selectively adopt treatment decisions from a returned project file. */
 export function ReviewResponsePanel({ project, onOpen }: {
   project: Project; onOpen: (target: SearchHit) => void;
@@ -35,7 +41,7 @@ export function ReviewResponsePanel({ project, onOpen }: {
   const returned = file?.returned;
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const diff = useMemo(() => returned ? reviewResponseDiff(project, returned) : null, [project, returned]);
+  const diff = useMemo(() => returned ? reviewResponseDiff(project, returned, app.feasibilityMethod) : null, [project, returned, app.feasibilityMethod]);
   const chosen = diff?.decisions.filter((decision) => file?.selected.has(decision.selectionKey)) ?? [];
 
   const loadRequest = useRef(0);
@@ -53,14 +59,14 @@ export function ReviewResponsePanel({ project, onOpen }: {
         setError(parsed.error);
         return;
       }
-      const comparison = reviewResponseDiff(project, parsed.project);
+      const comparison = reviewResponseDiff(project, parsed.project, app.feasibilityMethod);
       if (comparison.error) {
         setError(comparison.error);
         return;
       }
       setFile({
         returned: parsed.project, name: picked.name, expanded: new Set(),
-        selected: new Set(comparison.decisions.filter((decision) => !decision.basisChanged).map((decision) => decision.selectionKey)),
+        selected: new Set(comparison.decisions.filter((decision) => !decision.basisChanged && !decision.replacesResidualRatings).map((decision) => decision.selectionKey)),
       });
     } catch {
       if (request === loadRequest.current) setError("Could not read the review response. Choose the file again.");
@@ -126,8 +132,10 @@ export function ReviewResponsePanel({ project, onOpen }: {
                   <b>{decision.ref ? `${decision.ref} ` : ""}{decision.pathTitle}</b>
                   <small>{decision.threatTitle}</small>
                   {decision.basisChanged && <Pill tone="warn">Supporting assessment differs</Pill>}
+                  {decision.replacesResidualRatings && <Pill tone="warn">{decision.residual?.proposedRated ? "Replaces recorded residual ratings" : "Clears recorded residual ratings"}</Pill>}
                   <p><span>Now:</span> {decision.before ?? "No decision recorded"}</p>
                   <p><span>Reviewer:</span> {decision.after}</p>
+                  {decision.residual && <p><span>Residual risk in this analysis</span> · Current {residualLabel(decision.residual.current, decision.residual.currentRated)} · If adopted {residualLabel(decision.residual.proposed, decision.residual.proposedRated)}</p>}
                   <details className="assessment-change-details" open={file?.expanded.has(decision.pathId)}
                     onToggle={(event) => setIncluded("expanded", decision.pathId, event.currentTarget.open)}>
                     <summary>Compare fields</summary>

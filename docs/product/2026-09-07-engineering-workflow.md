@@ -309,10 +309,10 @@ accept/reject ceremony, and any gating role.
 
 ## Review-response exchange delivered
 
-The return leg of review-by-file: **Analysis → Risk register → Changes since baseline →
+The return leg of review-by-file: **Analysis → Risk register → Review response →
 Load review response…** reads a package a colleague exported, decided in, and sent back. The
 panel compares the returned assessment with the open project and shows field-level changes.
-Decisions with different supporting evidence start unchecked. **Adopt** copies the selected
+Decisions with different supporting evidence or replacements for existing residual ratings start unchecked. When either decision contains a residual rating, the preview shows the current result and the result of applying the returned decision to the open assessment. **Adopt** copies the selected
 treatments, including rationale and residual ratings, in one undoable edit. The other
 decisions remain available for review. The loader checks the file structure and analysis ID.
 
