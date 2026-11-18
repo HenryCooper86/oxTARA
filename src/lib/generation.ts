@@ -1,5 +1,5 @@
 import { createEvidenceEntityRef } from "./evidence";
-import { newAsset, newAttackPath, newDamage, newThreat } from "./engine";
+import { draftImpact, newAsset, newAttackPath, newDamage, newThreat } from "./engine";
 import { isRecord } from "./json";
 import { controlEvidenceEntity, linkControlsByTitle } from "./controls";
 import type {
@@ -31,16 +31,10 @@ const isStrideCat = (value: unknown): value is StrideCat =>
 // isRecord-narrowed default, mirroring the original code's own use of `?.` there.
 function toDamage(value: unknown): DamageScenario {
   const rec = value as Record<string, unknown>;
-  const impact: Record<string, unknown> = isRecord(rec.impact) ? rec.impact : {};
   return newDamage({
     title: String(rec.title ?? "Damage scenario"),
     description: String(rec.description ?? ""),
-    impact: {
-      safety: Number(impact.safety ?? 0),
-      financial: Number(impact.financial ?? 0),
-      operational: Number(impact.operational ?? 0),
-      privacy: Number(impact.privacy ?? 0),
-    },
+    impact: draftImpact(rec.impact),
   });
 }
 

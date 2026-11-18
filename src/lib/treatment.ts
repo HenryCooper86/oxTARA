@@ -1,5 +1,5 @@
 // oxTARA — ISO/SAE 21434 risk treatment decisions and residual risk
-import { assetMaxImpact, validFeasibility, validImpact, assessmentGap, attackFeasibility, attackPathRisk, clamp, impactValue, isRiskAcceptable, riskValue } from "./engine";
+import { pathImpactValue, validFeasibility, validImpact, assessmentGap, attackFeasibility, attackPathRisk, clamp, impactValue, isRiskAcceptable, riskValue } from "./engine";
 import { DEFAULT_RISK_MODEL, riskModelOf } from "./risk-model";
 import { feasibilityMethodOf } from "./feasibility-method";
 import type { AttackPath, AttackVector, Asset, Cal, FeasibilityMethod, Project, RiskModel, RiskTreatmentOption, RiskValue } from "./types";
@@ -25,16 +25,12 @@ export function residualRisk(asset: Asset, path: AttackPath, method: Feasibility
   if (assessmentGap(asset, path)) return null;
   if (path.treatment?.residualImpact && !validImpact(path.treatment.residualImpact)) return null;
   if (path.treatment?.residualFeasibility && !validFeasibility(path.treatment.residualFeasibility)) return null;
-  const dmg = path.damageScenarioId
-    ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId)
-    : undefined;
-  const baseImpact = dmg ? impactValue(dmg.impact) : assetMaxImpact(asset);
 
   const treatment = path.treatment;
-  const impact = treatment?.residualImpact ? impactValue(treatment.residualImpact) : baseImpact;
+  const impact = treatment?.residualImpact ? impactValue(treatment.residualImpact) : pathImpactValue(asset, path);
   const feasibility = attackFeasibility(treatment?.residualFeasibility ?? path.feasibility, method);
 
-  return feasibility === null ? null : riskValue(feasibility, impact, model);
+  return feasibility === null || impact === null ? null : riskValue(feasibility, impact, model);
 }
 
 /** A saved decision can retain ratings even when the initial assessment needs repair. */

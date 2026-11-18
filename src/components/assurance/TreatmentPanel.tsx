@@ -25,7 +25,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { buildRiskRegister } from "../../lib/risk-register";
 import { useApp } from "../../lib/store";
-import { FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, pathImpactSources, validFeasibility, attackFeasibility, attackPathRisk, formatDate, impactValue, isRiskAcceptable, nowIso } from "../../lib/engine";
+import { FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, pathImpactSources, validImpact, validFeasibility, attackFeasibility, attackPathRisk, formatDate, impactValue, isRiskAcceptable, nowIso } from "../../lib/engine";
 import { recordRef } from "../../lib/record-refs";
 import { riskModelOf } from "../../lib/risk-model";
 import { TREATMENT_LABELS, recordedResidualRisk, residualRisk, treatmentComplete } from "../../lib/treatment";
@@ -371,7 +371,9 @@ function TreatmentEditor({ entry, focusHeading, draft, dirty, onDraft, onDiscard
   const setResidualImpact = (value: ImpactRating | undefined) => update({ residualImpact: value });
 
   const impactSources = pathImpactSources(asset, path);
-  const initialImpact = impactSources.length ? impactValue(impactSources[0].impact) : "Unassessed";
+  const sourceImpact = impactSources[0]?.impact;
+  const ratedImpact = sourceImpact && validImpact(sourceImpact) ? sourceImpact : null;
+  const initialImpact = ratedImpact ? impactValue(ratedImpact) : "Unassessed";
   const initialFeasibility = validFeasibility(path.feasibility) ? path.feasibility : null;
   const af = treatmentAttackFeasibility(path, app.feasibilityMethod);
   const complete = treatmentComplete(path);
@@ -494,15 +496,15 @@ function TreatmentEditor({ entry, focusHeading, draft, dirty, onDraft, onDiscard
           <div className="treatment-residual-head">
             <b>Residual impact</b>
             {residualImpact && <Button variant="ghost" size="sm" onClick={() => setResidualImpact(undefined)}>Clear</Button>}
-            {!residualImpact && impactSources.length === 1 && (
-              <Button variant="ghost" size="sm" onClick={() => setResidualImpact({ ...impactSources[0].impact })}>Rate residual impact</Button>
+            {!residualImpact && impactSources.length === 1 && ratedImpact && (
+              <Button variant="ghost" size="sm" onClick={() => setResidualImpact({ ...ratedImpact })}>Rate residual impact</Button>
             )}
           </div>
           {!residualImpact && impactSources.length > 1 && (
             <Field label="Start residual impact from" hint="These damage scenarios share the highest initial impact. Choose which category ratings to use as the starting point.">
               <Select value="" onChange={(event) => {
                 const source = impactSources.find((damage) => damage.id === event.target.value);
-                if (source) setResidualImpact({ ...source.impact });
+                if (source && validImpact(source.impact)) setResidualImpact({ ...source.impact });
               }} options={[{ value: "", label: "Choose a damage scenario" }, ...impactSources.map((damage) => ({
                 value: damage.id, label: [recordRef(app.current, damage.id), damage.title].filter(Boolean).join(" · "),
               }))]} />

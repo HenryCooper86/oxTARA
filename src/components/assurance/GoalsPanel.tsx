@@ -18,7 +18,7 @@ import { useRecordHeading } from "./use-record-heading";
 import { useApp } from "../../lib/store";
 import { assuranceReadiness, assuranceState, consumeAssuranceSelection, goalsWithThreatTrace, newGoal } from "../../lib/assurance";
 import { CAL_QUALIFIER, calOf } from "../../lib/treatment";
-import { ATTACK_VECTOR_LABELS, SEC_PROP_LABELS, assetMaxImpact, impactValue, nowIso, threatRisk } from "../../lib/engine";
+import { ATTACK_VECTOR_LABELS, SEC_PROP_LABELS, pathImpactValue, nowIso, threatRisk } from "../../lib/engine";
 import { recordRef } from "../../lib/record-refs";
 import { riskModelOf } from "../../lib/risk-model";
 import type {
@@ -43,18 +43,6 @@ function collectThreatEntries(project: Project, method: FeasibilityMethod): Thre
     }
   }
   return out;
-}
-
-/** Impact resolution mirrors `attackPathRisk`'s: a linked damage scenario wins over the
- * asset's max impact, maxed across every attack path the threat has (the asset's own max
- * impact when it has none). This is impact only — no feasibility folded in, since CAL is
- * impact x vector. */
-function threatImpactValue(asset: Asset, threat: ThreatScenario): number {
-  if (threat.attackPaths.length === 0) return assetMaxImpact(asset);
-  return Math.max(...threat.attackPaths.map((path) => {
-    const dmg = path.damageScenarioId ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId) : undefined;
-    return dmg ? impactValue(dmg.impact) : assetMaxImpact(asset);
-  }));
 }
 
 /** DOM id of a goal's row in the nav list — the scroll-into-view effect's target.
@@ -335,7 +323,9 @@ function GoalEditor({ headingRef, goal, claims, threatEntries, uncoveredThreatId
 
   const complete = goal.trace.complete;
   const linkedThreats = threatEntries.filter((entry) => goal.threatScenarioIds.includes(entry.threat.id));
-  const maxImpact = !goal.trace.missingIds.length && linkedThreats.length && linkedThreats.every((entry) => entry.risk !== null) ? Math.max(...linkedThreats.map((entry) => threatImpactValue(entry.asset, entry.threat))) : null;
+  const impacts = linkedThreats.flatMap(({ asset, threat }) => threat.attackPaths.map((path) => pathImpactValue(asset, path)));
+  const maxImpact = !goal.trace.missingIds.length && impacts.length && linkedThreats.every((entry) => entry.risk !== null)
+    && impacts.every((value): value is number => value !== null) ? Math.max(...impacts) : null;
   const suggestedCal = maxImpact !== null && goal.attackVector ? calOf(maxImpact, goal.attackVector) : null;
 
   return (

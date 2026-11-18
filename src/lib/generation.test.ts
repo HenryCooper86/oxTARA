@@ -27,6 +27,14 @@ async function builtInDraft(assetName: string): Promise<unknown[]> {
   }
 }
 
+it("inserts a suggested damage scenario with only its supplied ratings", () => {
+  const asset = makeAsset({ id: "ast-1" });
+  const project = makeProject({ items: [makeItem({ id: "itm-1", assets: [asset] })] });
+  applyGeneratedItems(project, "damage", [{ title: "Display unavailable", impact: { safety: 0, operational: 2, privacy: null } }],
+    { itemId: "itm-1", assetId: "ast-1" });
+  expect(asset.damageScenarios[0].impact).toEqual({ safety: 0, financial: null, operational: 2, privacy: null });
+});
+
 describe("applyGeneratedItems — the built-in draft payload", () => {
   // Regression: ai.ts's "draft" branch forwards `draftAsset(...)`'s threat scenarios
   // straight into `items`, and `toThreat` used to run `String(...)` over each mitigation.

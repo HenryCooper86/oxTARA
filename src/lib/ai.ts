@@ -3,10 +3,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   AiEvidenceAssurance, AiEvidenceProviderTrace, AiProviderConfig, AiSettings, ChatMsg,
-  GenKind, ImpactRating, SecProp, StrideCat,
+  GenKind, SecProp, StrideCat,
 } from "./types";
 import { OFFLINE_PROVIDER, activeProvider, providerCandidates } from "./providers";
 import { isRecord } from "./json";
+import { draftImpact } from "./engine";
 import {
   draftAsset, offlineAnswer, suggestAssetDrafts,
   suggestAttackPaths, suggestDamage, suggestFeasibility, suggestMitigations, suggestThreats,
@@ -167,11 +168,7 @@ export interface GenResult {
   trace: AiEvidenceProviderTrace;
 }
 
-// A missing or non-numeric rating must surface as reviewable middle-of-scale, never
-// silently minimal risk: these values feed attackPathRisk, so defaulting to the scale
-// floor would mark an unassessed path as the safest possible. The rounded midpoint
-// (0-4 → 2, 1-5 → 3) matches generation.ts's neutral-3 default for missing feasibility
-// metrics, keeping the two normalization layers in agreement.
+// Suggested feasibility uses the rounded midpoint when the provider omits a factor.
 export function clampNum(v: unknown, lo: number, hi: number): number {
   const n = typeof v === "number" ? v : parseInt(String(v ?? ""), 10);
   if (Number.isNaN(n)) return Math.round((lo + hi) / 2);
@@ -185,10 +182,6 @@ function sanitize<T>(items: unknown[], valid: (x: unknown) => boolean): T[] {
   }
   return out;
 }
-
-const isImpact = (x: unknown): x is ImpactRating =>
-  isRecord(x) &&
-  ["safety", "financial", "operational", "privacy"].every((k) => typeof x[k] === "number");
 
 const isSecProp = (x: unknown): x is SecProp =>
   typeof x === "string" &&
@@ -210,16 +203,10 @@ const isFeas = (x: unknown): x is { elapsedTime: number; specialistExpertise: nu
 // mirrors the original code's own use of `?.` at that level.
 function normDamage(d: unknown) {
   const rec = d as Record<string, unknown>;
-  const impact: Record<string, unknown> = isRecord(rec.impact) ? rec.impact : {};
   return {
     title: String(rec.title ?? "Damage scenario"),
     description: String(rec.description ?? ""),
-    impact: {
-      safety: clampNum(impact.safety, 0, 4),
-      financial: clampNum(impact.financial, 0, 4),
-      operational: clampNum(impact.operational, 0, 4),
-      privacy: clampNum(impact.privacy, 0, 4),
-    },
+    impact: draftImpact(rec.impact),
   };
 }
 
@@ -359,7 +346,7 @@ function normalizeResult(kind: GenKind, raw: unknown): unknown[] {
           };
         });
     case "damage":
-      return sanitize<unknown>(arr, (x) => isRecord(x) && typeof x.title === "string" && isImpact(x.impact)).map(normDamage);
+      return sanitize<unknown>(arr, (x) => isRecord(x) && typeof x.title === "string").map(normDamage);
     case "threats":
       return sanitize<unknown>(arr, (x) => isRecord(x) && typeof x.title === "string").map(normThreat);
     case "attackPaths":

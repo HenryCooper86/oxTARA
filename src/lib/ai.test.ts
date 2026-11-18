@@ -174,6 +174,13 @@ describe("askAssistant", () => {
 });
 
 describe("generateStructured normalization", () => {
+  it("keeps missing categories unrated in a proposed damage scenario", async () => {
+    simulateLlmReply({ items: [{ title: "Display unavailable", impact: { operational: 2, safety: 0 } }] });
+    const result = await generateStructured(llmSettings(), context("damage"), "partial-impact");
+    expect(result.source).toBe("llm");
+    expect(result.items).toMatchObject([{ title: "Display unavailable", impact: { safety: 0, financial: null, operational: 2, privacy: null } }]);
+  });
+
   it("rounds fractional LLM impact ratings and keeps explicit 0/1, through normDamage", async () => {
     simulateLlmReply({
       items: [{ title: "Brake control lost", description: "", impact: { safety: 3.5, financial: 0, operational: 4, privacy: 1 } }],

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  newAttackPath, asilOf, asilRank, assetMaxImpact, attackFeasibility, attackPathRisk, clamp, countByStride, damageAsil,
+  newAttackPath, newDamage, asilOf, asilRank, assetMaxImpact, attackFeasibility, attackPathRisk, clamp, countByStride, damageAsil,
   generateReport, impactValue, isRiskAcceptable, isSafetyRelevant, projectReadiness, riskValue, summarizeProject,
   threatAsil, threatRisk,
 } from "./engine";
@@ -58,6 +58,22 @@ describe("clamp", () => {
 });
 
 describe("impactValue", () => {
+  it("waits for each initial rating and preserves an explicitly rated zero", () => {
+    const draft = newDamage();
+    expect(Object.values(draft.impact)).toEqual([null, null, null, null]);
+    draft.impact = { safety: 0, financial: 0, operational: 0, privacy: null };
+    const assessed = makeDamage({ id: "rated", impact: IMPACT(2) });
+    const asset = makeAsset({ damageScenarios: [assessed, draft] });
+    const path = makeAttackPath({ feasibility: FEAS(4) });
+    expect(impactValue(draft.impact)).toBeNull();
+    expect(attackPathRisk(asset, path, "max")).toBeNull();
+    expect(attackPathRisk(asset, { ...path, damageScenarioId: draft.id }, "max")).toBeNull();
+    expect(attackPathRisk(asset, { ...path, damageScenarioId: assessed.id }, "max")).toBe(3);
+    draft.impact.privacy = 0;
+    expect(impactValue(draft.impact)).toBe(1);
+    expect(attackPathRisk(asset, { ...path, damageScenarioId: draft.id }, "max")).toBe(2);
+  });
+
   it("is the highest category plus one, so 0..4 maps to 1..5", () => {
     expect(impactValue({ safety: 0, financial: 0, operational: 0, privacy: 0 })).toBe(1);
     expect(impactValue({ safety: 4, financial: 0, operational: 0, privacy: 0 })).toBe(5);
@@ -642,8 +658,8 @@ describe("feasibility method drives risk", () => {
     // Not just "different": the max reading must be the more pessimistic one, because on
     // this scale 5 = easiest to mount = highest risk.
     expect(high).toBeGreaterThan(low!);
-    expect(high).toBe(riskValue(5, impactValue(asset.damageScenarios[0].impact)));
-    expect(low).toBe(riskValue(2, impactValue(asset.damageScenarios[0].impact)));
+    expect(high).toBe(riskValue(5, 4));
+    expect(low).toBe(riskValue(2, 4));
   });
 
   it("threatRisk carries the method through its worst-path aggregation", () => {

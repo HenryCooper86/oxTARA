@@ -10,7 +10,7 @@ import {
   reportPathImpact,
   attackFeasibility,
   attackPathRisk,
-  incompleteAssessmentRefs,
+  incompleteAssessmentRefs, additionalImpactRefs,
   hasRationale,
   impactValue,
   isRiskAcceptable,
@@ -115,7 +115,8 @@ export function ReportDocument({
   onOpenTreatment?: (record: ReportSourceRef, intent: "assessment" | "treatment") => void;
 }) {
   const summary = summarizeProject(project, method);
-  const outstanding = incompleteAssessmentRefs(project);
+  const riskGaps = incompleteAssessmentRefs(project);
+  const outstanding = [...riskGaps, ...additionalImpactRefs(project)];
   const model = riskModelOf(project);
   const edition = REPORT_EDITIONS[studio.audience];
   // The decision-signal callout below states an obligation ("N scenarios require treatment
@@ -281,7 +282,7 @@ export function ReportDocument({
       <section className="report-paper-section report-page-break">
         <div className="report-section-heading">
           <span>03 · Risk posture</span>
-          <h2>{showSupplier ? "Shared risks and expected treatment" : "Priority threat scenarios"}</h2>
+          <h2 className="report-risk-heading" tabIndex={-1}>{showSupplier ? "Shared risks and expected treatment" : "Priority threat scenarios"}</h2>
         </div>
         <table className="report-risk-table">
           <thead><tr><th>Risk</th><th>Asset / threat scenario</th><th>Attack paths</th><th>Controls</th><th>Control coverage</th></tr></thead>
@@ -356,8 +357,8 @@ export function ReportDocument({
                       <tr key={damage.id}>
                         <td><code className="record-ref">{refOf(damage.id) ?? "—"}</code></td>
                         <td><b>{damage.title}</b>{damage.description && <small>{damage.description}</small>}</td>
-                        <td>{damage.impact.safety}</td><td>{damage.impact.financial}</td><td>{damage.impact.operational}</td><td>{damage.impact.privacy}</td>
-                        <td>{impactValue(damage.impact)}</td>
+                        <td>{damage.impact.safety ?? "Unrated"}</td><td>{damage.impact.financial ?? "Unrated"}</td><td>{damage.impact.operational ?? "Unrated"}</td><td>{damage.impact.privacy ?? "Unrated"}</td>
+                        <td>{impactValue(damage.impact) ?? "Needs assessment"}</td>
                         <td><Rationale text={damage.impactRationale} /></td>
                       </tr>
                     ))}
@@ -469,7 +470,7 @@ export function ReportDocument({
                     ) : <span className="report-treatment-state gap">Undecided</span>}
                   </td>
                 </tr>;
-              }) : <tr><td colSpan={3}>{pendingTreatmentNote(summary.threatCount > 0, outstanding.length > 0) || "No assessed attack paths exceed the acceptable risk threshold."}</td></tr>}
+              }) : <tr><td colSpan={3}>{pendingTreatmentNote(summary.threatCount > 0, riskGaps.length > 0) || "No assessed attack paths exceed the acceptable risk threshold."}</td></tr>}
             </tbody>
           </table>
           <div className="report-table-note">

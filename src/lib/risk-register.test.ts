@@ -17,6 +17,19 @@ const projectOf = (asset: Asset) => newProject({ items: [newItem({ name: "Vehicl
 const assetOf = () => newAsset({ name: "Gateway", damageScenarios: [newDamage({ impact: { safety: 4, financial: 0, operational: 0, privacy: 0 } })], threatScenarios: [newThreat({ title: "Remote compromise", attackPaths: [newAttackPath({ feasibility: { ...high } })] })] });
 
 describe("project risk register", () => {
+  it("carries an unfinished impact assessment through both spreadsheet formats", () => {
+    const asset = assetOf();
+    asset.damageScenarios[0].impact.privacy = null;
+    const rows = buildRiskRegister(projectOf(asset), "max");
+    expect(rows[0]).toMatchObject({ risk: null, status: "assessment", assessmentGap: "Impact ratings incomplete" });
+    const [headers, record] = parseCsv(riskRegisterCsv(rows));
+    expect(record[headers.indexOf("Initial risk")]).toBe("Needs assessment");
+    expect(record[headers.indexOf("Impact basis")]).toBe("Impact ratings incomplete");
+    const sheet = readZipParts(riskRegisterXlsx(rows)).get("xl/worksheets/sheet1.xml")!;
+    expect(sheetCell(sheet, "H2").text).toBe("Needs assessment");
+    expect(sheetCell(sheet, "L2").text).toBe("Impact ratings incomplete");
+  });
+
   it("keeps threats without paths visible as unassessed, never risk none", () => {
     const rows = buildRiskRegister(projectOf(newAsset({ threatScenarios: [newThreat()] })), "max");
     expect(rows).toHaveLength(1);

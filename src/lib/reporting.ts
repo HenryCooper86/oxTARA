@@ -3,7 +3,7 @@ import { evidenceCounts, evidenceFingerprint } from "./evidence";
 import {
   ASSESSMENT_MODEL_VERSION,
   attackPathRisk,
-  incompleteAssessmentRefs,
+  incompleteAssessmentRefs, additionalImpactRefs,
   isRiskAcceptable,
   projectReadiness,
   summarizeProject,
@@ -205,6 +205,7 @@ function analysisFingerprintPayload(project: Project, method: FeasibilityMethod)
       ...(incompleteAssessmentRefs(project).length ? { incompleteRiskReportingVersion: 2 }
         : !project.items.some(item => item.assets.some(asset => asset.threatScenarios.length))
           ? { incompleteRiskReportingVersion: 1 } : {}),
+      ...(additionalImpactRefs(project).length ? { standaloneImpactReportingVersion: 1 } : {}),
       // Older handoffs could report all risks within threshold despite a higher residual result.
       ...(residualAboveThresholdCount(project, method, riskModelOf(project)) ? { residualRiskReportingVersion: 1 } : {}),
       // Earlier assurance claims omitted the source scenarios behind coverage gaps.
@@ -697,8 +698,9 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
   const assets = project.items.flatMap((item) => item.assets);
   const threats = assets.flatMap((asset) => asset.threatScenarios.map((threat) => ({ asset, threat })));
   const highWithoutTreatment = threats.filter(({ asset, threat }) => threat.attackPaths.some((path) => { const risk = attackPathRisk(asset, path, effectiveMethod, model); return risk !== null && !isRiskAcceptable(risk, model); }) && !isTreated(project, threat, policy));
-  const outstanding = incompleteAssessmentRefs(project);
-  const pendingTreatment = pendingTreatmentNote(threats.length > 0, outstanding.length > 0);
+  const riskGaps = incompleteAssessmentRefs(project);
+  const outstanding = [...riskGaps, ...additionalImpactRefs(project)];
+  const pendingTreatment = pendingTreatmentNote(threats.length > 0, riskGaps.length > 0);
   const withoutPaths = threats.filter(({ threat }) => threat.attackPaths.length === 0);
   const studio = reportStudioState(project);
   // Freshness of the saved narrative against the current analysis — the narrative
@@ -739,7 +741,7 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
     {
       id: "assessment-quality", label: "Assessment quality",
       detail: outstanding.length ? `${outstanding.length} assessment record${outstanding.length === 1 ? " needs" : "s need"} attention. ${outstanding[0].label}` : threats.length ? "Every threat has valid impact and feasibility evidence." : "Record a threat scenario to assess its risk.",
-      state: outstanding.length ? "blocking" : threats.length ? "passed" : "warning",
+      state: riskGaps.length ? "blocking" : outstanding.length || !threats.length ? "warning" : "passed",
       sourceRefs: outstanding,
     },
     {
@@ -794,7 +796,7 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
       // The undecided paths when there are any — the rows an engineer has to act on — and
       // otherwise the decided ones, which are the evidence for the pass. Empty only when
       // no path requires a decision at all, where there is nothing to trace.
-      sourceRefs: !undecidedRows.length && outstanding.length ? outstanding : (undecidedRows.length ? undecidedRows : treatmentRows).map((row) => ({
+      sourceRefs: !undecidedRows.length && riskGaps.length ? riskGaps : (undecidedRows.length ? undecidedRows : treatmentRows).map((row) => ({
         kind: "attackPath" as const,
         id: row.pathId,
         label: `${row.threatTitle} — ${row.pathTitle}`,

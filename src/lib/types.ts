@@ -199,6 +199,9 @@ export interface ImpactRating {
   privacy: number;
 }
 
+/** An engineer may record each impact category as its evidence becomes available. */
+export type InitialImpactRating = { [K in keyof ImpactRating]: number | null };
+
 // ISO 26262 functional-safety (HARA) rating for a damage scenario
 export type Asil = "QM" | "A" | "B" | "C" | "D";
 
@@ -263,7 +266,7 @@ export interface DamageScenario {
   id: string;
   title: string;
   description: string;
-  impact: ImpactRating;
+  impact: InitialImpactRating;
   hara?: HaraRating; // functional-safety classification
   safetyGoalId?: string; // link to a safety goal
   /** Why the S/F/O/P ratings are what they are — what a reviewer reads. Optional; surfaced, never enforced. */

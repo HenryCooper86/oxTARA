@@ -65,13 +65,15 @@ function Router() {
   const app = useApp();
   const [tracePosition, setTracePosition] = useState<ReportTracePosition | null>(null);
   const reportPosition = tracePosition?.projectId === app.current?.id ? tracePosition : null;
+  const reportRecord = reportPosition && ("assessment" in reportPosition ? reportPosition.assessment
+    : "treatmentPathId" in reportPosition ? { kind: "attackPath" as const, id: reportPosition.treatmentPathId } : undefined);
   return (
     <Shell>
       {/* Keyed on the current view: switching views remounts the boundary, so a failed
           boundary does not keep showing the fallback after the user navigates away. */}
       <ErrorBoundary key={app.view} fallbackLabel={VIEW_LABEL[app.view]}>
         {app.view === "dashboard" && <Dashboard />}
-        {app.view === "tara" && <LazyView><TARAView reportPathId={reportPosition && "treatmentPathId" in reportPosition ? reportPosition.treatmentPathId : undefined} /></LazyView>}
+        {app.view === "tara" && <LazyView><TARAView reportRecord={reportRecord ?? undefined} /></LazyView>}
         {app.view === "architecture" && <LazyView><Architecture /></LazyView>}
         {app.view === "safety" && <LazyView><FunctionalSafety /></LazyView>}
         {app.view === "assurance" && <LazyView><Assurance /></LazyView>}

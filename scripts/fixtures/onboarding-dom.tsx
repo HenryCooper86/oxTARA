@@ -76,8 +76,27 @@ export async function checkOnboarding() {
     flushSync(() => latest.mutateProject(p => { p.items[0].assets.push(newAsset({ id: "learn-asset", name: "Routing rules" })); }));
     await settle();
     await guidedModal("Describe possible harm", "Add damage scenario");
-    flushSync(() => latest.mutateProject(p => { p.items[0].assets[0].damageScenarios.push(newDamage({ id: "learn-damage", title: "Service unavailable" })); }));
-    await settle();
+    await click("Describe possible harm", host.querySelector(".guided-stage-banner")!);
+    const damageDialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
+    const title = damageDialog().querySelector<HTMLInputElement>("input")!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(title, "Service unavailable");
+    flushSync(() => title.dispatchEvent(new Event("input", { bubbles: true })));
+    const rate = (category: string, value: string) => {
+      const select = damageDialog().querySelector<HTMLSelectElement>(`[aria-label="${category} impact"]`)!;
+      select.value = value;
+      flushSync(() => select.dispatchEvent(new Event("change", { bubbles: true })));
+    };
+    check(Array.from(damageDialog().querySelectorAll('select[aria-label$=" impact"]')).every(el => (el as HTMLSelectElement).value === ""), "New damage has a preselected rating");
+    rate("Safety", "0");
+    await click("Save", damageDialog());
+    const partial = latest!.current!.items[0].assets[0].damageScenarios[0].impact;
+    check(partial.safety === 0 && partial.financial === null && partial.operational === null && partial.privacy === null, "Saving partial impact lost the distinction between zero and unrated");
+    await click("Review impact ratings", host.querySelector(".guided-stage-banner")!);
+    check(document.activeElement?.getAttribute("aria-label") === "Financial impact", "Resuming damage assessment did not focus the first missing rating");
+    rate("Financial", "1");
+    rate("Operational", "0");
+    rate("Privacy", "0");
+    await click("Save", damageDialog());
     await guidedModal("Add a threat scenario", "Add threat scenario");
     flushSync(() => latest.mutateProject(p => { p.items[0].assets[0].threatScenarios.push(newThreat({ id: "learn-threat", title: "Routing tampering" })); }));
     await settle();
@@ -234,6 +253,28 @@ export async function checkOnboarding() {
     check(latest!.current!.items[0].assets[0].threatScenarios[0].attackPaths[0].treatment?.rationale === revised, "Decision edit did not persist");
     check(decisionsOnly().checked && host.querySelector(".assessment-changes-empty")?.textContent?.includes("No unchanged decisions"), "Completed comparison did not update the filtered list");
     check(document.activeElement === host.querySelector('[aria-label="Comparison baseline"]'), "Disappearing review row lost keyboard focus");
+
+    flushSync(() => latest.mutateProject(p => {
+      p.items[0].assets[0].damageScenarios.push({
+        ...newDamage({ title: "Pilot display delay", impact: { safety: 0, financial: 0, operational: 1, privacy: null } }),
+        impactRationale: "Observed in the bench test",
+      });
+    }));
+    await settle();
+    await click("Review draft");
+    const impactFinding = () => host.querySelector<HTMLElement>('[data-finding-kind="incompleteImpact"]')!;
+    check(impactFinding()?.textContent?.includes("Privacy impact is unrated"), "Review missed an unlinked damage scenario");
+    await click("Rate impact", impactFinding());
+    check(document.activeElement?.getAttribute("aria-label") === "Privacy impact", "Review did not open the missing impact category");
+    await click("Cancel", damageDialog());
+    await click("Back to review draft");
+    check(impactFinding().contains(document.activeElement), "Returning from impact review lost the source row");
+    await click("Rate impact", impactFinding());
+    rate("Privacy", "0");
+    await click("Save", damageDialog());
+    await click("Back to review draft");
+    check(!impactFinding(), "Completing a standalone impact left a finding open");
+    check(document.activeElement?.closest(".review-draft"), "Resolving the finding lost the review position");
 
     await latest!.createProject({ name: "Real work", vehicleType: "", description: "" });
     await settle();

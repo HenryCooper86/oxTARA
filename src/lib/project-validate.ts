@@ -82,10 +82,11 @@ const SAFETY_DECISION_STATUSES = ["pending", "accepted", "rejected"] as const;
  *  Null is the app's explicit "not selected yet" — see the HaraClassification doc in types.ts. */
 const HARA_BOUNDS: Record<"severity" | "exposure" | "controllability", number> = { severity: 3, exposure: 4, controllability: 3 };
 
-function impactProblem(owner: string, impact: unknown): string | null {
+function impactProblem(owner: string, impact: unknown, allowUnrated = false): string | null {
   if (!isRecord(impact)) return `${owner} has no impact ratings.`;
   for (const { key, label } of IMPACT_CATEGORY_LABELS) {
     const value = impact[key];
+    if (allowUnrated && value === null) continue;
     if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 4) {
       return `${owner}: the ${label.toLowerCase()} impact must be an integer from 0 to 4.`;
     }
@@ -324,7 +325,7 @@ function validateDamageScenario(damage: unknown, index: number, assetId: string,
   if (duplicate) return duplicate;
   if (typeof damage.title !== "string") return `Damage scenario ${damage.id} is missing a title.`;
   if (typeof damage.description !== "string") return `Damage scenario ${damage.id} is missing a description.`;
-  const impact = impactProblem(`Damage scenario ${damage.id}`, damage.impact);
+  const impact = impactProblem(`Damage scenario ${damage.id}`, damage.impact, true);
   if (impact) return impact;
   if (damage.hara !== undefined) {
     const hara = haraProblem(`Damage scenario ${damage.id}`, damage.hara);

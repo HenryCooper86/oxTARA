@@ -18,6 +18,46 @@ function fixture() {
 }
 
 describe("assessment quality across product surfaces", () => {
+  it("lists each additional damage record once alongside the path that opens the first missing impact", () => {
+    const { project, asset, threat, path } = fixture();
+    const first = asset.damageScenarios[0];
+    first.impact.safety = null;
+    const second = makeDamage({ impact: { ...IMPACT(0), operational: null } });
+    asset.damageScenarios.push(second);
+    const linked = makeAttackPath({ damageScenarioId: first.id });
+    threat.attackPaths.push(linked);
+    const p = withRecordRefs(project);
+    const checks = (id: string) => reportReadiness(p, "max").checks.find(check => check.id === id)!;
+    expect(checks("assessment-quality")).toMatchObject({
+      state: "blocking", sourceRefs: [{ id: path.id }, { id: linked.id }, { kind: "damage", id: second.id }],
+    });
+    expect(checks("treatment-decisions").sourceRefs.map(ref => ref.id)).toEqual([path.id, linked.id]);
+    p.items[0].assets[0].damageScenarios[0].impact.safety = 0;
+    expect(checks("assessment-quality").sourceRefs.map(ref => ref.id)).toEqual([path.id]);
+  });
+
+  it("lists standalone unfinished impact in report handoffs while preserving assessed path and treatment results", () => {
+    const { project, asset, path } = fixture();
+    path.damageScenarioId = asset.damageScenarios[0].id;
+    path.feasibility = FEAS(1);
+    const damage = makeDamage({ title: "Service display delay", impact: { ...IMPACT(0), privacy: null } });
+    asset.damageScenarios.push(damage);
+    const p = withRecordRefs(project);
+    const readiness = reportReadiness(p, "max");
+    const label = p.recordRefs!.byId[damage.id] + " · Service display delay — Privacy impact is unrated";
+    expect(readiness.checks.find(check => check.id === "assessment-quality")).toMatchObject({
+      state: "warning", sourceRefs: [{ kind: "damage", id: damage.id, label }],
+    });
+    expect(attackPathRisk(asset, path, "max")).toBe(2);
+    expect(readiness.checks.find(check => check.id === "treatment-decisions")).toMatchObject({ state: "passed", sourceRefs: [] });
+    expect(reportClaims(p, "max").find(claim => claim.id === "C-008")?.sourceRefs).toEqual([]);
+    for (const content of [generateReport(p, "max"), readZipParts(generateReportDocx(p, "max")).get("word/document.xml")!]) {
+      expect(content).toContain("Outstanding assessments");
+      expect(content).toContain(label);
+      expect(content).not.toContain("determine which paths require treatment");
+    }
+  });
+
   it.each(["no paths", "no damage", "broken link", "invalid impact", "invalid feasibility"])("keeps %s out of numeric risk and blocks report approval", (gap) => {
     const { project, asset, threat, path } = fixture();
     if (gap === "no paths") threat.attackPaths = [];

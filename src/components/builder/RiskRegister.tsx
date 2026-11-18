@@ -16,16 +16,26 @@ import { AssessmentChanges, type ComparisonPosition } from "./AssessmentChanges"
 import type { ControlReviewPosition } from "../../lib/controls-register";
 import { ControlsRegister } from "./ControlsRegister";
 import { IconBrain, IconSearch } from "../icons";
-import { buildProjectReview, draftProjectReviewNarrative, REVIEW_KIND_LABELS, type ReviewNarrativeDraft } from "../../lib/project-review";
+import { buildProjectReview, draftProjectReviewNarrative, REVIEW_KIND_LABELS, type ReviewFinding, type ReviewNarrativeDraft } from "../../lib/project-review";
 
 type ReviewResponseOrigin = { action: "reviewResponse"; projectId: string; pathId: string };
+interface ReviewDraftPosition {
+  action: "reviewDraft";
+  projectId: string;
+  kind: ReviewFinding["kind"];
+  recordId: string;
+  index: number;
+  summary?: { findingsKey: string; draft: ReviewNarrativeDraft };
+}
+type SourceListFocus = { mode: "changes"; origin?: ComparisonPosition } | { mode: "review"; origin?: ReviewDraftPosition };
 export type RegisterFocus = { mode: "register"; filter?: RegisterFilter; resume?: RegisterReviewPosition }
-  | { mode: "response"; origin?: ReviewResponseOrigin } | { mode: "controls"; id?: string; origin?: ControlReviewPosition; comparison?: ComparisonPosition }
-  | { mode: "changes"; origin?: ComparisonPosition } | { mode: "review" };
+  | { mode: "response"; origin?: ReviewResponseOrigin }
+  | { mode: "controls"; id?: string; origin?: ControlReviewPosition; parent?: SourceListFocus }
+  | SourceListFocus;
 
-export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImport, onImportReview, onReturnToComparison }: {
-  project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit, origin?: RegisterReviewPosition | ReviewResponseOrigin | ControlReviewPosition | ComparisonPosition) => void;
-  onReturnToComparison: (origin: ComparisonPosition) => void;
+export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImport, onImportReview, onReturnToList }: {
+  project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit, origin?: RegisterReviewPosition | ReviewResponseOrigin | ControlReviewPosition | ComparisonPosition | ReviewDraftPosition) => void;
+  onReturnToList: (list: SourceListFocus) => void;
   lastImport?: RegisterImportReview;
   onImportReview: (review: RegisterImportReview) => void;
   onTreat?: (target: SearchHit, origin: RegisterReviewPosition) => void;
@@ -40,7 +50,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
   useEffect(() => { if (focus) setMode(focus.mode); }, [focus]);
   const resume = focus?.mode === "register" && focus.resume?.projectId === project.id ? focus.resume : undefined;
   const registerRef = useRef<HTMLElement>(null);
-  const controlComparison = focus?.mode === "controls" ? focus.comparison : undefined;
+  const parentList = focus?.mode === "controls" ? focus.parent : undefined;
   const responsePath = focus?.mode === "response" && focus.origin?.projectId === project.id ? focus.origin.pathId : undefined;
   useEffect(() => {
     const panel = registerRef.current?.querySelector(".review-response");
@@ -131,14 +141,14 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
         <button type="button" aria-pressed={mode === "review"} onClick={() => setMode("review")}>Review draft</button>
         <button type="button" aria-pressed={mode === "response"} onClick={() => setMode("response")}>Review response</button>
       </div>
-      {mode === "controls" && controlComparison && <div><Button variant="subtle" size="sm"
-        onClick={() => onReturnToComparison(controlComparison)}>Back to comparison</Button></div>}
+      {mode === "controls" && parentList && <div><Button variant="subtle" size="sm"
+        onClick={() => onReturnToList(parentList)}>{parentList.mode === "changes" ? "Back to comparison" : "Back to review draft"}</Button></div>}
       {mode === "register" && importError && <p className="register-import-error" role="alert">{importError} Choose Import rows… to try again.</p>}
       {mode === "response" ? <ReviewResponsePanel project={project}
         onOpen={(target) => onOpen(target, { action: "reviewResponse", projectId: project.id, pathId: target.id })} />
-        : mode === "changes" ? <AssessmentChanges project={project} method={method} onOpen={onOpen} resume={focus?.mode === "changes" ? focus.origin : controlComparison} />
+        : mode === "changes" ? <AssessmentChanges project={project} method={method} onOpen={onOpen} resume={focus?.mode === "changes" ? focus.origin : parentList?.mode === "changes" ? parentList.origin : undefined} />
         : mode === "controls" ? <ControlsRegister project={project} method={method} onOpen={onOpen} focus={focus?.mode === "controls" ? focus : undefined} />
-        : mode === "review" ? <ReviewDraftPanel project={project} method={method} onOpen={onOpen} /> : <>
+        : mode === "review" ? <ReviewDraftPanel project={project} method={method} onOpen={onOpen} resume={focus?.mode === "review" ? focus.origin : parentList?.mode === "review" ? parentList.origin : undefined} /> : <>
       <div className="register-summary" aria-label="Register overview">
         <div><b>{rows.length}</b><span>Assessment rows</span></div>
         <div><b>{counts.assessment}</b><span>Need assessment</span></div>
@@ -209,20 +219,36 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
 }
 
 
+const reviewActions: Record<ReviewFinding["kind"], string> = {
+  residualAboveThreshold: "Review decision", incompleteImpact: "Rate impact", unassessedThreat: "Complete assessment", missingRationale: "Edit rationale",
+  undecidedTreatment: "Record decision", staleDecision: "Review decision", controlEvidence: "Review control",
+};
+
 /** The whole-project review agenda: deterministic findings + an optional AI summary. */
-function ReviewDraftPanel({ project, method, onOpen }: {
-  project: Project; method: FeasibilityMethod; onOpen: (target: SearchHit) => void;
+function ReviewDraftPanel({ project, method, onOpen, resume }: {
+  project: Project; method: FeasibilityMethod; resume?: ReviewDraftPosition; onOpen: (target: SearchHit, origin: ReviewDraftPosition) => void;
 }) {
   const app = useApp();
   const review = useMemo(() => buildProjectReview(project, method), [project, method]);
-  const [narrative, setNarrative] = useState<ReviewNarrativeDraft | null>(null);
+  const findingsKey = useMemo(() => JSON.stringify([project.id, project.name, review]), [project.id, project.name, review]);
+  const [summary, setSummary] = useState<ReviewDraftPosition["summary"]>(resume?.summary);
+  const narrative = summary?.findingsKey === findingsKey ? summary.draft : null;
   const [drafting, setDrafting] = useState(false);
+  const panel = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!resume || !panel.current) return;
+    const rows = Array.from(panel.current.querySelectorAll<HTMLElement>("[data-finding-kind]"));
+    const source = rows.find(row => row.dataset.findingKind === resume.kind && row.dataset.recordId === resume.recordId)
+      ?? rows[Math.min(resume.index, rows.length - 1)];
+    (source?.querySelector("button") ?? panel.current).focus();
+  }, [resume]);
 
   const draft = async () => {
     if (drafting) return;
     setDrafting(true);
     try {
-      setNarrative(await draftProjectReviewNarrative(app.settings, project, method, `review-${project.id}-${review.findings.length}`));
+      const result = await draftProjectReviewNarrative(app.settings, project, method, `review-${project.id}-${review.findings.length}`);
+      setSummary({ findingsKey, draft: result });
     } catch (error) {
       app.toast(persistenceErrorMessage("Review draft failed", error), "error");
     } finally {
@@ -231,7 +257,7 @@ function ReviewDraftPanel({ project, method, onOpen }: {
   };
 
   return (
-    <section className="review-draft" aria-label="Review draft">
+    <section ref={panel} tabIndex={-1} className="review-draft" aria-label="Review draft">
       <div className="register-summary" aria-label="Review overview">
         <div><b>{review.counts.high}</b><span>High — judgement needed</span></div>
         <div><b>{review.counts.medium}</b><span>Advisories</span></div>
@@ -242,7 +268,7 @@ function ReviewDraftPanel({ project, method, onOpen }: {
         {narrative ? (
           <div>
             <p>{narrative.content}</p>
-            <small>{narrative.source === "model" ? `Summary drafted by ${narrative.provider.providerName} · ${narrative.provider.model}` : "Deterministic built-in summary — no model configured"} · advisory only, inserts nothing</small>
+            <small>{narrative.source === "model" ? `Summary drafted by ${narrative.provider.providerName} · ${narrative.provider.model}` : "Built-in summary"} · advisory only, inserts nothing</small>
           </div>
         ) : (
           <p className="review-draft-hint">Draft a prioritized summary paragraph from these findings — built-in intelligence works offline; a configured model writes the prose.</p>
@@ -253,20 +279,24 @@ function ReviewDraftPanel({ project, method, onOpen }: {
       </div>
       {review.findings.length ? (
         <div className="review-draft-list">
-          {review.findings.map((finding) => (
-            <article className="review-draft-row" key={`${finding.kind}-${finding.target.id}-${finding.title}`}>
+          {review.findings.map((finding, index) => {
+            const action = finding.target.intent === "assessment" ? "Complete assessment" : reviewActions[finding.kind];
+            return <article className="review-draft-row" key={`${finding.kind}-${finding.target.id}`} data-finding-kind={finding.kind} data-record-id={finding.target.id}>
               <Pill tone={finding.severity === "high" ? "danger" : finding.severity === "medium" ? "warn" : "default"}>{finding.severity === "high" ? "High" : finding.severity === "medium" ? "Advisory" : "Rationale"}</Pill>
               <div>
-                <b><RecordRef value={finding.target.ref} /> {finding.title}</b>
+                <b>{finding.title}</b>
                 <small>{REVIEW_KIND_LABELS[finding.kind]}{finding.risk !== null ? ` · initial risk ${finding.risk}` : ""}</small>
                 <p>{finding.detail}</p>
               </div>
-              <Button variant="ghost" size="sm" onClick={() => onOpen(finding.target)}>Open</Button>
-            </article>
-          ))}
+              <Button variant="ghost" size="sm"
+                ariaLabel={`${action} for ${finding.title}`}
+                onClick={() => onOpen(finding.target, { action: "reviewDraft", projectId: project.id, kind: finding.kind,
+                  recordId: finding.target.id, index, summary: narrative ? summary : undefined })}>{action}</Button>
+            </article>;
+          })}
         </div>
       ) : (
-        <div className="review-draft-empty"><b>No judgement items open</b><p>Every assessed path above the threshold has a decision, every rating carries a rationale, and no control advisory is open. The review draft asserts nothing about approval — record judgements in the register.</p></div>
+        <div className="review-draft-empty"><b>No judgement items open</b><p>New findings appear here as you add or change assessment records.</p></div>
       )}
     </section>
   );

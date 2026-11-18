@@ -7,11 +7,11 @@ import { useApp, type AssetRecordKind, type AssetRecordSelection } from "../../l
 import {
   FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, THREAT_STATUS_LABELS, attackFeasibility,
   attackPathRisk, assessmentGap, pathDamageIssue, firstInvalidImpactCategory, validImpact, assetMaxImpact, asilOf, damageAsil, hasRationale, impactValue, isSafetyRelevant,
-  threatAsil, threatRisk, uid, unratedFeasibility,
+  threatAsil, threatRisk, uid, unratedFeasibility, unratedImpact,
 } from "../../lib/engine";
 import { riskModelOf } from "../../lib/risk-model";
 import { controlEvidenceSummary } from "../../lib/control-evidence";
-import type { Asset, Asil, AttackPath, Control, ControlStatus, DamageScenario, InitialFeasibilityMetrics, HaraRating, HazardousEvent, ImpactRating, Project, RiskValue, SafetyGoal, StrideCat, ThreatScenario, ThreatStatus } from "../../lib/types";
+import type { Asset, Asil, AttackPath, Control, ControlStatus, DamageScenario, InitialFeasibilityMetrics, HaraRating, HazardousEvent, InitialImpactRating, Project, RiskValue, SafetyGoal, StrideCat, ThreatScenario, ThreatStatus } from "../../lib/types";
 import { Button, Card, Field, IconBtn, Modal, Pill, RecordRef, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
 import { IconChevronDown, IconChevronRight, IconEdit, IconPlus, IconTrash } from "../icons";
 import { SEC_PROP_LABELS } from "../../lib/engine";
@@ -75,7 +75,7 @@ export function FeasGrid<T extends InitialFeasibilityMetrics>({ m, editable, onC
 // decision vanished when its attack path was renamed.
 export function buildDamageRecord(
   initial: DamageScenario | undefined,
-  draft: { title: string; description: string; impact: ImpactRating; hara?: HaraRating; safetyGoalId: string; impactRationale: string },
+  draft: { title: string; description: string; impact: InitialImpactRating; hara?: HaraRating; safetyGoalId: string; impactRationale: string },
 ): DamageScenario {
   return {
     ...initial,
@@ -172,7 +172,7 @@ function DamageModal({ focusRationale, focusImpact, onClose, initial, onSave, sa
 }) {
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
-  const [impact, setImpact] = useState<ImpactRating>(initial?.impact ?? { safety: 0, financial: 1, operational: 0, privacy: 0 });
+  const [impact, setImpact] = useState<InitialImpactRating>(() => initial?.impact ?? unratedImpact());
   const [ratings, setRatings] = useState<Partial<HaraRating>>(initial?.hara ?? {});
   const [safetyGoalId, setSafetyGoalId] = useState(initial?.safetyGoalId ?? "");
   const [impactRationale, setImpactRationale] = useState(initial?.impactRationale ?? "");
@@ -196,11 +196,13 @@ function DamageModal({ focusRationale, focusImpact, onClose, initial, onSave, sa
       <div className="grid-2">
         {IMPACT_CATEGORY_LABELS.map((c) => (
           <Field key={c.key} label={<span>{c.label} <span className="muted-2">({c.hint})</span></span>}>
-            <NumSelect autoFocus={focusImpact && firstInvalidImpact?.key === c.key} value={impact[c.key]} max={4} onChange={(v) => setImpact({ ...impact, [c.key]: v })} />
+            <Select autoFocus={focusImpact && firstInvalidImpact?.key === c.key} aria-label={c.label + " impact"} value={impact[c.key] ?? ""}
+              onChange={(event) => setImpact({ ...impact, [c.key]: event.target.value === "" ? null : Number(event.target.value) })}
+              options={[{ value: "", label: "Unrated" }, ...[0, 1, 2, 3, 4].map((v) => ({ value: String(v), label: String(v) }))]} />
           </Field>
         ))}
       </div>
-      <div className="muted small">Impact value: <b>{firstInvalidImpact ? "Needs assessment" : impactValue(impact)}</b></div>
+      <div className="muted small">Impact value: <b>{firstInvalidImpact ? "Needs assessment" : impactValue(impact)}</b>{firstInvalidImpact && " · You can save now and finish rating later."}</div>
       <Field label="Impact rationale" hint="Why these ratings? Reviewers read this."><TextArea autoFocus={focusRationale} value={impactRationale} onChange={(e) => setImpactRationale(e.target.value)} /></Field>
 
       <div className="section-title section-title-tight">Functional safety (ISO 26262)</div>
@@ -553,7 +555,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
     if (action === "add-damage") { setEditingDamage(null); setOpen("damage"); }
     if (action === "edit-damage") {
       const damage = asset.damageScenarios.find(d => d.id === target.id);
-      if (damage) { setEditingDamage(damage); setOpen(guidedRequest.focusRationale ? "damage-rationale" : "damage"); }
+      if (damage) { setEditingDamage(damage); setOpen(guidedRequest.focusRationale ? "damage-rationale" : validImpact(damage.impact) ? "damage" : "damage-impact"); }
     }
     if (action === "add-threat") { setEditingThreat(null); setOpen("threat"); }
     if (action === "add-path" && threat) { setEditingPath(emptyPathDraft(threat.id)); setOpen("path"); }
@@ -767,7 +769,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
               <div className="muted small">{d.description}</div>
               <div className="row row-wrap gap-14">
                 {IMPACT_CATEGORY_LABELS.map((c) => (
-                  <span key={c.key} className="small"><span className="muted-2">{c.label[0]}</span> {d.impact[c.key]}</span>
+                  <span key={c.key} className="small"><span className="muted-2">{c.label[0]}</span> {d.impact[c.key] ?? "Unrated"}</span>
                 ))}
               </div>
               {hasRationale(d.impactRationale)

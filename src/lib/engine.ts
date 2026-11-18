@@ -1,7 +1,7 @@
 // oxTARA — ISO/SAE 21434 flavoured assessment engine
 import type {
   AttackPath, AttackVector, Asset, Asil, CybersecurityClaimStatus, DamageScenario, FeasibilityMethod, FeasibilityMetrics,
-  ImpactRating, InitialFeasibilityMetrics, Item, Project, ProjectMeta, ProjectReadiness, ProjectSummary, ReadinessStep, RiskModel, RiskValue,
+  ImpactRating, InitialImpactRating, InitialFeasibilityMetrics, Item, Project, ProjectMeta, ProjectReadiness, ProjectSummary, ReadinessStep, RiskModel, RiskValue,
   ReportSourceRef, SecProp, StrideCat, ThreatScenario,
 } from "./types";
 import { evidenceReviewStatus, GEN_KIND_LABELS } from "./evidence";
@@ -12,6 +12,7 @@ import { RISK_LABELS, RISK_NAMES } from "./risk-labels";
 import { DEFAULT_RISK_MODEL, isDefaultRiskModel, riskModelOf } from "./risk-model";
 import { markdownReportText } from "./markdown-report-text";
 import { uid } from "./uid";
+import { isRecord } from "./json";
 import { CAL_TABLE, TREATMENT_LABELS, pendingTreatmentNote, residualAboveThresholdCount, treatmentSummary } from "./treatment";
 import { isTreated, readinessPolicyOf, readinessPolicySummary, treatingControls, treatmentPolicyHint } from "./readiness-policy";
 import { ANNEX_MAPPING_QUALIFIER, annexMapping, annexMappingMarkdown } from "./annex-mapping";
@@ -179,8 +180,11 @@ export function attackFeasibility(m: InitialFeasibilityMetrics, method: Feasibil
 }
 
 /** Impact value 1..5 from the four damage-scenario categories. */
-export function impactValue(impact: ImpactRating): number {
-  return clamp(Math.max(impact.safety, impact.financial, impact.operational, impact.privacy) + 1, 1, 5);
+export function impactValue(impact: ImpactRating): number;
+export function impactValue(impact: InitialImpactRating): number | null;
+export function impactValue(impact: InitialImpactRating): number | null {
+  const values = IMPACT_CATEGORY_LABELS.map(({ key }) => impact[key]);
+  return values.every((value): value is number => value !== null) ? clamp(Math.max(...values) + 1, 1, 5) : null;
 }
 
 /** Risk value 1..5 = matrix(attack feasibility, impact value), from the project's risk model. */
@@ -192,9 +196,10 @@ export function isRiskAcceptable(r: RiskValue | null, model: RiskModel = DEFAULT
   return r !== null && r <= model.acceptableMax;
 }
 
-export function assetMaxImpact(asset: Asset): number {
+export function assetMaxImpact(asset: Asset): number | null {
   if (asset.damageScenarios.length === 0) return 1;
-  return Math.max(...asset.damageScenarios.map((d) => impactValue(d.impact)));
+  const values = asset.damageScenarios.map((d) => validImpact(d.impact) ? impactValue(d.impact) : null);
+  return values.every((value): value is number => value !== null) ? Math.max(...values) : null;
 }
 
 /** Damage records behind the initial impact, including all ties at the asset maximum. */
@@ -219,11 +224,11 @@ export function reportPathImpact(project: Project, asset: Asset, path: AttackPat
 /** Calculation semantics are versioned independently from stored engineering records. */
 export const ASSESSMENT_MODEL_VERSION = 2;
 
-export function firstInvalidImpactCategory(impact: ImpactRating) {
-  return IMPACT_CATEGORY_LABELS.find(({ key }) => !Number.isInteger(impact[key]) || impact[key] < 0 || impact[key] > 4);
+export function firstInvalidImpactCategory(impact: InitialImpactRating) {
+  return IMPACT_CATEGORY_LABELS.find(({ key }) => impact[key] === null || !Number.isInteger(impact[key]) || impact[key] < 0 || impact[key] > 4);
 }
 
-export function validImpact(impact: ImpactRating): boolean {
+export function validImpact(impact: InitialImpactRating): impact is ImpactRating {
   return !firstInvalidImpactCategory(impact);
 }
 
@@ -242,7 +247,10 @@ export function pathDamageIssue(asset: Asset, path: AttackPath) {
   const candidates = linked ? [linked] : asset.damageScenarios;
   if (!candidates.length) return { kind: "no-damage", label: "No damage scenario" } as const;
   const damage = candidates.find(d => !validImpact(d.impact));
-  if (damage) return { kind: "invalid-impact", label: "Impact ratings need review", damage } as const;
+  if (damage) {
+    const incomplete = IMPACT_CATEGORY_LABELS.some(({ key }) => damage.impact[key] === null);
+    return { kind: "invalid-impact", label: incomplete ? "Impact ratings incomplete" : "Impact ratings need review", damage } as const;
+  }
   return null;
 }
 
@@ -272,11 +280,39 @@ export function incompleteAssessmentRefs(project: Project): ReportSourceRef[] {
   return refs;
 }
 
+/** Unfinished damage records that a reviewer cannot reach through a path's current repair action. */
+export function additionalImpactRefs(project: Project): ReportSourceRef[] {
+  const refs: ReportSourceRef[] = [];
+  for (const item of project.items) for (const asset of item.assets) {
+    const unfinished = asset.damageScenarios.filter(damage => !validImpact(damage.impact));
+    if (!unfinished.length) continue;
+    const reachable = new Set<string>();
+    for (const threat of asset.threatScenarios) for (const path of threat.attackPaths) {
+      // The asset-maximum repair action opens the first unfinished damage on this asset.
+      reachable.add(path.damageScenarioId || unfinished[0].id);
+    }
+    for (const damage of unfinished) {
+      if (reachable.has(damage.id)) continue;
+      const category = firstInvalidImpactCategory(damage.impact)!;
+      const problem = damage.impact[category.key] === null ? "is unrated" : "needs a rating from 0 to 4";
+      refs.push({ kind: "damage", id: damage.id,
+        label: `${recordRef(project, damage.id) ?? damage.id} · ${damage.title} — ${category.label} impact ${problem}` });
+    }
+  }
+  return refs;
+}
+
+export function pathImpactValue(asset: Asset, path: AttackPath): number | null {
+  if (!path.damageScenarioId) return asset.damageScenarios.length ? assetMaxImpact(asset) : null;
+  const damage = asset.damageScenarios.find((d) => d.id === path.damageScenarioId);
+  return damage && validImpact(damage.impact) ? impactValue(damage.impact) : null;
+}
+
 export function attackPathRisk(asset: Asset, path: AttackPath, method: FeasibilityMethod, model: RiskModel = DEFAULT_RISK_MODEL): RiskValue | null {
   if (assessmentGap(asset, path)) return null;
-  const dmg = path.damageScenarioId ? asset.damageScenarios.find((d) => d.id === path.damageScenarioId) : undefined;
+  const impact = pathImpactValue(asset, path);
   const af = attackFeasibility(path.feasibility, method);
-  return af === null ? null : riskValue(af, dmg ? impactValue(dmg.impact) : assetMaxImpact(asset), model);
+  return af === null || impact === null ? null : riskValue(af, impact, model);
 }
 
 /** Keep the strongest observed path separate from the final scenario rating. */
@@ -321,9 +357,9 @@ export function controllingRiskFactors(
   if (!best) return null;
   // Same impact resolution `attackPathRisk` scores the path with: the linked damage
   // scenario when it resolves, otherwise the asset-level maximum.
-  const dmg = best.damageScenarioId ? asset.damageScenarios.find((d) => d.id === best.damageScenarioId) : undefined;
+  const impact = pathImpactValue(asset, best);
   const feasibility = attackFeasibility(best.feasibility, method);
-  return feasibility === null ? null : { risk, impact: dmg ? impactValue(dmg.impact) : assetMaxImpact(asset), feasibility };
+  return feasibility === null || impact === null ? null : { risk, impact, feasibility };
 }
 
 export function summarizeProject(p: Project, method: FeasibilityMethod): ProjectSummary {
@@ -494,12 +530,28 @@ export function newAsset(partial: Partial<Asset> = {}): Asset {
   };
 }
 
+export function unratedImpact(): InitialImpactRating {
+  return { safety: null, financial: null, operational: null, privacy: null };
+}
+
+/** A suggested damage record can omit ratings even when its title is usable. */
+export function draftImpact(value: unknown): InitialImpactRating {
+  const impact = unratedImpact();
+  if (!isRecord(value)) return impact;
+  for (const { key } of IMPACT_CATEGORY_LABELS) {
+    const raw = value[key];
+    const numeric = typeof raw === "string" && raw.trim() ? Number(raw) : raw;
+    if (typeof numeric === "number" && Number.isFinite(numeric)) impact[key] = clamp(numeric, 0, 4);
+  }
+  return impact;
+}
+
 export function newDamage(partial: Partial<DamageScenario> = {}): DamageScenario {
   return {
     id: uid("dmg"),
     title: partial.title ?? "Damage scenario",
     description: partial.description ?? "",
-    impact: partial.impact ?? { safety: 0, financial: 1, operational: 0, privacy: 0 },
+    impact: partial.impact ?? unratedImpact(),
     hara: partial.hara,
     safetyGoalId: partial.safetyGoalId,
   };
@@ -657,7 +709,8 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
     }
   }
   push();
-  const gaps = incompleteAssessmentRefs(p);
+  const riskGaps = incompleteAssessmentRefs(p);
+  const gaps = [...riskGaps, ...additionalImpactRefs(p)];
   if (gaps.length) {
     push("### Outstanding assessments");
     for (const gap of gaps) push(`- ${markdownReportText(gap.label)}`);
@@ -689,7 +742,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
         push("| Ref | Scenario | S | F | O | P | Impact value | ASIL | Rationale |");
         push("|---|---|---|---|---|---|---|---|---|");
         asset.damageScenarios.forEach((d) => {
-          push(`| ${refOf(d.id)} | ${esc(d.title)} | ${d.impact.safety} | ${d.impact.financial} | ${d.impact.operational} | ${d.impact.privacy} | ${impactValue(d.impact)} | ${damageAsil(d) ?? "—"} | ${rationale(d.impactRationale)} |`);
+          push(`| ${refOf(d.id)} | ${esc(d.title)} | ${d.impact.safety ?? "Unrated"} | ${d.impact.financial ?? "Unrated"} | ${d.impact.operational ?? "Unrated"} | ${d.impact.privacy ?? "Unrated"} | ${impactValue(d.impact) ?? "Needs assessment"} | ${damageAsil(d) ?? "—"} | ${rationale(d.impactRationale)} |`);
         });
       }
       push();
@@ -800,7 +853,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
     `| ${esc(treatmentPathLabel(p, row))} | ${treatmentInitialRiskLabel(row)} | ${row.option ? TREATMENT_LABELS[row.option] : "Undecided"} | ${row.decisionComplete ? "Yes" : "No"} | ${rationale(row.rationale)} | ${row.decidedBy?.trim() ? esc(row.decidedBy.trim()) : "—"} | ${row.decidedAt ? esc(row.decidedAt) : "—"} | ${row.residualRisk ?? row.residualNote} |`,
   );
   if (treatmentRows.length === 0) {
-    push(`_${pendingTreatmentNote(sum.threatCount > 0, gaps.length > 0) || `No attack paths currently exceed the acceptable risk threshold (risk value ≤ ${model.acceptableMax}).`}_`);
+    push(`_${pendingTreatmentNote(sum.threatCount > 0, riskGaps.length > 0) || `No attack paths currently exceed the acceptable risk threshold (risk value ≤ ${model.acceptableMax}).`}_`);
   } else {
     push("| Threat / attack path | Initial risk | Treatment | Decision recorded | Decision rationale | Decided by | Decided at | Residual risk |");
     push("|---|---|---|---|---|---|---|---|");

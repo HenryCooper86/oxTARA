@@ -21,6 +21,23 @@ function reviewProject(): Project {
 }
 
 describe("buildProjectReview", () => {
+  it("finds an unfinished damage scenario even when every path has a decision and its own rated source", () => {
+    const project = reviewProject();
+    const asset = project.items[0].assets[0];
+    asset.threatScenarios = [asset.threatScenarios[0]];
+    asset.threatScenarios[0].attackPaths = [asset.threatScenarios[0].attackPaths[0]];
+    const standalone = makeDamage({ title: "Display unavailable", impact: { ...IMPACT(0), privacy: null },
+      impactRationale: "Safety and availability were reviewed." });
+    asset.damageScenarios.push(standalone);
+    const review = buildProjectReview(withRecordRefs(project), "max");
+    expect(review.findings).toHaveLength(1);
+    expect(review.findings[0]).toMatchObject({ kind: "incompleteImpact", target: { id: standalone.id, ref: "DS-002" }, risk: null });
+    expect(review.findings[0].detail).toContain("Privacy");
+    expect(deterministicReviewNarrative(review, project.name)).toContain("1 incomplete impact assessment");
+    standalone.impact.privacy = 0;
+    expect(buildProjectReview(project, "max").findings).toEqual([]);
+  });
+
   it("collects undecided treatments, unassessed threats and missing rationale — and nothing else", () => {
     const review = buildProjectReview(reviewProject(), "max");
     const kinds = review.findings.map((finding) => finding.kind);
@@ -45,10 +62,40 @@ describe("buildProjectReview", () => {
     expect(gaps()).toHaveLength(0);
   });
 
+  it("opens the precise unfinished path and the matching decision from a mixed threat", () => {
+    const project = reviewProject();
+    const threat = project.items[0].assets[0].threatScenarios[0];
+    const [decided, undecided] = threat.attackPaths;
+    decided.feasibility.equipment = null;
+    const findings = buildProjectReview(project, "max").findings;
+    expect(findings.find(f => f.kind === "unassessedThreat" && f.target.threatId === threat.id)).toMatchObject({
+      detail: `${decided.title} · Feasibility ratings incomplete`,
+      target: { id: decided.id, kind: "attackPath", intent: "assessment" },
+    });
+    expect(findings.find(f => f.kind === "undecidedTreatment")?.target).toMatchObject({ id: undecided.id, intent: "treatment" });
+  });
+
   it("orders by severity, then initial risk", () => {
     const review = buildProjectReview(reviewProject(), "max");
     expect(review.findings[0].severity).toBe("high");
     expect(review.findings[review.findings.length - 1].severity).toBe("low");
+  });
+
+  it("prioritizes a recorded residual risk above threshold even when the initial risk is within it", () => {
+    const project = reviewProject();
+    const path = project.items[0].assets[0].threatScenarios[0].attackPaths[0];
+    path.feasibility = FEAS(1);
+    path.treatment!.residualFeasibility = FEAS(5);
+    const review = buildProjectReview(project, "max");
+    expect(review.findings[0]).toMatchObject({
+      kind: "residualAboveThreshold", severity: "high", risk: 2, residualRisk: 5,
+      target: { id: path.id, intent: "treatment" },
+    });
+    expect(deterministicReviewNarrative(review, project.name)).toContain("1 residual risk above threshold");
+    path.treatment!.residualFeasibility = FEAS(1);
+    expect(buildProjectReview(project, "max").findings.some(f => f.kind === "residualAboveThreshold")).toBe(false);
+    delete path.treatment!.residualFeasibility;
+    expect(buildProjectReview(project, "max").findings.some(f => f.kind === "residualAboveThreshold")).toBe(false);
   });
 
   it("carries jump targets with the threat and path ids", () => {
@@ -84,6 +131,10 @@ describe("buildProjectReview", () => {
     const stale = buildProjectReview(project, "max").findings.filter((finding) => finding.kind === "staleDecision");
     expect(stale.length).toBeGreaterThanOrEqual(1);
     expect(stale[0].detail).toContain("R1");
+    expect(stale[0].target).toMatchObject({ id: decided.id, intent: "treatment" });
+    decided.feasibility.equipment = null;
+    expect(buildProjectReview(project, "max").findings.find(f => f.kind === "staleDecision")?.target)
+      .toMatchObject({ id: decided.id, intent: "assessment" });
     expect(buildProjectReview(project, "max").staleBaselineName).toBe("R1");
   });
 

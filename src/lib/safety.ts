@@ -248,7 +248,7 @@ export function legacyHaraCandidates(project: Project): HazardousEvent[] {
       malfunctioningBehavior: `Loss, corruption or unintended behaviour of ${asset.name}`,
       operationalSituation: "Vehicle operating within the defined item context",
       hazard: damage.description || damage.title,
-      harm: safetyImpact >= 3
+      harm: safetyImpact === null ? "Safety impact awaits assessment" : safetyImpact >= 3
         ? "Potential severe or fatal injury resulting from the hazardous vehicle behaviour"
         : safetyImpact > 0
           ? "Potential injury resulting from the hazardous vehicle behaviour"

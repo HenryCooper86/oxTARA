@@ -127,6 +127,22 @@ describe("parseProjectFile — nested core records", () => {
     rejectedBy(JSON.stringify(p), "Damage scenario 2", "ast-1");
   });
 
+  it("exchanges partial initial impact and keeps recorded residual ratings complete", () => {
+    const p = project();
+    const impact = { safety: 0, financial: null, operational: 2, privacy: null };
+    const asset = p.items[0].assets[0];
+    asset.damageScenarios.push(makeDamage({ impact }));
+    const file = projectPackage(p, "max");
+    for (const purpose of ["review", "working-copy"] as const) {
+      const parsed = parseProjectFile(file, purpose);
+      expect(parsed.ok && parsed.project.items[0].assets[0].damageScenarios[0].impact).toEqual(impact);
+    }
+    asset.threatScenarios.push(makeThreat({ attackPaths: [makeAttackPath({
+      id: "atk-1", treatment: { option: "reduce", rationale: "Reviewed", residualImpact: impact as never },
+    })] }));
+    rejectedBy(JSON.stringify(p), "atk-1", "residual", "financial");
+  });
+
   it("rejects impact ratings outside 0–4 instead of letting them clamp into a risk", () => {
     const p = project();
     p.items[0].assets[0].damageScenarios.push(makeDamage({ id: "dmg-1", impact: { safety: 9, financial: 0, operational: 0, privacy: 0 } }));

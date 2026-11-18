@@ -5,6 +5,7 @@ import { newItem, projectReadiness, summarizeProject } from "../lib/engine";
 import { buildRiskRegister, filterRiskRegister, type RegisterReviewPosition, type RegisterImportReview } from "../lib/risk-register";
 import { buildGuidedJourney, type BoundaryExample, type BoundaryExampleId } from "../lib/guided-experience";
 import { nextGuidedTask, type GuidedEditorRequest } from "../lib/guided-next-task";
+import type { ReportSourceRef } from "../lib/types";
 import type { SearchHit } from "../lib/search";
 import { ItemEditor } from "../components/builder/ItemEditor";
 import { ReviewResponseWorkspace } from "../components/builder/ReviewResponsePanel";
@@ -33,7 +34,8 @@ function registerForSelection(hit: SearchHit | null): RegisterFocus | null {
   return null;
 }
 
-export function TARAView({ reportPathId }: { reportPathId?: string } = {}) {
+export function TARAView({ reportRecord }: { reportRecord?: Pick<ReportSourceRef, "id" | "kind"> } = {}) {
+  const reportPathId = reportRecord?.kind === "attackPath" ? reportRecord.id : undefined;
   const app = useApp();
   const project = app.current;
   const [lastImport, setLastImport] = useState<RegisterImportReview>();
@@ -176,7 +178,8 @@ export function TARAView({ reportPathId }: { reportPathId?: string } = {}) {
     projectKeyRef.current = projectKey;
 
     const pending = app.consumePendingSelection();
-    if (projectChanged || pending) setEditorRequest(null);
+    if (projectChanged || pending) setEditorRequest(project && pending?.kind === "damage" && pending.intent === "assessment"
+      ? { projectId: project.id, action: "edit-damage", target: pending } : null);
     if (projectChanged || pending) setTreatmentFocus(
       project && pending?.kind === "attackPath" && pending.intent === "treatment"
         ? { projectId: project.id, pathId: pending.id } : null);
@@ -277,11 +280,12 @@ export function TARAView({ reportPathId }: { reportPathId?: string } = {}) {
 
   const fromReviewResponse = registerFocus?.mode === "response" && registerFocus.origin?.projectId === project.id;
   const fromComparison = registerFocus?.mode === "changes" && registerFocus.origin?.projectId === project.id;
+  const fromReviewDraft = registerFocus?.mode === "review" && registerFocus.origin?.projectId === project.id;
   const fromControls = registerFocus?.mode === "controls" && registerFocus.origin?.projectId === project.id;
   const toggleRegister = () => {
     setTreatmentFocus(null);
     if (!showRegister && activeTreatment?.origin) setRegisterFocus({ mode: "register", resume: activeTreatment.origin });
-    else if (showRegister || (registerFocus?.mode !== "register" && !fromReviewResponse && !fromControls && !fromComparison)) setRegisterFocus(null);
+    else if (showRegister || (registerFocus?.mode !== "register" && !fromReviewResponse && !fromControls && !fromComparison && !fromReviewDraft)) setRegisterFocus(null);
     setShowRegister(!showRegister);
   };
 
@@ -397,26 +401,30 @@ export function TARAView({ reportPathId }: { reportPathId?: string } = {}) {
         {showRegister ? (
           <RiskRegister key={project.id} project={project} method={app.feasibilityMethod}
             lastImport={lastImport?.projectId === project.id ? lastImport : undefined} onImportReview={setLastImport}
-            onReturnToComparison={origin => setRegisterFocus({ mode: "changes", origin })}
+            onReturnToList={setRegisterFocus}
             focus={registerFocus ?? undefined} onTreat={openTreatment} onOpen={(target, origin) => {
-            if (origin?.action === "comparison" && target.kind === "control") {
-              setRegisterFocus({ mode: "controls", id: target.id, comparison: origin });
+            const list = origin?.action === "comparison" ? { mode: "changes" as const, origin }
+              : origin?.action === "reviewDraft" ? { mode: "review" as const, origin } : null;
+            if (list && target.kind === "control") {
+              setRegisterFocus({ mode: "controls", id: target.id, parent: list });
               return;
             }
-            if (origin?.action === "comparison" && target.intent === "treatment") {
+            if (list && target.intent === "treatment") {
               openTreatment(target);
-              setRegisterFocus({ mode: "changes", origin });
+              setRegisterFocus(list);
               return;
             }
             setSelectedItemId(target.itemId ?? null);
             setSelectedAssetId(target.assetId ?? null);
             setAssetRecordSelection(resolveAssetRecordSelection(target));
-            if (typeof origin?.action === "object") setEditorRequest({
-              projectId: project.id, action: target.kind === "damage" ? "edit-damage" : "edit-path", target, focusRationale: true,
+            const reviewKind = origin?.action === "reviewDraft" ? origin.kind : undefined;
+            const focusRationale = typeof origin?.action === "object" || reviewKind === "missingRationale";
+            if (focusRationale || reviewKind === "incompleteImpact") setEditorRequest({
+              projectId: project.id, action: target.kind === "damage" ? "edit-damage" : "edit-path", target, focusRationale,
             });
             if (origin?.action === "reviewResponse") setRegisterFocus({ mode: "response", origin });
-            else if (origin?.action === "controlThreat") setRegisterFocus({ mode: "controls", origin, comparison: registerFocus?.mode === "controls" ? registerFocus.comparison : undefined });
-            else if (origin?.action === "comparison") setRegisterFocus({ mode: "changes", origin });
+            else if (origin?.action === "controlThreat") setRegisterFocus({ mode: "controls", origin, parent: registerFocus?.mode === "controls" ? registerFocus.parent : undefined });
+            else if (origin?.action === "comparison" || origin?.action === "reviewDraft") setRegisterFocus(list);
             else setRegisterFocus(origin ? { mode: "register", resume: origin } : null);
             editorRef.current?.focus();
             setShowRegister(false);
@@ -430,9 +438,10 @@ export function TARAView({ reportPathId }: { reportPathId?: string } = {}) {
           />
         ) : (
           <div className="guided-editor-stack">
-            {!activeTreatment && !registerFocus && reportPathId && assetRecordSelection?.kind === "attackPath" && assetRecordSelection.id === reportPathId &&
+            {!activeTreatment && !registerFocus && reportRecord && assetRecordSelection?.kind === reportRecord.kind && assetRecordSelection.id === reportRecord.id &&
               <div><Button variant="subtle" size="sm" onClick={() => app.setView("reports")}>Back to report</Button></div>}
             {fromComparison && !activeTreatment && <div><Button variant="subtle" size="sm" onClick={toggleRegister}>Back to comparison</Button></div>}
+            {fromReviewDraft && !activeTreatment && <div><Button variant="subtle" size="sm" onClick={toggleRegister}>Back to review draft</Button></div>}
             {fromControls && <div><Button variant="subtle" size="sm" onClick={toggleRegister}>Back to controls register</Button></div>}
             {fromReviewResponse && <div><Button variant="subtle" size="sm" onClick={toggleRegister}>Back to review response</Button></div>}
             {registerFocus?.mode === "register" && registerFocus.resume?.projectId === project.id && (
@@ -443,14 +452,14 @@ export function TARAView({ reportPathId }: { reportPathId?: string } = {}) {
               <section className="analysis-treatment" aria-label="Record risk treatment">
                 <div className="analysis-treatment-toolbar">
                   <Button variant="subtle" size="sm" onClick={() => {
-                    if (activeTreatment.origin || fromComparison) toggleRegister();
+                    if (activeTreatment.origin || fromComparison || fromReviewDraft) toggleRegister();
                     else if (activeTreatment.pathId === reportPathId) app.setView("reports");
                     else {
                       setTreatmentFocus(null);
                       editorRef.current?.focus();
                     }
                   }}>
-                    {fromComparison ? "Back to comparison" : activeTreatment.origin ? "Back to risk register" : activeTreatment.pathId === reportPathId ? "Back to report" : "Back to assessment"}
+                    {fromReviewDraft ? "Back to review draft" : fromComparison ? "Back to comparison" : activeTreatment.origin ? "Back to risk register" : activeTreatment.pathId === reportPathId ? "Back to report" : "Back to assessment"}
                   </Button>
                   {nextDecision && (
                     <Button variant="subtle" size="sm" onClick={() => openTreatment(nextDecision.row.target, nextDecision.origin)}>

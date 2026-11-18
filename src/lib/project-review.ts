@@ -8,13 +8,13 @@
 // always shows its provenance (model, or built-in deterministic). The findings list is the
 // substantive content and is recomputed on every render of the panel, so it cannot go stale.
 import { streamChat, type StreamHandlers } from "./ai";
-import { attackPathRisk, hasRationale, isRiskAcceptable, threatRisk } from "./engine";
+import { assessmentGap, attackPathRisk, firstInvalidImpactCategory, hasRationale, isRiskAcceptable } from "./engine";
 import { controlEvidenceAdvisories } from "./control-evidence";
 import { OFFLINE_PROVIDER, providerCandidates } from "./providers";
 import { riskModelOf } from "./risk-model";
 import { compareAssessmentBaseline } from "./assessment-changes";
 import { recordRef } from "./record-refs";
-import { treatmentComplete } from "./treatment";
+import { recordedResidualRisk, treatmentComplete } from "./treatment";
 import { feasibilityMethodOf } from "./feasibility-method";
 import type { AiEvidenceProviderTrace, AiSettings, FeasibilityMethod, Project, RiskValue } from "./types";
 import { damageSearchHit, type SearchHit as RegisterSearchHit } from "./search";
@@ -26,6 +26,8 @@ export const REVIEW_KIND_LABELS = {
   undecidedTreatment: "Undecided treatment",
   staleDecision: "Potentially stale decision",
   unassessedThreat: "Needs assessment",
+  incompleteImpact: "Incomplete impact assessment",
+  residualAboveThreshold: "Residual risk above threshold",
   controlEvidence: "Control evidence advisory",
   missingRationale: "Missing rating rationale",
 } as const;
@@ -36,6 +38,7 @@ export interface ReviewFinding {
   title: string;
   detail: string;
   risk: RiskValue | null;
+  residualRisk?: RiskValue;
   target: RegisterSearchHit;
 }
 
@@ -50,12 +53,22 @@ export function buildProjectReview(project: Project, method: FeasibilityMethod):
   method = feasibilityMethodOf(project, method); // stored method wins; `method` is a fallback
   const model = riskModelOf(project);
   const findings: ReviewFinding[] = [];
+  const unassessedPaths = new Set<string>();
 
   for (const item of project.items) {
     for (const asset of item.assets) {
       for (const damage of asset.damageScenarios) {
-        if (hasRationale(damage.impactRationale)) continue;
+        const category = firstInvalidImpactCategory(damage.impact);
+        if (!category && hasRationale(damage.impactRationale)) continue;
         const target = damageSearchHit(project, item, asset, damage);
+        if (category) {
+          findings.push({
+            kind: "incompleteImpact", severity: "high", title: `${target.ref ?? "Damage scenario"} ${damage.title}`,
+            detail: `${category.label} impact ${damage.impact[category.key] === null ? "is unrated" : "needs a rating from 0 to 4"}.`,
+            risk: null, target,
+          });
+          continue;
+        }
         findings.push({
           kind: "missingRationale", severity: "low",
           title: `${target.ref ?? "Damage scenario"} ${damage.title}`,
@@ -63,30 +76,31 @@ export function buildProjectReview(project: Project, method: FeasibilityMethod):
         });
       }
       for (const threat of asset.threatScenarios) {
-        const threatRiskValue = threatRisk(asset, threat, method, model);
-        const target = (pathId?: string): RegisterSearchHit => ({
-          kind: pathId ? "attackPath" : "threat",
-          id: pathId ?? threat.id,
-          label: threat.title,
+        const unfinished = threat.attackPaths.find(path => assessmentGap(asset, path));
+        const target = (path?: typeof threat.attackPaths[number]): RegisterSearchHit => ({
+          kind: path ? "attackPath" : "threat",
+          id: path?.id ?? threat.id,
+          label: path?.title ?? threat.title,
           context: `${item.name} › ${asset.name}`,
           view: "tara",
           itemId: item.id,
           assetId: asset.id,
           threatId: threat.id,
-          ref: recordRef(project, pathId ?? threat.id),
+          ref: recordRef(project, path?.id ?? threat.id),
         });
-        if (threatRiskValue === null) {
+        if (unfinished || !threat.attackPaths.length) {
           findings.push({
             kind: "unassessedThreat",
             severity: "high",
             title: `${recordRef(project, threat.id) ?? "Threat"} ${threat.title}`,
-            detail: "Missing paths, missing damage evidence, a broken damage link or invalid ratings leave this scenario unassessed.",
+            detail: unfinished ? `${unfinished.title} · ${assessmentGap(asset, unfinished)}` : "No attack path recorded.",
             risk: null,
-            target: target(),
+            target: { ...target(unfinished), intent: "assessment" },
           });
         }
         for (const path of threat.attackPaths) {
           const initial = attackPathRisk(asset, path, method, model);
+          if (initial === null) unassessedPaths.add(path.id);
           if (initial !== null && !isRiskAcceptable(initial, model) && !treatmentComplete(path)) {
             findings.push({
               kind: "undecidedTreatment",
@@ -94,7 +108,16 @@ export function buildProjectReview(project: Project, method: FeasibilityMethod):
               title: `${recordRef(project, path.id) ?? "Attack path"} ${path.title}`,
               detail: `Initial risk ${initial} is above the acceptable threshold (risk value > ${model.acceptableMax}) with no recorded avoid / reduce / share / retain decision and rationale.`,
               risk: initial,
-              target: target(path.id),
+              target: { ...target(path), intent: "treatment" },
+            });
+          }
+          const residual = recordedResidualRisk(asset, path, method, model);
+          if (residual !== null && !isRiskAcceptable(residual, model)) {
+            findings.push({
+              kind: "residualAboveThreshold", severity: "high",
+              title: `${recordRef(project, path.id) ?? "Attack path"} ${path.title}`,
+              detail: `Recorded residual risk ${residual} exceeds the project threshold of ${model.acceptableMax}. Review the residual ratings and decision rationale.`,
+              risk: initial, residualRisk: residual, target: { ...target(path), intent: "treatment" },
             });
           }
           if (!hasRationale(path.feasibilityRationale)) {
@@ -104,7 +127,7 @@ export function buildProjectReview(project: Project, method: FeasibilityMethod):
               title: `${recordRef(project, path.id) ?? "Attack path"} ${path.title}`,
               detail: "No feasibility rationale recorded.",
               risk: initial,
-              target: target(path.id),
+              target: target(path),
             });
           }
         }
@@ -142,14 +165,14 @@ export function buildProjectReview(project: Project, method: FeasibilityMethod):
           title: `${change.ref ? `${change.ref} ` : ""}${change.label}`,
           detail: `The recorded decision is unchanged while its supporting assessment changed since baseline “${baseline.name}”.`,
           risk: null,
-          target: change.target,
+          target: { ...change.target, intent: unassessedPaths.has(change.target.id) ? "assessment" : "treatment" },
         });
       }
     }
   }
 
   const severityOrder: Record<ReviewSeverity, number> = { high: 0, medium: 1, low: 2 };
-  findings.sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity] || (b.risk ?? 0) - (a.risk ?? 0) || a.title.localeCompare(b.title));
+  findings.sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity] || (b.residualRisk ?? b.risk ?? 0) - (a.residualRisk ?? a.risk ?? 0) || a.title.localeCompare(b.title));
   const counts: Record<ReviewSeverity, number> = { high: 0, medium: 0, low: 0 };
   for (const finding of findings) counts[finding.severity]++;
   return { findings, counts, staleBaselineName };
@@ -161,11 +184,23 @@ export function deterministicReviewNarrative(review: ProjectReview, projectName:
   const undecided = high.filter((finding) => finding.kind === "undecidedTreatment").length;
   const stale = high.filter((finding) => finding.kind === "staleDecision").length;
   const unassessed = high.filter((finding) => finding.kind === "unassessedThreat").length;
-  const priorities = high.slice(0, 3).map((finding) => finding.title);
-  const agenda = priorities.length
-    ? ` Start with ${priorities.join("; ")}.`
-    : " No high-priority judgement items are open.";
-  return `The ${projectName} review draft lists ${review.findings.length} item${review.findings.length === 1 ? "" : "s"}: ${undecided} undecided treatment${undecided === 1 ? "" : "s"}, ${stale} potentially stale decision${stale === 1 ? "" : "s"}${review.staleBaselineName ? ` (since baseline “${review.staleBaselineName}”)` : ""}, ${unassessed} unassessed threat${unassessed === 1 ? "" : "s"}, ${review.counts.medium} advisorie${review.counts.medium === 1 ? "" : "s"} and ${review.counts.low} missing rationale${review.counts.low === 1 ? "" : "s"}.${agenda} Deterministic findings — open each record to record the engineering judgement.`;
+  const impacts = high.filter((finding) => finding.kind === "incompleteImpact").length;
+  const residuals = high.filter(finding => finding.kind === "residualAboveThreshold").length;
+  const priorities = [...new Set(high.map(finding => finding.title))].slice(0, 3);
+  const agenda = priorities.length ? ` Start with ${priorities.join(", ")}.` : "";
+  const counts = [
+    `${undecided} undecided treatment${undecided === 1 ? "" : "s"}`,
+    `${stale} potentially stale decision${stale === 1 ? "" : "s"}${review.staleBaselineName ? ` since “${review.staleBaselineName}”` : ""}`,
+    `${unassessed} unassessed threat${unassessed === 1 ? "" : "s"}`,
+    `${residuals} residual risk${residuals === 1 ? "" : "s"} above threshold`,
+    `${impacts} incomplete impact assessment${impacts === 1 ? "" : "s"}`,
+    `${review.counts.medium} control ${review.counts.medium === 1 ? "advisory" : "advisories"}`,
+    `${review.counts.low} missing rationale${review.counts.low === 1 ? "" : "s"}`,
+  ];
+  const open = counts.filter(count => !count.startsWith("0 "));
+  return open.length
+    ? `Deterministic findings for ${projectName} include ${open.join(", ")}.${agenda}`
+    : `Deterministic findings for ${projectName} show no open review items.`;
 }
 
 export interface ReviewNarrativeDraft {

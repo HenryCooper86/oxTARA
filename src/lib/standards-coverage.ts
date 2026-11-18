@@ -19,7 +19,7 @@ import { assuranceReadiness, assuranceSummary } from "./assurance";
 import { continuousAssuranceSummary } from "./continuous-assurance";
 import { riskModelOf } from "./risk-model";
 import { safetyReadiness, safetySummary } from "./safety";
-import { incompleteAssessmentRefs, validFeasibility } from "./engine";
+import { incompleteAssessmentRefs, validFeasibility, validImpact } from "./engine";
 import { INITIAL_RISKS_WITHIN_THRESHOLD, pendingTreatmentNote, treatmentSummary } from "./treatment";
 import { feasibilityMethodOf } from "./feasibility-method";
 import type { FeasibilityMethod, Project } from "./types";
@@ -57,6 +57,7 @@ export function standardsCoverage(project: Project, method: FeasibilityMethod): 
   const threats = assets.flatMap((asset) => asset.threatScenarios);
   const paths = threats.flatMap((threat) => threat.attackPaths);
   const damageScenarios = assets.flatMap((asset) => asset.damageScenarios);
+  const ratedDamage = damageScenarios.filter((damage) => validImpact(damage.impact)).length;
   const gaps = incompleteAssessmentRefs(project);
   const ratedPaths = paths.filter(path => validFeasibility(path.feasibility)).length;
   const calculatedPaths = paths.length - gaps.filter(ref => ref.kind === "attackPath").length;
@@ -102,9 +103,9 @@ export function standardsCoverage(project: Project, method: FeasibilityMethod): 
       activity: "Damage scenarios and impact rating (S/F/O/P)",
       standards: ["ISO/SAE 21434:2021"],
       workspace: "TARA Builder — damage scenarios",
-      state: state(damageScenarios.length > 0, damageScenarios.length > 0),
+      state: state(ratedDamage > 0 && ratedDamage === damageScenarios.length, damageScenarios.length > 0),
       detail: damageScenarios.length
-        ? `${damageScenarios.length} damage scenario${damageScenarios.length === 1 ? "" : "s"} rated across safety, financial, operational and privacy.`
+        ? `${ratedDamage} of ${damageScenarios.length} damage scenario${damageScenarios.length === 1 ? "" : "s"} rated across safety, financial, operational and privacy.`
         : "No damage scenario recorded — impact evidence is missing for every threat.",
     },
     {

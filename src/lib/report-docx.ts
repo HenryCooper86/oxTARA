@@ -20,7 +20,7 @@ import {
   attackPathRisk,
   CLAIM_STATUS_LABELS,
   controllingRiskFactors,
-  incompleteAssessmentRefs,
+  incompleteAssessmentRefs, additionalImpactRefs,
   damageAsil,
   hasRationale,
   impactValue,
@@ -142,7 +142,8 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
     }))),
   });
 
-  const gaps = incompleteAssessmentRefs(project);
+  const riskGaps = incompleteAssessmentRefs(project);
+  const gaps = [...riskGaps, ...additionalImpactRefs(project)];
   if (gaps.length) {
     blocks.push({ kind: "heading", level: 2, text: "Outstanding assessments" });
     blocks.push({ kind: "bullets", items: gaps.map(gap => runs(gap.label)) });
@@ -165,8 +166,8 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
         kind: "table",
         headers: ["Ref", "Scenario", "S", "F", "O", "P", "Impact value", "ASIL", "Rationale"],
         rows: asset.damageScenarios.map((d) => [
-          refOf(d.id), flat(d.title), d.impact.safety, d.impact.financial, d.impact.operational, d.impact.privacy,
-          impactValue(d.impact), damageAsil(d) ?? "—", rationale(d.impactRationale),
+          refOf(d.id), flat(d.title), d.impact.safety ?? "Unrated", d.impact.financial ?? "Unrated", d.impact.operational ?? "Unrated", d.impact.privacy ?? "Unrated",
+          impactValue(d.impact) ?? "Needs assessment", damageAsil(d) ?? "—", rationale(d.impactRationale),
         ]),
       });
       blocks.push({ kind: "heading", level: 4, text: "Threat scenarios and attack paths" });
@@ -235,7 +236,7 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
     row.residualRisk ?? row.residualNote,
   ]);
   if (treatmentRows.length === 0) {
-    blocks.push({ kind: "paragraph", runs: runs(pendingTreatmentNote(sum.threatCount > 0, gaps.length > 0) || `No attack paths currently exceed the acceptable risk threshold (risk value ≤ ${model.acceptableMax}).`) });
+    blocks.push({ kind: "paragraph", runs: runs(pendingTreatmentNote(sum.threatCount > 0, riskGaps.length > 0) || `No attack paths currently exceed the acceptable risk threshold (risk value ≤ ${model.acceptableMax}).`) });
   } else {
     blocks.push({ kind: "table", headers: ["Threat / attack path", "Initial risk", "Treatment", "Decision recorded", "Decision rationale", "Decided by", "Decided at", "Residual risk"], rows: treatmentRows });
   }

@@ -18,10 +18,9 @@ import { RiskModelEditor } from "../components/RiskModelEditor";
 import { Button, EmptyState, Field, Modal, Pill, Tabs, TextArea } from "../components/ui";
 import {
   attackFeasibility,
-  assetMaxImpact,
+  pathImpactValue,
   assessmentGap,
   generateReport,
-  impactValue,
   summarizeProject,
   uid,
 } from "../lib/engine";
@@ -73,9 +72,12 @@ function GsnTreeView({ node, depth }: { node: GsnNode; depth: number }) {
   );
 }
 
+type AssessmentOrigin = "preview" | "chooser" | "assessment-quality" | "treatment-decisions";
+
 export type ReportTracePosition = { projectId: string } & (
   | (SourceListPosition & { claimId: string })
   | { treatmentPathId: string }
+  | { assessment: ReportSourceRef; origin: AssessmentOrigin; index: number }
 );
 
 export function Reports({ returnTrace, onTracePosition }: {
@@ -105,6 +107,7 @@ export function Reports({ returnTrace, onTracePosition }: {
   const narrativeRef = useRef<HTMLDetailsElement>(null);
   const tracePanel = useRef<HTMLDetailsElement>(null);
   const traceTitle = useRef<HTMLHeadingElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
   const previewRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     setShowContext(false);
@@ -114,7 +117,19 @@ export function Reports({ returnTrace, onTracePosition }: {
 
   useEffect(() => {
     if (!returnTrace) return;
-    if ("treatmentPathId" in returnTrace) {
+    if ("assessment" in returnTrace) {
+      const preview = returnTrace.origin === "preview";
+      const area = preview ? previewRef.current : sidebarRef.current;
+      if (!area) return;
+      const rows = Array.from(area.querySelectorAll<HTMLButtonElement>("button[data-assessment-id]"));
+      const source = rows.find(row => row.dataset.assessmentId === returnTrace.assessment.id && row.dataset.assessmentKind === returnTrace.assessment.kind);
+      const checkId = returnTrace.origin === "treatment-decisions" ? "treatment-decisions" : "assessment-quality";
+      const check = area.querySelector<HTMLButtonElement>(`[data-report-check="${checkId}"]`);
+      const target = (preview || returnTrace.origin === "chooser" ? source ?? rows[Math.min(returnTrace.index, rows.length - 1)] : check)
+        ?? check ?? area.querySelector<HTMLElement>(".report-risk-heading");
+      for (let section = target?.closest("details"); section; section = section.parentElement?.closest("details")) section.open = true;
+      target?.focus();
+    } else if ("treatmentPathId" in returnTrace) {
       const preview = previewRef.current;
       if (!preview) return;
       preview.open = true;
@@ -176,9 +191,8 @@ export function Reports({ returnTrace, onTracePosition }: {
         for (const path of threat.attackPaths) {
           if (assessmentGap(asset, path)) continue;
           const feasibility = attackFeasibility(path.feasibility, app.feasibilityMethod);
-          const damage = path.damageScenarioId ? asset.damageScenarios.find((entry) => entry.id === path.damageScenarioId) : undefined;
-          const impact = damage ? impactValue(damage.impact) : assetMaxImpact(asset);
-          if (feasibility === null) continue;
+          const impact = pathImpactValue(asset, path);
+          if (feasibility === null || impact === null) continue;
           matrix[Math.max(1, Math.min(5, feasibility)) - 1][Math.max(1, Math.min(5, impact)) - 1]++;
         }
       }
@@ -449,8 +463,11 @@ export function Reports({ returnTrace, onTracePosition }: {
     return false;
   };
 
-  const openAssessment = (ref: ReportSourceRef) => {
-    if (!openSource([ref], "assessment")) app.toast("This assessment record is no longer available.", "info");
+  const openAssessment = (ref: ReportSourceRef, origin: AssessmentOrigin) => {
+    const records = readiness.checks.find(check => check.id === "assessment-quality")?.sourceRefs ?? [];
+    const index = records.findIndex(record => record.kind === ref.kind && record.id === ref.id);
+    if (openSource([ref], "assessment")) onTracePosition?.({ projectId: project.id, assessment: ref, origin, index: Math.max(0, index) });
+    else app.toast("This assessment record is no longer available.", "info");
   };
 
   const openTreatmentRow = (ref: ReportSourceRef, intent: "treatment" | "assessment") => {
@@ -513,6 +530,10 @@ export function Reports({ returnTrace, onTracePosition }: {
       return;
     }
     const resumeAssessment = check.id === "assessment-quality" || (check.id === "treatment-decisions" && check.state === "warning");
+    if (resumeAssessment && check.sourceRefs[0]) {
+      openAssessment(check.sourceRefs[0], check.id === "assessment-quality" ? "assessment-quality" : "treatment-decisions");
+      return;
+    }
     const intent = resumeAssessment ? "assessment" : check.id === "treatment-decisions" ? "treatment" : undefined;
     if (openSource(check.sourceRefs, intent)) return;
     // Empty checks have no source record yet; start in the workspace where it is created.
@@ -561,7 +582,7 @@ export function Reports({ returnTrace, onTracePosition }: {
 
       {mode === "studio" && (
         <div className="report-studio-workbench" {...tabPanelProps(tabPanelId, mode)}>
-          <aside className="report-studio-sidebar" aria-label="Report structure and readiness">
+          <aside ref={sidebarRef} className="report-studio-sidebar" aria-label="Report structure and readiness">
             <div className="report-studio-panel-head">
               <div><span>Edition</span><b>{REPORT_EDITIONS[studio.audience].label}</b></div>
               <Pill tone={publication.status === "approved" ? "success" : publication.status === "inReview" ? "warn" : "default"}>{statusLabel(publication.status)}</Pill>
@@ -574,7 +595,7 @@ export function Reports({ returnTrace, onTracePosition }: {
               <small>{REPORT_EDITIONS[studio.audience].purpose}</small>
             </label>
 
-            <ReportReadinessPanel readiness={readiness} onInspect={inspectCheck} onOpenAssessment={openAssessment} />
+            <ReportReadinessPanel readiness={readiness} onInspect={inspectCheck} onOpenAssessment={ref => openAssessment(ref, "chooser")} />
             <details className="report-source-review" ref={tracePanel}>
               <summary>Trace claims to evidence</summary>
             <div className="report-sidebar-section">
@@ -671,7 +692,7 @@ export function Reports({ returnTrace, onTracePosition }: {
               <span>{REPORT_EDITIONS[studio.audience].label} · print-ready preview</span>
             </div>
             <div className="report-paper-stage">
-              <ReportDocument project={project} method={app.feasibilityMethod} studio={reportDisplayStudio} readiness={readiness} risks={risks} narrative={narrativeView.content} narrativeAccepted={narrativeView.status === "accepted"} selectedClaimId={selectedClaimId} onSelectClaim={inspectClaim} onOpenAssessment={openAssessment} onOpenTreatment={openTreatmentRow} />
+              <ReportDocument project={project} method={app.feasibilityMethod} studio={reportDisplayStudio} readiness={readiness} risks={risks} narrative={narrativeView.content} narrativeAccepted={narrativeView.status === "accepted"} selectedClaimId={selectedClaimId} onSelectClaim={inspectClaim} onOpenAssessment={ref => openAssessment(ref, "preview")} onOpenTreatment={openTreatmentRow} />
             </div>
           </section>
           </details>
