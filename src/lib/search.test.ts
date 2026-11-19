@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { collectSearchHits, rankSearchHits, searchProject, SEARCH_KINDS, type SearchHit, type SearchKind } from "./search";
 import {
-  FEAS, IMPACT, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat,
+  FEAS, IMPACT, sealTestEvidence, makeAsset, makeAttackPath, makeControl, makeControlLink, makeDamage, makeItem, makeProject, makeThreat,
 } from "./__fixtures__/project";
 import { newGoal, newClaim } from "./assurance";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
@@ -238,11 +238,11 @@ describe("searchProject", () => {
     const linked = withRecordRefs(makeProject({ controls }));
     linked.continuousAssurance = {
       ...emptyContinuousAssurance,
-      testEvidence: [{
+      testEvidence: [sealTestEvidence({
         id: "evidence_1", title: "Pen test", type: "penetration", outcome: "passed", tool: "pytest",
         executedAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner",
-        componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["c1", "c4"], recordDigest: "digest",
-      }],
+        componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["c1", "c4"],
+      })],
     };
     expect(searchProject(linked, "").find((hit) => hit.kind === "testEvidence")?.context).toBe("Passed · pytest · MT-001, MT-004");
 
@@ -254,11 +254,11 @@ describe("searchProject", () => {
     const unlinked = withRecordRefs(makeProject({ controls }));
     unlinked.continuousAssurance = {
       ...emptyContinuousAssurance,
-      testEvidence: [{
+      testEvidence: [sealTestEvidence({
         id: "evidence_1", title: "Pen test", type: "penetration", outcome: "passed", tool: "pytest",
         executedAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner",
-        componentIds: [], vulnerabilityIds: [], threatIds: [], recordDigest: "digest",
-      }],
+        componentIds: [], vulnerabilityIds: [], threatIds: [],
+      })],
     };
     expect(searchProject(unlinked, "").find((hit) => hit.kind === "testEvidence")?.context).toBe("Passed · pytest");
 
@@ -268,13 +268,16 @@ describe("searchProject", () => {
     const ghostLinked = withRecordRefs(makeProject({ controls }));
     ghostLinked.continuousAssurance = {
       ...emptyContinuousAssurance,
-      testEvidence: [{
+      testEvidence: [sealTestEvidence({
         id: "evidence_1", title: "Pen test", type: "penetration", outcome: "passed", tool: "pytest",
         executedAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:00.000Z", recordedBy: "owner",
-        componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["ghost", "c2"], recordDigest: "digest",
-      }],
+        componentIds: [], vulnerabilityIds: [], threatIds: [], controlIds: ["ghost", "c2"],
+      })],
     };
     expect(searchProject(ghostLinked, "").find((hit) => hit.kind === "testEvidence")?.context).toBe("Passed · pytest · MT-002");
+    const damaged = structuredClone(linked);
+    damaged.continuousAssurance!.testEvidence[0].notes = "Changed after sealing";
+    expect(searchProject(damaged, "evidence_1")[0].context).toBe("Evidence needs review · pytest · MT-001, MT-004");
   });
 
   // What record-level selection-on-navigate is built on (shipped in Phase 4

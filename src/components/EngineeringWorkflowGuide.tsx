@@ -1,11 +1,11 @@
-import type { View } from "../lib/store";
+import { useApp } from "../lib/store";
 import { Button } from "./ui";
 
 /** Navigation guidance only: roles, ratings and approval authority stay with the project. */
-export function EngineeringWorkflowGuide({ hasProject, onNavigate }: {
-  hasProject: boolean;
-  onNavigate: (view: View) => void;
-}) {
+export function EngineeringWorkflowGuide() {
+  const { current, setView: onNavigate, openSection } = useApp();
+  const hasProject = !!current;
+  const projectAction = { disabled: !hasProject, title: !hasProject ? "Open an analysis first" : undefined };
   return (
     <details className="engineering-workflow-guide" open={!hasProject}>
       <summary>Find your engineering workflow</summary>
@@ -15,19 +15,26 @@ export function EngineeringWorkflowGuide({ hasProject, onNavigate }: {
           <h2>Cybersecurity / TARA</h2>
           <p>Define the system boundary, identify assets and harm, then assess threats and attack paths.</p>
           <p><b>Hand off:</b> linked scenarios, rating rationales, proposed controls and treatment decisions for implementation and review.</p>
-          <Button variant="subtle" onClick={() => onNavigate("tara")} disabled={!hasProject} title={!hasProject ? "Open an analysis first" : undefined}>Open Analysis</Button>
+          <Button variant="subtle" onClick={() => onNavigate("tara")} {...projectAction}>Open Analysis</Button>
         </article>
         <article>
           <h2>ECU software</h2>
-          <p>Review assigned controls in Analysis → Risk register → Controls. Track components and link test results to controls in Product assurance.</p>
+          <p>Search controls by owner to find your assignments and their linked tests. Use Product assurance to review test evidence across the analysis or update the component inventory.</p>
           <p><b>Hand off:</b> implementation status, test scope, results and evidence. Configure project roles in Governance before recording protected evidence.</p>
-          <Button variant="subtle" onClick={() => onNavigate("continuousAssurance")} disabled={!hasProject} title={!hasProject ? "Open an analysis first" : undefined}>Open Product assurance</Button>
+          <div className="engineering-workflow-actions">
+            <Button variant="subtle" onClick={() => openSection("controls")} {...projectAction}>Review controls</Button>
+            <Button variant="subtle" onClick={() => openSection("testEvidence")} {...projectAction}>Review test evidence</Button>
+            <Button variant="subtle" onClick={() => onNavigate("continuousAssurance")} {...projectAction}>Open component inventory</Button>
+          </div>
         </article>
         <article>
           <h2>Functional safety</h2>
           <p>Define hazardous events and operating situations, justify severity, exposure and controllability, then link safety goals and cybersecurity damage scenarios.</p>
           <p><b>Hand off:</b> reviewed hazard analysis and risk assessment (HARA), safety goals and interface assumptions. A cybersecurity impact rating does not determine an Automotive Safety Integrity Level (ASIL).</p>
-          <Button variant="subtle" onClick={() => onNavigate("safety")} disabled={!hasProject} title={!hasProject ? "Open an analysis first" : undefined}>Open Functional safety</Button>
+          <div className="engineering-workflow-actions">
+            <Button variant="subtle" onClick={() => onNavigate("safety")} {...projectAction}>Open Functional safety</Button>
+            <Button variant="subtle" onClick={() => openSection("safetyInterface")} {...projectAction}>Review safety links</Button>
+          </div>
         </article>
       </div>
       <div className="engineering-workflow-handoff">

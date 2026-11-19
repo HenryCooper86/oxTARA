@@ -152,6 +152,22 @@ describe("ControlsRegister — evidence", () => {
     expect(changed).not.toContain(">Passed</span>");
   });
 
+  it("shows sealed control IDs beside the current owner and status after a merge, including missing controls", () => {
+    const p = actionsProject();
+    Object.assign(p.controls[0], { owner: "Bench team", title: "Renamed control", mergedIds: ["former-id"], status: "planned" });
+    const record = evidenceRecord({ id: "handoff", controlIds: ["former-id", "removed-id"] });
+    const before = JSON.stringify(record);
+    const html = renderToStaticMarkup(<TestEvidenceList project={p} records={[record]} />);
+    expect(html).toContain("Recorded control ID");
+    expect(html).toContain("former-id");
+    expect(html).toContain("Renamed control");
+    expect(html).toContain("Bench team");
+    expect(html).toContain("Planned");
+    expect(html).toContain("Missing from the controls register");
+    expect(html).toContain("removed-id");
+    expect(JSON.stringify(record)).toBe(before);
+  });
+
   it("adds an Evidence column header after Owner", () => {
     const html = renderToStaticMarkup(<ControlsRegister project={actionsProject()} method="max" onOpen={() => {}} />);
     expect(html).toContain('<th scope="col">Owner</th><th scope="col">Evidence</th>');

@@ -4,6 +4,8 @@ import { flushSync } from "react-dom";
 import { AppProvider, useApp } from "../../src/lib/store";
 import { newAsset, newAttackPath, newDamage, newItem, newProject, newThreat } from "../../src/lib/engine";
 import { createProjectBaseline } from "../../src/lib/governance";
+import { FunctionalSafety } from "../../src/views/FunctionalSafety";
+import { ContinuousAssurance } from "../../src/views/ContinuousAssurance";
 import { Library } from "../../src/views/Library";
 import { TARAView } from "../../src/views/TARAView";
 import { performanceProject } from "./performance";
@@ -19,7 +21,13 @@ export async function checkOnboarding() {
     const app = useApp();
     const [homePosition, setHomePosition] = React.useState<PortfolioPosition | null>(null);
     useLayoutEffect(() => { latest = app; });
-    return <Shell>{app.view === "tara" ? <TARAView /> : app.view === "dashboard" ? <Dashboard position={homePosition} onPositionChange={setHomePosition} /> : app.view === "library" ? <Library /> : <div>Other workspace</div>}</Shell>;
+    let workspace: React.ReactNode = <div>Other workspace</div>;
+    if (app.view === "tara") workspace = <TARAView />;
+    if (app.view === "dashboard") workspace = <Dashboard position={homePosition} onPositionChange={setHomePosition} />;
+    if (app.view === "library") workspace = <Library />;
+    if (app.view === "safety") workspace = <FunctionalSafety />;
+    if (app.view === "continuousAssurance") workspace = <ContinuousAssurance />;
+    return <Shell>{workspace}</Shell>;
   }
   const root = createRoot(host);
   const settle = () => new Promise<void>(resolve => setTimeout(resolve, 10));
@@ -66,8 +74,24 @@ export async function checkOnboarding() {
   };
   try {
     flushSync(() => root.render(<AppProvider><Probe /></AppProvider>));
+    const openGuide = async () => {
+      await click("Guidance");
+      const summary = host.querySelector<HTMLElement>(".engineering-workflow-guide > summary")!;
+      if (!summary.closest("details")?.open) flushSync(() => summary.click());
+      await settle();
+    };
+    await openGuide();
+    const roleButtons = host.querySelectorAll<HTMLButtonElement>(".engineering-workflow-grid button");
+    check(roleButtons.length > 0 && Array.from(roleButtons).every(button => button.disabled), "Project guidance offered record actions without an open analysis");
+    await click("Choose or create an analysis");
     await latest!.createProject({ name: "Beginner checks", vehicleType: "", description: "" });
     await settle();
+    await openGuide();
+    await click("Review controls");
+    check(host.querySelector(".controls-register") && !host.querySelector(".controls-table tbody tr[id]"), "A new analysis needs to open its empty controls register");
+    await openGuide();
+    await click("Open Analysis");
+    check(!host.querySelector(".controls-register"), "Normal analysis navigation reopened the earlier controls shortcut");
     flushSync(() => latest.mutateProject(p => { p.items = [newItem({ id: "learn-boundary", name: "Boundary", description: "" })]; }));
     await settle();
     await guidedModal("Describe this boundary", "Edit boundary");
@@ -145,6 +169,65 @@ export async function checkOnboarding() {
     await click("Finish practice");
     check(host.textContent?.includes("Practice finished"), "Practice did not finish");
     check(JSON.stringify(latest!.current) === practiceBefore, "Practice changed assessment records");
+    await openGuide();
+    await click("Review controls");
+    check(document.activeElement?.getAttribute("aria-label") === "Search controls register", "ECU guidance did not focus the control search");
+    await change("Search controls register", latest!.current!.controls[0].owner!);
+    await click("View test", host.querySelector(".controls-table")!);
+    const teachingTest = latest!.current!.continuousAssurance!.testEvidence[0];
+    check(activeDialog().textContent?.includes(teachingTest.title), "The assigned control opened unrelated evidence");
+    flushSync(() => activeDialog().querySelector<HTMLButtonElement>('button[title="Close"]')!.click());
+    await settle();
+    await openGuide();
+    await click("Review test evidence");
+    check(document.activeElement?.textContent?.startsWith("Test evidence") && host.querySelector('[role="tabpanel"]')?.textContent?.includes(teachingTest.title), "ECU guidance did not open and focus test evidence");
+    await openGuide();
+    await click("Review safety links");
+    check(document.activeElement?.textContent?.startsWith("TARA interface") && host.querySelector('[role="tabpanel"] .safety-damage-link'), "Safety guidance missed the linked damage scenario");
+    check(JSON.stringify(latest!.current) === practiceBefore, "Reading evidence from Guidance changed the assessment");
+    // Two same-named events cite the same damage, and both damage records have the same title.
+    flushSync(() => latest.mutateProject(p => {
+      const event = p.functionalSafety!.hazardousEvents[0];
+      const asset = p.items[0].assets[0];
+      asset.damageScenarios.push({ ...asset.damageScenarios[0], id: "other-damage" });
+      event.linkedDamageScenarioIds.push("other-damage");
+      p.functionalSafety!.hazardousEvents.push({ ...structuredClone(event), id: "other-event" });
+    }, "Add shared safety evidence"));
+    await settle();
+    const sharedEvidence = JSON.stringify(latest!.current);
+    const interfaceRows = () => host.querySelectorAll<HTMLTableRowElement>(".safety-interface-table tbody tr");
+    const followLink = async (scope: ParentNode, index: number) => {
+      const link = scope.querySelectorAll<HTMLButtonElement>(".safety-damage-link")[index];
+      flushSync(() => link.click()); await settle();
+      check(document.getElementById("asset-record-damage-other-damage")?.classList.contains("is-selected"), "A shared link opened the wrong damage scenario");
+    };
+    await followLink(interfaceRows()[1], 1);
+    await click("Back to TARA interface");
+    check(document.activeElement === interfaceRows()[1]?.querySelectorAll(".safety-damage-link")[1], "Return lost the originating interface row or damage link");
+    flushSync(() => interfaceRows()[1].cells[1].querySelector("button")!.click()); await settle();
+    await followLink(host.querySelector(".safety-linked-evidence")!, 1);
+    await click("Back to hazardous event");
+    check(document.getElementById("safety-event-other-event")?.classList.contains("active")
+      && document.activeElement === host.querySelectorAll(".safety-linked-evidence .safety-damage-link")[1], "Return lost the originating event or its evidence link");
+    check(JSON.stringify(latest!.current) === sharedEvidence, "Following shared damage evidence changed the assessment");
+
+    await followLink(host.querySelector(".safety-linked-evidence")!, 1);
+    flushSync(() => latest.mutateProject(p => { p.functionalSafety!.hazardousEvents[1].linkedDamageScenarioIds.pop(); }, "Unlink safety evidence"));
+    await settle();
+    await click("Back to hazardous event");
+    check(document.activeElement?.id === "safety-event-other-event", "A removed damage link sent focus to a different event");
+    flushSync(() => latest.undo()); await settle();
+
+    await openGuide();
+    await click("Review safety links");
+    await followLink(interfaceRows()[1], 1);
+    flushSync(() => latest.mutateProject(p => { p.functionalSafety!.hazardousEvents.pop(); }, "Remove source event"));
+    await settle();
+    await click("Back to TARA interface");
+    check(interfaceRows().length === 1 && document.activeElement?.getAttribute("role") === "tab"
+      && document.activeElement.textContent?.startsWith("TARA interface"), "Removing the source event stranded the reviewer");
+    flushSync(() => latest.undo()); await settle();
+    flushSync(() => latest.undo()); await settle();
     flushSync(() => latest.setView("tara")); await settle();
     await click("Risk register");
     const registerBefore = JSON.stringify(latest!.current);

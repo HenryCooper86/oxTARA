@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from "react";
 import { findControl, linkControlToThreat } from "../../lib/controls";
 import type { ControlsRow } from "../../lib/controls-register";
 import { recordRef } from "../../lib/record-refs";
-import { rankSearchHits, threatSearchHit, type SearchHit } from "../../lib/search";
+import { collectThreatSearchHits, rankSearchHits, type SearchHit } from "../../lib/search";
 import { useApp } from "../../lib/store";
 import type { Project } from "../../lib/types";
 import { Button, Field, Modal, Select, TextInput } from "../ui";
@@ -24,11 +24,7 @@ export function LinkControlDialog({ project, control, onClose, onLinked }: {
   const [pathIds, setPathIds] = useState<string[]>([]);
   const eligible = useMemo(() => {
     const linked = new Set(control.threats.map(threat => threat.id));
-    const hits: SearchHit[] = [];
-    for (const item of project.items) for (const asset of item.assets) for (const threat of asset.threatScenarios) {
-      if (!linked.has(threat.id)) hits.push(threatSearchHit(project, item, asset, threat));
-    }
-    return hits;
+    return collectThreatSearchHits(project).filter(hit => !linked.has(hit.id));
   }, [project, control]);
   const matches = useMemo(() => rankSearchHits(eligible, query), [eligible, query]);
   const shown = matches.slice(0, limit);

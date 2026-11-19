@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { evidenceForControl, evidenceLabel, evidenceTone, type ControlEvidenceSummary } from "../../lib/control-evidence";
 import { TEST_EVIDENCE_OUTCOME_LABELS, TEST_EVIDENCE_TYPE_LABELS, validTestEvidence } from "../../lib/continuous-assurance";
 import { formatDate } from "../../lib/engine";
+import { currentControlIds, CONTROL_STATUS_LABELS } from "../../lib/controls";
+import { collectThreatSearchHits } from "../../lib/search";
 import { recordRef } from "../../lib/record-refs";
 import type { Project, TestEvidenceRecord } from "../../lib/types";
 import { IconBadgeCheck } from "../icons";
@@ -17,20 +19,18 @@ export function TestEvidenceList({ project, records, searchTarget }: {
     [component.id, [component.name, component.version].filter(Boolean).join(" ")])), [state?.components]);
   const vulnerabilities = useMemo(() => new Map((state?.vulnerabilities ?? []).map((entry) => [entry.id, entry.cveId])), [state?.vulnerabilities]);
   const members = useMemo(() => new Map((project.governance?.members ?? []).map((member) => [member.id, member.name])), [project.governance?.members]);
-  const controls = useMemo(() => {
-    const names = new Map<string, string>();
-    for (const control of registry ?? []) {
-      const name = [recordRefs?.byId[control.id], control.title].filter(Boolean).join(" ");
-      names.set(control.id, name);
-      for (const id of control.mergedIds ?? []) names.set(id, `${id} (merged into ${name})`);
-    }
-    return names;
-  }, [registry, recordRefs]);
+  const liveControlIds = useMemo(() => currentControlIds({ controls: registry }), [registry]);
+  const controls = useMemo(() => new Map((registry ?? []).map(control => [control.id, control])), [registry]);
+  const threats = useMemo(() => new Map(collectThreatSearchHits(project).map(hit => [hit.id, hit])), [project]);
   return <div className="continuous-record-list">
     {records.map((record) => {
       const valid = validTestEvidence(record);
       const build = typeof record.testedBuild === "string" ? record.testedBuild.trim() : "";
-      const links = (record.controlIds ?? []).map((id) => controls.get(id) ?? id);
+      const links = (record.controlIds ?? []).map(id => {
+        const control = controls.get(liveControlIds.get(id) ?? id);
+        const name = control ? [recordRefs?.byId[control.id], control.title].filter(Boolean).join(" ") : id;
+        return { id, control, name };
+      });
       return <article key={record.id} id={`continuous-evidence-${record.id}`} tabIndex={-1}
         className={`continuous-record test-evidence-record ${searchTarget === `evidence-${record.id}` ? "is-search-target" : ""}`}>
         <div className="continuous-record-icon"><IconBadgeCheck size={19} /></div>
@@ -47,7 +47,16 @@ export function TestEvidenceList({ project, records, searchTarget }: {
               <dt>Recorded at</dt><dd>{record.recordedAt}</dd>
               <dt>Executed at</dt><dd>{record.executedAt}</dd>
               <dt>Tool</dt><dd>{record.tool || "Not recorded"}</dd>
-              {!!record.threatIds?.length && <><dt>Threats</dt><dd>{record.threatIds.map((id) => recordRef(project, id) ?? id).join(", ")}</dd></>}
+              <dt>Linked controls</dt><dd>{links.length ? <ul className="evidence-scope-list">{links.map(({ id, control, name }) =>
+                <li key={id}>
+                  <div>{control ? name : "Missing from the controls register"}</div>
+                  {control && <div>Current owner · {control.owner?.trim() || "Unassigned"} · {CONTROL_STATUS_LABELS[control.status]}</div>}
+                  <div>Recorded control ID · {id}{control && control.id !== id && ` (merged into ${control.id})`}</div>
+                </li>)}</ul> : "No controls recorded"}</dd>
+              <dt>Tested scenarios</dt><dd>{record.threatIds?.length ? <ul className="evidence-scope-list">{record.threatIds.map(id => {
+                const hit = threats.get(id);
+                return <li key={id}>{hit ? [hit.ref || id, hit.label, hit.context].filter(Boolean).join(" · ") : `Missing threat scenario · ${id}`}</li>;
+              })}</ul> : "No scenarios recorded"}</dd>
               {!!record.vulnerabilityIds?.length && <><dt>Vulnerabilities</dt><dd>{record.vulnerabilityIds.map((id) => vulnerabilities.get(id) || id).join(", ")}</dd></>}
               <dt>Artifact URI</dt><dd>{record.artifactUri || "Not recorded"}</dd>
               <dt>Artifact hash</dt><dd>{record.artifactHash || "Not recorded"}</dd>
@@ -57,7 +66,7 @@ export function TestEvidenceList({ project, records, searchTarget }: {
         </div>
         <div className="continuous-record-meta">
           <Pill tone={valid ? evidenceTone(record.outcome) : "danger"}>{valid ? TEST_EVIDENCE_OUTCOME_LABELS[record.outcome] : "Evidence needs review"}</Pill>
-          {links.length > 0 && <small>{links.join(", ")}</small>}
+          {links.length > 0 && <small>{links.map(({ id, control, name }) => control && control.id !== id ? `${id} (merged into ${name})` : name).join(", ")}</small>}
           <small>{record.componentIds.length ? `Current inventory · ${record.componentIds.map((id) => components.get(id) ?? id).join(", ")}` : "No component linked"}</small>
         </div>
       </article>;

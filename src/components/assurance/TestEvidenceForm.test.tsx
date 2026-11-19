@@ -155,7 +155,7 @@ function fullDraft(over: Partial<TestEvidenceDraft> = {}): TestEvidenceDraft {
   return {
     testedBuild: "release 2", title: "TLS suite", type: "integration", outcome: "passed", tool: "pytest", executedAt: "2026-03-04T09:30",
     artifactUri: "artifact://ci/run-1", artifactHash: "sha256:abc", componentId: "comp-1", vulnerabilityId: "vuln-1",
-    notes: "n", controlIds: ["c1", "c2"], ...over,
+    notes: "n", controlIds: ["c1", "c2"], threatIds: ["t2", "t1"], ...over,
   };
 }
 
@@ -174,6 +174,11 @@ describe("evidenceFormPayload", () => {
     const payload = evidenceFormPayload(fullDraft({ componentId: "", vulnerabilityId: "" }));
     expect(payload.componentIds).toEqual([]);
     expect(payload.vulnerabilityIds).toEqual([]);
+  });
+
+  it("seals only the threat scenarios chosen for this run and clears them for the next run", () => {
+    expect(evidenceFormPayload(fullDraft()).threatIds).toEqual(["t2", "t1"]);
+    expect(evidenceFormReset(fullDraft(), new Set()).threatIds).toEqual([]);
   });
 
   it("passes every linked control id through unchanged", () => {

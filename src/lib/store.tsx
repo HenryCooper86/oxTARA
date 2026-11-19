@@ -36,7 +36,7 @@ import {
   type SystemCanvasCommand,
 } from "./tara-canvas-commands";
 import { ensureCanvasWorkspace, sanitizeCanvasSavedViews } from "./tara-canvas-workspace";
-import { damageSearchHit, type SearchHit } from "./search";
+import { damageSearchHit, type SafetyDamagePosition, type SearchHit } from "./search";
 import { populateGatewayTraining } from "./training-example";
 import { createBrowserTrash, type TrashListing } from "./project-trash";
 import { uid } from "./uid";
@@ -44,6 +44,10 @@ import { uid } from "./uid";
 export type HomeReview = "treatment" | "assessment" | "initial-above" | "residual-above" | "residual-review" | "priority-scenarios" | "impact";
 
 export type View = "dashboard" | "tara" | "architecture" | "safety" | "assurance" | "governance" | "continuousAssurance" | "library" | "reports" | "settings";
+
+const sectionViews = { controls: "tara", testEvidence: "continuousAssurance", safetyInterface: "safety" } as const satisfies Record<string, View>;
+type WorkspaceSection = keyof typeof sectionViews;
+type WorkspaceRoute = View | { section: WorkspaceSection; projectId: string };
 
 // Runtime-enumerable companion to the `View` union above -- see commands.ts
 // (Task 5), which iterates this to build one navigation command per
@@ -206,6 +210,8 @@ function loadBrowserSettings(): AiSettings {
 interface AppCtx {
   view: View;
   setView: (v: View) => void;
+  initialSection?: WorkspaceSection;
+  openSection: (section: WorkspaceSection) => void;
   projects: ProjectMeta[];
   projectListStatus: "loading" | "ready" | "partial" | "unavailable";
   projectListWarnings: string[];
@@ -1100,6 +1106,7 @@ export function resolveTaraSelectionOnEffect(
  */
 export type AssetRecordKind = "damage" | "threat" | "attackPath";
 export interface AssetRecordSelection {
+  safetyOrigin?: SafetyDamagePosition;
   focusRecord?: boolean;
   focusAssessment?: boolean;
   kind: AssetRecordKind;
@@ -1134,6 +1141,7 @@ export function resolveAssetRecordSelection(pending: SearchHit | null): AssetRec
     case "attackPath":
       return { kind: pending.kind, id: pending.id, threatId: pending.threatId,
         ...(pending.intent === "inspect" && { focusRecord: true }),
+        ...(pending.kind === "damage" && pending.safetyOrigin?.damageId === pending.id && { safetyOrigin: pending.safetyOrigin }),
         ...(pending.intent === "assessment" && { focusAssessment: true }) };
     default:
       return null;
@@ -1274,7 +1282,8 @@ export function rebaseLoadedSettings(normalized: AiSettings, patches: Partial<Ai
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [view, setView] = useState<View>("dashboard");
+  const [route, setView] = useState<WorkspaceRoute>("dashboard");
+  const view = typeof route === "string" ? route : sectionViews[route.section];
   const [listing, setListing] = useState<Pick<AppCtx, "projects" | "projectListStatus" | "projectListWarnings">>({
     projects: [], projectListStatus: "loading", projectListWarnings: [],
   });
@@ -1562,10 +1571,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const refreshSeq = useRef(0);
   // Share one sequence across project changes and explicit view navigation.
   const openSeq = useRef(0);
-  const navigate = useCallback((next: View) => {
+  const navigate = useCallback((next: WorkspaceRoute) => {
     ++openSeq.current;
     setView(next);
   }, []);
+  const openSection = useCallback((section: WorkspaceSection) => {
+    const project = currentRef.current;
+    if (!project) return;
+    setPendingSelection(null);
+    navigate({ section, projectId: project.id });
+  }, [navigate, setPendingSelection]);
   const refreshProjects = useCallback(async () => {
     // Only the newest refresh may publish. Every call captures the fallback at
     // call time and awaits an IPC round-trip, and this round has a trigger that
@@ -2235,7 +2250,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [toast]);
 
   const ctx: AppCtx = {
-    view, setView: navigate,
+    view, setView: navigate, openSection,
+    initialSection: typeof route !== "string" && route.projectId === current?.id ? route.section : undefined,
     ...listing, projectRecoveries, acknowledgeProjectRecoveries: () => setProjectRecoveries([]), refreshProjects, storedProjectExists,
     current, openProject, closeProject, createProject, defaultRiskModel, setDefaultRiskModel, controlLibrary, saveControlToLibrary, removeControlFromLibrary, clearControlLibrary, deleteProject, listTrashedProjects, restoreTrashedProject, purgeTrashedProject, loadProject, importProject,
     updateProject, updateCanvasSavedViews, previewCanvasCommand, executeCanvasCommand, mutateProject, importTeamApproval, commitGovernance, commitContinuousAssurance, undo, redo, canUndo, canRedo, saveNow, saveState,

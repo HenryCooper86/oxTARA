@@ -2,17 +2,18 @@
 // the Controls register's "Record evidence…" modal both render this, unmodified, so the
 // fields, the Linked-controls picker and the seal button behave identically everywhere a
 // user can record evidence -- there is exactly one place this logic can drift.
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useApp, persistenceErrorMessage } from "../../lib/store";
 import { recordTestEvidence, TEST_EVIDENCE_OUTCOME_LABELS, TEST_EVIDENCE_TYPE_LABELS } from "../../lib/continuous-assurance";
 import { addGovernanceMember, governanceMemberCan, selectGovernanceActor } from "../../lib/governance";
+import { collectThreatSearchHits, rankSearchHits } from "../../lib/search";
 import { recordRef } from "../../lib/record-refs";
 import type { Project, TestEvidenceOutcome, TestEvidenceType } from "../../lib/types";
 import { Button, Field, RecordRef, Select, TextArea, TextInput } from "../ui";
 
 export interface TestEvidenceDraft {
   title: string; type: TestEvidenceType; outcome: TestEvidenceOutcome | ""; tool: string; executedAt: string;
-  testedBuild: string; artifactUri: string; artifactHash: string; componentId: string; vulnerabilityId: string; notes: string; controlIds: string[];
+  testedBuild: string; artifactUri: string; artifactHash: string; componentId: string; vulnerabilityId: string; notes: string; controlIds: string[]; threatIds: string[];
 }
 
 /** The toast the component seals with -- pinned here so the component and its test read
@@ -34,7 +35,7 @@ export function evidenceFormPayload(draft: TestEvidenceDraft) {
     executedAt: new Date(draft.executedAt).toISOString(), artifactUri: draft.artifactUri, artifactHash: draft.artifactHash, notes: draft.notes,
     componentIds: draft.componentId ? [draft.componentId] : [],
     vulnerabilityIds: draft.vulnerabilityId ? [draft.vulnerabilityId] : [],
-    controlIds: draft.controlIds,
+    controlIds: draft.controlIds, threatIds: draft.threatIds,
   };
 }
 
@@ -45,7 +46,7 @@ export function evidenceFormPayload(draft: TestEvidenceDraft) {
 export function evidenceFormReset(draft: TestEvidenceDraft, locked: ReadonlySet<string>): TestEvidenceDraft {
   return {
     ...draft, title: "", outcome: "", testedBuild: "", tool: "", artifactUri: "", artifactHash: "", componentId: "", vulnerabilityId: "", notes: "",
-    controlIds: draft.controlIds.filter((id) => locked.has(id)),
+    threatIds: [], controlIds: draft.controlIds.filter((id) => locked.has(id)),
   };
 }
 
@@ -103,6 +104,44 @@ function EvidenceRecordingRole({ project }: { project: Project }) {
   ) : <p className="field-hint">Configure an active evidence-recording role in Governance.</p>;
 }
 
+function EvidenceThreatPicker({ project, selected, onChange }: {
+  project: Project; selected: string[]; onChange: (ids: string[]) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(50);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const nextChoice = useRef<string | null>(null);
+  const hits = useMemo(() => collectThreatSearchHits(project), [project]);
+  const byId = useMemo(() => new Map(hits.map(hit => [hit.id, hit])), [hits]);
+  const matches = useMemo(() => rankSearchHits(hits, query), [hits, query]);
+  const visible = matches.slice(0, limit);
+  const visibleIds = new Set(visible.map(hit => hit.id));
+  const selectedIds = new Set(selected);
+  const outOfView = selected.filter(id => !visibleIds.has(id));
+  const choice = (id: string) => {
+    const hit = byId.get(id);
+    return <label key={id} className="row gap-8">
+      <input type="checkbox" checked={selectedIds.has(id)}
+        ref={input => { if (input && nextChoice.current === id) { nextChoice.current = null; input.focus(); } }}
+        onChange={event => {
+          if (!event.target.checked && !visibleIds.has(id)) searchRef.current?.focus();
+          onChange(event.target.checked ? [...selected, id] : selected.filter(other => other !== id));
+        }} />
+      <span>{hit ? [hit.ref || hit.id, hit.label, hit.context].filter(Boolean).join(" · ") : `Removed scenario · ${id}`}</span>
+    </label>;
+  };
+  return <Field label="Threat scenarios covered by this test" group>
+    <Field label="Find threat scenarios"><input ref={searchRef} className="input" type="search" value={query}
+      placeholder="Scenario, reference, asset or boundary" onChange={event => { setQuery(event.target.value); setLimit(50); }} /></Field>
+    {outOfView.length > 0 && <div className="col gap-4"><b>Also selected</b>{outOfView.map(choice)}</div>}
+    <div className="col gap-4">{visible.map(hit => choice(hit.id))}</div>
+    {!visible.length && <span role="status">{hits.length ? "No matching scenarios" : "No threat scenarios recorded"}</span>}
+    {visible.length < matches.length && <Button size="sm" variant="subtle" onClick={() => { nextChoice.current = matches[visible.length].id; setLimit(limit + 50); }}>
+      Show more scenarios ({visible.length} of {matches.length})
+    </Button>}
+  </Field>;
+}
+
 export function TestEvidenceForm({ project, initialControlIds = [], lockedControlIds = [], initialDraft, onSealed }: {
   project: Project; initialControlIds?: string[]; lockedControlIds?: string[];
   /** Test/pre-fill seam: overrides fields of the initial draft (e.g. `title`/`executedAt`
@@ -119,9 +158,10 @@ export function TestEvidenceForm({ project, initialControlIds = [], lockedContro
   const activeId = governance?.activeMemberId;
   const canRecordEvidence = governance ? governanceMemberCan(governance, activeId, "recordEvidence") : false;
   const locked = new Set(lockedControlIds);
+  const [showThreats, setShowThreats] = useState(false);
   const [draft, setDraft] = useState<TestEvidenceDraft>(() => ({
     title: "", type: "integration", outcome: "", testedBuild: "", tool: "", executedAt: localDateTimeValue(new Date()),
-    artifactUri: "", artifactHash: "", componentId: "", vulnerabilityId: "", notes: "", controlIds: [...new Set(initialControlIds)],
+    artifactUri: "", artifactHash: "", componentId: "", vulnerabilityId: "", notes: "", threatIds: [], controlIds: [...new Set(initialControlIds)],
     ...initialDraft,
   }));
   const set = <K extends keyof TestEvidenceDraft>(key: K, value: TestEvidenceDraft[K]) => setDraft((current) => ({ ...current, [key]: value }));
@@ -141,6 +181,7 @@ export function TestEvidenceForm({ project, initialControlIds = [], lockedContro
       }
       app.toast(EVIDENCE_SEALED_TOAST, "success");
       setDraft((current) => evidenceFormReset(current, locked));
+      setShowThreats(false);
       onSealed?.();
     } catch (error) {
       app.toast(persistenceErrorMessage("Evidence was not sealed", error), "error");
@@ -172,6 +213,10 @@ export function TestEvidenceForm({ project, initialControlIds = [], lockedContro
           </div>
         ) : <span className="muted small">No controls in the registry yet</span>}
       </Field>
+      <details open={showThreats} onToggle={event => setShowThreats(event.currentTarget.open)}>
+        <summary>Linked threat scenarios ({draft.threatIds.length})</summary>
+        {showThreats && <EvidenceThreatPicker project={project} selected={draft.threatIds} onChange={ids => set("threatIds", ids)} />}
+      </details>
       <Field label="Linked component"><Select value={draft.componentId} onChange={(e) => set("componentId", e.target.value)} options={[{ value: "", label: "Project-wide" }, ...(state?.components ?? []).map((c) => ({ value: c.id, label: `${c.name} ${c.version}` }))]} /></Field>
       <Field label="Tested build or version" hint="Enter the identifier from this test run."><TextInput value={draft.testedBuild} onChange={(e) => set("testedBuild", e.target.value)} placeholder="e.g. P1 bench sample or release 2.4.1" /></Field>
       <Field label="Linked CVE"><Select value={draft.vulnerabilityId} onChange={(e) => set("vulnerabilityId", e.target.value)} options={[{ value: "", label: "No CVE link" }, ...(state?.vulnerabilities ?? []).map((v) => ({ value: v.id, label: v.cveId }))]} /></Field>

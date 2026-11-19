@@ -160,7 +160,7 @@ export function ContinuousAssurance() {
   const tabPanelId = useId();
   const app = useApp();
   const project = app.current;
-  const [tab, setTab] = useState<AssuranceTab>("inventory");
+  const [tab, setTab] = useState<AssuranceTab>(app.initialSection === "testEvidence" ? "evidence" : "inventory");
   const [componentDraft, setComponentDraft] = useState<ComponentDraft>(EMPTY_COMPONENT_DRAFT);
   const [editingComponentId, setEditingComponentId] = useState<string | null>(null);
   const [vulnerabilityDraft, setVulnerabilityDraft] = useState<VulnerabilityDraft>(EMPTY_VULNERABILITY_DRAFT);
@@ -393,7 +393,7 @@ export function ContinuousAssurance() {
 
       <div className="continuous-toolbar">
         <Tabs
-          panelId={tabPanelId} label="Product assurance sections"
+          panelId={tabPanelId} label="Product assurance sections" focusOnMount={app.initialSection === "testEvidence"}
           tabs={[
             { id: "inventory", label: <>Components <span className="tab-count">{summary.components}</span></> },
             { id: "vulnerabilities", label: <>Vulnerabilities <span className="tab-count">{summary.vulnerabilities}</span></> },

@@ -37,6 +37,8 @@ All scenarios use native storage. The unattended project import and export check
 
 This is an instrumented debug executable with bundled frontend assets. It does not establish release-installer correctness, code-signing/notarization, OS shutdown, crash or power-loss recovery, multiple-process coordination, or accessibility with a real screen reader. Those remain acceptance checks.
 
+On 2026-11-18, a keyboard walkthrough in the isolated macOS desktop bundle followed two same-named hazardous events that shared two same-named damage records. From both the TARA interface and the hazardous-event editor, the reviewer opened the second event’s second damage link. Tab reached the return button and Enter restored focus to that exact link. The saved assessment matched its contents before the walkthrough.
+
 On 2026-11-18, the macOS desktop test bundle opened a synthetic UTF-16 tab-separated register through the native Open dialog. The preview showed the original spreadsheet row and its multiline Unicode rationale. After import, save, quit and relaunch, the rationale matched the source text, all five feasibility factors were unrated, and the record had no treatment decision. This pilot used isolated storage on macOS. Windows file-picker acceptance remains open.
 
 ## Isolation
@@ -48,6 +50,8 @@ On 2026-11-18, the macOS desktop test bundle opened a synthetic UTF-16 tab-separ
 - The runner uses only Node built-ins. The optional Rust driver is pinned; no browser-automation npm dependencies are added.
 
 ## Evidence status
+
+On 2026-11-19 the current working copy passed all eight unattended desktop checks on macOS 27.2.1 (arm64). In a separate rehearsal using the isolated test bundle, the operator sealed a failed P2 bench result against two of 56 scenarios from the Controls register and merged the cited control into a survivor with a different owner. After a native window close, the test compared the entire evidence record on disk with the record returned at seal time. A fresh app process showed both selected scenarios, the P2-27 artifact reference, the recorded control ID and the surviving control’s owner. The record and its digest matched across the restart.
 
 On 2026-11-18 all seven unattended scenarios and the optional review handoff passed locally on macOS 27.2.1 (arm64) using the instrumented build. The first native close test exposed a missing main-window permission. The save completed, but the WebView could not finish closing the window. The test build now inherits the production main-window permissions. After the fix, a failed write kept the window open, a successful pending edit reached disk before process exit, and Home reopened the correct path with focus on its remaining unrated factor. The test sends the native close request through the desktop driver. Menu interaction, Windows, and release-installer behavior still require separate verification.
 

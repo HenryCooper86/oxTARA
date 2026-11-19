@@ -1,5 +1,5 @@
 import { tabPanelProps } from "../lib/tab-navigation";
-import React, { useId, useEffect, useMemo, useRef, useState } from "react";
+import React, { useId, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../lib/store";
 import { ASIL_ORDER, asilOf, nowIso, uid } from "../lib/engine";
 import {
@@ -25,7 +25,7 @@ import {
   safetySummary,
 } from "../lib/safety";
 import { recordRef } from "../lib/record-refs";
-import { damageSearchHit } from "../lib/search";
+import { damageSearchHit, type SafetyDamagePosition } from "../lib/search";
 import type { Asil, HazardousEvent, Project, SafetyGoal } from "../lib/types";
 import { Button, EmptyState, Field, Modal, Pill, Select, Tabs, TextArea, TextInput } from "../components/ui";
 import {
@@ -75,7 +75,8 @@ export function FunctionalSafety() {
   const tabPanelId = useId();
   const app = useApp();
   const project = app.current;
-  const [tab, setTab] = useState<SafetyTab>("hara");
+  const [tab, setTab] = useState<SafetyTab>(app.initialSection === "safetyInterface" ? "interface" : "hara");
+  const linkToReveal = useRef<SafetyDamagePosition | null>(null);
   const damageEvidence = useRef<HTMLDivElement>(null);
   const [repairEventId, setRepairEventId] = useState<string | null>(null);
   const [goalToReveal, setGoalToReveal] = useState<string | null>(null);
@@ -109,11 +110,12 @@ export function FunctionalSafety() {
     assetName: asset.name,
   })))) : [], [project]);
   const damageById = useMemo(() => new Map(damageRecords.map((damage) => [damage.id, damage])), [damageRecords]);
-  const damageLink = (link: EventDamageLink) => {
+  const damageLink = (eventId: string, link: EventDamageLink, sourceTab: SafetyDamagePosition["tab"]) => {
     const damage = damageById.get(link.id);
-    if (link.status !== "linked" || !damage) return <small>{link.label}</small>;
-    return <button type="button" className="safety-damage-link" aria-label={`Open damage scenario ${link.label}`} onClick={() => {
-      app.setPendingSelection({ ...damage, intent: "inspect" });
+    if (link.status !== "linked" || !damage || !project) return <small>{link.label}</small>;
+    return <button type="button" className="safety-damage-link" data-damage-id={link.id} aria-label={`Open damage scenario ${link.label}`} onClick={() => {
+      app.setPendingSelection({ ...damage, intent: "inspect",
+        safetyOrigin: { projectId: project.id, eventId, damageId: damage.id, tab: sourceTab } });
       app.setView("tara");
     }}>{link.label}</button>;
   };
@@ -153,9 +155,11 @@ export function FunctionalSafety() {
   useEffect(() => {
     const pending = app.consumePendingSelection();
     if (pending?.kind === "hazardousEvent") {
-      focusEventId.current = pending.intent === "inspect" ? pending.id : null;
+      const origin = pending.safetyOrigin;
+      linkToReveal.current = origin && origin.projectId === project?.id && origin.eventId === pending.id ? origin : null;
+      focusEventId.current = pending.intent === "inspect" && !linkToReveal.current ? pending.id : null;
       setSelectedEventId(pending.id);
-      setTab("hara");
+      setTab(linkToReveal.current?.tab ?? "hara");
     } else if (pending?.kind === "safetyGoal") {
       setGoalToReveal(pending.id);
       setTab("goals");
@@ -163,21 +167,22 @@ export function FunctionalSafety() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [app.pendingSelection]);
 
-  // Bring the selected event's row into view. Without this a search hit for a
-  // hazardous event highlights a row that can sit entirely below the fold of
-  // its own scroll container -- measured at ~293px down in a 14-record list --
-  // so the mechanism worked and the user saw an unchanged list. Deferred one
-  // frame so the row exists at its final position; guarded on `document` and
-  // `requestAnimationFrame` because the test run has neither (vitest's "node"
-  // environment), which is also why this effect's imperative half stays
-  // unverified by the suite. The id comes from the same `safetyEventRowDomId`
-  // the rows render with rather than a second literal.
-  useEffect(() => {
-    if (!selectedEventId || tab !== "hara") return;
-    if (typeof document === "undefined" || typeof requestAnimationFrame === "undefined") return;
-    const targetId = safetyEventRowDomId(selectedEventId);
+  // Resume at the evidence link, or its event if the link was removed during review.
+  // Ordinary HARA navigation reveals the event row after the layout settles.
+  useLayoutEffect(() => {
+    if (!selectedEventId) return;
+    const row = document.getElementById(safetyEventRowDomId(selectedEventId));
+    const origin = linkToReveal.current;
+    if (origin && origin.projectId === project?.id && origin.eventId === selectedEventId && origin.tab === tab) {
+      const group = tab === "interface" ? row?.closest("tr") : damageEvidence.current;
+      const link = Array.from(group?.querySelectorAll<HTMLButtonElement>("[data-damage-id]") ?? [])
+        .find(button => button.dataset.damageId === origin.damageId);
+      (link ?? row)?.focus();
+      linkToReveal.current = null;
+      return;
+    }
+    if (tab !== "hara" || typeof requestAnimationFrame === "undefined") return;
     const raf = requestAnimationFrame(() => {
-      const row = document.getElementById(targetId);
       row?.scrollIntoView({ block: "nearest" });
       if (row && focusEventId.current === selectedEventId) {
         row.focus({ preventScroll: true });
@@ -185,7 +190,7 @@ export function FunctionalSafety() {
       }
     });
     return () => cancelAnimationFrame(raf);
-  }, [selectedEventId, tab]);
+  }, [project?.id, selectedEventId, tab]);
 
   useEffect(() => {
     if (tab !== "goals" || !goalToReveal) return;
@@ -441,7 +446,7 @@ export function FunctionalSafety() {
 
       <div className="safety-toolbar">
         <Tabs
-          panelId={tabPanelId} label="Functional safety sections"
+          panelId={tabPanelId} label="Functional safety sections" focusOnMount={app.initialSection === "safetyInterface"}
           tabs={[
             { id: "hara", label: <>Hazardous events <span className="tab-count">{summary.eventCount}</span></> },
             { id: "goals", label: <>Safety goals <span className="tab-count">{summary.goalCount}</span></> },
@@ -567,7 +572,7 @@ export function FunctionalSafety() {
                     <div className="safety-linked-evidence" role="group" aria-label="TARA damage evidence" ref={damageEvidence} tabIndex={-1}>
                       <span>TARA damage scenarios</span>
                       <div className="safety-linked-chip-list">{selectedEvent.linkedDamageScenarioIds.length ? trace.byEvent.get(selectedEvent.id)?.map(link => (
-                        <span className="safety-linked-chip" key={link.id}>{damageLink(link)}{!locked && <button type="button" title="Remove evidence link" aria-label={`Remove evidence link to ${link.label}`} onClick={() => unlinkDamageScenario(selectedEvent.id, link.id)}><IconX size={11} /></button>}</span>
+                        <span className="safety-linked-chip" key={link.id}>{damageLink(selectedEvent.id, link, "hara")}{!locked && <button type="button" title="Remove evidence link" aria-label={`Remove evidence link to ${link.label}`} onClick={() => unlinkDamageScenario(selectedEvent.id, link.id)}><IconX size={11} /></button>}</span>
                       )) : <small>No cybersecurity damage scenario linked.</small>}</div>
                       {!locked && (
                         <div className="safety-link-picker">
@@ -673,8 +678,8 @@ export function FunctionalSafety() {
                 const traceGoal = eventSafetyGoal(project, event);
                 const decision = event.classification.decision.status;
                 return <tr key={event.id}>
-                  <td>{event.linkedDamageScenarioIds.length ? trace.byEvent.get(event.id)?.map(link => <span key={link.id}>{damageLink(link)}</span>) : <small>Not linked</small>}</td>
-                  <td><button onClick={() => openHazardousEvent(event.id)}>{event.title}</button><small>{event.hazard || "Hazard not defined"}</small></td>
+                  <td>{event.linkedDamageScenarioIds.length ? trace.byEvent.get(event.id)?.map(link => <span key={link.id}>{damageLink(event.id, link, "interface")}</span>) : <small>Not linked</small>}</td>
+                  <td><button id={safetyEventRowDomId(event.id)} onClick={() => openHazardousEvent(event.id)}>{event.title}</button><small>{event.hazard || "Hazard not defined"}</small></td>
                   <td><code>S{event.classification.severity ?? "—"} · E{event.classification.exposure ?? "—"} · C{event.classification.controllability ?? "—"}</code></td>
                   <td>{rated ? <AsilPill asil={effectiveAsil(event)} /> : <Pill>Not rated</Pill>}</td>
                   <td>{traceGoal.goal ? <button onClick={() => openSafetyGoal(traceGoal.goal.id)}>{traceGoal.label}</button> : <small>{traceGoal.label}</small>}</td>

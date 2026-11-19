@@ -171,7 +171,7 @@ export function ControlsRegister({ project, method, onOpen, focus }: {
         {CONTROL_STATUSES.map((s) => <div key={s}><b>{counts[s]}</b><span>{CONTROL_STATUS_LABELS[s]}</span></div>)}
       </div>
       <div className="register-toolbar">
-        <div className="register-search"><IconSearch size={16} /><input ref={searchRef} type="search" className="input" aria-label="Search controls register" placeholder="Control, owner, threat, path reference, evidence ID or tested build…" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+        <div className="register-search"><IconSearch size={16} /><input ref={searchRef} autoFocus={!!focus && !focus.id && !focus.origin} type="search" className="input" aria-label="Search controls register" placeholder="Control, owner, threat, path reference, evidence ID or tested build…" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
         <Select aria-label="Filter control status" value={status} onChange={(event) => setStatus(event.target.value as ControlStatus | "all")} options={[{ value: "all", label: "All statuses" }, ...CONTROL_STATUSES.map((s) => ({ value: s, label: CONTROL_STATUS_LABELS[s] }))]} />
       </div>
       <div className="register-result-note"><span role="status">{visible.length} of {rows.length} rows{editingOutsideFilter && " · Editing owner outside filter"}</span><span>Ordered by status, then risk highest first</span></div>

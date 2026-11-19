@@ -15,7 +15,7 @@ import { assuranceState, goalsWithThreatTrace } from "./assurance";
 import { ASIL_META } from "./safety";
 import { markdownReportText } from "./markdown-report-text";
 import { fuzzyRank } from "./fuzzy";
-import { CHANGE_IMPACT_STATUS_LABELS, TEST_EVIDENCE_OUTCOME_LABELS, VEX_STATUS_LABELS } from "./continuous-assurance";
+import { CHANGE_IMPACT_STATUS_LABELS, TEST_EVIDENCE_OUTCOME_LABELS, validTestEvidence, VEX_STATUS_LABELS } from "./continuous-assurance";
 import { controlUsage, currentControlIds } from "./controls";
 import { parseRecordRefQuery, recordRef, recordRefMatches } from "./record-refs";
 
@@ -64,7 +64,16 @@ type AllSearchKindsListed = Exclude<SearchKind, typeof SEARCH_KINDS[number]> ext
 const _allSearchKindsListed: AllSearchKindsListed = true;
 void _allSearchKindsListed;
 
+/** Transient navigation position for a damage link in Functional safety. */
+export interface SafetyDamagePosition {
+  projectId: string;
+  eventId: string;
+  damageId: string;
+  tab: "hara" | "interface";
+}
+
 export interface SearchHit {
+  safetyOrigin?: SafetyDamagePosition;
   kind: SearchKind;
   id: string;
   label: string;
@@ -153,6 +162,12 @@ export function threatSearchHit(project: Project, item: Item, asset: Asset, thre
     kind: "threat", id: threat.id, label: threat.title, context: crumb(item.name, asset.name), view: "tara",
     itemId: item.id, assetId: asset.id, threatId: threat.id, ref: recordRef(project, threat.id),
   };
+}
+
+/** Threat records with their item, asset and display reference for engineering forms. */
+export function collectThreatSearchHits(project: Project): SearchHit[] {
+  return project.items.flatMap(item => item.assets.flatMap(asset =>
+    asset.threatScenarios.map(threat => threatSearchHit(project, item, asset, threat))));
 }
 
 export function controlSearchHit(project: Project, control: Control, context = "Controls register"): SearchHit {
@@ -291,9 +306,11 @@ export function collectSearchHits(project: Project): SearchHit[] {
   for (const evidence of evidenceRecords) {
     const controlRefs = [...new Set((evidence.controlIds ?? []).map(id => recordRef(project, registryIds?.get(id) ?? id))
       .filter((ref): ref is string => !!ref))];
+    const outcome = validTestEvidence(evidence) ? TEST_EVIDENCE_OUTCOME_LABELS[evidence.outcome] : "Evidence needs review";
+    const threatRefs = (evidence.threatIds ?? []).map(id => recordRef(project, id) ?? id);
     hits.push({
       kind: "testEvidence", id: evidence.id, label: evidence.title,
-      context: `${TEST_EVIDENCE_OUTCOME_LABELS[evidence.outcome]}${typeof evidence.testedBuild === "string" && evidence.testedBuild.trim() ? ` · ${evidence.testedBuild.trim()}` : ""} · ${evidence.tool || "Tool not recorded"}${controlRefs.length ? ` · ${controlRefs.join(", ")}` : ""}`,
+      context: `${outcome}${typeof evidence.testedBuild === "string" && evidence.testedBuild.trim() ? ` · ${evidence.testedBuild.trim()}` : ""} · ${evidence.tool || "Tool not recorded"}${controlRefs.length ? ` · ${controlRefs.join(", ")}` : ""}${threatRefs.length ? ` · ${threatRefs.join(", ")}` : ""}`,
       view: "continuousAssurance",
     });
   }

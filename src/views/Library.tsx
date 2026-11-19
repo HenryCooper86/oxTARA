@@ -227,7 +227,7 @@ export function Library() {
         )}
       </div>
 
-      <EngineeringWorkflowGuide hasProject={!!project} onNavigate={app.setView} />
+      <EngineeringWorkflowGuide />
 
       <Tabs
           panelId={tabPanelId} label="Engineering library sections"

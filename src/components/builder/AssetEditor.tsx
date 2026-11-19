@@ -17,7 +17,7 @@ import { Button, Card, Field, IconBtn, Modal, Pill, RecordRef, RiskPill, Select,
 import { IconChevronDown, IconChevronRight, IconEdit, IconPlus, IconTrash } from "../icons";
 import { SEC_PROP_LABELS } from "../../lib/engine";
 import { HARA_SCALE } from "../../lib/safety";
-import { hazardousEventSearchHit } from "../../lib/search";
+import { hazardousEventSearchHit, type SafetyDamagePosition } from "../../lib/search";
 import { recordRef } from "../../lib/record-refs";
 import {
   CONTROL_STATUSES, CONTROL_STATUS_LABELS, controlUsage, controlsOf, linkControlToThreat, linkControlsByTitle, matchControls, newControl, pruneControlLinks,
@@ -721,6 +721,19 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
   const setControlStatus = (id: string, status: ControlStatus) => app.mutateProject((p) => { const c = p.controls?.find((x) => x.id === id); if (c) c.status = status; }, "Update control status");
   const setControlOwner = (id: string, owner: string) => app.mutateProject((p) => { const c = p.controls?.find((x) => x.id === id); if (c) c.owner = owner; }, "Update control owner");
 
+  const safetyOrigin = assetRecordSelection?.safetyOrigin;
+  const openEvent = (event: HazardousEvent, origin?: SafetyDamagePosition) => {
+    const itemName = project?.items.find(item => item.id === event.itemId)?.name ?? "Unknown item";
+    app.setPendingSelection({ ...hazardousEventSearchHit(event, itemName), intent: "inspect", safetyOrigin: origin });
+    app.setView("safety");
+  };
+  const returnToSafety = (origin: SafetyDamagePosition) => {
+    const event = project?.functionalSafety?.hazardousEvents.find(candidate => candidate.id === origin.eventId);
+    if (event) return openEvent(event, origin);
+    if (origin.tab === "interface") app.openSection("safetyInterface");
+    else app.setView("safety");
+    app.toast("The original hazardous event was removed from this analysis.");
+  };
   const maxImpact = asset.damageScenarios.length && asset.damageScenarios.every((d) => validImpact(d.impact)) ? assetMaxImpact(asset) : "Needs assessment";
   const damageOptions = asset.damageScenarios.map((d) => ({ value: d.id, label: [refOf(d.id) ?? d.id, d.title].join(" · ") }));
   const itemSafetyGoals = app.current?.items.find((i) => i.id === itemId)?.safetyGoals ?? [];
@@ -771,14 +784,14 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
               {hasRationale(d.impactRationale)
                 ? <div className="rationale-line small"><span className="muted-2">Rationale</span> {d.impactRationale}</div>
                 : <Pill tone="warn" className="rationale-missing">No rationale</Pill>}
+              {safetyOrigin && safetyOrigin.projectId === projectId && safetyOrigin.damageId === d.id &&
+                <div><Button size="sm" variant="subtle" onClick={() => returnToSafety(safetyOrigin)}>
+                  {safetyOrigin.tab === "interface" ? "Back to TARA interface" : "Back to hazardous event"}
+                </Button></div>}
               {eventsByDamage.has(d.id) && <div className="row row-wrap gap-8">
                 <span className="small muted">Hazardous events</span>
                 {eventsByDamage.get(d.id)?.map((event) => <Button key={event.id} size="sm" variant="ghost"
-                  ariaLabel={`Open hazardous event ${event.title}`} onClick={() => {
-                    const itemName = project?.items.find((item) => item.id === itemId)?.name ?? "Unknown item";
-                    app.setPendingSelection({ ...hazardousEventSearchHit(event, itemName), intent: "inspect" });
-                    app.setView("safety");
-                  }}>{event.title}</Button>)}
+                  ariaLabel={`Open hazardous event ${event.title}`} onClick={() => openEvent(event)}>{event.title}</Button>)}
               </div>}
             </div>
             <div className="row">

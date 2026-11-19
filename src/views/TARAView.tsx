@@ -40,14 +40,13 @@ export function TARAView({ reportRecord }: { reportRecord?: Pick<ReportSourceRef
   const project = app.current;
   const [lastImport, setLastImport] = useState<RegisterImportReview>();
   // Open the requested register tab or filtered queue on the first render.
-  const [showRegister, setShowRegister] = useState(() => !!registerForSelection(app.pendingSelection));
+  const [registerFocus, setRegisterFocus] = useState<RegisterFocus | null>(() => registerForSelection(app.pendingSelection)
+    ?? (app.initialSection === "controls" ? { mode: "controls" } : null));
+  const [showRegister, setShowRegister] = useState(!!registerFocus);
   const [treatmentFocus, setTreatmentFocus] = useState<{ projectId: string; pathId: string; origin?: RegisterReviewPosition } | null>(() =>
     project && app.pendingSelection?.kind === "attackPath" && app.pendingSelection.intent === "treatment"
       ? { projectId: project.id, pathId: app.pendingSelection.id } : null);
   const activeTreatment = treatmentFocus?.projectId === project?.id ? treatmentFocus : null;
-  const [registerFocus, setRegisterFocus] = useState<RegisterFocus | null>(
-    () => registerForSelection(app.pendingSelection),
-  );
   // Seeded at mount from the *unconsumed* pending hit. `app.pendingSelection`
   // is a plain field read -- the same one the effect's dependency array below
   // already performs every render -- never `consumePendingSelection`, which
@@ -174,10 +173,10 @@ export function TARAView({ reportRecord }: { reportRecord?: Pick<ReportSourceRef
   // branch covers -- a genuine project switch with nothing pending -- still
   // correctly drops any lingering record highlight from the project that
   // was just left, via the exact same call.
-  const projectKeyRef = useRef<string | null>(null);
+  const projectKey = project ? `${project.id}|${project.items[0]?.id ?? ""}` : null;
+  const projectKeyRef = useRef(app.initialSection === "controls" ? projectKey : null);
   // Apply the new project selection before its register button can receive the first click.
   useLayoutEffect(() => {
-    const projectKey = project ? `${project.id}|${project.items[0]?.id ?? ""}` : null;
     const projectChanged = projectKeyRef.current !== projectKey;
     projectKeyRef.current = projectKey;
 
@@ -444,7 +443,7 @@ export function TARAView({ reportRecord }: { reportRecord?: Pick<ReportSourceRef
           />
         ) : (
           <div className="guided-editor-stack">
-            {!activeTreatment && !registerFocus && reportRecord && (
+            {!activeTreatment && !registerFocus && !assetRecordSelection?.safetyOrigin && reportRecord && (
               (reportRecord.kind === "item" && !selectedAsset && selectedItem?.id === reportRecord.id) ||
               (reportRecord.kind === "asset" && selectedAsset?.id === reportRecord.id && !assetRecordSelection) ||
               (assetRecordSelection?.kind === reportRecord.kind && assetRecordSelection.id === reportRecord.id)) &&

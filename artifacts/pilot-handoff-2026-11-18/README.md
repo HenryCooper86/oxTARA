@@ -25,6 +25,8 @@ Two automated Chrome sessions repeated evidence entry against the updated produc
 
 Each session produced one record. After reloading and reopening each project, the operator found the same evidence ID in Product Assurance. The register session also confirmed that the record retained its MT-001 link. Separate export tests checked the evidence ID in engineering and audit Word and Markdown reports.
 
+On 19 November, the automated operator recorded a synthetic failed bench test from both Product assurance and the Controls register in separate disposable projects. Each project had 56 threat scenarios. The operator selected two by asset name, merged the linked control, then reopened the assessment. Both tests retained exactly the two selected scenario IDs, the original control ID and the original digest. Record details showed the surviving control and its current owner.
+
 ## Independent document review
 
 The [reviewer packet](reviewer/README.md) contains the prompts and a five-page Engineering TARA PDF. The operator reconstructed the fictional service-display case from the first rehearsal, imported it into a disposable workspace, and printed it from the updated app. The reconstruction has its own evidence ID. The operator checked the printed pages for legibility and traceability. An independent participant has yet to read the packet.
