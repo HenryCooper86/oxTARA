@@ -52,7 +52,7 @@ jobs:
 
       - name: Upload desktop approval evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: desktop-team-approval
           path: artifacts/team-approval/
@@ -63,7 +63,7 @@ jobs:
 
       - name: Upload team review portal evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: team-review-portal
           path: artifacts/team-review/
@@ -88,7 +88,7 @@ jobs:
 
       - name: Upload keyboard results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: keyboard-results
           path: artifacts/keyboard/
@@ -108,7 +108,7 @@ jobs:
 
       - name: Upload performance measurements
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: performance-results
           path: artifacts/performance/
@@ -116,7 +116,7 @@ jobs:
 
       - name: Upload accessibility results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: accessibility-results
           path: artifacts/accessibility/
@@ -195,7 +195,7 @@ jobs:
         run: npm run test:desktop
       - name: Upload desktop results and process logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: desktop-tests-${{ matrix.os }}
           path: artifacts/desktop-tests/
