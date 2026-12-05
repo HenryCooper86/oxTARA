@@ -1,4 +1,10 @@
-use super::*;
+use crate::files::sync_parent;
+use crate::storage::*;
+use serde::Serialize;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use tauri::AppHandle;
+use tempfile::NamedTempFile;
 
 const ARCHIVE_SUFFIX: &str = ".trash.json";
 const MAX_SAFE_TIMESTAMP: u64 = 9_007_199_254_740_991;
@@ -269,6 +275,7 @@ pub(crate) fn purge_trashed_project(app: AppHandle, entry_id: String) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::files::atomic_replace;
     use serde_json::json;
     use tempfile::tempdir;
 

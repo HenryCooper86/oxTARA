@@ -171,6 +171,47 @@ describe("askAssistant", () => {
     expect(res.ok).toBe(false);
     expect(res.error).toContain("event bridge unavailable");
   });
+
+  it("cancels an in-flight LLM stream via AbortSignal, invokes ai_cancel_stream, and skips fallback providers", async () => {
+    const controller = new AbortController();
+    const listeners: Record<string, (event: { payload: Record<string, unknown> }) => void> = {};
+    tauri.listen.mockImplementation(async (event: string, handler: (event: { payload: Record<string, unknown> }) => void) => {
+      listeners[event] = handler;
+      return () => {};
+    });
+    const commands: string[] = [];
+    tauri.invoke.mockImplementation(async (command: string, args: { req?: { signalId: string }; signalId?: string }) => {
+      commands.push(command);
+      if (command === "ai_stream_chat" && args.req) {
+        listeners["ai:token"]?.({ payload: { signalId: args.req.signalId, delta: "partial " } });
+        controller.abort();
+      }
+      return true;
+    });
+    const prioritySettings: AiSettings = {
+      ...llmSettings(),
+      routingMode: "priority",
+      providers: [
+        ...llmSettings().providers,
+        { ...OFFLINE_PROVIDER, id: "llm-2", name: "Fallback LLM", protocol: "openai-compatible", baseUrl: "http://localhost:10/v1", model: "fallback", enabled: true, priority: 2 },
+      ],
+    };
+    const res = await askAssistant(prioritySettings, [{ role: "user", content: "hello" }], "sig-abort", { signal: controller.signal });
+    expect(res.ok).toBe(false);
+    expect(res.cancelled).toBe(true);
+    expect(res.text).toBe("partial ");
+    expect(commands).toContain("ai_cancel_stream");
+    expect(res.attemptedProviders).toEqual(["Test LLM"]);
+  });
+
+  it("cancels generateStructured without falling back to built-in suggestions", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const res = await generateStructured(llmSettings(), context("damage"), "sig-pre-abort", { signal: controller.signal });
+    expect(res.ok).toBe(false);
+    expect(res.cancelled).toBe(true);
+    expect(res.items).toEqual([]);
+  });
 });
 
 describe("generateStructured normalization", () => {

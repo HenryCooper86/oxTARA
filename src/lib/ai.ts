@@ -16,6 +16,7 @@ import {
 export interface StreamHandlers {
   onToken?: (delta: string) => void;
   onStatus?: (status: string, message?: string) => void;
+  signal?: AbortSignal;
 }
 
 export interface StreamResult {
@@ -24,14 +25,26 @@ export interface StreamResult {
   providerId?: string;
   providerName?: string;
   notConfigured?: boolean;
+  cancelled?: boolean;
   error?: string;
   attemptedProviders?: string[];
+}
+
+/** Ask the Rust backend to abort an active AI stream by signalId. Safe outside Tauri. */
+export async function cancelStream(signalId: string): Promise<boolean> {
+  try {
+    return await invoke<boolean>("ai_cancel_stream", { signalId });
+  } catch {
+    return false;
+  }
 }
 
 const DEFAULT_SYSTEM_PROMPT =
   "You are oxTARA, an expert automotive cybersecurity analyst specialising in ISO/SAE 21434 " +
   "Threat Analysis and Risk Assessment. Answer precisely, using automotive domain terminology " +
   "(ECU, CAN, Ethernet, OTA, HSM, secure boot, etc.). When asked for structured data, reply with valid JSON only.";
+
+const STREAM_TIMEOUT_MS = 600_000;
 
 /**
  * Stream a chat completion from the configured provider.
@@ -44,56 +57,89 @@ async function streamProvider(
   signalId: string,
   handlers: StreamHandlers = {},
 ): Promise<StreamResult> {
+  if (handlers.signal?.aborted) {
+    return { ok: false, text: "", cancelled: true, error: "Generation cancelled." };
+  }
+
   let text = "";
-  let done = false;
-  let terminalError: string | null = null;
-  let notConfigured = false;
-  // The listener registrations live INSIDE the try: a rejected `listen` (event bridge
-  // unavailable, e.g. running outside the Tauri shell) must take the same error path as a
-  // rejected `invoke`, not escape `streamProvider` as an unhandled rejection that leaves
-  // callers' UI permanently busy. The unsubscribe fns are therefore optional in `finally`.
+  let settled = false;
   let unToken: (() => void) | undefined;
   let unStatus: (() => void) | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
 
   try {
-    unToken = await listen<{ signalId: string; delta: string }>("ai:token", (e) => {
-      if (e.payload.signalId !== signalId) return;
-      text += e.payload.delta;
-      handlers.onToken?.(e.payload.delta);
-    });
-    unStatus = await listen<{ signalId: string; status: string; message?: string }>("ai:status", (e) => {
-      if (e.payload.signalId !== signalId) return;
-      handlers.onStatus?.(e.payload.status, e.payload.message);
-      if (e.payload.status === "done") done = true;
-      if (e.payload.status === "error") {
-        terminalError = e.payload.message ?? "unknown error";
-        if (terminalError.includes("AI_NOT_CONFIGURED")) notConfigured = true;
-        done = true;
-      }
-    });
+    return await new Promise<StreamResult>((resolve, reject) => {
+      const finish = (result: StreamResult) => {
+        if (settled) return;
+        settled = true;
+        if (timer !== undefined) clearTimeout(timer);
+        if (onAbort && handlers.signal) handlers.signal.removeEventListener("abort", onAbort);
+        resolve(result);
+      };
 
-    await invoke("ai_stream_chat", {
-      req: {
-        signalId,
-        provider,
-        temperature: settings.temperature,
-        systemPrompt: settings.systemPrompt,
-        messages,
-        maxTokens: 4096,
-      },
+      onAbort = () => {
+        void cancelStream(signalId);
+        handlers.onStatus?.("cancelled", "Generation cancelled.");
+        finish({ ok: false, text, cancelled: true, error: "Generation cancelled." });
+      };
+      handlers.signal?.addEventListener("abort", onAbort, { once: true });
+
+      timer = setTimeout(() => {
+        void cancelStream(signalId);
+        finish({ ok: false, text, error: "Timed out waiting for the model." });
+      }, STREAM_TIMEOUT_MS);
+
+      (async () => {
+        try {
+          unToken = await listen<{ signalId: string; delta: string }>("ai:token", (e) => {
+            if (e.payload.signalId !== signalId || settled) return;
+            text += e.payload.delta;
+            handlers.onToken?.(e.payload.delta);
+          });
+          unStatus = await listen<{ signalId: string; status: string; message?: string }>("ai:status", (e) => {
+            if (e.payload.signalId !== signalId || settled) return;
+            handlers.onStatus?.(e.payload.status, e.payload.message);
+            if (e.payload.status === "done") {
+              finish({ ok: true, text, providerId: provider.id, providerName: provider.name });
+            } else if (e.payload.status === "cancelled") {
+              finish({ ok: false, text, cancelled: true, error: e.payload.message ?? "Generation cancelled." });
+            } else if (e.payload.status === "error") {
+              const message = e.payload.message ?? "unknown error";
+              finish({
+                ok: false,
+                text,
+                error: message,
+                notConfigured: message.includes("AI_NOT_CONFIGURED"),
+              });
+            }
+          });
+
+          if (handlers.signal?.aborted) {
+            onAbort?.();
+            return;
+          }
+
+          await invoke("ai_stream_chat", {
+            req: {
+              signalId,
+              provider,
+              temperature: settings.temperature,
+              systemPrompt: settings.systemPrompt,
+              messages,
+              maxTokens: 4096,
+            },
+          });
+        } catch (err) {
+          if (!settled) {
+            settled = true;
+            if (timer !== undefined) clearTimeout(timer);
+            if (onAbort && handlers.signal) handlers.signal.removeEventListener("abort", onAbort);
+            reject(err);
+          }
+        }
+      })();
     });
-    // wait for terminal event
-    const deadline = Date.now() + 600_000;
-    while (!done && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 60));
-    }
-    if (!done) {
-      return { ok: false, text, error: "Timed out waiting for the model." };
-    }
-    if (terminalError) {
-      return { ok: false, text, error: terminalError, notConfigured };
-    }
-    return { ok: true, text, providerId: provider.id, providerName: provider.name };
   } catch (e) {
     return { ok: false, text, error: String(e), notConfigured: String(e).includes("AI_NOT_CONFIGURED") };
   } finally {
@@ -112,6 +158,9 @@ export async function streamChat(
   signalId: string,
   handlers: StreamHandlers = {},
 ): Promise<StreamResult> {
+  if (handlers.signal?.aborted) {
+    return { ok: false, text: "", cancelled: true, error: "Generation cancelled." };
+  }
   const candidates = providerCandidates(settings);
   if (candidates.length === 0) {
     return { ok: false, text: "", error: "AI_NOT_CONFIGURED", notConfigured: true };
@@ -120,6 +169,9 @@ export async function streamChat(
   const failures: string[] = [];
   const attemptedProviders: string[] = [];
   for (let index = 0; index < candidates.length; index++) {
+    if (handlers.signal?.aborted) {
+      return { ok: false, text: "", cancelled: true, error: "Generation cancelled.", attemptedProviders };
+    }
     const provider = candidates[index];
     attemptedProviders.push(provider.name);
     if (!provider.baseUrl.trim() || !provider.model.trim()) {
@@ -128,8 +180,7 @@ export async function streamChat(
     }
     if (index > 0) handlers.onStatus?.("connecting", `Trying fallback provider ${provider.name}`);
     const result = await streamProvider(provider, settings, messages, `${signalId}:${provider.id}`, handlers);
-    if (result.ok) return { ...result, attemptedProviders };
-    if (result.text) return { ...result, attemptedProviders };
+    if (result.ok || result.cancelled || result.text) return { ...result, attemptedProviders };
     failures.push(`${provider.name}: ${result.error ?? "connection failed"}`);
     if (settings.routingMode === "manual") break;
   }
@@ -160,6 +211,7 @@ export interface GenContext {
 
 export interface GenResult {
   ok: boolean;
+  cancelled?: boolean;
   source: "llm" | "built-in";
   note?: string;
   items: unknown[];
@@ -467,6 +519,21 @@ function builtInFallback(kind: GenKind, ctx: GenContext, trace: AiEvidenceProvid
   }
 }
 
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve(true);
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /** Generate structured suggestions; falls back to the built-in knowledge base. */
 export async function generateStructured(
   settings: AiSettings,
@@ -476,7 +543,18 @@ export async function generateStructured(
 ): Promise<GenResult> {
   const offline = providerCandidates(settings).length === 0;
   if (offline) {
-    await new Promise((r) => setTimeout(r, 400)); // tiny delay so the UI feels deliberate
+    const completed = await sleepAbortable(400, handlers.signal);
+    if (!completed) {
+      return {
+        ok: false,
+        cancelled: true,
+        source: "built-in",
+        note: "Generation cancelled.",
+        items: [],
+        assurance: normalizeAssurance(null),
+        trace: builtInTrace(settings),
+      };
+    }
     return builtInFallback(ctx.kind, ctx, builtInTrace(settings));
   }
 
@@ -493,6 +571,17 @@ export async function generateStructured(
   );
 
   if (!res.ok) {
+    if (res.cancelled) {
+      return {
+        ok: false,
+        cancelled: true,
+        source: "llm",
+        note: "Generation cancelled.",
+        items: [],
+        assurance: normalizeAssurance(null),
+        trace: modelTrace(settings, res),
+      };
+    }
     if (res.notConfigured) return builtInFallback(ctx.kind, ctx, builtInTrace(settings, res.attemptedProviders, true));
     // LLM error → heuristic fallback with note
     return { ...builtInFallback(ctx.kind, ctx, builtInTrace(settings, res.attemptedProviders, true)), note: `Built-in knowledge base used (LLM error: ${res.error})` };
@@ -518,15 +607,30 @@ export async function askAssistant(
 ): Promise<StreamResult> {
   const offline = providerCandidates(settings).length === 0;
   if (offline) {
-    await new Promise((r) => setTimeout(r, 250));
+    const completed = await sleepAbortable(250, handlers.signal);
+    if (!completed) {
+      handlers.onStatus?.("cancelled", "Generation cancelled.");
+      return { ok: false, text: "", cancelled: true, notConfigured: true, error: "Generation cancelled." };
+    }
     const lastUser = [...messages].reverse().find((m) => m.role === "user");
     const answer = offlineAnswer(lastUser?.content ?? "");
     handlers.onStatus?.("streaming");
     // simulate token streaming for a natural feel
     const full = answer ?? "I'm running on the built-in knowledge base right now. Ask me about attack feasibility, risk values, damage scenarios, STRIDE, mitigations, or ISO/SAE 21434 methodology — or configure an LLM provider in Settings for free-form answers.";
+    let emitted = "";
     for (let i = 0; i < full.length; i += 24) {
-      handlers.onToken?.(full.slice(i, i + 24));
-      await new Promise((r) => setTimeout(r, 4));
+      if (handlers.signal?.aborted) {
+        handlers.onStatus?.("cancelled", "Generation cancelled.");
+        return { ok: false, text: emitted, cancelled: true, notConfigured: true, error: "Generation cancelled." };
+      }
+      const chunk = full.slice(i, i + 24);
+      emitted += chunk;
+      handlers.onToken?.(chunk);
+      const ok = await sleepAbortable(4, handlers.signal);
+      if (!ok) {
+        handlers.onStatus?.("cancelled", "Generation cancelled.");
+        return { ok: false, text: emitted, cancelled: true, notConfigured: true, error: "Generation cancelled." };
+      }
     }
     handlers.onStatus?.("done");
     // `notConfigured` is what Assistant.tsx keys the "built-in" source label on — without
