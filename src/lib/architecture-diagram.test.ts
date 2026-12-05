@@ -3,7 +3,8 @@
 // it never draws a line into a deleted element, and it agrees with the canvas
 // because it is built from the same geometry functions.
 import { describe, expect, it } from "vitest";
-import { buildArchitectureDiagram } from "./architecture-diagram";
+import { buildArchitectureDiagram, renderArchitectureSvg } from "./architecture-diagram";
+import { renderDiagramPng } from "./diagram-png";
 import { NODE_HEIGHT, NODE_WIDTH } from "./canvas-geometry";
 import type { Architecture, ArchElement, DataFlow, TrustBoundaryRegion } from "./types";
 
@@ -135,5 +136,35 @@ describe("buildArchitectureDiagram", () => {
     const diagram = buildArchitectureDiagram(architecture);
     expect(diagram.nodes).toHaveLength(1);
     expect(Number.isFinite(diagram.nodes[0].x)).toBe(true);
+  });
+
+  it("renders a self-contained XML-escaped SVG document and deterministic valid PNG fallback", () => {
+    const architecture: Architecture = {
+      elements: [
+        { ...el("gw", 0, 0, ["Vehicle perimeter"]), name: "Central <Gateway> & TCU" },
+        { ...el("bms", 420, 120, ["Vehicle perimeter"]), name: "BMS Controller" },
+      ],
+      flows: [{ ...flow("f1", "gw", "bms"), name: "CAN-FD & Auth" }],
+    };
+    const diagram = buildArchitectureDiagram(architecture);
+    const svg = renderArchitectureSvg(diagram);
+    expect(svg).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(svg).toContain("Central &lt;Gateway&gt; &amp; TCU");
+    expect(svg).toContain("CAN-FD &amp; Auth");
+    expect(svg).toContain('data-zone=');
+    expect(svg).toContain('data-edge="f1"');
+    expect(renderArchitectureSvg(undefined)).toBe("");
+
+    const { png, width, height } = renderDiagramPng(diagram);
+    // Valid PNG magic header + IHDR + IDAT + IEND chunks
+    expect([...png.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+    const text = new TextDecoder("latin1").decode(png);
+    expect(text).toContain("IHDR");
+    expect(text).toContain("IDAT");
+    expect(text).toContain("IEND");
+    expect(width).toBeGreaterThan(0);
+    expect(height).toBeGreaterThan(0);
+    // Deterministic across repeated calls
+    expect([...renderDiagramPng(diagram).png]).toEqual([...png]);
   });
 });

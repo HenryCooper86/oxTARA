@@ -9,6 +9,8 @@
 // this renderer expresses the same intent structurally: bold runs, a Note style, a shaded
 // callout block. Cover meta becomes a label/value table instead of pipe-joined lines.
 import { buildDocx, type DocxBlock, type DocxRun } from "./docx";
+import { buildArchitectureDiagram, renderArchitectureSvg } from "./architecture-diagram";
+import { renderDiagramPng } from "./diagram-png";
 import { controlsOf, CONTROL_STATUS_LABELS, isImplemented } from "./controls";
 import { controlEvidenceSummary, reportEvidenceLabel } from "./control-evidence";
 import { evidenceReviewStatus, GEN_KIND_LABELS } from "./evidence";
@@ -37,7 +39,7 @@ import { recordRef } from "./record-refs";
 import { ANNEX_MAPPING_QUALIFIER, ANNEX_MAPPING_STATE_LABELS, annexMapping } from "./annex-mapping";
 import { COVERAGE_QUALIFIER, COVERAGE_STATE_LABELS, standardsCoverage } from "./standards-coverage";
 import { NARRATIVE_FRESHNESS_DETAIL, REPORT_EDITIONS, reportAssuranceCase, reportNarrativeView, reportPublicationState, reportTreatmentSummary, priorityRisks, reportTreatmentRows, treatmentInitialRiskLabel, treatmentPathLabel } from "./reporting";
-import { feasibilityMethodOf } from "./feasibility-method";
+import { FEASIBILITY_METHOD_LABELS, feasibilityMethodOf } from "./feasibility-method";
 import { classificationRatingsComplete, eventSafetyGoal, safetyDamageTrace, safetyFingerprint } from "./safety";
 import { isDefaultRiskModel, riskModelOf } from "./risk-model";
 import { readinessPolicyOf, readinessPolicySummary, treatingControls } from "./readiness-policy";
@@ -86,7 +88,7 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
     // opened Report Studio is still a draft, and an approval whose baseline drifted
     // demotes here while the recorded decision stays intact (`reportPublicationState`).
     ["Status", reportPublicationState(project, method).status],
-    ["Attack feasibility method", method === "max" ? "max of the five metrics" : "average of the five metrics"],
+    ["Attack feasibility method", FEASIBILITY_METHOD_LABELS[method]],
   ];
   if (reportStudio) {
     coverMeta.splice(3, 0,
@@ -149,6 +151,23 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
     blocks.push({ kind: "bullets", items: gaps.map(gap => runs(gap.label)) });
   }
   blocks.push({ kind: "heading", level: 1, text: "3. Item analysis" });
+  const diagram = buildArchitectureDiagram(project.architecture);
+  if (diagram.nodes.length > 0) {
+    const svg = renderArchitectureSvg(diagram);
+    const { png } = renderDiagramPng(diagram);
+    const zoneCount = diagram.zones.length;
+    const edgeCount = diagram.edges.length;
+    blocks.push({ kind: "heading", level: 2, text: "System architecture diagram" });
+    blocks.push({
+      kind: "image",
+      png,
+      svg,
+      widthPx: diagram.width,
+      heightPx: diagram.height,
+      alt: `Vehicle system architecture diagram for ${project.name}`,
+      caption: `Architecture DFD — ${diagram.nodes.length} element(s), ${edgeCount} data flow(s), ${zoneCount} trust zone(s).`,
+    });
+  }
   project.items.forEach((item, i) => {
     blocks.push({ kind: "heading", level: 2, text: `3.${i + 1} Item: ${item.name}` });
     blocks.push({ kind: "paragraph", runs: labelRuns("Description", flat(item.description)) });
@@ -384,6 +403,18 @@ function threatBlocks(
         ];
       }),
     });
+    for (const ap of threat.attackPaths) {
+      if (!ap.steps?.length) continue;
+      blocks.push({ kind: "paragraph", runs: labelRuns(`Authored attack steps (${refOf(ap.id)})`, flat(ap.title)) });
+      blocks.push({
+        kind: "bullets",
+        items: ap.steps.map((step, idx) => {
+          const gate = step.gate ? ` [${step.gate}]` : "";
+          const desc = step.description?.trim() ? ` — ${flat(step.description)}` : "";
+          return [{ text: `${idx + 1}. ${flat(step.title)}`, bold: true }, { text: `${gate}${desc}` }];
+        }),
+      });
+    }
   }
   const resolved = controlsOf(project, threat);
   if (resolved.length) {

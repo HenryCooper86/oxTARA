@@ -19,7 +19,7 @@ export type StrideCat =
 
 export type RiskValue = 1 | 2 | 3 | 4 | 5;
 export type RiskLabel = "none" | "low" | "medium" | "high" | "critical";
-export type FeasibilityMethod = "max" | "average";
+export type FeasibilityMethod = "max" | "average" | "attackPotential";
 
 // Microsoft-TMT-style data-flow-diagram architecture model
 export type ElementKind = "process" | "dataStore" | "externalInteractor" | "trustBoundary";
@@ -285,6 +285,21 @@ export interface RiskTreatmentDecision {
   residualFeasibility?: FeasibilityMetrics;
 }
 
+export type AttackStepGate = "AND" | "OR";
+
+/** An engineer-authored step along a multi-hop attack path or attack tree. */
+export interface AttackStep {
+  id: string;
+  title: string;
+  description?: string;
+  /** Optional link to a modelled architecture element traversed by this step. */
+  elementId?: string;
+  /** Optional link to a modelled data flow traversed to reach this step. */
+  flowId?: string;
+  /** Logical combination with sibling steps (AND = all required, OR = alternative). */
+  gate?: AttackStepGate;
+}
+
 export interface AttackPath {
   id: string;
   title: string;
@@ -295,6 +310,8 @@ export interface AttackPath {
   treatment?: RiskTreatmentDecision;
   /** Why the five feasibility metrics are what they are. Optional; surfaced, never enforced. */
   feasibilityRationale?: string;
+  /** Optional engineer-authored multi-step chain or attack-tree decomposition. */
+  steps?: AttackStep[];
 }
 
 export type ControlStatus = "proposed" | "planned" | "implemented" | "verified" | "rejected";

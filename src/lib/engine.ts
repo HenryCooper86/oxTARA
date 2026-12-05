@@ -19,7 +19,7 @@ import { ANNEX_MAPPING_QUALIFIER, annexMapping, annexMappingMarkdown } from "./a
 import { COVERAGE_QUALIFIER, coverageMarkdown, standardsCoverage } from "./standards-coverage";
 import { NARRATIVE_FRESHNESS_DETAIL, reportAssuranceCase, reportNarrativeView, reportPublicationState, reportTreatmentSummary, priorityRisks, reportTreatmentRows, treatmentInitialRiskLabel, treatmentPathLabel } from "./reporting";
 import { classificationRatingsComplete, eventSafetyGoal, safetyDamageTrace, safetyFingerprint } from "./safety";
-import { feasibilityMethodOf } from "./feasibility-method";
+import { attackPotentialFeasibility, FEASIBILITY_METHOD_LABELS, feasibilityMethodOf } from "./feasibility-method";
 
 // ---------- labels ----------
 export const SEC_PROP_LABELS: Record<SecProp, string> = {
@@ -173,6 +173,15 @@ export function attackFeasibility(m: InitialFeasibilityMetrics, method: Feasibil
 export function attackFeasibility(m: InitialFeasibilityMetrics, method: FeasibilityMethod): number | null {
   const vals = [m.elapsedTime, m.specialistExpertise, m.knowledge, m.windowOfOpportunity, m.equipment];
   if (!vals.every((value): value is number => value !== null)) return null;
+  if (method === "attackPotential") {
+    return attackPotentialFeasibility({
+      elapsedTime: vals[0],
+      specialistExpertise: vals[1],
+      knowledge: vals[2],
+      windowOfOpportunity: vals[3],
+      equipment: vals[4],
+    });
+  }
   if (method === "average") {
     return clamp(vals.reduce((a, b) => a + b, 0) / vals.length, 1, 5);
   }
@@ -671,7 +680,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
   // Report Studio is still a draft, and an approval whose baseline drifted demotes here
   // while the recorded decision stays intact as review history (`reportPublicationState`).
   push(`**Status:** ${reportPublicationState(p, method).status}`);
-  push(`**Generated:** ${new Date().toISOString()}  |  **Attack feasibility method:** ${method === "max" ? "max of the five metrics" : "average of the five metrics"}`);
+  push(`**Generated:** ${new Date().toISOString()}  |  **Attack feasibility method:** ${FEASIBILITY_METHOD_LABELS[method]}`);
   push();
   push("## 1. Executive summary");
   push();
@@ -782,6 +791,16 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
               `| ${refOf(ap.id)} | ${esc(ap.title)} | ${esc(ap.vector)} | ${ap.feasibility.elapsedTime ?? "—"} | ${ap.feasibility.specialistExpertise ?? "—"} | ${ap.feasibility.knowledge ?? "—"} | ${ap.feasibility.windowOfOpportunity ?? "—"} | ${ap.feasibility.equipment ?? "—"} | ${rv === null ? "—" : af} | ${esc(reportPathImpact(p, asset, ap, rv))} | **${rv ?? "Needs assessment"}** | ${rationale(ap.feasibilityRationale)} |`,
             );
           });
+          const withSteps = threat.attackPaths.filter((ap) => ap.steps && ap.steps.length > 0);
+          for (const ap of withSteps) {
+            push();
+            push(`_Authored attack steps (${refOf(ap.id)} — ${esc(ap.title)}):_`);
+            ap.steps!.forEach((step, idx) => {
+              const gate = step.gate ? ` [${step.gate}]` : "";
+              const desc = step.description?.trim() ? ` — ${esc(step.description.trim())}` : "";
+              push(`${idx + 1}. **${esc(step.title)}**${gate}${desc}`);
+            });
+          }
         }
         const resolved = controlsOf(p, threat);
         if (resolved.length) {

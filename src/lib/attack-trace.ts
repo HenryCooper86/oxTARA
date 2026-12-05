@@ -16,7 +16,7 @@
 // overstatement a safety case cannot carry.
 //
 // Pure, and unit-tested, for the same reason as the rest of the canvas logic.
-import type { Architecture, ArchElement } from "./types";
+import type { Architecture, ArchElement, AttackPath } from "./types";
 
 export interface TraceStep {
   elementId: string;
@@ -173,5 +173,44 @@ export function traceSummary(architecture: Architecture, trace: AttackTrace): st
   const name = (id: string) => architecture.elements.find((element) => element.id === id)?.name ?? "Unknown";
   if (trace.steps.length === 1) return `${name(trace.targetId)} is itself an entry point.`;
   const hops = traceHops(trace);
-  return `${hops} hop${hops === 1 ? "" : "s"} from ${name(trace.entryId ?? "")}`;
+  const qualifier = trace.derived ? "" : " (authored)";
+  return `${hops} hop${hops === 1 ? "" : "s"} from ${name(trace.entryId ?? "")}${qualifier}`;
+}
+
+/**
+ * Builds an authored `AttackTrace` (`derived: false`) from an `AttackPath`'s explicit
+ * multi-step chain whenever at least one authored step references a modelled element.
+ * Returns `null` when the path carries no diagram-linked authored steps so callers can
+ * fall back transparently to `traceAttackRoute` (`derived: true`).
+ */
+export function authoredAttackTrace(architecture: Architecture, path: AttackPath): AttackTrace | null {
+  const authored = path.steps ?? [];
+  if (authored.length === 0) return null;
+  const knownElements = new Set(architecture.elements.map((el) => el.id));
+  const knownFlows = new Set(architecture.flows.map((flow) => flow.id));
+  const steps: TraceStep[] = [];
+  const elementIds = new Set<string>();
+  const flowIds = new Set<string>();
+  for (const step of authored) {
+    if (!step.elementId || !knownElements.has(step.elementId)) continue;
+    const viaFlowId = step.flowId && knownFlows.has(step.flowId) ? step.flowId : undefined;
+    steps.push({ elementId: step.elementId, ...(viaFlowId ? { viaFlowId } : {}) });
+    elementIds.add(step.elementId);
+    if (viaFlowId) flowIds.add(viaFlowId);
+  }
+  if (steps.length === 0) return null;
+  return {
+    targetId: steps[steps.length - 1].elementId,
+    steps,
+    elementIds,
+    flowIds,
+    entryId: steps[0].elementId,
+    derived: false,
+  };
+}
+
+/** Prefers an engineer-authored route when present, otherwise derives a candidate DFD route. */
+export function effectiveAttackTrace(architecture: Architecture, targetId: string, path?: AttackPath): AttackTrace {
+  const authored = path ? authoredAttackTrace(architecture, path) : null;
+  return authored ?? traceToElement(architecture, targetId);
 }

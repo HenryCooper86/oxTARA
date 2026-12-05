@@ -3,8 +3,8 @@
 // attacker can reach a brake ECU through a link that only reports out of it --
 // is worse than no route at all. These tests exist mostly to pin that.
 import { describe, expect, it } from "vitest";
-import { entryPoints, traceHops, traceSummary, traceToElement } from "./attack-trace";
-import type { Architecture, ArchElement, DataFlow, ElementKind } from "./types";
+import { authoredAttackTrace, effectiveAttackTrace, entryPoints, traceHops, traceSummary, traceToElement } from "./attack-trace";
+import type { Architecture, ArchElement, AttackPath, DataFlow, ElementKind } from "./types";
 
 const el = (id: string, kind: ElementKind = "process"): ArchElement =>
   ({ id, name: id.toUpperCase(), kind, description: "", boundaries: [] });
@@ -157,5 +157,28 @@ describe("traceSummary", () => {
     const summary = traceSummary(architecture, traceToElement(architecture, "ecu"));
     expect(summary).toContain("1 hop");
     expect(summary).toContain("CLOUD");
+  });
+
+  it("distinguishes authored multi-step routes (derived: false) from derived graph routes", () => {
+    const path: AttackPath = {
+      id: "ap1",
+      title: "Cloud to ECU chain",
+      description: "",
+      vector: "remote",
+      feasibility: { elapsedTime: 4, specialistExpertise: 3, knowledge: 4, windowOfOpportunity: 5, equipment: 4 },
+      steps: [
+        { id: "s1", title: "Compromise cloud API", elementId: "cloud", gate: "AND" },
+        { id: "s2", title: "Send forged command", elementId: "ecu", flowId: "f1", gate: "AND" },
+      ],
+    };
+    const authored = authoredAttackTrace(architecture, path)!;
+    expect(authored.derived).toBe(false);
+    expect(authored.steps).toEqual([
+      { elementId: "cloud" },
+      { elementId: "ecu", viaFlowId: "f1" },
+    ]);
+    expect(traceSummary(architecture, authored)).toContain("(authored)");
+    expect(effectiveAttackTrace(architecture, "ecu", path).derived).toBe(false);
+    expect(effectiveAttackTrace(architecture, "ecu", { ...path, steps: [] }).derived).toBe(true);
   });
 });

@@ -259,6 +259,24 @@ function validateAttackPath(path: unknown, index: number, threatId: string, refI
   if (feasibility) return feasibility;
   const rationale = optionalStringProblem(`Attack path ${path.id}`, path.feasibilityRationale, "feasibility rationale");
   if (rationale) return rationale;
+  if (path.steps !== undefined) {
+    if (!Array.isArray(path.steps)) return `Attack path ${path.id} has steps that are not a list.`;
+    const stepIds = new Set<string>();
+    for (const [stepIndex, step] of path.steps.entries()) {
+      if (!isRecord(step)) return `Attack step ${stepIndex + 1} of path ${path.id} is not a record.`;
+      if (typeof step.id !== "string" || step.id.trim() === "") return `Attack step ${stepIndex + 1} of path ${path.id} has no id.`;
+      if (stepIds.has(step.id)) return `Attack path ${path.id} contains duplicate step id ${step.id}.`;
+      stepIds.add(step.id);
+      if (typeof step.title !== "string") return `Attack step ${step.id} of path ${path.id} is missing a title.`;
+      for (const [key, what] of [["description", "description"], ["elementId", "element link"], ["flowId", "flow link"]] as const) {
+        const problem = optionalStringProblem(`Attack step ${step.id}`, step[key], what);
+        if (problem) return problem;
+      }
+      if (step.gate !== undefined && step.gate !== "AND" && step.gate !== "OR") {
+        return `Attack step ${step.id} of path ${path.id} has an unsupported gate ${displayValue(step.gate)}.`;
+      }
+    }
+  }
   if (path.treatment !== undefined) return validateTreatment(`Attack path ${path.id}`, path.treatment);
   return null;
 }
@@ -801,7 +819,7 @@ export function validateImportedProject(candidate: unknown, purpose: ProjectVali
   // A supplied methodology must hold up on its own: silently resolving an unknown method
   // (or an invalid custom matrix) to a default would change every risk in the analysis.
   if (candidate.feasibilityMethod !== undefined && !isFeasibilityMethod(candidate.feasibilityMethod)) {
-    return `The project's feasibility method ${displayValue(candidate.feasibilityMethod)} is not supported; use "max" or "average".`;
+    return `The project's feasibility method ${displayValue(candidate.feasibilityMethod)} is not supported; use "max", "average", or "attackPotential".`;
   }
   if (candidate.riskModel !== undefined) {
     const model = validateRiskModel(candidate.riskModel);

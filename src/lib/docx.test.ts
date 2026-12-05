@@ -93,4 +93,26 @@ describe("buildDocx", () => {
     expect(core).toContain("<dc:creator>oxTARA</dc:creator>");
     expect(core).toContain('<dcterms:created xsi:type="dcterms:W3CDTF">2026-09-21T09:00:00Z</dcterms:created>');
   });
+
+  it("embeds inline PNG and optional SVG vector figures with OOXML media parts and relationships", () => {
+    const fakePng = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"></svg>';
+    const archive = buildDocx({ title: "Diagram Doc" }, [
+      { kind: "heading", level: 1, text: "Architecture" },
+      { kind: "image", png: fakePng, svg, widthPx: 800, heightPx: 400, alt: "Gateway DFD", caption: "Figure 1" },
+    ]);
+    const map = readZipParts(archive);
+    expect(map.has("word/media/image1.png")).toBe(true);
+    expect(map.has("word/media/image1.svg")).toBe(true);
+    expect(map.get("[Content_Types].xml")).toContain('Extension="png" ContentType="image/png"');
+    expect(map.get("[Content_Types].xml")).toContain('Extension="svg" ContentType="image/svg+xml"');
+    expect(map.get("word/_rels/document.xml.rels")).toContain('Target="media/image1.png"');
+    expect(map.get("word/_rels/document.xml.rels")).toContain('Target="media/image1.svg"');
+    const doc = map.get("word/document.xml")!;
+    expect(doc).toContain("<w:drawing>");
+    expect(doc).toContain('r:embed="rId2"');
+    expect(doc).toContain('asvg:svgBlip');
+    expect(doc).toContain('r:embed="rId3"');
+    expect(doc).toContain("Figure 1");
+  });
 });

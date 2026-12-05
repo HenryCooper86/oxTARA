@@ -17,7 +17,7 @@ export function slugify(name: string): string {
   return name.replace(/[^a-z0-9]+/gi, "-");
 }
 
-export type DownloadKind = "markdown" | "json" | "csv" | "docx" | "xlsx";
+export type DownloadKind = "markdown" | "json" | "csv" | "docx" | "xlsx" | "svg" | "png" | "reqif";
 
 const MIME_TYPES: Record<DownloadKind, string> = {
   markdown: "text/markdown",
@@ -25,6 +25,9 @@ const MIME_TYPES: Record<DownloadKind, string> = {
   csv: "text/csv;charset=utf-8",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  svg: "image/svg+xml;charset=utf-8",
+  png: "image/png",
+  reqif: "application/xml;charset=utf-8",
 };
 
 /**
