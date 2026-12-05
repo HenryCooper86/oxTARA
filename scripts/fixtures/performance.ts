@@ -3,7 +3,7 @@ import { newControl } from "../../src/lib/controls";
 import { withRecordRefs } from "../../src/lib/record-refs";
 import { collectSearchHits, rankSearchHits } from "../../src/lib/search";
 import { parseProjectFile } from "../../src/lib/project-file";
-import { ensureProtectedProjectState, createProjectMutators, mutateProjectVia } from "../../src/lib/store";
+import { ensureProtectedProjectState, createProjectMutators, mutateProjectVia } from "../../src/lib/store-helpers";
 import { createHistory } from "../../src/lib/history";
 import type { Project } from "../../src/lib/types";
 

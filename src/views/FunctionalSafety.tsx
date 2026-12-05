@@ -1,6 +1,6 @@
 import { tabPanelProps } from "../lib/tab-navigation";
 import React, { useId, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useApp } from "../lib/store";
+import { useApp } from "../lib/store-context";
 import { ASIL_ORDER, asilOf, nowIso, uid } from "../lib/engine";
 import {
   ASIL_META,
@@ -63,13 +63,7 @@ function decisionLabel(event: HazardousEvent): string {
   return classificationComplete(event.classification) && eventDefinitionComplete(event) ? "Ready for review" : "Draft";
 }
 
-/** The DOM id a hazardous-event row renders with -- shared between the row's
- *  own JSX and the reveal effect that scrolls it into view, so the two are one
- *  string rather than two template literals that could drift apart. Same
- *  reason, and the same shape, as TARAView.tsx's `treeRowDomId`. */
-export function safetyEventRowDomId(id: string): string {
-  return `safety-event-${id}`;
-}
+import { safetyEventRowDomId } from "./functional-safety-helpers";
 
 export function FunctionalSafety() {
   const tabPanelId = useId();

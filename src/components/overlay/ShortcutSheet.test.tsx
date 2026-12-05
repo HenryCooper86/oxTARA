@@ -7,7 +7,8 @@
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { displayKeys, groupShortcuts, ShortcutSheet } from "./ShortcutSheet";
+import { ShortcutSheet } from "./ShortcutSheet";
+import { displayKeys, groupShortcuts } from "./shortcut-sheet-helpers";
 import { SHORTCUTS } from "../../lib/shortcuts";
 
 describe("groupShortcuts", () => {

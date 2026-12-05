@@ -5,10 +5,12 @@ import {
   CanvasSavedViewNameDialog,
   CanvasSavedViewRemoveDialog,
   CanvasSavedViewsPanel,
+} from "./CanvasSavedViewsPanel";
+import {
   commitSavedViewName,
   copyName,
   duplicateSavedViewName,
-} from "./CanvasSavedViewsPanel";
+} from "./canvas-saved-views-panel-helpers";
 
 const noop = () => {};
 

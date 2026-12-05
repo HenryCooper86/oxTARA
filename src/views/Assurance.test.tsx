@@ -11,8 +11,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Assurance } from "./Assurance";
-import { goalRowDomId } from "../components/assurance/GoalsPanel";
-import { claimRowDomId } from "../components/assurance/ClaimsPanel";
+import { goalRowDomId } from "../components/assurance/goals-panel-helpers";
+import { claimRowDomId } from "../components/assurance/claims-panel-helpers";
 import { newClaim, newGoal } from "../lib/assurance";
 import { makeAssessedScenarioItem, makeProject } from "../lib/__fixtures__/project";
 import type { SearchHit } from "../lib/search";
@@ -33,8 +33,8 @@ const harness = vi.hoisted(() => ({
   pendingSelection: null as SearchHit | null,
 }));
 
-vi.mock("../lib/store", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../lib/store")>()),
+vi.mock("../lib/store-context", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/store-context")>()),
   useApp: () => ({
     current: harness.project,
     pendingSelection: harness.pendingSelection,

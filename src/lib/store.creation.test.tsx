@@ -29,7 +29,8 @@ vi.mock("react", async (original) => {
     useEffect: () => {},
   };
 });
-import { AppProvider, type useApp } from "./store";
+import { AppProvider } from "./store";
+import { type useApp } from "./store-context";
 import { newAsset, newItem, newProject } from "./engine";
 import { verifyContinuousAssuranceHistory } from "./continuous-assurance";
 import { DEFAULT_RISK_MODEL } from "./risk-model";

@@ -17,51 +17,7 @@
 // under vitest's "node" environment).
 import { SHORTCUTS } from "../../lib/shortcuts";
 import type { Platform } from "../../lib/shortcuts";
-import { groupItems } from "./listbox";
-
-type ShortcutEntry = (typeof SHORTCUTS)[number];
-
-export interface ShortcutGroup { name: string; shortcuts: ShortcutEntry[] }
-
-/**
- * Buckets `shortcuts` by `group`, preserving both the given order and each
- * entry's position within its group -- a group's position in the output is
- * its first entry's position.
- *
- * Task 7 review (I2): this used to be a third, hand-copied implementation of
- * exactly the same bucketing algorithm as CommandPalette.tsx's own grouping
- * and listbox.tsx's `groupItems` (same `Map`-keyed reuse, same
- * order-preservation contract, differing only in field names) -- including a
- * duplicate of `groupItems`' own "reuses the same group for a repeated key"
- * test. It now delegates to `groupItems` directly and only renames the
- * result's fields (`key`/`label`/`items` -> `name`/`shortcuts`) for this
- * file's own vocabulary, so the group-reuse guarantee is inherited from
- * `groupItems`' own tested behavior (listbox.test.tsx) rather than
- * reasserted a second time. The static-list-not-a-combobox reasoning in this
- * file's header comment is unaffected: reusing this one pure helper is not
- * the same decision as reusing `OverlayListbox` itself, which this sheet
- * still deliberately does not do.
- */
-export function groupShortcuts(shortcuts: ShortcutEntry[]): ShortcutGroup[] {
-  return groupItems(shortcuts, (shortcut) => ({ key: shortcut.group, label: shortcut.group })).map(
-    (group) => ({ name: group.label, shortcuts: group.items }),
-  );
-}
-
-/**
- * `SHORTCUTS`' `keys` field is always written mac-style ("⌘K", "⌘⇧Z") --
- * see shortcuts.ts's own header comment: "consuming UI (the shortcut sheet,
- * Task 7) substitutes per-platform for display." This is that substitution:
- * unchanged on mac, and "⌘" -> "Ctrl+"/"⌘⇧" -> "Ctrl+Shift+" elsewhere. Every
- * entry that isn't bare "?" starts with "⌘" (see DEFS), so the two branches
- * below cover every case matchShortcut itself recognizes; a key string this
- * can't translate is returned unchanged rather than mangled.
- */
-export function displayKeys(keys: string, platform: Platform): string {
-  if (platform === "mac" || !keys.startsWith("⌘")) return keys;
-  const rest = keys.slice(1);
-  return rest.startsWith("⇧") ? `Ctrl+Shift+${rest.slice(1)}` : `Ctrl+${rest}`;
-}
+import { displayKeys, groupShortcuts } from "./shortcut-sheet-helpers";
 
 export function ShortcutSheet({ platform }: { platform: Platform }) {
   const groups = groupShortcuts(SHORTCUTS);

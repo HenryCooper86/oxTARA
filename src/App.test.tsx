@@ -77,7 +77,7 @@ describe("App.tsx source — overlay mount site", () => {
   it("names the failed region from the overlay that is actually open", () => {
     const shell = functionBody("OverlayShell");
     expect(shell).toMatch(/fallbackLabel=\{[^}]*OVERLAY_TITLES\[app\.overlay\][^}]*\}/);
-    expect(appSource).toMatch(/import \{[^}]*OVERLAY_TITLES[^}]*\} from "\.\/components\/overlay\/OverlayHost";/);
+    expect(appSource).toMatch(/import \{[^}]*OVERLAY_TITLES[^}]*\} from "\.\/components\/overlay\/overlay-host-helpers";/);
   });
 
   // I5: "Try again" cannot clear THIS boundary -- resetting `failed` re-renders

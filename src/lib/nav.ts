@@ -13,7 +13,7 @@
 // that belongs to Shell.tsx alone (keyed off `id` there), and src/lib/ must
 // not import from src/components/ or src/views/, so this file has no reason
 // to import anything React-icon-shaped. Only the data moves.
-import type { View } from "./store";
+import type { View } from "./store-context";
 
 export type NavGroup = "primary" | "advanced" | "utility";
 

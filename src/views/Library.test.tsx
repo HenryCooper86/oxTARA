@@ -35,7 +35,7 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 
-vi.mock("../lib/store", () => ({
+vi.mock("../lib/store-context", () => ({
   useApp: () => ({
     current: null,
     controlLibrary: [],

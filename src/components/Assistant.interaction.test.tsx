@@ -53,9 +53,10 @@ vi.mock("react", () => ({
     if (harness.slots.length <= slot) harness.slots.push({ current: initial });
     return harness.slots[slot] as { current: T };
   },
+  useEffect: () => {},
 }));
 
-vi.mock("../lib/store", () => ({
+vi.mock("../lib/store-context", () => ({
   useApp: () => ({
     current: null,
     settings: harness.settings,

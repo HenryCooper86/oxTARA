@@ -4,15 +4,7 @@ import type { CanvasRailTab } from "../../lib/tara-canvas";
 import type { CanvasLayerVisibility } from "../../lib/types";
 import { IconFile, IconLayout, IconMenu, IconPlus, IconSidebar } from "../icons";
 import { Toggle } from "../ui/toggle";
-
-export const CANVAS_LAYER_ROWS: readonly { key: keyof CanvasLayerVisibility; label: string }[] = [
-  { key: "elements", label: "Elements" },
-  { key: "flows", label: "Data flows" },
-  { key: "trustBoundaries", label: "Trust boundaries" },
-  { key: "analystGroups", label: "Analyst groups" },
-  { key: "labels", label: "Labels" },
-  { key: "warnings", label: "Warnings" },
-];
+import { CANVAS_LAYER_ROWS } from "./canvas-rail-helpers";
 
 export interface CanvasLayerControlsProps {
   layers: CanvasLayerVisibility;

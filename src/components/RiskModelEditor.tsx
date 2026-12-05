@@ -7,77 +7,29 @@
 import React, { useState } from "react";
 import { IconCheck, IconRefresh, IconWarning } from "./icons";
 import { Banner, Button, Card, Field, Select } from "./ui";
-import type { AppContext } from "../lib/commands";
 import { RISK_LABELS, RISK_NAMES } from "../lib/engine";
 import {
   ACCEPTABLE_MAX_OPTIONS,
   DEFAULT_RISK_MODEL,
-  isDefaultRiskModel,
   riskModelOf,
   riskModelSummary,
-  validateRiskModel,
 } from "../lib/risk-model";
-import { useApp } from "../lib/store";
+import { useApp } from "../lib/store-context";
 import type { AcceptableRiskMax, Project, RiskModel, RiskValue } from "../lib/types";
+import { cloneMatrix, cloneRiskModel, editorValidation, saveRiskModel } from "./risk-model-editor-helpers";
 
 const RISK_VALUES: RiskValue[] = [1, 2, 3, 4, 5];
 
-// Was a hardcoded rgba map (a leftover the Task 8 CSS-only migration couldn't
-// reach — it lives in a .tsx file, not a .css file). Reuses the same themed
-// risk-ramp tokens the rest of the app draws its risk color from, so this
-// heatmap now follows the active theme instead of a fixed dark palette.
-// Uses the "-heat-bg" variant, not the plain "-bg" chip token: Task 10 found
-// the heatmap read too pale in light mode, but the plain -bg alpha is also
-// what risk pills/badges use elsewhere and those were already legible — so
-// the heatmap gets its own, more saturated, alpha instead of raising the
-// shared one (see tokens.css).
 function riskColor(risk: RiskValue): string {
   return `var(--risk-${RISK_LABELS[risk]}-heat-bg)`;
 }
 
-function cloneMatrix(matrix: RiskModel["matrix"]): RiskModel["matrix"] {
-  return matrix.map((row) => [...row]) as RiskModel["matrix"];
-}
-
 function cloneModel(model: RiskModel): RiskModel {
-  return { matrix: cloneMatrix(model.matrix), acceptableMax: model.acceptableMax };
+  return cloneRiskModel(model);
 }
 
 function sameModel(a: RiskModel, b: RiskModel): boolean {
   return a.acceptableMax === b.acceptableMax && a.matrix.every((row, r) => row.every((cell, c) => cell === b.matrix[r][c]));
-}
-
-/** Pure validation seam for the editor — delegates to `validateRiskModel` so a test
- *  (or the component) has one place to ask "is this draft OK to save". */
-export function editorValidation(draft: RiskModel): string | null {
-  return validateRiskModel(draft);
-}
-
-/**
- * Applies a draft risk model to a project, in place. Deletes `riskModel` when the draft is
- * the oxTARA built-in matrix — so a reset project keeps the same fingerprint and baselines an
- * untouched project always had — and otherwise stores a fresh copy of the draft, never the
- * draft object itself (a later edit to the caller's draft state must not reach into the
- * project) and never a shared frozen object (the default, or a test fixture).
- */
-export function applyRiskModel(p: Project, draft: RiskModel): void {
-  if (isDefaultRiskModel(draft)) delete p.riskModel;
-  else p.riskModel = cloneModel(draft);
-}
-
-/** The undo label Save records — one place so the editor and its test can't drift apart. */
-export const RISK_MODEL_EDIT_LABEL = "Update risk model";
-
-/**
- * Pure Save behaviour: applies the draft under one undo-able mutation, then toasts the
- * outcome. Takes only the two store functions it needs (not the whole app context) so a
- * test can drive it with plain `vi.fn()` spies and assert the exact label, the mutator's
- * effect on a project, and the exact toast sentence — none of which a static render of the
- * component (whose Save button a `renderToStaticMarkup` test can't click) can pin.
- */
-export function saveRiskModel(app: Pick<AppContext, "mutateProject" | "toast">, draft: RiskModel): void {
-  app.mutateProject((p) => applyRiskModel(p, draft), RISK_MODEL_EDIT_LABEL);
-  app.toast(isDefaultRiskModel(draft) ? "Risk model reset to the oxTARA built-in matrix" : "Risk model updated — every risk value now follows it");
 }
 
 /** One heatmap grid: the axis header row plus a row per feasibility value. In read mode a

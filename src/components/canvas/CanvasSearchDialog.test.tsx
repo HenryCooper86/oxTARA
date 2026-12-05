@@ -1,9 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import {
-  CanvasSearchDialog,
-  selectCanvasSearchHit,
-} from "./CanvasSearchDialog";
+import { CanvasSearchDialog } from "./CanvasSearchDialog";
+import { selectCanvasSearchHit } from "./canvas-search-dialog-helpers";
 import type { CanvasSearchHit } from "../../lib/tara-canvas-search";
 
 const noop = () => {};

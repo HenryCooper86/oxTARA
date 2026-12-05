@@ -9,7 +9,8 @@ import { tabPanelProps } from "../lib/tab-navigation";
 // mirrors views/FunctionalSafety.tsx so an engineer moving between the two workspaces
 // finds the same furniture in the same places.
 import React, { useId, useEffect, useState } from "react";
-import { assuranceTabForPendingSelection, useApp } from "../lib/store";
+import { useApp } from "../lib/store-context";
+import { assuranceTabForPendingSelection } from "../lib/store-helpers";
 import { assuranceReadiness, assuranceState, assuranceSummary } from "../lib/assurance";
 import { treatmentSummary } from "../lib/treatment";
 import { EmptyState, Pill, Tabs } from "../components/ui";

@@ -35,8 +35,8 @@ const holder = vi.hoisted(() => ({ pending: null as SearchHit | null, project: n
 // `resolveAssetRecordSelection` stay REAL: they are the functions that turn a
 // hit into the ids and the record selection, so stubbing them would hollow out
 // exactly what this file is meant to prove.
-vi.mock("../lib/store", async (importActual) => {
-  const actual = await importActual<typeof import("../lib/store")>();
+vi.mock("../lib/store-context", async (importActual) => {
+  const actual = await importActual<typeof import("../lib/store-context")>();
   return {
     ...actual,
     useApp: () => ({
@@ -54,7 +54,7 @@ vi.mock("../lib/store", async (importActual) => {
 
 // Imported after the mock so the component picks it up.
 const { TARAView } = await import("./TARAView");
-const { recordDomId } = await import("../components/builder/AssetEditor");
+const { recordDomId } = await import("../components/builder/asset-editor-helpers");
 
 function metrics(): FeasibilityMetrics {
   return { elapsedTime: 3, specialistExpertise: 3, knowledge: 3, windowOfOpportunity: 3, equipment: 3 };

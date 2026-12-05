@@ -15,7 +15,7 @@
 import React, { useEffect, useState } from "react";
 import { GoalClaims } from "./GoalClaims";
 import { useRecordHeading } from "./use-record-heading";
-import { useApp } from "../../lib/store";
+import { useApp } from "../../lib/store-context";
 import { assuranceReadiness, assuranceState, consumeAssuranceSelection, goalsWithThreatTrace, newGoal } from "../../lib/assurance";
 import { CAL_QUALIFIER, calOf } from "../../lib/treatment";
 import { ATTACK_VECTOR_LABELS, SEC_PROP_LABELS, pathImpactValue, nowIso, threatRisk } from "../../lib/engine";
@@ -25,6 +25,7 @@ import type {
   Asset, AssuranceState, AttackVector, Cal, CybersecurityClaim, CybersecurityGoal, Item, Project, RiskValue, SecProp, FeasibilityMethod, ThreatScenario } from "../../lib/types";
 import { Banner, Button, EmptyState, Field, IconBtn, Modal, Pill, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
 import { IconBadgeCheck, IconCheck, IconPlus, IconTrash, IconWarning } from "../icons";
+import { goalRowDomId } from "./goals-panel-helpers";
 
 const SEC_PROPS: SecProp[] = ["confidentiality", "integrity", "availability", "authenticity", "authorization", "nonRepudiation"];
 const ATTACK_VECTORS: AttackVector[] = ["network", "adjacent", "local", "physical"];
@@ -43,13 +44,6 @@ function collectThreatEntries(project: Project, method: FeasibilityMethod): Thre
     }
   }
   return out;
-}
-
-/** DOM id of a goal's row in the nav list — the scroll-into-view effect's target.
- *  Exported so the test can read the rendered row back off its own id rather than
- *  trusting that the render site and the effect agree on the format. */
-export function goalRowDomId(goalId: string): string {
-  return `assurance-goal-row-${goalId}`;
 }
 
 function CalBadge({ cal }: { cal: Cal }) {

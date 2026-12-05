@@ -5,13 +5,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TestEvidenceList } from "../assurance/TestEvidenceList";
-import { ControlsRegister, evidenceModalProps } from "./ControlsRegister";
+import { ControlsRegister } from "./ControlsRegister";
+import { evidenceModalProps } from "./controls-register-helpers";
 import { buildControlsRegister, threatJumpHit, type ControlsRowThreat } from "../../lib/controls-register";
 import { withRecordRefs } from "../../lib/record-refs";
 import { makeAsset, makeControl, makeControlLink, makeItem, makeProject, makeThreat, sealTestEvidence } from "../../lib/__fixtures__/project";
 import type { Project, TestEvidenceRecord } from "../../lib/types";
 
-vi.mock("../../lib/store", () => ({
+vi.mock("../../lib/store-context", () => ({
   useApp: () => ({ mutateProject: () => {}, toast: () => {}, commitContinuousAssurance: () => {}, current: null }),
 }));
 

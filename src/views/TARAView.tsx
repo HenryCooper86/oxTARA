@@ -1,6 +1,7 @@
 // TARA Builder: item tree + detail editor + AI assistant
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { resolveAssetRecordSelection, resolveTaraSelectionOnEffect, useApp, type AssetRecordSelection } from "../lib/store";
+import { useApp, type AssetRecordSelection } from "../lib/store-context";
+import { resolveAssetRecordSelection, resolveTaraSelectionOnEffect } from "../lib/store-helpers";
 import { newItem, projectReadiness, summarizeProject } from "../lib/engine";
 import { buildRiskRegister, filterRiskRegister, type RegisterReviewPosition, type RegisterImportReview } from "../lib/risk-register";
 import { buildGuidedJourney, type BoundaryExample, type BoundaryExampleId } from "../lib/guided-experience";
@@ -18,15 +19,7 @@ import { StepHelp } from "../components/StepHelp";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { Button, EmptyState, Modal, Field, TextInput, TextArea, Pill } from "../components/ui";
 import { IconCar, IconPlus, IconShield, IconWarning } from "../components/icons";
-
-/** The DOM id an item-tree row renders with -- shared between the row's own
- *  JSX below and the reveal effect that scrolls it into view, so the two are
- *  one string rather than two template literals that could drift apart. Same
- *  reason, and the same shape, as AssetEditor.tsx's `recordDomId`. The `kind`
- *  segment keeps an item and an asset that happened to share a raw id apart. */
-export function treeRowDomId(kind: "item" | "asset", id: string): string {
-  return `tara-tree-${kind}-${id}`;
-}
+import { treeRowDomId } from "./tara-view-helpers";
 
 function registerForSelection(hit: SearchHit | null): RegisterFocus | null {
   if (hit?.intent === "residual-review" || hit?.intent === "residual-above" || hit?.intent === "initial-above" || hit?.intent === "priority-scenarios") return { mode: "register", filter: hit.intent };

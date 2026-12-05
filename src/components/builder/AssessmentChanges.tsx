@@ -4,10 +4,11 @@ import { baselineChangesCsv, baselineChangesXlsx } from "../../lib/assessment-ch
 import { RegisterExportButtons } from "./RegisterExportButtons";
 import { formatDate } from "../../lib/engine";
 import { buildRiskRegister } from "../../lib/risk-register";
-import { useApp } from "../../lib/store";
+import { useApp } from "../../lib/store-context";
 import type { SearchHit } from "../../lib/search";
 import type { FeasibilityMethod, Project } from "../../lib/types";
-import { RegisterPages, useRegisterPage } from "./RegisterPages";
+import { RegisterPages } from "./RegisterPages";
+import { useRegisterPage } from "./use-register-page";
 import { IconSearch } from "../icons";
 import { Button, Pill, RecordRef, Select } from "../ui";
 

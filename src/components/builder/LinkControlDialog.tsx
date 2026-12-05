@@ -3,7 +3,7 @@ import { findControl, linkControlToThreat } from "../../lib/controls";
 import type { ControlsRow } from "../../lib/controls-register";
 import { recordRef } from "../../lib/record-refs";
 import { collectThreatSearchHits, rankSearchHits, type SearchHit } from "../../lib/search";
-import { useApp } from "../../lib/store";
+import { useApp } from "../../lib/store-context";
 import type { Project } from "../../lib/types";
 import { Button, Field, Modal, Select, TextInput } from "../ui";
 import { ControlPathFields } from "./ControlPathFields";

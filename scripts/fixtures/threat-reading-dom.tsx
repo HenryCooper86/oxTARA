@@ -1,7 +1,8 @@
 import React, { useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { AppProvider, useApp } from "../../src/lib/store";
+import { AppProvider } from "../../src/lib/store";
+import { useApp } from "../../src/lib/store-context";
 import { ArchitectureRoute } from "../../src/views/Architecture";
 import { generateThreatsFromArchitecture } from "../../src/lib/dfd";
 import { importedArchitectureThreatsByIdentity, syncArchitectureThreat } from "../../src/lib/architecture-threats";

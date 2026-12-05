@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import taraCanvasCss from "../../styles/tara-canvas.css?raw";
+import { CanvasContextMenu } from "./CanvasContextMenu";
 import {
-  CanvasContextMenu,
   canvasMenuActiveIndex,
   canvasMenuKeyEffect,
   containCanvasMenuPoint,
@@ -11,7 +11,7 @@ import {
   selectCanvasMenuItem,
   transitionCanvasMenuOpenState,
   type CanvasContextMenuItem,
-} from "./CanvasContextMenu";
+} from "./canvas-context-menu-helpers";
 
 function items(): CanvasContextMenuItem[] {
   return [

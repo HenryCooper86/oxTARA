@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useApp } from "../lib/store";
+import { useApp } from "../lib/store-context";
 import { APPROVAL_RECEIPT_LIMIT, normalizeTeamReviewTrust, reviewKeyFingerprint, verifyTeamApproval } from "../lib/team-approval";
 import { createReviewSnapshot } from "../lib/team-review-snapshot";
 import { pickTextFile, saveTextFile } from "../lib/file-exchange";
-import { openExternalLink } from "../lib/markdown";
+import { openExternalLink } from "../lib/markdown-links";
 import type { TeamApprovalEnvelope, TeamReviewRecord, TeamReviewTrust } from "../lib/team-review-contract";
 import { Button, Card, Field, TextArea, TextInput } from "./ui";
 
@@ -18,15 +18,25 @@ export function TeamReviewSettings() {
   useEffect(() => () => { generation.current++; }, []);
   const [origin, setOrigin] = useState(configured?.origin ?? "");
   const [publicKey, setPublicKey] = useState(configured?.publicKey ?? "");
+  const [previousKeysText, setPreviousKeysText] = useState((configured?.previousPublicKeys ?? []).join("\n"));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  useEffect(() => { setOrigin(configured?.origin ?? ""); setPublicKey(configured?.publicKey ?? ""); }, [configured?.origin, configured?.publicKey]);
+  const configuredPreviousText = (configured?.previousPublicKeys ?? []).join("\n");
+  useEffect(() => {
+    setOrigin(configured?.origin ?? "");
+    setPublicKey(configured?.publicKey ?? "");
+    setPreviousKeysText(configuredPreviousText);
+  }, [configured?.origin, configured?.publicKey, configuredPreviousText]);
   async function save() {
     const operation = ++generation.current;
     setBusy(true); setMessage("");
     try {
-      const trust = normalizeTeamReviewTrust({ origin, publicKey });
-      if (!trust) throw new Error("Enter an HTTPS service origin (for example https://reviews.example.com) and a PEM public key. HTTP is allowed only on localhost for testing.");
+      const trimmedPrev = previousKeysText.trim();
+      const previousPublicKeys = trimmedPrev
+        ? (trimmedPrev.match(/-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/g) ?? [trimmedPrev])
+        : undefined;
+      const trust = normalizeTeamReviewTrust({ origin, publicKey, ...(previousPublicKeys ? { previousPublicKeys } : {}) });
+      if (!trust) throw new Error("Enter an HTTPS service origin (for example https://reviews.example.com) and valid PEM public key(s). HTTP is allowed only on localhost for testing.");
       const fingerprint = await reviewKeyFingerprint(trust);
       if (generation.current !== operation || latestTrust.current !== configured) return;
       app.updateSettings({ teamReview: trust });
@@ -41,6 +51,9 @@ export function TeamReviewSettings() {
     <div className="team-approval-fields">
       <Field label="Review service address"><TextInput value={origin} onChange={event => setOrigin(event.target.value)} disabled={busy} placeholder="https://reviews.example.com" /></Field>
       <Field label="Public verification key"><TextArea value={publicKey} onChange={event => setPublicKey(event.target.value)} disabled={busy} rows={4} spellCheck={false} placeholder="-----BEGIN PUBLIC KEY-----" /></Field>
+      <Field label="Previous verification keys (optional, for key rotation)" hint="Paste one or more retired Ed25519 PEM public keys to keep verifying historical receipts after rotating the active signing key.">
+        <TextArea value={previousKeysText} onChange={event => setPreviousKeysText(event.target.value)} disabled={busy} rows={3} spellCheck={false} placeholder="-----BEGIN PUBLIC KEY-----" />
+      </Field>
       <div className="team-approval-actions"><Button disabled={busy} onClick={() => void save()}>{busy ? "Checking key…" : "Save review service"}</Button>
         {configured && <Button variant="ghost" disabled={busy} onClick={async () => { setBusy(true); app.updateSettings({ teamReview: undefined }); try { await app.saveSettingsNow(); setMessage("Service trust removed from this session. Stored receipts will be unverified until a trusted key is configured."); } finally { setBusy(false); } }}>Forget service</Button>}
       </div>

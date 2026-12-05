@@ -15,11 +15,7 @@ import { useMemo, useState } from "react";
 import { collectSearchHits, rankSearchHits, SEARCH_KIND_LABELS, type SearchHit } from "../../lib/search";
 import type { Project } from "../../lib/types";
 import { OverlayListbox } from "./listbox";
-
-// Namespaced by kind, not just the record's own id: ids are not guaranteed
-// unique across different kinds, so without the kind prefix two hits of
-// different kinds could in principle collide.
-export const optionId = (hit: SearchHit) => `global-search-option-${hit.kind}-${hit.id}`;
+import { optionId } from "./global-search-helpers";
 
 export function GlobalSearch({ project, onSelect, onClose }: {
   project: Project;

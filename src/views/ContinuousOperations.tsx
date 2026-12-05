@@ -1,6 +1,6 @@
 import { tabPanelProps } from "../lib/tab-navigation";
 import React, { useId, useEffect, useMemo, useState } from "react";
-import { useApp } from "../lib/store";
+import { useApp } from "../lib/store-context";
 import type {
   AssuranceFindingStatus,
   AssuranceImportFormat,

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { useApp } from "../../lib/store";
+import { useApp } from "../../lib/store-context";
 import { applyRegisterImport, comparisonWorksheet, hasRegisterHeader, worksheetHeadings, parseRegisterGrid, planRegisterImport, type ImportRecordKind, type ImportSelections, type RegisterImportPlan, type RegisterImportFile } from "../../lib/register-import";
 import { parseCsv, type ColumnSeparator } from "../../lib/csv";
 import type { WorkbookSheet } from "../../lib/xlsx-reader";

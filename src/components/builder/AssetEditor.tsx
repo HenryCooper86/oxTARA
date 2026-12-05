@@ -4,11 +4,11 @@ import type { GuidedEditorRequest } from "../../lib/guided-next-task";
 import { ControlEvidenceButton } from "../assurance/TestEvidenceList";
 import { ControlPathFields } from "./ControlPathFields";
 import { StepHelp } from "../StepHelp";
-import { useApp, type AssetRecordKind, type AssetRecordSelection } from "../../lib/store";
+import { useApp, type AssetRecordSelection } from "../../lib/store-context";
 import {
   FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, THREAT_STATUS_LABELS, attackFeasibility,
   attackPathRisk, assessmentGap, pathDamageIssue, firstInvalidImpactCategory, validImpact, assetMaxImpact, asilOf, damageAsil, hasRationale, impactValue, isSafetyRelevant,
-  threatAsil, threatRisk, uid, unratedFeasibility, unratedImpact,
+  threatAsil, threatRisk, unratedFeasibility, unratedImpact,
 } from "../../lib/engine";
 import { riskModelOf } from "../../lib/risk-model";
 import { controlEvidenceSummary } from "../../lib/control-evidence";
@@ -20,9 +20,22 @@ import { HARA_SCALE } from "../../lib/safety";
 import { hazardousEventSearchHit, type SafetyDamagePosition } from "../../lib/search";
 import { recordRef } from "../../lib/record-refs";
 import {
-  CONTROL_STATUSES, CONTROL_STATUS_LABELS, controlUsage, controlsOf, linkControlToThreat, linkControlsByTitle, matchControls, newControl, pruneControlLinks,
+  CONTROL_STATUSES, CONTROL_STATUS_LABELS, controlUsage, controlsOf, linkControlToThreat, linkControlsByTitle, pruneControlLinks,
   type ResolvedControl,
 } from "../../lib/controls";
+import {
+  buildControlDraft,
+  buildDamageRecord,
+  buildPathRecord,
+  buildThreatRecord,
+  controlSuggestions,
+  isRecordSelected,
+  reconcileRecordSelection,
+  recordDomId,
+  recordRowClass,
+  threatIdToExpandFor,
+  threatToggleSelection,
+} from "./asset-editor-helpers";
 
 const STRIDE: StrideCat[] = ["spoofing", "tampering", "repudiation", "informationDisclosure", "denialOfService", "elevationOfPrivilege"];
 
@@ -67,100 +80,6 @@ export function FeasGrid<T extends InitialFeasibilityMetrics>({ m, editable, onC
 }
 
 // ---------------- modals ----------------
-
-// Pure record builders for the three editor modals. Each spreads the record being
-// edited FIRST, so a field the modal does not own (threat status, its justification,
-// attack method, architecture rule-pack provenance, a recorded treatment decision)
-// survives a title edit. Before this, each modal rebuilt the record from the six or
-// so fields it displayed and silently deleted the rest — an OEM-signed treatment
-// decision vanished when its attack path was renamed.
-export function buildDamageRecord(
-  initial: DamageScenario | undefined,
-  draft: { title: string; description: string; impact: InitialImpactRating; hara?: HaraRating; safetyGoalId: string; impactRationale: string },
-): DamageScenario {
-  return {
-    ...initial,
-    id: initial?.id ?? uid("dmg"),
-    title: draft.title.trim(),
-    description: draft.description,
-    impact: draft.impact,
-    hara: draft.hara,
-    safetyGoalId: draft.safetyGoalId || undefined,
-    impactRationale: draft.impactRationale.trim() || undefined,
-  };
-}
-
-export function buildThreatRecord(
-  initial: ThreatScenario | undefined,
-  draft: { title: string; description: string; stride: StrideCat },
-): ThreatScenario {
-  return {
-    ...initial,
-    id: initial?.id ?? uid("thr"),
-    title: draft.title.trim(),
-    description: draft.description,
-    stride: draft.stride,
-    attackPaths: initial?.attackPaths ?? [],
-    controlLinks: initial?.controlLinks ?? [],
-  };
-}
-
-export function buildPathRecord(
-  initial: AttackPath | undefined,
-  draft: { title: string; description: string; vector: string; damageScenarioId: string; feasibility: InitialFeasibilityMetrics; feasibilityRationale: string },
-): AttackPath {
-  return {
-    ...initial,
-    id: initial?.id ?? uid("atk"),
-    title: draft.title.trim(),
-    description: draft.description,
-    vector: draft.vector,
-    damageScenarioId: draft.damageScenarioId || undefined,
-    feasibility: draft.feasibility,
-    feasibilityRationale: draft.feasibilityRationale.trim() || undefined,
-  };
-}
-
-/**
- * `offeredPathIds`, when given, is the set of attack paths the modal actually showed
- * checkboxes for. The draft's link list is seeded from the link being edited, so a link
- * to a path deleted since the record was written would otherwise be saved straight back;
- * filtering here means a save can only ever record links the engineer could see.
- *
- * A control is a project-wide record now (`project.controls`); this builds the record
- * itself (spreading `initial` first, same as every other modal builder here, so a field
- * this modal doesn't show survives a save) and the attack-path ids for the *link* back to
- * the threat separately, since those two live in different places in the project.
- */
-export function buildControlDraft(
-  initial: Control | undefined,
-  draft: { title: string; description: string; owner: string; attackPathIds: string[] },
-  offeredPathIds?: readonly string[],
-): { control: Control; attackPathIds: string[] | undefined } {
-  const offered = offeredPathIds && new Set(offeredPathIds);
-  const attackPathIds = offered ? draft.attackPathIds.filter((id) => offered.has(id)) : draft.attackPathIds;
-  return {
-    control: { ...(initial ?? newControl()), title: draft.title.trim(), description: draft.description.trim() || undefined, owner: draft.owner.trim() || undefined },
-    attackPathIds: attackPathIds.length ? attackPathIds : undefined,
-  };
-}
-
-/**
- * Registry controls the add-control input's suggestion list offers for `query`, excluding
- * whatever `threat` already links -- pulled out of the render body so the render itself stays
- * a plain `matchControls` call away from static (AssetEditor.test.tsx renders this component
- * under `renderToStaticMarkup`, which never opens the add-control input, so the suggestion
- * *list* is exercised here directly rather than through a render no static test can trigger).
- */
-export function controlSuggestions(
-  project: Pick<Project, "controls"> | null,
-  threat: Pick<ThreatScenario, "controlLinks">,
-  query: string,
-  refOf: (id: string) => string | undefined,
-): Control[] {
-  if (!project) return [];
-  return matchControls(project, query, (threat.controlLinks ?? []).map((l) => l.controlId), refOf);
-}
 
 function AsilPill({ asil }: { asil: Asil }) {
   const tone = asil === "D" ? "danger" : asil === "C" ? "warn" : asil === "B" ? "info" : asil === "A" ? "success" : "default";
@@ -356,122 +275,6 @@ function ControlModal({ onClose, initial, threat, refOf, onSave }: {
 // this repo's node-environment vitest config, same as every other Tier-1
 // consuming effect this phase added (see store.tsx's own doc and the task
 // reports on Task 11/its follow-up).
-
-/** The DOM id a record's row renders with -- shared between the JSX below
- *  (so the row actually has this id) and the scroll-into-view effect (so it
- *  targets the same string), rather than two independently-typed template
- *  literals that could silently drift apart. */
-export function recordDomId(kind: AssetRecordKind, id: string): string {
-  return `asset-record-${kind}-${id}`;
-}
-
-/** Whether the row for `kind`+`id` is the one `selection` names -- the
- *  single source of truth every row's `className` and `id` below reads,
- *  so "is this row selected" is asserted once as a pure boolean, not
- *  re-derived inline at each of the four render sites where a typo (wrong
- *  field, wrong kind literal) could silently make one of them permanently
- *  false or permanently true. */
-export function isRecordSelected(selection: AssetRecordSelection | null, kind: AssetRecordKind, id: string): boolean {
-  return selection?.kind === kind && selection.id === id;
-}
-
-/** Appends the selected-state modifier class -- and only that, so a
- *  selected row differs from its own unselected state by exactly one
- *  class, never a whole separate class string that could drift from the
- *  base rules in views.css. */
-export function recordRowClass(base: string, selected: boolean): string {
-  return selected ? `${base} is-selected` : base;
-}
-
-/**
- * Which threat scenario (if any) must be in `expandedThreats` for
- * `selection`'s own content to actually be visible. A highlight inside a
- * collapsed section is invisible -- the same "mechanism works, user sees
- * nothing" failure this phase has hit three times before (per this task's
- * brief) -- so an attack path's *parent* threat must expand (its rows only
- * render at all when `expanded`, per the JSX below), and a threat scenario
- * itself must expand (its own head row is visible either way, but arriving
- * on a threat search result should show what was searched for -- the
- * threat's own description/status/controls -- not just its collapsed
- * head). A damage scenario is never nested under a threat, so it never
- * needs one expanded.
- */
-export function threatIdToExpandFor(selection: AssetRecordSelection | null): string | null {
-  if (!selection) return null;
-  if (selection.kind === "threat") return selection.id;
-  if (selection.kind === "attackPath") return selection.threatId ?? null;
-  return null;
-}
-
-/**
- * What the record selection becomes when the user clicks a threat card's
- * head (`toggleThreat` below).
- *
- * This exists because the selection is not only a highlight: `TARAView.tsx`
- * derives the Assistant's `ctx.threatId` from it, and three of the Copilot's
- * quick actions ("Attack paths", "Mitigations", "Feasibility") *write into
- * that threat* -- `applyGeneratedItems` pushes generated records into it and
- * stamps an `aiEvidence` entry naming it. A target pinned to whatever a
- * search last selected, while the engineer has since scrolled to and opened a
- * different threat, would silently write AI-generated content into the wrong
- * threat of a document that gets OEM sign-off. So opening a threat retargets:
- * the write target follows the engineer's actual focus.
- *
- * Collapsing clears the selection, but only when the selection actually
- * belongs to the threat being collapsed (its own card, or an attack path
- * nested inside it) -- collapsing some *other* card must not drop
- * a target the engineer is still working with. Clearing rather than keeping
- * is deliberate: a collapsed card's contents aren't on screen, so a target
- * left pointing inside one would be invisible again, which is the exact
- * failure this whole change exists to remove.
- */
-export function threatToggleSelection(
-  current: AssetRecordSelection | null,
-  threatId: string,
-  willExpand: boolean,
-): AssetRecordSelection | null {
-  if (willExpand) return { kind: "threat", id: threatId, threatId };
-  return current?.threatId === threatId ? null : current;
-}
-
-/**
- * `selection` if the row it names still exists in `asset`, otherwise null.
- *
- * The reconcile every other panel in the app already does (FunctionalSafety's
- * `events.some(...)` guard, Assurance's own equivalents): a selection is a
- * pointer into a list the engineer can edit underneath it, and a pointer at a
- * deleted record must not survive. It is not only a stale highlight -- for a
- * `threat` selection, TARAView.tsx derives the Assistant's `ctx.threatId` from
- * this exact value and three Copilot quick actions *write into* that threat, so
- * a selection outliving its record aims generated content at a record that is
- * no longer there.
- *
- * Deliberately an existence check and nothing cleverer: it does not try to
- * follow a record to a new position -- every one of the three kinds is
- * looked up by that id directly, so a sibling being added, removed or
- * reordered around it never moves what this selection names.
- *
- * A control selection is not one of the three: controls are project-wide
- * registry records now, not rows of this `asset`, and `AssetRecordKind` has
- * no member for one -- the fallback below exists for exhaustiveness, not
- * because any live selection kind reaches it today.
- */
-export function reconcileRecordSelection(asset: Asset, selection: AssetRecordSelection | null): AssetRecordSelection | null {
-  if (!selection) return null;
-  if (selection.kind === "damage") {
-    return asset.damageScenarios.some((d) => d.id === selection.id) ? selection : null;
-  }
-  if (selection.kind === "threat") {
-    return asset.threatScenarios.some((t) => t.id === selection.id) ? selection : null;
-  }
-  if (selection.kind === "attackPath") {
-    return asset.threatScenarios.some((t) => t.attackPaths.some((p) => p.id === selection.id)) ? selection : null;
-  }
-  // Unreachable with today's three-member `AssetRecordKind` (every member is handled above)
-  // -- kept because TS still requires an ending return here (it does not narrow an if-chain
-  // without an `else` to `never`), and it is the correct answer if a fourth kind is ever added.
-  return null;
-}
 
 function emptyPathDraft(threatId: string): { path: AttackPath; threatId: string } {
   return { threatId, path: { id: "", title: "", description: "", vector: "remote", feasibility: unratedFeasibility() } };

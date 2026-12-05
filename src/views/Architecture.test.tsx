@@ -26,7 +26,7 @@ import {
   type SystemCanvasCommand,
 } from "../lib/tara-canvas-commands";
 import { newProject } from "../lib/engine";
-import type { useApp } from "../lib/store";
+import type { useApp } from "../lib/store-context";
 import { ArchitectureCanvas } from "../components/ArchitectureCanvas";
 import {
   CanvasCommandBar,
@@ -45,19 +45,21 @@ import {
   ArchitectureCommandSurfaces,
   ArchitectureDesignCanvas,
   ArchitectureRoute,
+  InspectorRenameField,
   type ArchitectureRouteCompositionAdapter,
+} from "./Architecture";
+import {
+  architectureSelectionCount,
+  canSaveCanvasFlow,
   canvasConnectionCandidates,
   canvasDeferredModelRevision,
   canvasModelFitBounds,
-  dispatchArchitectureCanvasRequest,
-  InspectorRenameField,
-  architectureSelectionCount,
-  canSaveCanvasFlow,
-  canvasValidationLabel,
   canvasSearchNavigation,
   canvasSearchShortcut,
+  canvasValidationLabel,
   captureCanvasPresentation,
   captureCanvasSavedView,
+  dispatchArchitectureCanvasRequest,
   installCanvasSearchShortcutListener,
   keyboardBoundaryResizeCommand,
   presentationFromCanvasSavedView,
@@ -65,7 +67,7 @@ import {
   renameKeyEffect,
   retainCanvasFrameSize,
   syncCanvasNavigationProject,
-} from "./Architecture";
+} from "./architecture-view-helpers";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

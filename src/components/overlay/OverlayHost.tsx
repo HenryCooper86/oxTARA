@@ -31,54 +31,14 @@
 // safety net: when OverlayHost has crashed it is unmounted, this listener is
 // gone with it, and Shell's reaches the event exactly as before.
 import { useEffect, useMemo, useRef } from "react";
-import { useApp, type OverlayId } from "../../lib/store";
-import { useFocusTrap } from "../ui/modal";
+import { useApp } from "../../lib/store-context";
+import { useFocusTrap } from "../ui/focus-trap";
 import { baseCommands, detectPlatform } from "../../lib/commands";
 import { CommandPalette } from "./CommandPalette";
 import { GlobalSearch } from "./GlobalSearch";
 import { ShortcutSheet } from "./ShortcutSheet";
+import { OVERLAY_TITLES, overlayEscape } from "./overlay-host-helpers";
 import type { SearchHit } from "../../lib/search";
-
-/** The accessible name of each overlay panel. Exported because App.tsx's
- *  OverlayShell names the same regions in its ErrorBoundary fallback -- a
- *  crash in GlobalSearch has to say "Search this project", not the
- *  hardcoded "Command palette" it used to say regardless of what was open,
- *  including in the console.error that is currently the only record of the
- *  failure. */
-export const OVERLAY_TITLES: Record<OverlayId, string> = {
-  palette: "Command palette",
-  search: "Search this project",
-  shortcuts: "Keyboard shortcuts",
-};
-
-/**
- * The document-level Esc handler's body, as a plain function of an event-like
- * object. Extracted (rather than left inline in the effect below) because this
- * repo's vitest environment is `node` -- there is no DOM to dispatch a real
- * keydown against, so an inline closure registered on `document` is literally
- * unreachable from a test, and dropping `stopImmediatePropagation` here (the
- * one line standing between "Esc closes the palette" and "Esc closes the
- * palette AND the modal behind it, discarding the draft") would pass the whole
- * suite unnoticed.
- *
- * `stopImmediatePropagation`, not `stopPropagation`: the listeners this has to
- * outrank -- Modal's, Shell's, menu.tsx's -- are on `document` too, and
- * `stopPropagation` only stops OTHER nodes, leaving every sibling listener on
- * the same node to run anyway. `preventDefault` alone stops none of them.
- */
-export function overlayEscape(
-  event: { key: string; preventDefault(): void; stopImmediatePropagation(): void },
-  overlay: OverlayId | null,
-  closeOverlay: () => void,
-): void {
-  // Nothing open: leave the event completely untouched, so a Modal's own Esc
-  // (and every other Esc consumer in the app) behaves exactly as it would if
-  // this listener did not exist.
-  if (event.key !== "Escape" || !overlay) return;
-  event.preventDefault();
-  event.stopImmediatePropagation();
-  closeOverlay();
-}
 
 export function OverlayHost() {
   const app = useApp();

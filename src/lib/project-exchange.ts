@@ -4,7 +4,7 @@ import { parseProjectFile, projectPackage, projectPackageFilename } from "./proj
 import { pickTextFile, saveTextFile } from "./file-exchange";
 // store.tsx never imports this module (commands.ts is project-exchange's only runtime
 // importer), so reaching back for the shared bounded-error formatter opens no cycle.
-import { persistenceErrorMessage } from "./store";
+import { persistenceErrorMessage } from "./store-helpers";
 import { safetyDamageTrace } from "./safety";
 import type { AppContext } from "./commands";
 import type { Project } from "./types";

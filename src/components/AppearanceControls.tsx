@@ -1,7 +1,7 @@
 // Theme and density selection. Both persist immediately through AiSettings —
 // see setTheme/setDensity in ../lib/store.tsx.
 import { nextTheme, type ThemePreference } from "../lib/theme";
-import { useApp } from "../lib/store";
+import { useApp } from "../lib/store-context";
 import { SegmentedControl } from "./ui";
 import { IconMoon, IconSun, IconSystemTheme } from "./icons";
 

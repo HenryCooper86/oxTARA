@@ -1,6 +1,6 @@
 // AI Assistant panel: free chat + structured suggestions with one-click insertion
-import React, { useRef, useState } from "react";
-import { useApp } from "../lib/store";
+import React, { useEffect, useRef, useState } from "react";
+import { useApp } from "../lib/store-context";
 import { activeProvider } from "../lib/providers";
 import { askAssistant, generateStructured, type GenResult } from "../lib/ai";
 import { createAiEvidenceRecord, updateEvidenceDecision } from "../lib/evidence";
@@ -60,6 +60,13 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
   const [busy, setBusy] = useState(false);
   const seq = useRef(0);
   const listRef = useRef<HTMLDivElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => { abortRef.current?.abort(); }, []);
+
+  const stopGeneration = () => {
+    abortRef.current?.abort();
+  };
 
   const scrollDown = () => {
     setTimeout(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" }); }, 30);
@@ -67,6 +74,8 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
 
   const runStructured = async (kind: GenKind, label: string) => {
     if (busy) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy(true);
     setMessages((m) => [...m, { id: uid("m"), role: "user", text: label }]);
     scrollDown();
@@ -91,7 +100,11 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
         threatTitle: ctx.threatTitle,
         stride: ctx.stride,
       };
-      const res = await generateStructured(app.settings, generationContext, signalId);
+      const res = await generateStructured(app.settings, generationContext, signalId, { signal: controller.signal });
+      if (res.cancelled) {
+        setMessages((m) => [...m, { id: uid("m"), role: "bot", text: "Generation cancelled." }]);
+        return;
+      }
       const evidence = projectId ? createAiEvidenceRecord({
         projectId,
         actionLabel: label,
@@ -117,6 +130,7 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
     } catch (e) {
       setMessages((m) => [...m, { id: uid("m"), role: "bot", text: `Error: ${String(e)}` }]);
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setBusy(false);
       scrollDown();
     }
@@ -125,6 +139,8 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
   const sendFree = async () => {
     const q = input.trim();
     if (!q || busy) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
     setInput("");
     const botId = uid("m");
     setMessages((m) => [...m, { id: uid("m"), role: "user", text: q }, { id: botId, role: "bot", text: "", busy: true }]);
@@ -145,10 +161,11 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
         [...hist, { role: "user" as const, content: q }],
         signalId,
         {
+          signal: controller.signal,
           onToken: (delta) => setMessages((m) => m.map((x) => x.id === botId ? { ...x, text: (x.text ?? "") + delta } : x)),
         },
       );
-      setMessages((m) => m.map((x) => x.id === botId ? { ...x, text: res.text || x.text || res.error || "(no response)", busy: false, source: res.notConfigured ? "built-in" : res.ok ? "llm" : "error" } : x));
+      setMessages((m) => m.map((x) => x.id === botId ? { ...x, text: res.text || x.text || res.error || "(no response)", busy: false, source: res.cancelled ? "cancelled" : res.notConfigured ? "built-in" : res.ok ? "llm" : "error" } : x));
     } catch (e) {
       // Flip the placeholder out of its busy state and append the same error-message
       // shape runStructured uses, so the failure is visible in the transcript.
@@ -157,6 +174,7 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
         { id: uid("m"), role: "bot" as const, text: `Error: ${String(e)}` },
       ]);
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setBusy(false);
       scrollDown();
     }
@@ -326,7 +344,11 @@ export function Assistant({ ctx }: { ctx: AssistantContext }) {
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") void sendFree(); }}
         />
-        <Button variant="primary" icon={<IconSend size={15} />} onClick={() => void sendFree()} disabled={busy || !input.trim()}>Send</Button>
+        {busy ? (
+          <Button variant="ghost" icon={<IconX size={15} />} onClick={stopGeneration}>Stop</Button>
+        ) : (
+          <Button variant="primary" icon={<IconSend size={15} />} onClick={() => void sendFree()} disabled={!input.trim()}>Send</Button>
+        )}
       </div>
     </div>
   );

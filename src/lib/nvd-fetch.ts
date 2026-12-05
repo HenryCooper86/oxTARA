@@ -5,7 +5,7 @@
 // Correlation keys on CPE — each mapped entry carries the queried CPE, matched by the
 // import path against `BomComponent.cpe`. Rust is transport only: sequential requests,
 // one results page per CPE (first 50), plain per-CPE error sentences back.
-import { isTauri } from "./store";
+import { isTauri } from "./store-context";
 import type { BomComponent, ContinuousAssuranceState, VulnerabilitySeverity } from "./types";
 
 export interface NvdFetchResult {

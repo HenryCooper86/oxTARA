@@ -14,9 +14,11 @@
 // once real key/focus events (not just render output) are involved.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AppProvider, type View } from "../lib/store";
+import { AppProvider } from "../lib/store";
+import { type View } from "../lib/store-context";
 import { NAV } from "../lib/nav";
-import { dispatchShellShortcut, navIconId, Shell, SidebarNav, SaveIndicator, nextNavIndex, WorkspaceStatusBar } from "./Shell";
+import { Shell, SidebarNav, SaveIndicator, WorkspaceStatusBar } from "./Shell";
+import { dispatchShellShortcut, navIconId, nextNavIndex } from "./shell-helpers";
 import type { AppContext } from "../lib/commands";
 // The literal text of Shell.tsx, for the source-level keydown-listener guard
 // below -- Vite's `?raw` suffix imports a module's file content as a plain

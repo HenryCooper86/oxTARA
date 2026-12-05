@@ -1,10 +1,12 @@
 // App root: provider + shell + view routing
 import { lazy, Suspense, useState, type ReactNode } from "react";
-import { AppProvider, useApp, type View } from "./lib/store";
+import { AppProvider } from "./lib/store";
+import { useApp, type View } from "./lib/store-context";
 import { Shell } from "./components/Shell";
 import { ToastHost } from "./components/ui";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { OverlayHost, OVERLAY_TITLES } from "./components/overlay/OverlayHost";
+import { OverlayHost } from "./components/overlay/OverlayHost";
+import { OVERLAY_TITLES } from "./components/overlay/overlay-host-helpers";
 import type { ReportTracePosition } from "./views/Reports";
 import { Dashboard, type PortfolioPosition } from "./views/Dashboard";
 

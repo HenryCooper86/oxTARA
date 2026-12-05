@@ -1,12 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import * as ObjectPickerModule from "./CanvasObjectPicker";
+import { CanvasObjectPicker } from "./CanvasObjectPicker";
 import {
-  CanvasObjectPicker,
+  canvasObjectTargetId,
   filterCanvasObjectTargets,
   selectCanvasObjectTarget,
   type CanvasObjectTarget,
-} from "./CanvasObjectPicker";
+} from "./canvas-object-picker-helpers";
 
 function targets(): CanvasObjectTarget[] {
   return [
@@ -50,12 +50,8 @@ describe("CanvasObjectPicker", () => {
       { ref: firstRef, label: "Gateway spoofing", kindLabel: "Threats" },
       { ref: secondRef, label: "Brake spoofing", kindLabel: "Threats" },
     ];
-    const targetId = (ObjectPickerModule as typeof ObjectPickerModule & {
-      canvasObjectTargetId: (target: CanvasObjectTarget) => string;
-    }).canvasObjectTargetId;
-
-    expect(targetId(duplicateLeafTargets[0])).toBe("canvas-target-threatScenario:item-a/asset-a/shared");
-    expect(targetId(duplicateLeafTargets[1])).toBe("canvas-target-threatScenario:item-b/asset-b/shared");
+    expect(canvasObjectTargetId(duplicateLeafTargets[0])).toBe("canvas-target-threatScenario:item-a/asset-a/shared");
+    expect(canvasObjectTargetId(duplicateLeafTargets[1])).toBe("canvas-target-threatScenario:item-b/asset-b/shared");
 
     const markup = renderToStaticMarkup(
       <CanvasObjectPicker open targets={duplicateLeafTargets} onSelect={() => {}} onClose={() => {}} />,

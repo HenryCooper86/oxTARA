@@ -14,19 +14,19 @@ import {
   type AppContext,
   type Command,
 } from "./commands";
-import { VIEWS } from "./store";
+import { VIEWS } from "./store-context";
 import { DEFAULT_AI_SETTINGS } from "./providers";
 import { makeProject, makeThreat } from "./__fixtures__/project";
 import type { ProjectMeta } from "./types";
 import type { ShortcutId } from "./shortcuts";
+import { CommandPalette } from "../components/overlay/CommandPalette";
 import {
   activeCommand,
-  CommandPalette,
   nextActiveId,
   optionId,
   rankedGroups,
   runIfEnabled,
-} from "../components/overlay/CommandPalette";
+} from "../components/overlay/command-palette-helpers";
 
 // A full, mutable stand-in for AppContext (= ReturnType<typeof useApp>) --
 // every field is exercised by at least one command below, so this can't be

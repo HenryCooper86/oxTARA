@@ -1,19 +1,16 @@
-import type { CanvasCommandPlan } from "../../lib/tara-canvas-commands";
 import type {
   CanvasImpactCategory,
   CanvasImpactConsequence,
-  CanvasImpactItem,
 } from "../../lib/tara-canvas-impact";
 import { IconWarning } from "../icons";
 import { Button } from "../ui/button";
 import { Modal } from "../ui/modal";
-
-type ConfirmationPlan = Extract<CanvasCommandPlan, { status: "confirmation" }>;
-
-export interface CanvasImpactGroup {
-  category: CanvasImpactCategory;
-  items: CanvasImpactItem[];
-}
+import {
+  confirmCanvasImpact,
+  groupCanvasImpactItems,
+  type CanvasImpactGroup,
+  type ConfirmationPlan,
+} from "./canvas-impact-preview-helpers";
 
 export interface CanvasImpactPreviewProps {
   open: boolean;
@@ -51,28 +48,6 @@ const CONSEQUENCE_COPY: Record<CanvasImpactConsequence, string> = {
   "retain-unresolved": "will be retained and become unresolved",
   "retain-protected": "will be retained as protected history",
 };
-
-export function groupCanvasImpactItems(items: CanvasImpactItem[]): CanvasImpactGroup[] {
-  const groups: CanvasImpactGroup[] = [];
-  const byCategory = new Map<CanvasImpactCategory, CanvasImpactGroup>();
-  for (const item of items) {
-    let group = byCategory.get(item.category);
-    if (!group) {
-      group = { category: item.category, items: [] };
-      byCategory.set(item.category, group);
-      groups.push(group);
-    }
-    group.items.push(item);
-  }
-  return groups;
-}
-
-export function confirmCanvasImpact(
-  plan: ConfirmationPlan,
-  onConfirm: (impactKey: string) => void,
-): void {
-  onConfirm(plan.impactKey);
-}
 
 function consequenceSummary(category: CanvasImpactCategory, consequence: CanvasImpactConsequence, count: number): string {
   const noun = CATEGORY_NOUNS[category];

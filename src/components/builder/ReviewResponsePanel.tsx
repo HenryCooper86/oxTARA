@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { useApp } from "../../lib/store";
+import { useApp } from "../../lib/store-context";
 import { pickTextFile } from "../../lib/file-exchange";
 import { parseProjectFile } from "../../lib/project-file";
 import { applyReviewerDecisions, reviewResponseDiff, type ReviewerDecisionChange, type ReviewFollowUp } from "../../lib/review-exchange";

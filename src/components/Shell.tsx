@@ -1,13 +1,12 @@
 // App shell: product navigation, project pulse and contextual actions
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useApp, type SaveState, type View } from "../lib/store";
+import { useApp, type SaveState, type View } from "../lib/store-context";
 import { NAV, type NavDescriptor } from "../lib/nav";
 import { projectReadiness, summarizeProject } from "../lib/engine";
 import { treatmentSummary } from "../lib/treatment";
 import { safetySummary } from "../lib/safety";
 import { activeProvider, providerLabel as protocolLabel } from "../lib/providers";
-import { detectPlatform, navTargetForShortcut, runShortcut, shouldSkipForTextEntry, type AppContext } from "../lib/commands";
-import { matchShortcut, type Platform, type ShortcutId } from "../lib/shortcuts";
+import { detectPlatform, navTargetForShortcut, type AppContext } from "../lib/commands";
 import { version } from "../../package.json";
 import type { DensityPreference } from "../lib/theme";
 import { TrainingWalkthrough } from "./TrainingWalkthrough";
@@ -19,34 +18,7 @@ import {
   IconProductAssurance, IconReports, IconSafety, IconSettings, IconShield, IconSidebar,
   IconSparkle, IconWarning, type IconProps,
 } from "./icons";
-
-// Icons are a rendering concern, not nav data -- src/lib/nav.ts (which
-// commands.ts also builds from) carries `id`/`label`/`projectRequired` only.
-// Keyed by `id` so it can't drift out of step with NAV's own order.
-export type NavIconId =
-  | "home"
-  | "analysis"
-  | "canvas"
-  | "safety"
-  | "assurance"
-  | "governance"
-  | "product-assurance"
-  | "guidance"
-  | "reports"
-  | "settings";
-
-const NAV_ICON_ID: Record<View, NavIconId> = {
-  dashboard: "home",
-  tara: "analysis",
-  architecture: "canvas",
-  safety: "safety",
-  assurance: "assurance",
-  governance: "governance",
-  continuousAssurance: "product-assurance",
-  library: "guidance",
-  reports: "reports",
-  settings: "settings",
-};
+import { dispatchShellShortcut, navIconId, nextNavIndex, type NavIconId } from "./shell-helpers";
 
 const NAV_ICON_COMPONENT: Record<NavIconId, React.ComponentType<IconProps>> = {
   home: IconHome,
@@ -60,10 +32,6 @@ const NAV_ICON_COMPONENT: Record<NavIconId, React.ComponentType<IconProps>> = {
   reports: IconReports,
   settings: IconSettings,
 };
-
-export function navIconId(view: View): NavIconId {
-  return NAV_ICON_ID[view];
-}
 
 function NavIcon({ view }: { view: View }) {
   const Icon = NAV_ICON_COMPONENT[navIconId(view)];
@@ -89,40 +57,6 @@ function readAdvancedNavExpanded(): boolean {
   } catch {
     return false;
   }
-}
-
-// Pure roving-tabindex step (Spec §4.5): given which entries are disabled,
-// the currently-focused index and a direction, returns the next *enabled*
-// index -- wrapping at both ends (arrow-down from the last enabled item
-// lands on the first, arrow-up from the first lands on the last) and
-// skipping over any disabled entries in between. Exported so the wrap/skip
-// behavior is pinned directly in Shell.test.tsx: actually moving DOM focus
-// via arrow keys needs a real browser, which this repo's node-environment
-// vitest config doesn't have (see store.test.ts's harness() comment), but
-// this is the one piece of that interaction that doesn't.
-export function nextNavIndex(disabled: readonly boolean[], current: number, delta: 1 | -1): number {
-  const n = disabled.length;
-  if (n === 0) return current;
-  let index = current;
-  for (let step = 0; step < n; step++) {
-    index = (index + delta + n) % n;
-    if (!disabled[index]) return index;
-  }
-  // Nothing enabled to move to -- stay put rather than loop forever.
-  return current;
-}
-
-/** The real global shortcut pipeline used by Shell's document listener. */
-export function dispatchShellShortcut(
-  event: KeyboardEvent,
-  platform: Platform,
-  app: AppContext,
-): ShortcutId | undefined {
-  const id = matchShortcut(event, platform);
-  if (!id || shouldSkipForTextEntry(id, event.target)) return undefined;
-  event.preventDefault();
-  runShortcut(id, app);
-  return id;
 }
 
 export interface SidebarNavProps {

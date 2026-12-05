@@ -10,7 +10,7 @@
 // consumed state — `reportPublicationState`, `reportFingerprint`, `narrativeFreshness`
 // and `reportNarrativeView` — through the changes a reviewer can actually make.
 import { describe, expect, it } from "vitest";
-import { ensureProtectedProjectState, importProjectVia, type ImportProjectPorts } from "./store";
+import { ensureProtectedProjectState, importProjectVia, type ImportProjectPorts } from "./store-helpers";
 import { parseProjectFile, projectPackage } from "./project-file";
 import { importProjectFlow } from "./project-exchange";
 import { feasibilityMethodOf, withFeasibilityMethod } from "./feasibility-method";

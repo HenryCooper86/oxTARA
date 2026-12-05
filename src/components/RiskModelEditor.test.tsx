@@ -6,13 +6,13 @@
 // to drive it.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { RiskModelEditor } from "./RiskModelEditor";
 import {
   applyRiskModel,
   editorValidation,
   RISK_MODEL_EDIT_LABEL,
-  RiskModelEditor,
   saveRiskModel,
-} from "./RiskModelEditor";
+} from "./risk-model-editor-helpers";
 import { makeProject, STRICT_RISK_MODEL } from "../lib/__fixtures__/project";
 import { DEFAULT_RISK_MODEL } from "../lib/risk-model";
 import type { RiskModel } from "../lib/types";
@@ -20,7 +20,7 @@ import type { RiskModel } from "../lib/types";
 const mutateProject = vi.fn();
 const toast = vi.fn();
 
-vi.mock("../lib/store", () => ({
+vi.mock("../lib/store-context", () => ({
   useApp: () => ({ mutateProject, toast, current: null }),
 }));
 

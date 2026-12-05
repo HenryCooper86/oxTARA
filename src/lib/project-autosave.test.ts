@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { makeProject } from "./__fixtures__/project";
 import { createProjectSaveCoordinator, installProjectSaveLifecycle } from "./project-autosave";
-import { importProjectVia } from "./store";
+import { importProjectVia } from "./store-helpers";
 import { withFeasibilityMethod } from "./feasibility-method";
 import { validateImportedProject } from "./project-validate";
 

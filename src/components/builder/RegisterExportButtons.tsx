@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { slugify } from "../../lib/download";
 import { saveBinaryFile, saveTextFile } from "../../lib/file-exchange";
-import { persistenceErrorMessage, useApp } from "../../lib/store";
+import { useApp } from "../../lib/store-context";
+import { persistenceErrorMessage } from "../../lib/store-helpers";
 import { IconDownload } from "../icons";
 import { Button } from "../ui";
 

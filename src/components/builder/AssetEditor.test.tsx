@@ -28,8 +28,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { sealTestEvidence } from "../../lib/__fixtures__/project";
+import { AssetEditor } from "./AssetEditor";
 import {
-  AssetEditor,
   buildControlDraft,
   buildDamageRecord,
   buildPathRecord,
@@ -41,8 +41,8 @@ import {
   reconcileRecordSelection,
   threatIdToExpandFor,
   threatToggleSelection,
-} from "./AssetEditor";
-import type { AssetRecordSelection } from "../../lib/store";
+} from "./asset-editor-helpers";
+import type { AssetRecordSelection } from "../../lib/store-context";
 import type { Asset, AttackPath, DamageScenario, FeasibilityMetrics, ThreatScenario } from "../../lib/types";
 import { FEAS, IMPACT, STRICT_RISK_MODEL, makeControl, makeControlLink, makeProject, makeThreat } from "../../lib/__fixtures__/project";
 
@@ -75,7 +75,7 @@ const { getMockCurrent, setMockCurrent, DEFAULT_MOCK_CURRENT } = vi.hoisted(() =
 // by `recordRef` from lib/record-refs) reads to render each row's reference
 // chip, and whose `riskModel` (absent by default) is what `riskModelOf`
 // reads to rate threats and attack paths.
-vi.mock("../../lib/store", () => ({
+vi.mock("../../lib/store-context", () => ({
   useApp: () => ({
     feasibilityMethod: "max",
     mutateProject: () => {},

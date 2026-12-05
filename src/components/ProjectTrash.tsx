@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useApp } from "../lib/store";
+import { useApp } from "../lib/store-context";
 import type { TrashListing, TrashedProject } from "../lib/project-trash";
 import { Button, Modal } from "./ui";
 

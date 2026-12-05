@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Md, openExternalLink, safeLinkHref } from "./markdown";
+import { Md } from "./markdown";
+import { openExternalLink, safeLinkHref } from "./markdown-links";
 
 describe("safeLinkHref", () => {
   it.each(["https://example.com/a", "http://example.com", "mailto:a@b.c"])(

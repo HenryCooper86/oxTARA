@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useApp, persistenceErrorMessage } from "../../lib/store";
+import { useApp } from "../../lib/store-context";
+import { persistenceErrorMessage } from "../../lib/store-helpers";
 import { buildRiskRegister, filterRiskRegister, riskRegisterCsv, riskRegisterXlsx, REGISTER_STATUS_LABELS, type RegisterFilter, type RegisterRiskFilter, type RegisterReviewPosition, type RegisterImportReview } from "../../lib/risk-register";
 import { RISK_NAMES } from "../../lib/engine";
-import { RegisterPages, useRegisterPage } from "./RegisterPages";
+import { RegisterPages } from "./RegisterPages";
+import { useRegisterPage } from "./use-register-page";
 import { RegisterExportButtons } from "./RegisterExportButtons";
 import { pickBinaryFile } from "../../lib/file-exchange";
 import { readRegisterFile, type RegisterImportFile } from "../../lib/register-import";

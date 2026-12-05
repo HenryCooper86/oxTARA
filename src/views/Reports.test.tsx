@@ -12,7 +12,7 @@ import type { Project, ReportNarrativeDraft, ReportStudioState } from "../lib/ty
 import { Reports } from "./Reports";
 
 const holder = vi.hoisted(() => ({ project: null as Project | null }));
-vi.mock("../lib/store", () => ({
+vi.mock("../lib/store-context", () => ({
   useApp: () => ({ current: holder.project, feasibilityMethod: "max", mutateProject: () => {}, setView: () => {}, toast: () => {} }),
 }));
 

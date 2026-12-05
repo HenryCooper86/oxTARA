@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { CanvasMinimap, runMinimapFitNavigation } from "./CanvasMinimap";
+import { CanvasMinimap } from "./CanvasMinimap";
+import { runMinimapFitNavigation } from "./canvas-minimap-helpers";
 
 const input = {
   world: { width: 1000, height: 500 },

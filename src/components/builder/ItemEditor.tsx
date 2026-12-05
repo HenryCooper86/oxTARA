@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from "react";
 import type { GuidedEditorRequest } from "../../lib/guided-next-task";
 import { StepHelp } from "../StepHelp";
-import { useApp } from "../../lib/store";
+import { useApp } from "../../lib/store-context";
 import { ASIL_ORDER, newAsset, uid } from "../../lib/engine";
 import type { Asset, Asil, Item, SafetyGoal } from "../../lib/types";
 import { Button, Card, Field, IconBtn, Modal, Pill, RecordRef, Select, TextArea, TextInput } from "../ui";

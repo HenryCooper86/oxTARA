@@ -93,9 +93,10 @@ try {
     import { Assurance } from ${JSON.stringify(path.join(repoRoot, "src/views/Assurance.tsx"))};
     import { newClaim, newGoal } from ${JSON.stringify(path.join(repoRoot, "src/lib/assurance.ts"))};
     import { ArchitectureRoute } from ${JSON.stringify(path.join(repoRoot, "src/views/Architecture.tsx"))};
-    import { dispatchShellShortcut } from ${JSON.stringify(path.join(repoRoot, "src/components/Shell.tsx"))};
+    import { dispatchShellShortcut } from ${JSON.stringify(path.join(repoRoot, "src/components/shell-helpers.ts"))};
     import { newProject } from ${JSON.stringify(path.join(repoRoot, "src/lib/engine.ts"))};
-    import { AppProvider, useApp } from ${JSON.stringify(path.join(repoRoot, "src/lib/store.tsx"))};
+    import { AppProvider } from ${JSON.stringify(path.join(repoRoot, "src/lib/store.tsx"))};
+    import { useApp } from ${JSON.stringify(path.join(repoRoot, "src/lib/store-context.ts"))};
     import { DEFAULT_CANVAS_PREFERENCES } from ${JSON.stringify(path.join(repoRoot, "src/lib/tara-canvas.ts"))};
     import { createCanvasNavigationHistory } from ${JSON.stringify(path.join(repoRoot, "src/lib/tara-canvas-navigation.ts"))};
 

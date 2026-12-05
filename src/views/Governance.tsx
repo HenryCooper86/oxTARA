@@ -1,7 +1,7 @@
 import { tabPanelProps } from "../lib/tab-navigation";
 import { TeamApprovalsPanel } from "../components/TeamApprovals";
 import React, { useId, useMemo, useState } from "react";
-import { useApp } from "../lib/store";
+import { useApp } from "../lib/store-context";
 import type {
   GovernancePermission,
   GovernanceReviewScope,

@@ -17,7 +17,14 @@ describe("ReportExportDialog", () => {
     const tree = ReportExportDialog({ open: true, busy: false, status: "Draft", onClose: () => {}, onExport: (format) => selected.push(format) });
     expect(selected).toEqual([]);
     const buttons = exportButtons(tree);
-    const choices: [string, ReportExportFormat][] = [["Word (.docx)", "docx"], ["Print / Save PDF", "pdf"], ["Markdown (.md)", "markdown"], ["Export project package (.json)", "json"]];
+    const choices: [string, ReportExportFormat][] = [
+      ["Word (.docx)", "docx"],
+      ["Print / Save PDF", "pdf"],
+      ["Markdown (.md)", "markdown"],
+      ["Export project package (.json)", "json"],
+      ["ReqIF 1.2 (.reqif)", "reqif"],
+      ["Jira issues (.csv)", "jira"],
+    ];
     for (const [label, format] of choices) {
       const choice = buttons.find((button) => button.children === label);
       expect(choice).toBeDefined();
@@ -29,7 +36,7 @@ describe("ReportExportDialog", () => {
   it("disables all export choices while a file export is in progress", () => {
     const tree = ReportExportDialog({ open: true, busy: true, status: "Draft", onClose: () => {}, onExport: () => {} });
     const buttons = exportButtons(tree);
-    expect(buttons).toHaveLength(4);
+    expect(buttons).toHaveLength(6);
     expect(buttons.every((button) => button.disabled)).toBe(true);
   });
 

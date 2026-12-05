@@ -1,34 +1,6 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
-import {
-  assuranceTabForPendingSelection,
-  capturedLegacyMethod,
-  continuousAssuranceLoadWarning,
-  createCanvasCommandDispatcher,
-  createOverlayMutators,
-  createPendingSelectionMutators,
-  createProjectMutators,
-  createSettingsWriteQueue,
-  rebaseLoadedSettings,
-  commitCanvasSavedViewsVia,
-  commitContinuousAssuranceVia,
-  commitGovernanceVia,
-  ensureProtectedProjectState,
-  importProjectVia,
-  mergeAppearance,
-  mutateProjectVia,
-  persistenceErrorMessage,
-  resolveAssetRecordSelection,
-  resolveTaraSelectionOnEffect,
-  restoreFocusVia,
-  runScheduledSave,
-  type Focusable,
-  type ImportProjectPorts,
-  type OverlayId,
-  type OverlayMutationPorts,
-  type ProjectMutationPorts,
-  type SaveState,
-  deriveProjectMetas,
-} from "./store";
+import { type OverlayId, type SaveState } from "./store-context";
+import { assuranceTabForPendingSelection, capturedLegacyMethod, continuousAssuranceLoadWarning, createCanvasCommandDispatcher, createOverlayMutators, createPendingSelectionMutators, createProjectMutators, createSettingsWriteQueue, rebaseLoadedSettings, commitCanvasSavedViewsVia, commitContinuousAssuranceVia, commitGovernanceVia, ensureProtectedProjectState, importProjectVia, mergeAppearance, mutateProjectVia, persistenceErrorMessage, resolveAssetRecordSelection, resolveTaraSelectionOnEffect, restoreFocusVia, runScheduledSave, type Focusable, type ImportProjectPorts, type OverlayMutationPorts, type ProjectMutationPorts, deriveProjectMetas } from "./store-helpers";
 import { DEFAULT_AI_SETTINGS } from "./providers";
 import { createHistory } from "./history";
 import type { CanvasSavedView, Project } from "./types";

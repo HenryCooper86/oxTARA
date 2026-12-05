@@ -27,12 +27,12 @@ vi.mock("react", () => ({
   ],
 }));
 
+import { CanvasMinimap } from "./CanvasMinimap";
 import {
-  CanvasMinimap,
   minimapContentBox,
   minimapPointFromClient,
   minimapSurfaceMetrics,
-} from "./CanvasMinimap";
+} from "./canvas-minimap-helpers";
 import { projectMinimap } from "../../lib/tara-canvas-minimap";
 
 const input = {

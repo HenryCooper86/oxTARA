@@ -16,13 +16,13 @@ import { ensureProjectContinuousAssurance } from "../lib/continuous-assurance";
 import { createAssuranceMonitor, runAssuranceMonitor, setAssuranceMonitorStatus } from "../lib/continuous-operations";
 import { newProject } from "../lib/engine";
 import type { Project } from "../lib/types";
-import type * as store from "../lib/store";
+import type * as store from "../lib/store-context";
 import viewSource from "./ContinuousOperations.tsx?raw";
 import { ContinuousOperations } from "./ContinuousOperations";
 
 const harness = vi.hoisted(() => ({ project: null as Project | null }));
 
-vi.mock("../lib/store", async (importOriginal) => ({
+vi.mock("../lib/store-context", async (importOriginal) => ({
   ...(await importOriginal<typeof store>()),
   useApp: () => ({
     current: harness.project,

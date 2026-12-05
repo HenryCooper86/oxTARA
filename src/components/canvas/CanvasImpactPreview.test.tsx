@@ -2,11 +2,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { CanvasCommandPlan } from "../../lib/tara-canvas-commands";
 import type { CanvasImpactItem } from "../../lib/tara-canvas-impact";
+import { CanvasImpactPreview } from "./CanvasImpactPreview";
 import {
-  CanvasImpactPreview,
   confirmCanvasImpact,
   groupCanvasImpactItems,
-} from "./CanvasImpactPreview";
+} from "./canvas-impact-preview-helpers";
 
 const noop = () => {};
 

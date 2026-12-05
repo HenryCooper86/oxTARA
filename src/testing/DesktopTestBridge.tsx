@@ -2,7 +2,7 @@
 // provider and native IPC; it never replaces storage with an in-memory mock.
 import { useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { useApp } from "../lib/store";
+import { useApp } from "../lib/store-context";
 import { importProjectFlow, exportProjectFlow } from "../lib/project-exchange";
 import { generateReportDocx } from "../lib/report-docx";
 import { desktopExportPaths } from "./desktop-paths";

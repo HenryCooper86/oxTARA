@@ -6,12 +6,12 @@
 // search.test.ts are -- see their own headers for why those two are).
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { OverlayListbox, type OverlayListboxProps } from "./listbox";
 import {
   activeItem, groupItems, hoverActivate, listboxKeyEffect, listboxStatus, NEVER_DISABLED,
-  nextActiveId, OverlayListbox, queryChanged, resolveActiveId, selectItem,
-  type OverlayListboxProps,
-} from "./listbox";
-// The literal text of listbox.tsx. Every interactive handler on this component
+  nextActiveId, queryChanged, resolveActiveId, selectItem,
+} from "./listbox-helpers";
+// The literal text of listbox.tsx and listbox-helpers.ts. Every interactive handler on this component
 // (the input's onChange/onKeyDown, each option's onClick/onMouseEnter, the
 // preventDefault inside onKeyDown, autoFocus and the scrollIntoView effect) is
 // either a DOM event body or an effect, and this repo's vitest environment is
@@ -21,6 +21,7 @@ import {
 // technique OverlayHost.test.tsx, base.test.ts, store.test.ts and Shell.test.tsx
 // already use.
 import listboxSource from "./listbox.tsx?raw";
+import listboxHelpersSource from "./listbox-helpers.ts?raw";
 
 interface Thing { id: string; group: string; label: string; disabled?: boolean }
 function thing(over: Partial<Thing> = {}): Thing {
@@ -187,7 +188,7 @@ describe("NEVER_DISABLED", () => {
     expect(NEVER_DISABLED).toBe(NEVER_DISABLED);
     // Both defaults have to point at it, or the one that doesn't is still
     // minting a fresh closure per render/call.
-    expect(listboxSource).toMatch(/isDisabled\??:?\s*\(item: T\) => boolean = NEVER_DISABLED/);
+    expect(listboxHelpersSource).toMatch(/isDisabled\??:?\s*\(item: T\) => boolean = NEVER_DISABLED/);
     expect(listboxSource).toMatch(/isDisabled = NEVER_DISABLED/);
   });
 });

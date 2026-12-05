@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ThemePreference } from "../lib/theme";
 
 const state = vi.hoisted(() => ({ theme: "system" as ThemePreference, setTheme: vi.fn(), setDensity: vi.fn() }));
-vi.mock("../lib/store", () => ({ useApp: () => ({ ...state, density: "comfortable" }) }));
+vi.mock("../lib/store-context", () => ({ useApp: () => ({ ...state, density: "comfortable" }) }));
 
 import { AppearanceControls, ThemeButton } from "./AppearanceControls";
 

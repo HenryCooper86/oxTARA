@@ -10,17 +10,19 @@
 // rendering an open Modal -- this file is what proves that barrier is gone.
 import { beforeEach, describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Modal } from "./modal";
 import {
-  FOCUSABLE_EXCLUSIONS, FOCUSABLE_SELECTOR, isTopFocusTrap, isVisible, Modal,
+  FOCUSABLE_EXCLUSIONS, FOCUSABLE_SELECTOR, isTopFocusTrap, isVisible,
   popFocusTrap, pushFocusTrap, resetFocusTraps,
-} from "./modal";
-// The literal text of modal.tsx -- Vite's `?raw` suffix imports a module's file
+} from "./focus-trap";
+// The literal text of modal.tsx and focus-trap.ts -- Vite's `?raw` suffix imports a module's file
 // content as a plain string, the same technique OverlayHost.test.tsx, base.test.ts,
 // store.test.ts and Shell.test.tsx already use. Needed here because the focus trap
 // and the Esc listener both live inside `useEffect`s registered on `document`, and
 // this repo's vitest environment is `node` -- effects never run and there is no
 // `document` to dispatch against, so the wiring itself is unreachable any other way.
 import modalSource from "./modal.tsx?raw";
+import focusTrapSource from "./focus-trap.ts?raw";
 
 describe("Modal", () => {
   it("renders nothing while closed", () => {
@@ -287,24 +289,25 @@ describe("isVisible", () => {
 describe("modal.tsx source — focus-trap and Esc wiring", () => {
   it("imports real source text, not an empty stub", () => {
     expect(modalSource.length).toBeGreaterThan(1000);
+    expect(focusTrapSource.length).toBeGreaterThan(1000);
   });
 
   it("registers the trap while active and unregisters it in the effect's cleanup", () => {
-    expect(modalSource).toMatch(/pushFocusTrap\(\s*containerRef\s*\)/);
-    expect(modalSource).toMatch(/popFocusTrap\(\s*containerRef\s*\)/);
+    expect(focusTrapSource).toMatch(/pushFocusTrap\(\s*containerRef\s*\)/);
+    expect(focusTrapSource).toMatch(/popFocusTrap\(\s*containerRef\s*\)/);
   });
 
   it("makes the Tab handler bail out unless this trap is the innermost one", () => {
-    const handlerStart = modalSource.indexOf('if (event.key !== "Tab") return;');
+    const handlerStart = focusTrapSource.indexOf('if (event.key !== "Tab") return;');
     expect(handlerStart).toBeGreaterThan(-1);
-    const wrapStart = modalSource.indexOf("const focusables = focusableElements(container);");
+    const wrapStart = focusTrapSource.indexOf("const focusables = focusableElements(container);");
     expect(wrapStart).toBeGreaterThan(handlerStart);
     // The guard has to run BEFORE any focus is moved, not after.
-    expect(modalSource.slice(handlerStart, wrapStart)).toMatch(/if \(!isTopFocusTrap\(\s*containerRef\s*\)\) return;/);
+    expect(focusTrapSource.slice(handlerStart, wrapStart)).toMatch(/if \(!isTopFocusTrap\(\s*containerRef\s*\)\) return;/);
   });
 
   it("filters querySelectorAll's matches down to the ones actually on screen", () => {
-    expect(modalSource).toMatch(/querySelectorAll<HTMLElement>\(\s*FOCUSABLE_SELECTOR\s*\)\s*\)\s*\.filter\(\s*isVisible\s*\)/);
+    expect(focusTrapSource).toMatch(/querySelectorAll<HTMLElement>\(\s*FOCUSABLE_SELECTOR\s*\)\s*\)\s*\.filter\(\s*isVisible\s*\)/);
   });
 
   // C1: Modal's Esc listener stays in the BUBBLE phase deliberately, so

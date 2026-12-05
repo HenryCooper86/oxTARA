@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ElementKind } from "../lib/types";
-import { architectureElementIconId } from "./ArchitectureElementIcon";
+import { architectureElementIconId } from "./architecture-element-icon-helpers";
 
 describe("architectureElementIconId", () => {
   it.each([

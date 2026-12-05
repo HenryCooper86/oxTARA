@@ -24,8 +24,8 @@
 // every path holding one is flagged in the list and in the editor heading.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { buildRiskRegister } from "../../lib/risk-register";
-import { useApp } from "../../lib/store";
-import { FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, pathImpactSources, validImpact, validFeasibility, attackFeasibility, attackPathRisk, formatDate, impactValue, isRiskAcceptable, nowIso } from "../../lib/engine";
+import { useApp } from "../../lib/store-context";
+import { IMPACT_CATEGORY_LABELS, pathImpactSources, validImpact, validFeasibility, attackPathRisk, formatDate, impactValue, isRiskAcceptable, nowIso } from "../../lib/engine";
 import { recordRef } from "../../lib/record-refs";
 import { riskModelOf } from "../../lib/risk-model";
 import { TREATMENT_LABELS, recordedResidualRisk, residualRisk, treatmentComplete } from "../../lib/treatment";
@@ -34,6 +34,14 @@ import type {
 import { Button, EmptyState, Field, Pill, RiskPill, SegmentedControl, Select, StridePill, TextArea, TextInput } from "../ui";
 import { FeasGrid, NumSelect } from "../builder/AssetEditor";
 import { IconCheck, IconChevronRight, IconWarning } from "../icons";
+import {
+  draftKey,
+  pruneDrafts,
+  treatmentAttackFeasibility,
+  treatmentDraftDiffers,
+  treatmentDraftFromPath,
+  type TreatmentDraft,
+} from "./treatment-panel-helpers";
 
 const TREATMENT_OPTIONS: RiskTreatmentOption[] = ["avoid", "reduce", "share", "retain"];
 
@@ -72,126 +80,9 @@ function residualStatus(risk: RiskValue | null, model: RiskModel): { label: stri
     : { label: "Residual risk still requires treatment", tone: "danger" };
 }
 
-/**
- * The attack-feasibility number this panel displays. It sits on the same line as `risk`,
- * so it MUST be computed the same way `risk` is — that is the whole reason this exists
- * as a named function rather than an inline call.
- *
- * It used to hardcode "max" because `attackPathRisk` did too, and the panel would
- * otherwise have contradicted itself (printing "Attack feasibility: 3 · risk 5" over a
- * metrics grid showing 5). The open question that comment named — whether the
- * max | average setting should drive risk at all — has since been answered: it does.
- * So both sides now take the same `method`, and the consistency is structural rather
- * than a matched pair of hardcoded literals that a later edit could separate.
- */
-export function treatmentAttackFeasibility(path: AttackPath, method: FeasibilityMethod): number | null {
-  return attackFeasibility(path.feasibility, method);
-}
-
 // ---------- unsaved drafts ----------
 
-/** The editor state of one attack path's treatment decision, before it is recorded. */
-export interface TreatmentDraft {
-  option: RiskTreatmentOption;
-  rationale: string;
-  decidedBy: string;
-  residualFeasibility?: FeasibilityMetrics;
-  residualImpact?: ImpactRating;
-}
-
-/**
- * Drafts keyed `${projectId}::${pathId}`, held at module scope so they outlive this
- * panel: switching Assurance tabs unmounts it, and so does leaving the workspace.
- *
- * Session-lived on purpose. A draft is unsaved editor state, not project data, and must
- * never reach the saved model — a half-typed rationale in `path.treatment` would satisfy
- * `treatmentComplete` and print in the report as a recorded decision. Losing drafts when
- * the app closes is the accepted limit of this approach; losing one on a tab click, which
- * is what happened before, is not.
- */
 let draftStore: Record<string, TreatmentDraft> = {};
-
-/** Exported so TreatmentPanel.test.tsx can pin the per-project scoping directly: the
- * same `pathId` in two different projects must produce two different keys, or a draft
- * typed in one project's Treatment tab leaks into another project that happens to reuse
- * an attack-path id (e.g. a duplicated or re-imported project). */
-export const draftKey = (projectId: string, pathId: string) => `${projectId}::${pathId}`;
-
-/** Every attack path id that still exists anywhere in the project — the population a
- * draft's `pathId` must belong to for the draft to still mean anything. */
-function projectPathIds(project: Project): Set<string> {
-  const ids = new Set<string>();
-  for (const item of project.items) {
-    for (const asset of item.assets) {
-      for (const threat of asset.threatScenarios) {
-        for (const path of threat.attackPaths) ids.add(path.id);
-      }
-    }
-  }
-  return ids;
-}
-
-/**
- * Drops every draft scoped to `project` whose `pathId` no longer resolves to an attack
- * path in it — a draft abandoned by navigating away before Save/Clear/Discard, or one
- * orphaned when its path (or the path's threat, asset or item) was deleted elsewhere.
- * Drafts scoped to *other* projects are left untouched: `draftStore` is shared across
- * every open project for the life of the process (see the doc comment above `draftKey`),
- * and a sweep triggered by viewing one project must never reach across that boundary.
- * Returns `drafts` unchanged (same reference) when nothing needed dropping, so callers
- * can skip a state update.
- */
-export function pruneDrafts(drafts: Record<string, TreatmentDraft>, project: Project): Record<string, TreatmentDraft> {
-  const prefix = `${project.id}::`;
-  const validKeys = new Set(Array.from(projectPathIds(project), (pathId) => draftKey(project.id, pathId)));
-  let changed = false;
-  const next: Record<string, TreatmentDraft> = {};
-  for (const [key, draft] of Object.entries(drafts)) {
-    if (key.startsWith(prefix) && !validKeys.has(key)) { changed = true; continue; }
-    next[key] = draft;
-  }
-  return changed ? next : drafts;
-}
-
-const FEAS_KEYS = FEAS_METRIC_LABELS.map((metric) => metric.key);
-const IMPACT_KEYS = IMPACT_CATEGORY_LABELS.map((category) => category.key);
-
-function sameFeasibility(a?: FeasibilityMetrics, b?: FeasibilityMetrics): boolean {
-  if (!a || !b) return !a && !b;
-  return FEAS_KEYS.every((key) => a[key] === b[key]);
-}
-
-function sameImpact(a?: ImpactRating, b?: ImpactRating): boolean {
-  if (!a || !b) return !a && !b;
-  return IMPACT_KEYS.every((key) => a[key] === b[key]);
-}
-
-/** The draft an editor opens on: the path's recorded decision, or the empty defaults. */
-export function treatmentDraftFromPath(path: AttackPath): TreatmentDraft {
-  const treatment = path.treatment;
-  return {
-    option: treatment?.option ?? "reduce",
-    rationale: treatment?.rationale ?? "",
-    decidedBy: treatment?.decidedBy ?? "",
-    residualFeasibility: treatment?.residualFeasibility,
-    residualImpact: treatment?.residualImpact,
-  };
-}
-
-/**
- * True when a draft holds anything the path's recorded decision does not — i.e. content
- * that would be lost if the draft were dropped. Drives the unsaved flag in the list and
- * the "Unsaved changes" pill in the editor, so it must compare every field the editor can
- * change, including the two optional residual ratings.
- */
-export function treatmentDraftDiffers(draft: TreatmentDraft, path: AttackPath): boolean {
-  const recorded = treatmentDraftFromPath(path);
-  return draft.option !== recorded.option
-    || draft.rationale !== recorded.rationale
-    || draft.decidedBy !== recorded.decidedBy
-    || !sameFeasibility(draft.residualFeasibility, recorded.residualFeasibility)
-    || !sameImpact(draft.residualImpact, recorded.residualImpact);
-}
 
 function TreatmentEmptyState({ project, hasEntries, focused }: { project: Project; hasEntries: boolean; focused: boolean }) {
   const app = useApp();

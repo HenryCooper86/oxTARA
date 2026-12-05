@@ -16,7 +16,7 @@ beforeEach(() => {
   holder.projects = [{ id: "prj-1", name: "Gateway TARA", updatedAt: "2026-09-07T00:00:00Z", itemCount: 1, description: "", vehicleType: "Passenger car" }];
 });
 
-vi.mock("../lib/store", () => ({
+vi.mock("../lib/store-context", () => ({
   useApp: () => ({
     projects: holder.projects, projectListStatus: holder.status, projectListWarnings: [], projectRecoveries: holder.recoveries,
     current: null,

@@ -9,7 +9,7 @@
 // architecture/functional-safety existed at all) has none of these, and
 // `src/lib/__fixtures__/pre-phase-3-project.json` exists specifically to
 // pin that `searchProject` doesn't throw on one (search.test.ts).
-import type { View } from "./store";
+import type { View } from "./store-context";
 import type { ArchElement, Asset, Control, DamageScenario, HazardousEvent, Item, Project, ThreatScenario } from "./types";
 import { assuranceState, goalsWithThreatTrace } from "./assurance";
 import { ASIL_META } from "./safety";

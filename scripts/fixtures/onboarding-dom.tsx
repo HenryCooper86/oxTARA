@@ -1,7 +1,8 @@
 import React, { useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { AppProvider, useApp } from "../../src/lib/store";
+import { AppProvider } from "../../src/lib/store";
+import { useApp } from "../../src/lib/store-context";
 import { newAsset, newAttackPath, newDamage, newItem, newProject, newThreat } from "../../src/lib/engine";
 import { createProjectBaseline } from "../../src/lib/governance";
 import { FunctionalSafety } from "../../src/views/FunctionalSafety";

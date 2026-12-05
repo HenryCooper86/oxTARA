@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { claimSupportsGoal, newClaim } from "../../lib/assurance";
 import { CLAIM_STATUS_LABELS } from "../../lib/engine";
-import { useApp } from "../../lib/store";
+import { useApp } from "../../lib/store-context";
 import type { AssuranceState, CybersecurityClaim, CybersecurityGoal } from "../../lib/types";
 import { Button, Field, Modal, Select, TextArea } from "../ui";
 

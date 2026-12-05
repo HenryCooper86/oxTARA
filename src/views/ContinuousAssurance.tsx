@@ -1,8 +1,7 @@
 import { tabPanelProps } from "../lib/tab-navigation";
 import React, { useId, useEffect, useMemo, useState } from "react";
-import { useApp } from "../lib/store";
+import { useApp } from "../lib/store-context";
 import type {
-  BomComponent,
   BomComponentType,
   ChangeImpactLevel,
   ChangeImpactStatus,
@@ -10,7 +9,6 @@ import type {
   VexJustification,
   VexStatement,
   VexStatus,
-  VulnerabilityRecord,
   VulnerabilitySeverity,
 } from "../lib/types";
 import {
@@ -20,15 +18,22 @@ import {
   VEX_JUSTIFICATION_LABELS,
   VEX_STATUS_LABELS,
   VULNERABILITY_SEVERITY_LABELS,
-  addBomComponent,
-  addVulnerability,
   continuousAssuranceSummary,
   createChangeImpactAssessment,
   recordVexStatement,
   setChangeImpactStatus,
-  updateBomComponent,
-  updateVulnerability,
 } from "../lib/continuous-assurance";
+import {
+  EMPTY_COMPONENT_DRAFT,
+  EMPTY_VULNERABILITY_DRAFT,
+  applyComponentDraft,
+  applyVulnerabilityDraft,
+  componentToDraft,
+  splitValues,
+  vulnerabilityToDraft,
+  type ComponentDraft,
+  type VulnerabilityDraft,
+} from "./continuous-assurance-helpers";
 import { TestEvidenceList } from "../components/assurance/TestEvidenceList";
 import { governanceMemberCan, governancePermissions, selectGovernanceActor } from "../lib/governance";
 import { Button, EmptyState, Field, Pill, Select, Tabs, TextArea, TextInput } from "../components/ui";
@@ -76,84 +81,8 @@ function changeTone(status: ChangeImpactStatus): "default" | "success" | "warn" 
   return "default";
 }
 
-function splitValues(value: string): string[] {
-  return value.split(",").map((entry) => entry.trim()).filter(Boolean);
-}
-
 function vexPairKey(vulnerabilityId: string, componentId: string): string {
   return `${vulnerabilityId}\u0000${componentId}`;
-}
-
-// The add/edit forms share one draft shape per register; an `editingId` switches the
-// submit target between add* and update* in the lib. Both lib functions append their
-// own audit entries and skip no-op writes, so no view-level change detection here.
-export const EMPTY_COMPONENT_DRAFT = { name: "", version: "", type: "library" as BomComponentType, supplier: "", purl: "", licenses: "" };
-export type ComponentDraft = typeof EMPTY_COMPONENT_DRAFT;
-
-export const EMPTY_VULNERABILITY_DRAFT = { cveId: "", summary: "", severity: "high" as VulnerabilitySeverity, cvssScore: "", source: "", componentId: "", fixedVersion: "" };
-export type VulnerabilityDraft = typeof EMPTY_VULNERABILITY_DRAFT;
-
-export function componentToDraft(component: BomComponent): ComponentDraft {
-  return {
-    name: component.name,
-    version: component.version,
-    type: component.type,
-    supplier: component.supplier ?? "",
-    purl: component.purl ?? "",
-    licenses: component.licenses.join(", "),
-  };
-}
-
-export function vulnerabilityToDraft(vulnerability: VulnerabilityRecord): VulnerabilityDraft {
-  return {
-    cveId: vulnerability.cveId,
-    summary: vulnerability.summary,
-    severity: vulnerability.severity,
-    cvssScore: vulnerability.cvssScore === undefined ? "" : String(vulnerability.cvssScore),
-    source: vulnerability.source,
-    componentId: vulnerability.componentIds[0] ?? "",
-    fixedVersion: vulnerability.fixedVersion ?? "",
-  };
-}
-
-/** The mutation handed to `commit` for the BOM form: add when no record is being
- *  edited, otherwise an update of that record. */
-export function applyComponentDraft(current: Project, draft: ComponentDraft, editingId: string | null, actorId?: string): Project {
-  const input = {
-    name: draft.name,
-    version: draft.version,
-    type: draft.type,
-    supplier: draft.supplier,
-    purl: draft.purl,
-    licenses: splitValues(draft.licenses),
-  };
-  return editingId ? updateBomComponent(current, editingId, input, actorId) : addBomComponent(current, input, actorId);
-}
-
-/** The mutation handed to `commit` for the vulnerability form. The form tracks a
- *  single affected component, wrapped as `[componentId]` like the add path; an empty
- *  CVSS string maps to `undefined`, which `updateVulnerability` reads as "keep". */
-export function applyVulnerabilityDraft(current: Project, draft: VulnerabilityDraft, editingId: string | null, actorId?: string): Project {
-  const score = draft.cvssScore.trim() ? Number(draft.cvssScore) : undefined;
-  if (editingId) {
-    return updateVulnerability(current, editingId, {
-      summary: draft.summary,
-      source: draft.source,
-      severity: draft.severity,
-      cvssScore: score,
-      componentIds: [draft.componentId],
-      fixedVersion: draft.fixedVersion,
-    }, actorId);
-  }
-  return addVulnerability(current, {
-    cveId: draft.cveId,
-    summary: draft.summary,
-    severity: draft.severity,
-    cvssScore: score,
-    source: draft.source,
-    componentIds: [draft.componentId],
-    fixedVersion: draft.fixedVersion,
-  }, actorId);
 }
 
 export function ContinuousAssurance() {

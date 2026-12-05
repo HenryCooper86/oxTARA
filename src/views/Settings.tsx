@@ -2,7 +2,7 @@ import { TeamReviewSettings } from "../components/TeamApprovals";
 // Settings: provider pool, routing, and analysis options
 import React, { useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
-import { isTauri, useApp } from "../lib/store";
+import { isTauri, useApp } from "../lib/store-context";
 import { testProvider } from "../lib/ai";
 import { AppearanceControls } from "../components/AppearanceControls";
 import { riskModelSummary } from "../lib/risk-model";
@@ -14,7 +14,7 @@ import {
   createProviderFromPreset,
   providerLabel,
 } from "../lib/providers";
-import type { AiProviderConfig, AiProviderProtocol } from "../lib/types";
+import type { AiProviderConfig, AiProviderProtocol, FeasibilityMethod } from "../lib/types";
 import {
   Button,
   Card,
@@ -354,10 +354,11 @@ export function Settings() {
           >
             <Select
               value={app.feasibilityMethod}
-              onChange={(event) => app.setFeasibilityMethod(event.target.value as "max" | "average")}
+              onChange={(event) => app.setFeasibilityMethod(event.target.value as FeasibilityMethod)}
               options={[
                 { value: "max", label: "Maximum of the five metrics (conservative)" },
                 { value: "average", label: "Average of the five metrics (default)" },
+                { value: "attackPotential", label: "ISO/SAE 21434 Annex G weighted attack potential" },
               ]}
             />
           </Field>
@@ -368,10 +369,11 @@ export function Settings() {
         >
           <Select
             value={app.defaultFeasibilityMethod}
-            onChange={(event) => app.setDefaultFeasibilityMethod(event.target.value as "max" | "average")}
+            onChange={(event) => app.setDefaultFeasibilityMethod(event.target.value as FeasibilityMethod)}
             options={[
               { value: "max", label: "Maximum of the five metrics (conservative)" },
               { value: "average", label: "Average of the five metrics (default)" },
+              { value: "attackPotential", label: "ISO/SAE 21434 Annex G weighted attack potential" },
             ]}
           />
         </Field>

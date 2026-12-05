@@ -6,19 +6,13 @@
 //
 import React, { useEffect, useState } from "react";
 import { useRecordHeading } from "./use-record-heading";
-import { useApp } from "../../lib/store";
+import { useApp } from "../../lib/store-context";
 import { acceptClaim, assuranceReadiness, assuranceState, claimAcceptanceProblem, claimComplete, consumeAssuranceSelection, newClaim, returnClaimToDraft } from "../../lib/assurance";
 import { CLAIM_STATUS_LABELS, formatDate, nowIso } from "../../lib/engine";
 import type { AssuranceState, CybersecurityClaim, CybersecurityClaimStatus, Project } from "../../lib/types";
 import { Banner, Button, EmptyState, Field, IconBtn, Pill, Select, TextArea, TextInput } from "../ui";
 import { IconCheck, IconPlus, IconTrash, IconWarning } from "../icons";
-
-/** DOM id of a claim's row in the nav list — the scroll-into-view effect's target.
- *  Exported for the same reason as `goalRowDomId` (GoalsPanel.tsx): so the test can
- *  read the rendered row back off its own id instead of trusting the two sites match. */
-export function claimRowDomId(claimId: string): string {
-  return `assurance-claim-row-${claimId}`;
-}
+import { claimRowDomId } from "./claims-panel-helpers";
 
 function statusTone(status: CybersecurityClaimStatus): "success" | "warn" | "danger" {
   if (status === "accepted") return "success";

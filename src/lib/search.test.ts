@@ -8,7 +8,8 @@ import {
 import { newGoal, newClaim } from "./assurance";
 import prePhase3Fixture from "./__fixtures__/pre-phase-3-project.json";
 import type { Project } from "./types";
-import { GlobalSearch, optionId } from "../components/overlay/GlobalSearch";
+import { GlobalSearch } from "../components/overlay/GlobalSearch";
+import { optionId } from "../components/overlay/global-search-helpers";
 import { withRecordRefs } from "./record-refs";
 import { ensureProjectControls, mergeControls } from "./controls";
 

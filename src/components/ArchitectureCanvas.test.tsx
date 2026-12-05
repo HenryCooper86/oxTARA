@@ -19,6 +19,9 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   ArchitectureCanvas,
+  SelectionAnnouncer,
+} from "./ArchitectureCanvas";
+import {
   type ArchitectureObjectRef,
   type ArchitectureSelection,
   canvasActivatedPlacementRequest,
@@ -52,12 +55,11 @@ import {
   nudgeAnnouncement,
   resolveRovingIndex,
   selectionAnnouncement,
-  SelectionAnnouncer,
   shouldCommitPointerDraft,
   visibleSelectableRefs,
   commitCanvasViewport,
   reportCanvasFrameSize,
-} from "./ArchitectureCanvas";
+} from "./architecture-canvas-helpers";
 import type { Architecture, ArchElement, CanvasLayerVisibility, CanvasPosition, DataFlow, Project } from "../lib/types";
 import type { ResolvedCanvasGroups } from "../lib/tara-canvas-groups";
 import { prepareSystemCanvasCommand } from "../lib/tara-canvas-commands";

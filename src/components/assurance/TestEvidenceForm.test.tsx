@@ -9,10 +9,11 @@
 // fails this.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { TestEvidenceForm } from "./TestEvidenceForm";
 import {
-  EVIDENCE_SEALED_TOAST, TestEvidenceForm, evidenceFormCanSeal, evidenceFormPayload, evidenceFormReset, localDateTimeValue,
+  EVIDENCE_SEALED_TOAST, evidenceFormCanSeal, evidenceFormPayload, evidenceFormReset, localDateTimeValue,
   type TestEvidenceDraft,
-} from "./TestEvidenceForm";
+} from "./test-evidence-form-helpers";
 import { makeControl, makeProject } from "../../lib/__fixtures__/project";
 import { withRecordRefs } from "../../lib/record-refs";
 import type { GovernanceRole, Project, ProjectGovernance } from "../../lib/types";
@@ -21,8 +22,8 @@ const harness = vi.hoisted(() => ({
   commit: vi.fn(), toast: vi.fn(), seal: undefined as (() => void) | undefined,
 }));
 
-vi.mock("../../lib/store", async (original) => ({
-  ...await original<typeof import("../../lib/store")>(),
+vi.mock("../../lib/store-context", async (original) => ({
+  ...await original<typeof import("../../lib/store-context")>(),
   useApp: () => ({ commitContinuousAssurance: harness.commit, toast: harness.toast }),
 }));
 

@@ -21,7 +21,7 @@ import {
 } from "../lib/governance";
 import { newProject } from "../lib/engine";
 import type { Project } from "../lib/types";
-import type * as store from "../lib/store";
+import type * as store from "../lib/store-context";
 import type * as ui from "../components/ui";
 import viewSource from "./Governance.tsx?raw";
 import { Governance } from "./Governance";
@@ -40,7 +40,7 @@ const uiHarness = vi.hoisted(() => ({
   buttons: [] as { label: string; disabled?: boolean; onClick?: () => void }[],
 }));
 
-vi.mock("../lib/store", async (importOriginal) => ({
+vi.mock("../lib/store-context", async (importOriginal) => ({
   ...(await importOriginal<typeof store>()),
   useApp: () => ({
     current: harness.project,

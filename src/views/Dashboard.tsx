@@ -1,6 +1,6 @@
 // Project command center: portfolio risk, readiness and fast starts
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useApp, type HomeReview } from "../lib/store";
+import { useApp, type HomeReview } from "../lib/store-context";
 import { discoverPracticeTargets, savePracticeTargets } from "../lib/training-walkthrough";
 import { projectMeta } from "../lib/engine";
 import { GATEWAY_TRAINING_NAME, GATEWAY_TRAINING_DESCRIPTION } from "../lib/training-example";

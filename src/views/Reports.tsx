@@ -41,7 +41,8 @@ import {
   reportStudioState,
   type ReportReadinessCheck,
 } from "../lib/reporting";
-import { persistenceErrorMessage, useApp } from "../lib/store";
+import { useApp } from "../lib/store-context";
+import { persistenceErrorMessage } from "../lib/store-helpers";
 import { collectSearchHits, type SearchHit } from "../lib/search";
 import { PRINT_REPORT_EVENT } from "../lib/commands";
 import { slugify } from "../lib/download";
@@ -53,6 +54,7 @@ import { GSN_QUALIFIER, buildAssuranceArgument, gsnMarkdown } from "../lib/gsn";
 import type { GsnNode } from "../lib/gsn";
 import { COVERAGE_QUALIFIER, COVERAGE_STATE_LABELS, standardsCoverage } from "../lib/standards-coverage";
 import { projectPackage, projectPackageFilename } from "../lib/project-file";
+import { generateJiraCsvExport, generateReqIfExport } from "../lib/alm-export";
 import type { ReportAudience, ReportSourceRef, ReportStudioState, ReportWorkflowStatus, RiskModel } from "../lib/types";
 
 function statusLabel(status: ReportWorkflowStatus): string {
@@ -299,17 +301,36 @@ export function Reports({ returnTrace, onTracePosition }: {
   const reportDisplayStudio: ReportStudioState = { ...studio, status: publication.status };
   const reportLocked = studio.status === "approved";
 
-  const exportText = async (kind: "markdown" | "json") => {
+  const exportText = async (kind: "markdown" | "json" | "reqif" | "jira") => {
     if (exportInFlight.current) return;
     exportInFlight.current = true;
     setExporting(true);
-    const filename = kind === "markdown" ? `${slugify(project.name)}-TARA-R${studio.revision}.md` : projectPackageFilename(project);
-    const content = kind === "markdown" ? report : projectPackage(project, app.feasibilityMethod);
+    const filename =
+      kind === "markdown" ? `${slugify(project.name)}-TARA-R${studio.revision}.md`
+        : kind === "reqif" ? `${slugify(project.name)}-TARA-R${studio.revision}.reqif`
+          : kind === "jira" ? `${slugify(project.name)}-jira-issues-R${studio.revision}.csv`
+            : projectPackageFilename(project);
+    const content =
+      kind === "markdown" ? report
+        : kind === "reqif" ? generateReqIfExport(project, app.feasibilityMethod)
+          : kind === "jira" ? generateJiraCsvExport(project, app.feasibilityMethod)
+            : projectPackage(project, app.feasibilityMethod);
+    const downloadKind = kind === "jira" ? "csv" : kind;
+    const filterName =
+      kind === "markdown" ? "Markdown"
+        : kind === "reqif" ? "ReqIF XML"
+          : kind === "jira" ? "CSV"
+            : "JSON";
+    const subject =
+      kind === "markdown" ? "Report"
+        : kind === "reqif" ? "ReqIF package"
+          : kind === "jira" ? "Jira CSV"
+            : "Project package";
     try {
-      const written = await saveTextFile(filename, content, kind, kind === "markdown" ? "Markdown" : "JSON");
-      if (written) app.toast(`${kind === "markdown" ? "Report" : "Project package"} exported`, "success");
+      const written = await saveTextFile(filename, content, downloadKind, filterName);
+      if (written) app.toast(`${subject} exported`, "success");
     } catch (error) {
-      app.toast(persistenceErrorMessage(kind === "markdown" ? "Report export failed" : "Project package export failed", error), "error");
+      app.toast(persistenceErrorMessage(`${subject} export failed`, error), "error");
     } finally {
       exportInFlight.current = false;
       setExporting(false);

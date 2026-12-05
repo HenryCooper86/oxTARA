@@ -14,22 +14,22 @@ import { addGovernanceMember, ensureProjectGovernance } from "../lib/governance"
 import { ensureProjectContinuousAssurance, addBomComponent, addVulnerability } from "../lib/continuous-assurance";
 import { newProject } from "../lib/engine";
 import type { Project } from "../lib/types";
-import type * as store from "../lib/store";
+import type * as store from "../lib/store-context";
 import viewSource from "./ContinuousAssurance.tsx?raw";
 // Static import: vitest hoists the `vi.mock` factory above all imports, so the view
 // module already sees the mocked store — the same arrangement Assurance.test.tsx uses.
+import { ContinuousAssurance } from "./ContinuousAssurance";
 import {
-  ContinuousAssurance,
   EMPTY_COMPONENT_DRAFT,
   applyComponentDraft,
   applyVulnerabilityDraft,
   componentToDraft,
   vulnerabilityToDraft,
-} from "./ContinuousAssurance";
+} from "./continuous-assurance-helpers";
 
 const harness = vi.hoisted(() => ({ project: null as Project | null }));
 
-vi.mock("../lib/store", async (importOriginal) => ({
+vi.mock("../lib/store-context", async (importOriginal) => ({
   ...(await importOriginal<typeof store>()),
   useApp: () => ({
     current: harness.project,

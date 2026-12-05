@@ -10,8 +10,8 @@
 // from `useApp`'s own return type, so this file can never drift from the real
 // shape of the store's context without a type error, and never needs to touch
 // store.tsx to get it (store.tsx already exports `useApp`; that's enough).
-import { persistenceErrorMessage } from "./store";
-import type { useApp, View } from "./store";
+import { persistenceErrorMessage } from "./store-helpers";
+import type { useApp, View } from "./store-context";
 import { newAsset, newAttackPath, newDamage, newThreat, generateReport } from "./engine";
 import { reportStudioState } from "./reporting";
 import { slugify } from "./download";

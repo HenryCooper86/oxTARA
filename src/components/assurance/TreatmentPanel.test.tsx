@@ -5,11 +5,11 @@
 // inside either optional residual rating.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { TreatmentPanel } from "./TreatmentPanel";
 import {
-  TreatmentPanel,
   draftKey, pruneDrafts, treatmentAttackFeasibility, treatmentDraftDiffers, treatmentDraftFromPath,
   type TreatmentDraft,
-} from "./TreatmentPanel";
+} from "./treatment-panel-helpers";
 import { attackFeasibility, attackPathRisk } from "../../lib/engine";
 import { FEAS, IMPACT, LENIENT_RISK_MODEL, STRICT_RISK_MODEL, makeAsset, makeAttackPath, makeDamage, makeItem, makeProject, makeThreat } from "../../lib/__fixtures__/project";
 import type { AttackPath, Project } from "../../lib/types";
@@ -19,7 +19,7 @@ import type { AttackPath, Project } from "../../lib/types";
 // TreatmentPanel's own render path touches: `feasibilityMethod` (folded into
 // `collectTreatmentEntries`), and `pendingSelection` (read by a lazy `useState` initializer,
 // which — unlike an effect — SSR does run).
-vi.mock("../../lib/store", () => ({
+vi.mock("../../lib/store-context", () => ({
   useApp: () => ({ feasibilityMethod: "max", pendingSelection: null, consumePendingSelection: () => {}, mutateProject: () => {}, toast: () => {}, current: null }),
 }));
 

@@ -1,7 +1,8 @@
 import React, { useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { AppProvider, useApp, type View } from "../../src/lib/store";
+import { AppProvider } from "../../src/lib/store";
+import { useApp, type View } from "../../src/lib/store-context";
 import { Shell } from "../../src/components/Shell";
 import { Tabs } from "../../src/components/ui/tabs";
 import { tabPanelProps } from "../../src/lib/tab-navigation";

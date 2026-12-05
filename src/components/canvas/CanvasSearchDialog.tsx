@@ -1,29 +1,19 @@
 import { useMemo, useState } from "react";
-import { canvasObjectKey } from "../../lib/tara-canvas";
-import { rankSystemCanvasHits, type CanvasSearchHit, type CanvasSearchKind } from "../../lib/tara-canvas-search";
+import { rankSystemCanvasHits, type CanvasSearchHit } from "../../lib/tara-canvas-search";
 import { IconWarning } from "../icons";
 import { OverlayListbox } from "../overlay/listbox";
 import { Modal } from "../ui/modal";
-
-export const SEARCH_KIND_LABELS: Record<CanvasSearchKind, string> = {
-  architectureElement: "Architecture elements",
-  dataFlow: "Data flows",
-  trustBoundary: "Trust boundaries",
-};
+import {
+  canvasSearchOptionId,
+  SEARCH_KIND_LABELS,
+  selectCanvasSearchHit,
+} from "./canvas-search-dialog-helpers";
 
 export interface CanvasSearchDialogProps {
   open: boolean;
   hits: CanvasSearchHit[];
   onSelect: (hit: CanvasSearchHit) => void;
   onClose: () => void;
-}
-
-export function canvasSearchOptionId(hit: CanvasSearchHit): string {
-  return `canvas-search-${canvasObjectKey(hit.ref)}`;
-}
-
-export function selectCanvasSearchHit(hit: CanvasSearchHit, onSelect: (hit: CanvasSearchHit) => void): void {
-  onSelect(hit);
 }
 
 function validationClass(validation: CanvasSearchHit["validation"]): string {

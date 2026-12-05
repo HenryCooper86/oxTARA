@@ -3,66 +3,22 @@
 // fields, the Linked-controls picker and the seal button behave identically everywhere a
 // user can record evidence -- there is exactly one place this logic can drift.
 import { useMemo, useRef, useState } from "react";
-import { useApp, persistenceErrorMessage } from "../../lib/store";
+import { useApp } from "../../lib/store-context";
+import { persistenceErrorMessage } from "../../lib/store-helpers";
 import { recordTestEvidence, TEST_EVIDENCE_OUTCOME_LABELS, TEST_EVIDENCE_TYPE_LABELS } from "../../lib/continuous-assurance";
 import { addGovernanceMember, governanceMemberCan, selectGovernanceActor } from "../../lib/governance";
 import { collectThreatSearchHits, rankSearchHits } from "../../lib/search";
 import { recordRef } from "../../lib/record-refs";
 import type { Project, TestEvidenceOutcome, TestEvidenceType } from "../../lib/types";
 import { Button, Field, RecordRef, Select, TextArea, TextInput } from "../ui";
-
-export interface TestEvidenceDraft {
-  title: string; type: TestEvidenceType; outcome: TestEvidenceOutcome | ""; tool: string; executedAt: string;
-  testedBuild: string; artifactUri: string; artifactHash: string; componentId: string; vulnerabilityId: string; notes: string; controlIds: string[]; threatIds: string[];
-}
-
-/** The toast the component seals with -- pinned here so the component and its test read
- *  the exact same string instead of two copies that could quietly drift apart. */
-export const EVIDENCE_SEALED_TOAST = "Test evidence sealed";
-
-/** The seal button is enabled only with a title, an execution time, a selected outcome and recording permission. */
-export function evidenceFormCanSeal(draft: Pick<TestEvidenceDraft, "title" | "executedAt" | "outcome">, canRecord: boolean): boolean {
-  return canRecord && draft.title.trim().length > 0 && Number.isFinite(Date.parse(draft.executedAt)) && draft.outcome !== "";
-}
-
-/** The `recordTestEvidence` input a sealed draft produces -- everything `seal()` needs
- *  beyond the acting member id, pulled out so the ISO conversion and the single-selection
- *  arrays are unit-testable without mounting the component or mocking the store. */
-export function evidenceFormPayload(draft: TestEvidenceDraft) {
-  if (!draft.outcome) throw new Error("Select a test outcome.");
-  return {
-    title: draft.title, type: draft.type, outcome: draft.outcome, tool: draft.tool, testedBuild: draft.testedBuild,
-    executedAt: new Date(draft.executedAt).toISOString(), artifactUri: draft.artifactUri, artifactHash: draft.artifactHash, notes: draft.notes,
-    componentIds: draft.componentId ? [draft.componentId] : [],
-    vulnerabilityIds: draft.vulnerabilityId ? [draft.vulnerabilityId] : [],
-    controlIds: draft.controlIds, threatIds: draft.threatIds,
-  };
-}
-
-/** The draft a form resets to right after a successful seal: every one-shot field goes
- *  blank, `type`/`executedAt` stay (the next record is often the same kind, run
- *  around the same time), and only the LOCKED control ids survive -- an id the user
- *  picked themselves is a per-record choice that shouldn't carry into the next record. */
-export function evidenceFormReset(draft: TestEvidenceDraft, locked: ReadonlySet<string>): TestEvidenceDraft {
-  return {
-    ...draft, title: "", outcome: "", testedBuild: "", tool: "", artifactUri: "", artifactHash: "", componentId: "", vulnerabilityId: "", notes: "",
-    threatIds: [], controlIds: draft.controlIds.filter((id) => locked.has(id)),
-  };
-}
-
-function pad(value: number): string {
-  return value < 10 ? `0${value}` : `${value}`;
-}
-
-/** Formats `date` as the local `YYYY-MM-DDTHH:mm` a `datetime-local` input expects, using
- *  local-time getters rather than `toISOString().slice(0, 16)` -- the latter renders the
- *  date's UTC digits, which is a different clock time everywhere except UTC+0. A
- *  `datetime-local` input has no timezone of its own: what it displays (and what
- *  `new Date(value)` later parses back) is local time, so seeding it with UTC digits made
- *  "now" read as a wrong time everywhere off UTC. */
-export function localDateTimeValue(date: Date): string {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
+import {
+  EVIDENCE_SEALED_TOAST,
+  evidenceFormCanSeal,
+  evidenceFormPayload,
+  evidenceFormReset,
+  localDateTimeValue,
+  type TestEvidenceDraft,
+} from "./test-evidence-form-helpers";
 
 function EvidenceRecordingRole({ project }: { project: Project }) {
   const app = useApp();

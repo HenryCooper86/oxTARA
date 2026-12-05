@@ -10,7 +10,6 @@ import {
   flowCurve,
   NODE_HEIGHT,
   NODE_WIDTH,
-  positionsFor,
 } from "../lib/canvas-geometry";
 import type { AttackTrace } from "../lib/attack-trace";
 import {
@@ -36,7 +35,6 @@ import {
   nestingDepth,
   normalizeRegion,
   resizeRegion,
-  resolveRegions,
   RESIZE_HANDLES,
   type ResizeHandle,
 } from "../lib/canvas-boundaries";
@@ -44,7 +42,6 @@ import {
   alignmentGuides,
   canvasFitBounds,
   commitFittedViewport,
-  contentBounds,
   fitViewportIfPossible,
   GRID,
   IDENTITY,
@@ -57,7 +54,6 @@ import {
   worldToScreen,
   snapTo,
   zoomAround,
-  type Rect,
   type Viewport,
 } from "../lib/canvas-viewport";
 import type { SystemCanvasCommand } from "../lib/tara-canvas-commands";
@@ -70,112 +66,58 @@ import {
 import { isTextEntryTarget } from "../lib/shortcuts";
 import {
   hasSystemCanvasStencilType,
-  parseSystemCanvasStencil,
-  type CanvasStencilTransfer,
   type SystemCanvasStencil,
 } from "../lib/tara-canvas-stencil";
 import { CanvasMinimap } from "./canvas/CanvasMinimap";
-
-export type ArchitectureSelection = { kind: "element" | "flow" | "boundary" | "group"; id: string } | null;
-export type ArchitectureObjectRef = Exclude<ArchitectureSelection, null>;
-
-export type CanvasUiRequest =
-  | { kind: "add-at"; position: CanvasPosition }
-  | { kind: "edit"; selection: Exclude<ArchitectureSelection, null> }
-  | { kind: "connect-from"; sourceId: string }
-  | { kind: "connect-pair"; sourceId: string; targetId: string }
-  | { kind: "context"; selection: ArchitectureSelection; screen: CanvasPosition; world: CanvasPosition }
-  | { kind: "paste-at"; position: CanvasPosition };
-
-/** UI-owned editing work that cannot be materialized into a System command
- * without clipboard state, id generation, or a group-name decision. */
-export type CanvasShortcutAction =
-  | { kind: "copy"; selection: ArchitectureSelection; elementIds: string[] }
-  | { kind: "duplicate"; selection: ArchitectureSelection; elementIds: string[] }
-  | { kind: "group"; elementIds: string[] }
-  | { kind: "ungroup"; groupId: string };
-
-// One entry in the canvas's documented keyboard order (Spec §4.5).
-export interface FocusableRef {
-  kind: "element" | "flow" | "boundary" | "group";
-  id: string;
-}
-
-export interface CanvasSelectionGeometry {
-  nodes: readonly (Rect & { id: string })[];
-  flows: readonly { id: string; source: CanvasPosition; target: CanvasPosition }[];
-  boundaries: readonly (Rect & { id: string })[];
-  groups: readonly (Rect & { id: string })[];
-}
-
-export function canvasEffectiveSelectionRefs(
-  selected: ArchitectureSelection,
-  multi: readonly string[],
-  selectionRefs?: readonly ArchitectureObjectRef[],
-): ArchitectureObjectRef[] {
-  if (selectionRefs !== undefined) {
-    return [...new Map(selectionRefs.map((ref) => [focusKey(ref), ref])).values()];
-  }
-  if (selected?.kind === "group") return [selected];
-  const refs: ArchitectureObjectRef[] = multi.map((id) => ({ kind: "element", id }));
-  if (selected) refs.push(selected);
-  return [...new Map(refs.map((ref) => [focusKey(ref), ref])).values()];
-}
-
-export type CanvasArrangementValidity =
-  | { status: "ready"; elementIds: string[] }
-  | { status: "rejected"; elementIds: string[]; reason: string };
-
-export function canvasArrangementValidity(
-  refs: readonly ArchitectureObjectRef[],
-  lockedObjectKeys: ReadonlySet<string>,
-): CanvasArrangementValidity {
-  const unique = [...new Map(refs.map((ref) => [focusKey(ref), ref])).values()];
-  const elementIds = unique.filter((ref) => ref.kind === "element").map(({ id }) => id);
-  if (unique.some((ref) => ref.kind !== "element")) {
-    return { status: "rejected", elementIds, reason: "Align and Distribute require an element-only selection." };
-  }
-  const lockedCount = elementIds.filter((id) => lockedObjectKeys.has(`architectureElement:${id}`)).length;
-  if (lockedCount > 0) {
-    return {
-      status: "rejected",
-      elementIds,
-      reason: `Unlock ${lockedCount} position${lockedCount === 1 ? "" : "s"} before aligning or distributing this selection.`,
-    };
-  }
-  return { status: "ready", elementIds };
-}
-
-export function canvasSelectionBounds(
-  refs: readonly ArchitectureObjectRef[],
-  geometry: CanvasSelectionGeometry,
-): Rect | null {
-  const nodes = new Map(geometry.nodes.map((rect) => [rect.id, rect]));
-  const flows = new Map(geometry.flows.map((flow) => [flow.id, flow]));
-  const boundaries = new Map(geometry.boundaries.map((rect) => [rect.id, rect]));
-  const groups = new Map(geometry.groups.map((rect) => [rect.id, rect]));
-  const rects = refs.flatMap<Rect>((ref) => {
-    if (ref.kind === "element") return nodes.get(ref.id) ? [nodes.get(ref.id)!] : [];
-    if (ref.kind === "boundary") return boundaries.get(ref.id) ? [boundaries.get(ref.id)!] : [];
-    if (ref.kind === "group") return groups.get(ref.id) ? [groups.get(ref.id)!] : [];
-    const flow = flows.get(ref.id);
-    return flow ? [
-      { x: flow.source.x, y: flow.source.y, width: NODE_WIDTH, height: NODE_HEIGHT },
-      { x: flow.target.x, y: flow.target.y, width: NODE_WIDTH, height: NODE_HEIGHT },
-    ] : [];
-  });
-  return contentBounds(rects);
-}
-
-// The stable identity key a `FocusableRef` (or an `ArchitectureSelection`,
-// which shares its exact `{kind, id}` shape) is addressed by across a
-// re-render. `resolveRovingIndex` and the roving-tabindex state below both
-// key off this same string so a re-sort of `focusOrder`'s output can move an
-// item's numeric position without ever invalidating the key that still
-// names it.
-function focusKey(ref: { kind: "element" | "flow" | "boundary" | "group"; id: string }): string {
-  return `${ref.kind}:${ref.id}`;
-}
+import {
+  CANVAS_HEIGHT,
+  CANVAS_WIDTH,
+  WORLD_MARGIN,
+  WORLD_MAX,
+  canStartGeometryDrag,
+  canvasActivatedPlacementRequest,
+  canvasArrangementValidity,
+  canvasBackgroundRequest,
+  canvasBoundaryCommand,
+  canvasContextRequest,
+  canvasDraftCancellationAnnouncement,
+  canvasDraftRoute,
+  canvasDraftTargetIsValid,
+  canvasEditingKeyEffect,
+  canvasEffectiveSelectionRefs,
+  canvasEffectiveShortcutSelection,
+  canvasGroupKeyboardNudge,
+  canvasGroupMoveCommand,
+  canvasGroupTranslation,
+  canvasLockKeysForSelection,
+  canvasMoveCommand,
+  canvasObjectKeyEffect,
+  canvasRootKeyDecision,
+  canvasSelectionActivation,
+  canvasSelectionBounds,
+  canvasStencilDrop,
+  canvasWorldPosition,
+  commitCanvasViewport,
+  constrain,
+  focusKey,
+  focusOrder,
+  isCompatibleConnectionSource,
+  isCompatibleConnectionTarget,
+  nextCanvasFocusIndex,
+  nudgeAnnouncement,
+  regionsFor,
+  reportCanvasFrameSize,
+  resolveRovingIndex,
+  sameCanvasFrameSize,
+  selectionAnnouncement,
+  shouldCommitPointerDraft,
+  visibleSelectableRefs,
+  type ArchitectureObjectRef,
+  type ArchitectureSelection,
+  type CanvasDraftTarget,
+  type CanvasShortcutAction,
+  type CanvasUiRequest,
+} from "./architecture-canvas-helpers";
 
 interface ArchitectureCanvasProps {
   architecture: Architecture;
@@ -185,361 +127,36 @@ interface ArchitectureCanvasProps {
   compact?: boolean;
   onSelect: (selection: ArchitectureSelection) => void;
   onMove?: (elementId: string, position: CanvasPosition) => void;
-  /** Apply a whole computed layout at once. The canvas owns the node metrics
-   *  and so computes the positions; the caller owns the model write, and must
-   *  apply them as ONE mutation -- an auto-layout that lands as one undo entry
-   *  per node would take fifty ⌘Z presses to take back. */
   onLayout?: (positions: Map<string, CanvasPosition>) => void;
-  /** Persist boundary geometry. Receives the full region list, already
-   *  materialized: the first edit to any boundary freezes all of them, so a
-   *  diagram never mixes regions that stay put with regions that still snap
-   *  back around their members. */
   onBoundaries?: (regions: TrustBoundaryRegion[]) => void;
-  /** Which TARA overlay to paint. The canvas stays ignorant of projects and
-   *  risk arithmetic: the caller builds the index, the canvas renders bands. */
   overlay?: OverlayMode;
   threatIndex?: ThreatIndex | null;
-  /** A derived attack route to highlight. Everything off the route dims, so
-   *  the chain reads as a chain rather than as more coloured boxes. */
   trace?: AttackTrace | null;
-  /** Element ids in the multi-selection. Separate from `selected`, which stays
-   *  a single object and drives the inspector: "which one am I editing" and
-   *  "which ones am I moving together" are different questions. */
   multi?: string[];
   onMulti?: (ids: string[]) => void;
-  /** Apply many moves as ONE mutation -- see onLayout for why. */
   onMoveMany?: (moves: Map<string, CanvasPosition>) => void;
-  /** Id of an element elsewhere in the page describing the canvas's keyboard
-   *  path (Task 9 review, C2) -- wired onto the root as `aria-describedby`
-   *  when given. Optional and omitted by the read-only Analyze-mode canvas
-   *  (Architecture.tsx), which has no Alt+Arrow nudge to describe. */
   describedById?: string;
-  /** Restores the local workspace view without writing it into the analytical model. */
   initialViewport?: Viewport;
-  /** Parent-owned viewport for controlled canvas navigation. */
   viewport?: Viewport;
-  /** Reports pan/zoom changes to the workspace preference layer. */
   onViewportChange?: (viewport: Viewport) => void;
-  /** Reports the measured frame size for controlled framing consumers. */
   onFrameSizeChange?: (size: { width: number; height: number }) => void;
-  /** Keeps the projection-only minimap out of canvas variants that do not expose it. */
   showMinimap?: boolean;
-  /** Presentation layers filter minimap primitives before they are projected. */
   layers?: CanvasLayerVisibility;
-  /** Records one local-navigation entry before a minimap gesture changes the viewport. */
   onMinimapNavigationStart?: () => void;
-  /** Records one local-navigation entry before a fit command changes the viewport. */
   onFitNavigationStart?: () => void;
   onCommand?: (command: SystemCanvasCommand) => void;
   onRequest?: (request: CanvasUiRequest) => void;
   onShortcutAction?: (action: CanvasShortcutAction) => void;
   onSelectAll?: (refs: ArchitectureObjectRef[]) => void;
   onStencilDrop?: (stencil: SystemCanvasStencil, position: CanvasPosition) => void;
-  /** An Add-rail stencil is waiting for one native background click. */
   activePlacement?: boolean;
-  /** Complete parent-authoritative typed selection. When omitted, the canvas
-   * retains its standalone selected+element-multi fallback. */
   selectionRefs?: readonly ArchitectureObjectRef[];
   resolvedGroups?: ResolvedCanvasGroups;
   lockedObjectKeys?: ReadonlySet<string>;
   compatibleTargetIds?: ReadonlySet<string>;
   compatibleSourceIds?: ReadonlySet<string>;
   groupWarningCounts?: ReadonlyMap<string, number>;
-  /** Parent-owned dialogs and menus can suspend canvas editing shortcuts
-   * without changing the read-only rendering contract. */
   shortcutsEnabled?: boolean;
-}
-
-// The area `defaultPosition` lays unpositioned elements out across. It is no
-// longer the canvas's size -- the world grows with its content (see
-// `worldSize`) -- only the region a brand-new diagram starts in.
-const CANVAS_WIDTH = 1000;
-const CANVAS_HEIGHT = 500;
-// How far a node may be dragged or nudged from the origin. Positions stay in
-// the positive quadrant: `fitViewport` and the SVG export both take the world
-// as a box starting at 0,0, and letting nodes go negative would put content
-// outside it. 12000 is roughly 70 nodes across at the layout's own spacing --
-// far past any real vehicle architecture, but bounded, so a runaway drag
-// cannot push a node somewhere `fit` has to travel miles to find.
-const WORLD_MAX = 12000;
-// Slack kept beyond the content's own bounds so there is somewhere to drag to.
-const WORLD_MARGIN = 320;
-
-type CanvasEditingKeyInput = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">;
-
-export type CanvasEditingKeyEffect =
-  | { kind: "remove" | "copy" | "paste" | "duplicate" | "group" | "ungroup" | "select-all" }
-  | { kind: "fit-selection" | "fit-model" | "toggle-lock" | "add" | "context" | "cancel" | "none" };
-
-export function canvasEditingKeyEffect(event: CanvasEditingKeyInput, canToggleLock: boolean): CanvasEditingKeyEffect {
-  if (event.altKey) return { kind: "none" };
-  const key = event.key.toLowerCase();
-  const mod = event.metaKey !== event.ctrlKey && (event.metaKey || event.ctrlKey);
-  if ((event.key === "Delete" || event.key === "Backspace") && !mod && !event.shiftKey) return { kind: "remove" };
-  if (event.key === "Escape" && !mod && !event.shiftKey) return { kind: "cancel" };
-  if (event.key === "F10" && event.shiftKey && !mod) return { kind: "context" };
-  if (mod) {
-    if (key === "a" && !event.shiftKey) return { kind: "select-all" };
-    if (key === "c" && !event.shiftKey) return { kind: "copy" };
-    if (key === "v" && !event.shiftKey) return { kind: "paste" };
-    if (key === "d" && !event.shiftKey) return { kind: "duplicate" };
-    if (key === "g") return { kind: event.shiftKey ? "ungroup" : "group" };
-    return { kind: "none" };
-  }
-  if (event.metaKey || event.ctrlKey) return { kind: "none" };
-  if (key === "f") return { kind: event.shiftKey ? "fit-model" : "fit-selection" };
-  if (key === "l" && !event.shiftKey) return canToggleLock ? { kind: "toggle-lock" } : { kind: "none" };
-  if (key === "a" && !event.shiftKey) return { kind: "add" };
-  return { kind: "none" };
-}
-
-export function canvasRootKeyDecision(
-  event: CanvasEditingKeyInput,
-  activeDraftKind: CanvasDraftKind | null,
-  interactive: boolean,
-  shortcutsEnabled: boolean,
-  editableTarget: boolean,
-): { kind: "cancel-draft" | "admit-editing" | "none" } {
-  if (activeDraftKind && canvasEditingKeyEffect(event, false).kind === "cancel") return { kind: "cancel-draft" };
-  if (!interactive || !shortcutsEnabled || editableTarget) return { kind: "none" };
-  return { kind: "admit-editing" };
-}
-
-export function canvasDraftCancellationAnnouncement(
-  kind: CanvasDraftKind,
-  cause: "escape" | "passive" = "passive",
-): string {
-  if (kind === "connect") return "Connection cancelled.";
-  return cause === "escape" ? "Canvas action cancelled." : "";
-}
-
-export function canvasWorldPosition(screen: CanvasPosition, frameOrigin: CanvasPosition, viewport: Viewport): CanvasPosition {
-  return screenToWorld(viewport, { x: screen.x - frameOrigin.x, y: screen.y - frameOrigin.y });
-}
-
-export function canvasBackgroundRequest(
-  screen: CanvasPosition,
-  frameOrigin: CanvasPosition,
-  viewport: Viewport,
-): Extract<CanvasUiRequest, { kind: "add-at" }> {
-  return { kind: "add-at", position: canvasWorldPosition(screen, frameOrigin, viewport) };
-}
-
-export function canvasActivatedPlacementRequest(
-  active: boolean,
-  draft: { kind: CanvasDraftKind; moved?: boolean } | null,
-  screen: CanvasPosition,
-  frameOrigin: CanvasPosition,
-  viewport: Viewport,
-): Extract<CanvasUiRequest, { kind: "add-at" }> | undefined {
-  if (!active || draft?.kind !== "pan" || draft.moved) return undefined;
-  return canvasBackgroundRequest(screen, frameOrigin, viewport);
-}
-
-export function canvasStencilDrop(
-  transfer: CanvasStencilTransfer,
-  screen: CanvasPosition,
-  frameOrigin: CanvasPosition,
-  viewport: Viewport,
-): { stencil: SystemCanvasStencil; position: CanvasPosition } | undefined {
-  const stencil = parseSystemCanvasStencil(transfer);
-  return stencil ? { stencil, position: canvasWorldPosition(screen, frameOrigin, viewport) } : undefined;
-}
-
-export function canvasContextRequest(
-  selection: ArchitectureSelection,
-  screen: CanvasPosition,
-  frameOrigin: CanvasPosition,
-  viewport: Viewport,
-): Extract<CanvasUiRequest, { kind: "context" }> {
-  return { kind: "context", selection, screen, world: canvasWorldPosition(screen, frameOrigin, viewport) };
-}
-
-export function isCompatibleConnectionTarget(
-  sourceId: string,
-  targetId: string,
-  compatibleTargetIds: ReadonlySet<string>,
-): boolean {
-  return sourceId !== targetId && compatibleTargetIds.has(targetId);
-}
-
-export function isCompatibleConnectionSource(
-  element: Pick<ArchElement, "id" | "kind">,
-  compatibleSourceIds?: ReadonlySet<string>,
-): boolean {
-  return element.kind !== "trustBoundary"
-    && (compatibleSourceIds === undefined || compatibleSourceIds.has(element.id));
-}
-
-export function canStartGeometryDrag(
-  interactive: boolean,
-  hasCommitPort: boolean,
-  objectKeys: readonly string[],
-  lockedObjectKeys: ReadonlySet<string>,
-): boolean {
-  return interactive && hasCommitPort && objectKeys.every((key) => !lockedObjectKeys.has(key));
-}
-
-export function canvasMoveCommand(
-  moves: ReadonlyMap<string, CanvasPosition>,
-): Extract<SystemCanvasCommand, { kind: "elements.move" }> {
-  return { kind: "elements.move", positions: Object.fromEntries(moves) };
-}
-
-export function canvasGroupMoveCommand(
-  group: ResolvedCanvasGroup,
-  positions: ReadonlyMap<string, CanvasPosition>,
-  delta: CanvasPosition,
-  lockedObjectKeys: ReadonlySet<string>,
-  commitKind: "pointerup" | "pointercancel" | "keyboard",
-): Extract<SystemCanvasCommand, { kind: "elements.move" }> | undefined {
-  if (commitKind === "pointercancel" || (delta.x === 0 && delta.y === 0)
-    || group.memberKeys.some((key) => lockedObjectKeys.has(key))) return undefined;
-  const translation = canvasGroupTranslation(group, positions, delta);
-  if (!translation || (translation.delta.x === 0 && translation.delta.y === 0)) return undefined;
-  return canvasMoveCommand(translation.positions);
-}
-
-export function canvasGroupTranslation(
-  group: ResolvedCanvasGroup,
-  positions: ReadonlyMap<string, CanvasPosition>,
-  delta: CanvasPosition,
-): { delta: CanvasPosition; positions: Map<string, CanvasPosition> } | undefined {
-  const origins = group.memberIds.map((id) => positions.get(id));
-  if (origins.length === 0 || origins.some((origin) => !origin)) return undefined;
-  const points = origins as CanvasPosition[];
-  const roundedDelta = { x: Math.round(delta.x), y: Math.round(delta.y) };
-  const sharedDelta = {
-    x: Math.max(
-      18 - Math.min(...points.map(({ x }) => x)),
-      Math.min(WORLD_MAX - NODE_WIDTH - Math.max(...points.map(({ x }) => x)), roundedDelta.x),
-    ),
-    y: Math.max(
-      24 - Math.min(...points.map(({ y }) => y)),
-      Math.min(WORLD_MAX - NODE_HEIGHT - Math.max(...points.map(({ y }) => y)), roundedDelta.y),
-    ),
-  };
-  const moves = new Map<string, CanvasPosition>();
-  for (const id of group.memberIds) {
-    const origin = positions.get(id)!;
-    moves.set(id, { x: origin.x + sharedDelta.x, y: origin.y + sharedDelta.y });
-  }
-  return { delta: sharedDelta, positions: moves };
-}
-
-export function canvasGroupKeyboardNudge(
-  group: ResolvedCanvasGroup,
-  positions: ReadonlyMap<string, CanvasPosition>,
-  effect: Extract<CanvasKeyEffect, { kind: "nudge" }>,
-  shiftKey: boolean,
-  lockedObjectKeys: ReadonlySet<string>,
-): { command: Extract<SystemCanvasCommand, { kind: "elements.move" }>; position: CanvasPosition } | undefined {
-  if (group.memberKeys.some((key) => lockedObjectKeys.has(key))) return undefined;
-  const step = shiftKey ? 20 : 8;
-  const translation = canvasGroupTranslation(group, positions, {
-    x: effect.dx * step,
-    y: effect.dy * step,
-  });
-  if (!translation || (translation.delta.x === 0 && translation.delta.y === 0)) return undefined;
-  return {
-    command: canvasMoveCommand(translation.positions),
-    position: {
-      x: group.rect.x + translation.delta.x,
-      y: group.rect.y + translation.delta.y,
-    },
-  };
-}
-
-export function canvasGroupPreviewRect(
-  group: ResolvedCanvasGroup,
-  activeGroupId: string | undefined,
-  draftPosition: CanvasPosition | null,
-): ResolvedCanvasGroup["rect"] {
-  return activeGroupId === group.id && draftPosition
-    ? { ...group.rect, x: draftPosition.x, y: draftPosition.y }
-    : group.rect;
-}
-
-export function canvasBoundaryCommand(
-  boundaries: TrustBoundaryRegion[],
-): Extract<SystemCanvasCommand, { kind: "boundary.replace-all" }> {
-  return { kind: "boundary.replace-all", boundaries };
-}
-
-export function shouldCommitPointerDraft(
-  eventType: string,
-  origin: CanvasPosition,
-  draft: CanvasPosition,
-): boolean {
-  return eventType === "pointerup" && (origin.x !== draft.x || origin.y !== draft.y);
-}
-
-export function isPrimaryCanvasPointer(event: Pick<PointerEvent, "button" | "isPrimary">): boolean {
-  return event.button === 0 && event.isPrimary;
-}
-
-export type CanvasDraftKind = "node" | "group" | "boundary" | "marquee" | "pan" | "connect";
-export type CanvasDraftOwner = { kind: CanvasDraftKind; pointerId: number };
-export type CanvasDraftRouteEvent =
-  | { type: "start"; kind: CanvasDraftKind; pointerId: number; button: number; isPrimary: boolean }
-  | { type: "pointermove" | "pointerup" | "pointercancel" | "lostpointercapture"; pointerId: number }
-  | { type: "escape" };
-
-export function canvasDraftRoute(
-  owner: CanvasDraftOwner | null,
-  event: CanvasDraftRouteEvent,
-): { owner: CanvasDraftOwner | null; effect: "start" | "preview" | "commit" | "cancel" | "ignore" } {
-  if (event.type === "start") {
-    if (owner || !isPrimaryCanvasPointer(event)) return { owner, effect: "ignore" };
-    return { owner: { kind: event.kind, pointerId: event.pointerId }, effect: "start" };
-  }
-  if (event.type === "escape") return owner ? { owner: null, effect: "cancel" } : { owner, effect: "ignore" };
-  if (!owner || owner.pointerId !== event.pointerId) return { owner, effect: "ignore" };
-  if (event.type === "pointermove") return { owner, effect: "preview" };
-  return { owner: null, effect: event.type === "pointerup" ? "commit" : "cancel" };
-}
-
-export type CanvasDraftTarget =
-  | { kind: "node"; id: string; memberIds: readonly string[]; objectKeys: readonly string[] }
-  | { kind: "group"; id: string; memberIds: readonly string[]; objectKeys: readonly string[]; collapsed: boolean }
-  | { kind: "boundary"; id: string; objectKeys: readonly string[] }
-  | { kind: "marquee" }
-  | { kind: "pan" }
-  | { kind: "connect"; sourceId: string; targetId?: string | null };
-
-export interface CanvasDraftAvailability {
-  geometryEnabled: boolean;
-  multiEnabled: boolean;
-  connectionEnabled: boolean;
-  elementIds: ReadonlySet<string>;
-  visibleElementIds?: ReadonlySet<string>;
-  boundaryIds: ReadonlySet<string>;
-  groups: ReadonlyMap<string, { collapsed: boolean; memberIds: readonly string[] }>;
-  lockedObjectKeys: ReadonlySet<string>;
-}
-
-export function canvasDraftTargetIsValid(
-  target: CanvasDraftTarget,
-  availability: CanvasDraftAvailability,
-): boolean {
-  if (target.kind === "pan") return true;
-  if (target.kind === "marquee") return availability.multiEnabled;
-  if (target.kind === "connect") {
-    return availability.connectionEnabled
-      && (availability.visibleElementIds ?? availability.elementIds).has(target.sourceId)
-      && (!target.targetId || (availability.visibleElementIds ?? availability.elementIds).has(target.targetId));
-  }
-  if (!availability.geometryEnabled || target.objectKeys.some((key) => availability.lockedObjectKeys.has(key))) return false;
-  if (target.kind === "boundary") return availability.boundaryIds.has(target.id);
-  if (target.memberIds.some((id) => !availability.elementIds.has(id))) return false;
-  if (target.kind === "node") {
-    const visibleIds = availability.visibleElementIds ?? availability.elementIds;
-    return target.memberIds.every((id) => visibleIds.has(id));
-  }
-  const current = availability.groups.get(target.id);
-  if (!current || current.collapsed !== target.collapsed || current.memberIds.length !== target.memberIds.length) return false;
-  const capturedIds = new Set(target.memberIds);
-  return current.memberIds.every((id) => capturedIds.has(id));
 }
 
 const ALIGN_TITLES: Record<AlignMode, string> = {
@@ -557,301 +174,6 @@ const KIND_LABELS: Record<ElementKind, string> = {
   trustBoundary: "Trust boundary",
 };
 
-// Clamps a position into the world. Previously this clamped into the fixed
-// 1000x500 viewport, which meant the diagram could hold about a dozen nodes
-// before they had nowhere left to go -- a vehicle E/E architecture is 30-100
-// ECUs. The floor stays off the exact origin so a node at the top-left still
-// has its boundary label and drop shadow inside the world.
-function constrain(position: CanvasPosition): CanvasPosition {
-  return {
-    x: Math.max(18, Math.min(WORLD_MAX - NODE_WIDTH, Math.round(position.x))),
-    y: Math.max(24, Math.min(WORLD_MAX - NODE_HEIGHT, Math.round(position.y))),
-  };
-}
-
-// The boundary regions to draw: the project's own geometry once it has any,
-// and the old name-derived bounding boxes until then (canvas-boundaries.ts
-// explains why there is no migration). Shared by `focusOrder` and the render so
-// the keyboard order can never list a region the canvas does not draw.
-function regionsFor(architecture: Architecture, positions: Map<string, CanvasPosition>): TrustBoundaryRegion[] {
-  return resolveRegions(architecture.boundaries, architecture.elements, positions, NODE_WIDTH, NODE_HEIGHT);
-}
-
-export function visibleSelectableRefs(
-  architecture: Architecture,
-  resolvedGroups?: ResolvedCanvasGroups,
-  _lockedObjectKeys?: ReadonlySet<string>,
-): ArchitectureObjectRef[] {
-  return focusOrder(architecture, resolvedGroups);
-}
-
-export function canvasSelectionActivation(
-  selection: ArchitectureSelection,
-  multi: readonly string[],
-  selectionRefs?: readonly ArchitectureObjectRef[],
-): { selection: ArchitectureSelection; multi: string[] } {
-  const selectionIsAuthoritative = Boolean(selection
-    && selectionRefs?.some((ref) => focusKey(ref) === focusKey(selection)));
-  return {
-    selection,
-    multi: selection?.kind === "group" && !selectionIsAuthoritative ? [] : [...multi],
-  };
-}
-
-export function canvasEffectiveShortcutSelection(
-  effect: CanvasEditingKeyEffect,
-  focusedSelection: ArchitectureSelection,
-  controlledSelection: ArchitectureSelection,
-  controlledMulti: readonly string[],
-  selectionRefs?: readonly ArchitectureObjectRef[],
-): { selection: ArchitectureSelection; multi: string[]; activate: boolean } {
-  const controlled = canvasSelectionActivation(controlledSelection, controlledMulti, selectionRefs);
-  if (effect.kind !== "context") return { ...controlled, activate: false };
-  const selection = focusedSelection ?? controlled.selection;
-  const activation = canvasSelectionActivation(selection, controlled.multi, selectionRefs);
-  return {
-    ...activation,
-    activate: Boolean(focusedSelection
-      && focusKey(focusedSelection) !== (controlled.selection ? focusKey(controlled.selection) : "")),
-  };
-}
-
-export function canvasLockKeysForSelection(
-  selection: ArchitectureSelection,
-  selectedElementIds: readonly string[],
-  resolvedGroups?: ResolvedCanvasGroups,
-): string[] {
-  if (selection?.kind === "group") {
-    return [...(resolvedGroups?.groupById.get(selection.id)?.memberKeys ?? [])];
-  }
-  if (selection?.kind === "boundary") return [`trustBoundary:${selection.id}`];
-  if (selectedElementIds.length > 0) {
-    return selectedElementIds.map((id) => `architectureElement:${id}`);
-  }
-  return [];
-}
-
-// Spec §4.5's "documented order": reading order, top-to-bottom then
-// left-to-right, with every flow placed after every element. Elements sit
-// at x/y positions on a canvas -- following `architecture.elements`' own
-// array order would tab around the screen unpredictably, since that array
-// order is creation order, not layout order. Positions that tie (two
-// elements pinned to the exact same spot) break on the element's original
-// array index via the explicit `|| a.index - b.index` below. Correction
-// (Task 9 review, M2): that explicit tie-break is belt-and-braces, not what
-// makes the order deterministic on its own -- `Array.prototype.sort` has
-// been a stable sort since ES2019, so equal-position entries would already
-// keep their relative input order (and therefore this same result) without
-// it. It stays because it pins the contract explicitly rather than leaning
-// on an engine guarantee the reader has to already know to trust, and
-// because `focusOrder`'s own test suite asserts on it directly.
-//
-// Flows are left in their given array order rather than sorted by their
-// endpoints' positions: unlike elements they have no single x/y of their
-// own (their label floats at the midpoint of two elements that can each
-// move independently), so there is no reading-order coordinate to sort
-// them by that wouldn't itself be arbitrary.
-//
-// A flow whose sourceId/targetId no longer resolves to an element (Task 9
-// review, C1 -- validateArchitecture's "Broken data flow" message models
-// exactly this) is excluded here, matching the render below (`if (!source
-// || !target) return null`) element for element. Without this filter,
-// `order` could list more stops than the canvas actually renders --
-// tabindex="0" landing on an index with no button behind it, and arrowing
-// onto that index becoming a dead end that no key press can leave, since
-// `itemRefs.current[next]?.focus()` is a no-op against a slot that was
-// never assigned. `elementIds` (not `positions`) is the source of truth for
-// "does this flow's endpoint still exist": positions always has an entry
-// for every element in `architecture.elements` (defaultPosition never
-// fails), so `elementIds.has(id)` and the render's `positions.get(id)`
-// agree exactly on which flows are renderable.
-export function focusOrder(architecture: Architecture, resolvedGroups?: ResolvedCanvasGroups): FocusableRef[] {
-  const total = architecture.elements.length;
-  const orderedNodes: FocusableRef[] = [
-    ...architecture.elements
-      .map((element, index) => ({
-        kind: "element" as const,
-        id: element.id,
-        index,
-        position: element.position ?? defaultPosition(index, total),
-      }))
-      .filter((element) => !resolvedGroups?.hiddenElementIds.has(element.id)),
-    ...(resolvedGroups?.groups.map((group, index) => ({
-      kind: "group" as const,
-      id: group.id,
-      index: total + index,
-      position: { x: group.rect.x, y: group.rect.y },
-    })) ?? []),
-  ]
-    .sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x || a.index - b.index)
-    .map(({ kind, id }) => ({ kind, id }));
-  const elementIds = new Set(architecture.elements.map((element) => element.id));
-  const flowRefs: FocusableRef[] = architecture.flows
-    .filter((flow) => !resolvedGroups?.hiddenFlowIds.has(flow.id)
-      && elementIds.has(flow.sourceId) && elementIds.has(flow.targetId))
-    .map((flow) => ({ kind: "flow", id: flow.id }));
-  // Boundaries come last, after every element and flow. They are the diagram's
-  // containers rather than its contents: a keyboard user arrowing through the
-  // canvas wants the things inside the zones before the zones themselves, and
-  // putting them first would mean tabbing past every trust zone to reach the
-  // first ECU.
-  const boundaryRefs: FocusableRef[] = regionsFor(architecture, positionsFor(architecture))
-    .map((region) => ({ kind: "boundary", id: region.id }));
-  return [...orderedNodes, ...flowRefs, ...boundaryRefs];
-}
-
-// Roving-tabindex step for the canvas's single tab stop, mirroring
-// Shell.tsx's nextNavIndex. Unlike the sidebar nav, nothing on the canvas
-// is ever disabled -- every element and flow is always a valid stop -- so
-// there is no "keep looking" loop to bound in the first place: a wrapping
-// modulo already can't spin, because it never loops at all.
-export function nextCanvasFocusIndex(total: number, current: number, delta: 1 | -1): number {
-  if (total <= 0) return current;
-  return (current + delta + total) % total;
-}
-
-// Resolves the roving tab stop's current numeric index from its stable
-// identity key (Task 9 review, logged-not-fixed observation -- fixed here).
-// `rovingKey` in state below is a `focusKey` string, not a number: a nudge
-// (Alt+Arrow) or a deletion can change which numeric index an item sits at
-// in a freshly-recomputed `order`, and a numeric index stored in state has
-// no way to notice that -- it just keeps pointing at whatever slot it used
-// to name, stripping tabindex="0" off the item the user is still literally
-// focused on and putting it on an unrelated item instead (`document.activeElement`
-// is unaffected -- the browser doesn't blur an element just because its
-// tabindex attribute changes -- so the only user-visible symptom is tabbing
-// away and back landing somewhere other than where focus was left).
-// Deriving the index fresh from the identity key here, every render, means
-// a re-sort moves the item and the roving stop follows it, because they're
-// the same fact rather than two numbers that can drift apart. Falls back to
-// the first item in reading order if the key doesn't resolve at all -- the
-// item it named was deleted, or (per C1 above) a flow's endpoint just broke
-// -- and equally when `order` is empty outright, since `findIndex` on an
-// empty array already returns -1, needing no separate empty-array branch.
-export function resolveRovingIndex(order: FocusableRef[], rovingKey: string): number {
-  const index = order.findIndex((item) => focusKey(item) === rovingKey);
-  return index === -1 ? 0 : index;
-}
-
-// The canvas's key -> effect decision (Task 9 review, I1/I2/I3): what a
-// keydown on an element or flow button should do, extracted the same way
-// listbox.tsx's own `listboxKeyEffect` extracts its key->decision, so it's
-// directly unit-testable without a DOM. Before this, the decision lived
-// split across two closures wired together by hand inside the keydown
-// handler -- removing the Alt gate entirely, or inverting the arrow->delta
-// mapping below, both left the full suite green, because nothing exercised
-// the decision on its own, independent of the closures that acted on it.
-//
-// `canMove` is the caller's "can Alt+Arrow actually reposition this item"
-// fact -- true only for an element button in interactive Design mode with
-// `onMove` wired; always false for a flow button, since a flow has no x/y
-// of its own to nudge (its label floats at the midpoint of two elements
-// that can each move independently). When Alt is held but the item can't
-// move, this returns "blocked" rather than falling through to "move":
-// Alt+Arrow must never drive roving-focus navigation (before this, a
-// flow's Alt+Arrow silently navigated focus instead, while an element's
-// did nothing and leaked to the browser's Back/Forward) -- the caller
-// still calls `preventDefault()` for a "blocked" effect, so the keystroke
-// never reaches the webview either way.
-export type CanvasKeyEffect =
-  | { kind: "nudge"; dx: -1 | 0 | 1; dy: -1 | 0 | 1 }
-  | { kind: "move"; delta: 1 | -1 }
-  | { kind: "blocked" }
-  | { kind: "none" };
-
-export function canvasKeyEffect(key: string, altKey: boolean, canMove: boolean): CanvasKeyEffect {
-  const dx = key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : 0;
-  const dy = key === "ArrowUp" ? -1 : key === "ArrowDown" ? 1 : 0;
-  if (dx === 0 && dy === 0) return { kind: "none" };
-  if (altKey) return canMove ? { kind: "nudge", dx, dy } : { kind: "blocked" };
-  return { kind: "move", delta: dx === 1 || dy === 1 ? 1 : -1 };
-}
-
-export function canvasObjectKeyEffect(
-  key: string,
-  altKey: boolean,
-  canMove: boolean,
-  shortcutsEnabled: boolean,
-): CanvasKeyEffect {
-  return shortcutsEnabled ? canvasKeyEffect(key, altKey, canMove) : { kind: "none" };
-}
-
-// The text an aria-live region announces on selection (Spec §4.5). A flow
-// is named by its endpoints -- source -> target -- rather than by its own
-// id or internal name, since "flow selected" alone tells a keyboard user
-// nothing they didn't already know.
-export function selectionAnnouncement(
-  architecture: Architecture,
-  selected: ArchitectureSelection,
-  resolvedGroups?: ResolvedCanvasGroups,
-  selectionRefs?: readonly ArchitectureObjectRef[],
-  layers?: CanvasLayerVisibility,
-): string {
-  const boundaryIds = new Set(regionsFor(architecture, positionsFor(architecture)).map(({ id }) => id));
-  const refs = canvasEffectiveSelectionRefs(selected, [], selectionRefs).filter((ref) => {
-    if (ref.kind === "element") return architecture.elements.some(({ id }) => id === ref.id);
-    if (ref.kind === "flow") return architecture.flows.some(({ id }) => id === ref.id);
-    if (ref.kind === "boundary") return boundaryIds.has(ref.id);
-    return resolvedGroups?.groupById.has(ref.id) ?? false;
-  });
-  if (refs.length === 0) return "";
-  const hiddenCount = refs.filter((ref) => {
-    if (ref.kind === "element") {
-      return layers?.elements === false || Boolean(resolvedGroups?.hiddenElementIds.has(ref.id));
-    }
-    if (ref.kind === "flow") {
-      return layers?.flows === false || Boolean(resolvedGroups?.hiddenFlowIds.has(ref.id));
-    }
-    if (ref.kind === "boundary") return layers?.trustBoundaries === false;
-    return layers?.analystGroups === false;
-  }).length;
-  if (refs.length > 1 || hiddenCount > 0) {
-    const count = `${refs.length} object${refs.length === 1 ? "" : "s"} selected.`;
-    return hiddenCount > 0
-      ? `${count} ${hiddenCount} selected object${hiddenCount === 1 ? "" : "s"} hidden.`
-      : count;
-  }
-  const selectedRef = refs[0];
-  if (selectedRef.kind === "element") {
-    const element = architecture.elements.find((entry) => entry.id === selectedRef.id);
-    return element ? `Selected element: ${element.name}` : "";
-  }
-  if (selectedRef.kind === "boundary") {
-    const region = regionsFor(architecture, positionsFor(architecture)).find((entry) => entry.id === selectedRef.id);
-    return region ? `Selected trust boundary: ${region.name}` : "";
-  }
-  if (selectedRef.kind === "group") {
-    const group = resolvedGroups?.groupById.get(selectedRef.id);
-    return group ? `Selected group: ${group.name}` : "";
-  }
-  const flow = architecture.flows.find((entry) => entry.id === selectedRef.id);
-  if (!flow) return "";
-  const source = architecture.elements.find((entry) => entry.id === flow.sourceId)?.name ?? "Unknown";
-  const target = architecture.elements.find((entry) => entry.id === flow.targetId)?.name ?? "Unknown";
-  return `Selected flow: ${source} to ${target}`;
-}
-
-// What the canvas announces after an Alt+Arrow nudge (M8, Phase 4 review).
-// A nudge writes a new position and nothing else: `SelectionAnnouncer` above
-// reacts only to `selected`, and a nudge deliberately never selects, so a
-// screen-reader user pressing Alt+Arrow got no confirmation that anything
-// moved and no way to tell how far -- silence the shortcut sheet now teaches
-// people to discover. Names the element (the nudge target is the *focused*
-// item, which need not be the selected one -- see shortcuts.ts's canvas-nudge
-// row) and reports the post-`constrain` coordinates, so a nudge that the
-// canvas edge clamped announces the same position twice and, correctly,
-// re-announces nothing: the node did not move.
-export function nudgeAnnouncement(name: string, position: CanvasPosition): string {
-  return `${name} moved to x ${position.x}, y ${position.y}`;
-}
-
-// Screen-reader-only companion to the canvas: a live region only announces
-// *changes* to content already in the DOM (the same subtlety Shell.tsx's
-// SaveIndicator documents), so this mounts unconditionally and empty, and
-// only its text content ever changes -- there is no conditional wrapper to
-// silently swallow the first announcement. Exported (like SidebarNav /
-// SaveIndicator) so it is directly testable with `toBe()` on its exact
-// empty-state markup, independent of the rest of the canvas.
 export function SelectionAnnouncer({
   architecture,
   selected,
@@ -889,35 +211,6 @@ type CanvasActiveDraft =
   | { kind: "marquee"; pointerId: number; start: CanvasPosition; current: CanvasPosition }
   | { kind: "pan"; pointerId: number; startX: number; startY: number; origin: Viewport; moved: boolean }
   | { kind: "connect"; pointerId: number; sourceId: string; targetId: string | null };
-
-export function commitCanvasViewport({
-  controlled,
-  next,
-  setInternalViewport,
-  onViewportChange,
-}: {
-  controlled: boolean;
-  next: Viewport;
-  setInternalViewport: (viewport: Viewport) => void;
-  onViewportChange?: (viewport: Viewport) => void;
-}): void {
-  if (!controlled) setInternalViewport(next);
-  onViewportChange?.(next);
-}
-
-export function reportCanvasFrameSize(
-  size: { width: number; height: number },
-  onFrameSizeChange?: (size: { width: number; height: number }) => void,
-): void {
-  onFrameSizeChange?.(size);
-}
-
-export function sameCanvasFrameSize(
-  left: { width: number; height: number },
-  right: { width: number; height: number },
-): boolean {
-  return left.width === right.width && left.height === right.height;
-}
 
 export function ArchitectureCanvas({
   architecture,

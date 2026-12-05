@@ -24,8 +24,8 @@ vi.mock("react", async (original) => ({
   useEffect: () => {},
   useLayoutEffect: () => {},
 }));
-vi.mock("../lib/store", async (original) => ({
-  ...(await original<typeof import("../lib/store")>()),
+vi.mock("../lib/store-context", async (original) => ({
+  ...(await original<typeof import("../lib/store-context")>()),
   useApp: () => ({ current: harness.project, pendingSelection: harness.pending, feasibilityMethod: "max", assistantOpen: false,
     setView: harness.setView, consumePendingSelection: () => null, mutateProject: () => {}, toast: () => {} }),
 }));

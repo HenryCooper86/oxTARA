@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import * as navRegistry from "./nav";
 import { NAV, type NavDescriptor } from "./nav";
-import { VIEWS } from "./store";
+import { VIEWS } from "./store-context";
 
 describe("NAV", () => {
   it("has exactly one descriptor per view in VIEWS, with no extras on either side", () => {

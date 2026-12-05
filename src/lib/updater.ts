@@ -3,7 +3,8 @@
 // the dev browser has no updater plugin, an unpublished release means "no update available",
 // and a network error says so. The private half of the signing key never ships — the app
 // verifies update packages against the public key embedded in tauri.conf.json.
-import { isTauri, persistenceErrorMessage } from "./store";
+import { isTauri } from "./store-context";
+import { persistenceErrorMessage } from "./store-helpers";
 
 export type UpdateCheckResult =
   | { ok: true; version: string; body?: string; install: () => Promise<void> }

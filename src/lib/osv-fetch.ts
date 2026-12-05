@@ -5,7 +5,7 @@
 // components, the sealed receipt, the permission check and the audit entry are exactly the
 // code that runs for a file import. Rust is transport only (like ai_stream_chat): one POST
 // per purl to api.osv.dev, raw bodies back.
-import { isTauri } from "./store";
+import { isTauri } from "./store-context";
 import type { BomComponent, ContinuousAssuranceState } from "./types";
 
 export interface OsvFetchResult {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useApp } from "../../lib/store";
+import { useApp } from "../../lib/store-context";
 import { CONTROL_STATUSES, CONTROL_STATUS_LABELS, createControlByTitle, deleteControl, findControlByTitle, mergeControls, mergedStatus } from "../../lib/controls";
 import { buildControlsRegister, controlLinkScope, controlsRegisterCsv, controlsRegisterXlsx, deleteControlConfirmText, filterControlsRegister, matchingControlTests, threatJumpHit, type ControlReviewPosition, type ControlsRow } from "../../lib/controls-register";
 import { recordRef } from "../../lib/record-refs";
@@ -12,14 +12,7 @@ import { Button, Field, Modal, Pill, RecordRef, RiskPill, Select, TextInput } fr
 import { IconPlus, IconSearch } from "../icons";
 import { ControlEvidenceButton } from "../assurance/TestEvidenceList";
 import { TestEvidenceForm } from "../assurance/TestEvidenceForm";
-
-/** The `TestEvidenceForm` props the "Record evidence…" modal opens with, for one row --
- *  pulled out pure because a static render can't seed `evidenceFor` (it's local state set
- *  by a click) to exercise the modal's own title/lock wiring, so this is the seam that
- *  actually pins it. */
-export function evidenceModalProps(row: ControlsRow): { title: string; initialControlIds: string[]; lockedControlIds: string[] } {
-  return { title: `Record evidence for ${row.ref} ${row.title}`, initialControlIds: [row.id], lockedControlIds: [row.id] };
-}
+import { evidenceModalProps } from "./controls-register-helpers";
 
 function NewControlDialog({ project, onClose, onOpen }: {
   project: Project; onClose: () => void; onOpen: (control: Control) => void;

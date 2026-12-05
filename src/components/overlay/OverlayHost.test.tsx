@@ -16,7 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 // The literal text of OverlayHost.tsx -- Vite's `?raw` suffix imports a module's file
 // content as a plain string (typed via vite/client, referenced from src/vite-env.d.ts).
 import overlayHostSource from "./OverlayHost.tsx?raw";
-import { OVERLAY_TITLES, overlayEscape } from "./OverlayHost";
+import { OVERLAY_TITLES, overlayEscape } from "./overlay-host-helpers";
 
 describe("OverlayHost.tsx source — overlay mounts", () => {
   it("imports real source text, not an empty stub", () => {

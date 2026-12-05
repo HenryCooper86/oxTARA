@@ -13,7 +13,7 @@ import { newClaim, newGoal } from "../lib/assurance";
 import { ReportClaimSources } from "../components/ReportClaimSources";
 import { DEFAULT_AI_SETTINGS } from "../lib/providers";
 import type { Project } from "../lib/types";
-import type * as store from "../lib/store";
+import type * as store from "../lib/store-context";
 
 const harness = vi.hoisted(() => ({
   project: null as Project | null,
@@ -55,7 +55,7 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 
-vi.mock("../lib/store", async (importOriginal) => ({
+vi.mock("../lib/store-context", async (importOriginal) => ({
   // The real module keeps persistenceErrorMessage, so failure-path assertions below
   // exercise the actual bounded formatter, not a stand-in.
   ...(await importOriginal<typeof store>()),

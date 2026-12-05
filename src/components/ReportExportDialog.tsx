@@ -1,6 +1,6 @@
 import { Button, Modal } from "./ui";
 
-export type ReportExportFormat = "docx" | "pdf" | "markdown" | "json";
+export type ReportExportFormat = "docx" | "pdf" | "markdown" | "json" | "reqif" | "jira";
 
 export function ReportExportDialog({ open, onClose, onExport, busy, status }: {
   open: boolean;
@@ -19,9 +19,13 @@ export function ReportExportDialog({ open, onClose, onExport, busy, status }: {
         <div><Button variant="subtle" disabled={busy} onClick={() => onExport("markdown")}>Markdown (.md)</Button><p>Text report for documentation and version control.</p></div>
       </div>
       <details className="report-project-export">
-        <summary>Project data and backup</summary>
-        <p className="small muted">The JSON package contains the full analysis and evidence for backup or importing into oxTARA.</p>
-        <Button variant="subtle" disabled={busy} onClick={() => onExport("json")}>Export project package (.json)</Button>
+        <summary>Project data, ALM handoff and backup</summary>
+        <p className="small muted">The JSON package contains the full analysis and evidence for backup or importing into oxTARA. ReqIF 1.2 and Jira CSV export goals, threats and open controls into ALM tools.</p>
+        <div className="row row-wrap gap-8">
+          <Button variant="subtle" disabled={busy} onClick={() => onExport("json")}>Export project package (.json)</Button>
+          <Button variant="subtle" disabled={busy} onClick={() => onExport("reqif")}>ReqIF 1.2 (.reqif)</Button>
+          <Button variant="subtle" disabled={busy} onClick={() => onExport("jira")}>Jira issues (.csv)</Button>
+        </div>
       </details>
     </Modal>
   );

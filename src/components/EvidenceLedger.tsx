@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
-import { useApp, persistenceErrorMessage } from "../lib/store";
+import { useApp } from "../lib/store-context";
+import { persistenceErrorMessage } from "../lib/store-helpers";
 import { evidenceCounts, evidenceReviewStatus, GEN_KIND_LABELS, updateEvidenceDecision } from "../lib/evidence";
 import { applyGeneratedItems, generationTargetError } from "../lib/generation";
 import { slugify } from "../lib/download";

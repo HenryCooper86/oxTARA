@@ -6,7 +6,7 @@ import { filterPortfolio, projectStatus } from "./portfolio";
 import { DEFAULT_RISK_MODEL } from "./risk-model";
 import { parseCsv } from "./csv";
 import { withRecordRefs } from "./record-refs";
-import { assuranceTabForPendingSelection } from "./store";
+import { assuranceTabForPendingSelection } from "./store-helpers";
 import { readZipParts, sheetCell, sheetHeaders } from "./ooxml-test-utils";
 import { LENIENT_RISK_MODEL, STRICT_RISK_MODEL } from "./__fixtures__/project";
 import type { Asset } from "./types";

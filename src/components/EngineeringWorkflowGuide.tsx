@@ -1,4 +1,4 @@
-import { useApp } from "../lib/store";
+import { useApp } from "../lib/store-context";
 import { Button } from "./ui";
 
 /** Navigation guidance only: roles, ratings and approval authority stay with the project. */

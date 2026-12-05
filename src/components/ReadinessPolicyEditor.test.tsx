@@ -3,10 +3,11 @@
 // seam), plus the pure applyReadinessPolicy/saveReadinessPolicy helpers.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ReadinessPolicyEditor, READINESS_POLICY_EDIT_LABEL, applyReadinessPolicy, saveReadinessPolicy } from "./ReadinessPolicyEditor";
+import { ReadinessPolicyEditor } from "./ReadinessPolicyEditor";
+import { READINESS_POLICY_EDIT_LABEL, applyReadinessPolicy, saveReadinessPolicy } from "./readiness-policy-editor-helpers";
 import { makeProject } from "../lib/__fixtures__/project";
 
-vi.mock("../lib/store", () => ({ useApp: () => ({ mutateProject: vi.fn(), toast: vi.fn(), current: null }) }));
+vi.mock("../lib/store-context", () => ({ useApp: () => ({ mutateProject: vi.fn(), toast: vi.fn(), current: null }) }));
 
 describe("ReadinessPolicyEditor", () => {
   it("renders the default policy with Save disabled and the caption", () => {

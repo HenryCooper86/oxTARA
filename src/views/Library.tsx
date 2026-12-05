@@ -10,7 +10,7 @@ import { governanceMemberCan } from "../lib/governance";
 import { createControlByTitle, normalizeControlTitle } from "../lib/controls";
 import { controlSearchHit } from "../lib/search";
 import type { LibraryControl } from "../lib/control-library";
-import { useApp } from "../lib/store";
+import { useApp } from "../lib/store-context";
 import { Button, Card, Pill, Select, StridePill, Tabs } from "../components/ui";
 import { IconChevronDown, IconChevronRight, IconPlus, IconSearch, IconShield } from "../components/icons";
 import { SEC_PROP_LABELS, STRIDE_LABELS } from "../lib/engine";
