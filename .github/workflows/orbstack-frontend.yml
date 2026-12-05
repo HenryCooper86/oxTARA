@@ -1,0 +1,25 @@
+name: OrbStack oxTARA frontend pilot
+on:
+  push:
+    branches: [ci/orbstack-oxtara-pilot]
+    paths: ['.github/workflows/orbstack-frontend.yml']
+permissions:
+  contents: read
+jobs:
+  frontend:
+    if: github.repository == 'HenryCooper86/oxTARA' && github.ref == 'refs/heads/ci/orbstack-oxtara-pilot'
+    runs-on: [self-hosted, Linux, ARM64, orbstack-oxtara-pilot]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify toolchain
+        run: |
+          test "$(uname -m)" = aarch64
+          node -e 'const [major,minor]=process.versions.node.split(".").map(Number); if (major !== 22 || minor < 13) process.exit(1)'
+      - run: npm ci
+      - run: npx --no-install tsc --noEmit
+      - run: npm run lint
+      - run: npm run test:run
+      - run: npm run build
