@@ -92,7 +92,7 @@ export function createHandler({ config, store, reviews, portal, now = Date.now, 
         if (!session) return send(res, 401, { error: "Sign in with GitHub" });
         if (req.method === "POST" && (req.headers.origin !== config.origin || !equal(req.headers["x-csrf-token"], session.csrfToken))) return send(res, 403, { error: "Request could not be verified" });
         if (req.method === "GET" && url.pathname === "/api/members") return send(res, 200, Array.from(config.members, ([id, roles]) => ({ id, roles, login: store.knownLogin(id) })));
-        if (req.method === "GET" && url.pathname === "/api/signing-key") return send(res, 200, { issuer: config.origin, algorithm: "Ed25519", publicKey: reviews.publicKey.export({ type: "spki", format: "pem" }) });
+        if (req.method === "GET" && url.pathname === "/api/signing-key") return send(res, 200, reviews.signingKeysDescriptor());
         if (url.pathname === "/api/reviews") {
           if (req.method === "GET") return send(res, 200, reviews.list(session.identity));
           if (req.method === "POST") return send(res, 201, reviews.create(session.identity, await readJson(req), req.headers["idempotency-key"]));

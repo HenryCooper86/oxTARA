@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { SessionStore } from "./session-store.mjs";
-import { ReviewStore } from "./reviews.mjs";
+import { ReviewStore, parsePublicKeyBundle } from "./reviews.mjs";
 
 const project = { id: "project-1", name: "Gateway", description: "Review fixture", vehicleType: "Car", version: "1", standard: "ISO/SAE 21434", feasibilityMethod: "max", items: [], controls: [] };
 const snapshot = JSON.stringify({ kind: "oxtara-team-review", version: 1, project });
@@ -117,4 +117,75 @@ test("approved records and signatures survive reopening the database with the sa
     assert.deepEqual(store.receipt(actor("101"), created.id), before);
     assert.equal(store.list(actor("202"))[0].status, "approved");
   } finally { sessions?.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("signing-key rotation verifies historical events via previousPublicKeys and signs new events with the active key", t => {
+  const sessions = new SessionStore(":memory:");
+  t.after(() => sessions.close());
+  const oldKeys = generateKeyPairSync("ed25519");
+  const newKeys = generateKeyPairSync("ed25519");
+  const strangerKeys = generateKeyPairSync("ed25519");
+  const members = new Map([["101", ["submitter"]], ["202", ["reviewer"]], ["303", ["approver"]]]);
+
+  const storeV1 = new ReviewStore({ db: sessions.db, members, privateKey: oldKeys.privateKey, origin: "https://reviews.example.com" });
+  const created = storeV1.create(actor("101"), { title: "Pre-rotation", snapshot, reviewerId: "202", approverId: "303" });
+  const reviewed = storeV1.decide(actor("202"), created.id, { revision: 0, digest: created.digest, action: "recommend", note: "Checked under key 1" });
+
+  // Without previousPublicKeys, the rotated store refuses to verify the old chain.
+  const withoutPrev = new ReviewStore({ db: sessions.db, members, privateKey: newKeys.privateKey, origin: "https://reviews.example.com" });
+  assert.throws(() => withoutPrev.get(actor("101"), created.id), /integrity/);
+
+  // With the old public key configured, history verifies and new decisions chain with the new active key.
+  const oldPem = oldKeys.publicKey.export({ type: "spki", format: "pem" });
+  const parsed = parsePublicKeyBundle(oldPem);
+  const storeV2 = new ReviewStore({ db: sessions.db, members, privateKey: newKeys.privateKey, previousPublicKeys: parsed, origin: "https://reviews.example.com" });
+  const approved = storeV2.decide(actor("303"), created.id, { revision: reviewed.revision, digest: created.digest, action: "approve", note: "Approved under key 2" });
+  assert.equal(approved.status, "approved");
+
+  const receipt = storeV2.receipt(actor("101"), created.id);
+  assert.equal(verify(null, Buffer.from(receipt.payload), newKeys.publicKey, Buffer.from(receipt.signature, "base64url")), true);
+  assert.equal(verify(null, Buffer.from(receipt.payload), strangerKeys.publicKey, Buffer.from(receipt.signature, "base64url")), false);
+  const descriptor = storeV2.signingKeysDescriptor();
+  assert.equal(descriptor.previousPublicKeys.length, 1);
+  assert.equal(descriptor.previousPublicKeys[0].publicKey, oldPem);
+});
+
+test("retention archival and pruning remove only verified terminal reviews older than the cutoff", t => {
+  const sessions = new SessionStore(":memory:");
+  t.after(() => sessions.close());
+  const keys = generateKeyPairSync("ed25519");
+  const members = new Map([["101", ["submitter"]], ["202", ["reviewer"]], ["303", ["approver"]]]);
+  let currentTime = "2026-01-01T00:00:00.000Z";
+  const store = new ReviewStore({ db: sessions.db, members, privateKey: keys.privateKey, origin: "https://reviews.example.com", now: () => currentTime });
+
+  // Old approved review (should be archived & pruned)
+  const oldClosed = store.create(actor("101"), { title: "Old approved", snapshot, reviewerId: "202", approverId: "303" });
+  store.decide(actor("202"), oldClosed.id, { revision: 0, digest: oldClosed.digest, action: "recommend", note: "OK" });
+  store.decide(actor("303"), oldClosed.id, { revision: 1, digest: oldClosed.digest, action: "approve", note: "OK" });
+
+  // Old but still active review (must NEVER be pruned)
+  const oldActive = store.create(actor("101"), { title: "Old active", snapshot, reviewerId: "202", approverId: "303" });
+
+  // Recent closed review (must NOT be pruned)
+  currentTime = "2026-11-20T00:00:00.000Z";
+  const recentClosed = store.create(actor("101"), { title: "Recent closed", snapshot, reviewerId: "202", approverId: "303" });
+  store.decide(actor("202"), recentClosed.id, { revision: 0, digest: recentClosed.digest, action: "requestChanges", note: "Fix rationale" });
+
+  const dry = store.pruneClosedReviews({ olderThanIso: "2026-06-01T00:00:00.000Z", dryRun: true });
+  assert.deepEqual(dry.prunedIds, [oldClosed.id]);
+  assert.equal(dry.skippedActive, 1);
+  assert.equal(dry.skippedRecent, 1);
+  assert.equal(store.get(actor("101"), oldClosed.id).status, "approved");
+
+  const executed = store.pruneClosedReviews({ olderThanIso: "2026-06-01T00:00:00.000Z" });
+  assert.deepEqual(executed.prunedIds, [oldClosed.id]);
+  assert.equal(executed.archive.reviews.length, 1);
+  assert.equal(executed.archive.reviews[0].envelopes.length, 3);
+  assert.throws(() => store.get(actor("101"), oldClosed.id), /not found/i);
+  assert.equal(store.get(actor("101"), oldActive.id).status, "submitted");
+  assert.equal(store.get(actor("101"), recentClosed.id).status, "changesRequested");
+
+  // Tampered snapshot causes pruning to fail closed rather than silently erasing evidence.
+  sessions.db.prepare("UPDATE team_reviews SET snapshot = ? WHERE id = ?").run(snapshot + " ", recentClosed.id);
+  assert.throws(() => store.pruneClosedReviews({ olderThanIso: "2027-01-01T00:00:00.000Z" }), /integrity/);
 });

@@ -20,4 +20,9 @@ export interface TeamReviewRecord {
 }
 export interface TeamApprovalEnvelope { version: 1; algorithm: "Ed25519"; payload: string; signature: string }
 /** Device configuration; never trust a key embedded in a project or receipt. */
-export interface TeamReviewTrust { origin: string; publicKey: string }
+export interface TeamReviewTrust {
+  origin: string;
+  publicKey: string;
+  /** Optional retired Ed25519 public PEMs retained to verify historical receipts after key rotation. */
+  previousPublicKeys?: string[];
+}

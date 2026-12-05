@@ -9,6 +9,9 @@ const accountId = (value: unknown): value is string => typeof value === "string"
 const identity = (value: unknown) => object(value) && accountId(value.id) && typeof value.login === "string" && /^[a-zA-Z0-9-]{1,39}$/.test(value.login);
 const date = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
 
+const PEM_PATTERN = /^-----BEGIN PUBLIC KEY-----\s+[A-Za-z0-9+/=\s]+\s+-----END PUBLIC KEY-----$/;
+export const MAX_PREVIOUS_KEYS = 10;
+
 /** Trust is configured on this device, never supplied by an assessment or receipt. */
 export function normalizeTeamReviewTrust(raw: unknown): TeamReviewTrust | undefined {
   if (!object(raw) || typeof raw.origin !== "string" || typeof raw.publicKey !== "string" || raw.publicKey.length > 1024) return undefined;
@@ -17,8 +20,24 @@ export function normalizeTeamReviewTrust(raw: unknown): TeamReviewTrust | undefi
     if (url.username || url.password || url.pathname !== "/" || url.search || url.hash ||
       !(url.protocol === "https:" || (url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))) return undefined;
     const key = raw.publicKey.trim();
-    if (!/^-----BEGIN PUBLIC KEY-----\s+[A-Za-z0-9+/=\s]+\s+-----END PUBLIC KEY-----$/.test(key)) return undefined;
-    return { origin: url.origin, publicKey: key };
+    if (!PEM_PATTERN.test(key)) return undefined;
+    let previousPublicKeys: string[] | undefined;
+    if (raw.previousPublicKeys !== undefined) {
+      if (!Array.isArray(raw.previousPublicKeys) || raw.previousPublicKeys.length > MAX_PREVIOUS_KEYS) return undefined;
+      const seen = new Set<string>([key]);
+      const cleaned: string[] = [];
+      for (const item of raw.previousPublicKeys) {
+        if (typeof item !== "string" || item.length > 1024) return undefined;
+        const trimmed = item.trim();
+        if (!PEM_PATTERN.test(trimmed)) return undefined;
+        if (!seen.has(trimmed)) {
+          seen.add(trimmed);
+          cleaned.push(trimmed);
+        }
+      }
+      if (cleaned.length > 0) previousPublicKeys = cleaned;
+    }
+    return previousPublicKeys ? { origin: url.origin, publicKey: key, previousPublicKeys } : { origin: url.origin, publicKey: key };
   } catch { return undefined; }
 }
 
@@ -38,26 +57,41 @@ export function parseApprovalEnvelope(text: string): TeamApprovalEnvelope {
   return value as TeamApprovalEnvelope;
 }
 
-async function trustedKey(raw: TeamReviewTrust) {
+async function importPublicKey(pem: string) {
+  const base64 = pem.replace(/-----[A-Z ]+-----/g, "").replace(/\s/g, "");
+  const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+  const key = await crypto.subtle.importKey("spki", bytes, "Ed25519", false, ["verify"]);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return { key, fingerprint: Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("") };
+}
+
+async function trustedKeys(raw: TeamReviewTrust) {
   const trust = normalizeTeamReviewTrust(raw);
   if (!trust) throw new Error("Configure the review service address and public verification key in Settings first");
   if (!globalThis.crypto?.subtle) throw new Error("This runtime cannot verify approvals. Update oxTARA or use a supported secure browser.");
   try {
-    const base64 = trust.publicKey.replace(/-----[A-Z ]+-----/g, "").replace(/\s/g, "");
-    const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
-    const key = await crypto.subtle.importKey("spki", bytes, "Ed25519", false, ["verify"]);
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-    return { trust, key, fingerprint: Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("") };
+    const active = await importPublicKey(trust.publicKey);
+    const previous = await Promise.all((trust.previousPublicKeys ?? []).map(importPublicKey));
+    return { trust, active, all: [active, ...previous] };
   } catch { throw new Error("Cannot use this verification key. Check that it is an Ed25519 public key and that your runtime supports Ed25519."); }
 }
-export async function reviewKeyFingerprint(trust: TeamReviewTrust) { return (await trustedKey(trust)).fingerprint; }
+export async function reviewKeyFingerprint(trust: TeamReviewTrust) { return (await trustedKeys(trust)).active.fingerprint; }
 
 export async function verifyTeamApproval(envelope: TeamApprovalEnvelope, rawTrust: TeamReviewTrust) {
   const problem = approvalEnvelopeProblem(envelope);
   if (problem) throw new Error(problem);
-  const { trust, key, fingerprint } = await trustedKey(rawTrust);
+  const { trust, all } = await trustedKeys(rawTrust);
   const signature = Uint8Array.from(atob(envelope.signature.replace(/-/g, "+").replace(/_/g, "/") + "=="), char => char.charCodeAt(0));
-  if (!await crypto.subtle.verify("Ed25519", key, signature, new TextEncoder().encode(envelope.payload))) throw new Error("Approval signature does not match the trusted verification key");
+  const payloadBytes = new TextEncoder().encode(envelope.payload);
+  let matchedFingerprint: string | null = null;
+  for (const candidate of all) {
+    if (await crypto.subtle.verify("Ed25519", candidate.key, signature, payloadBytes)) {
+      matchedFingerprint = candidate.fingerprint;
+      break;
+    }
+  }
+  if (!matchedFingerprint) throw new Error("Approval signature does not match the trusted verification key");
+  const fingerprint = matchedFingerprint;
   const record: unknown = JSON.parse(envelope.payload);
   if (!object(record) || record.kind !== "oxtara-team-decision" || record.version !== 1 || record.status !== "approved" || record.revision !== 2 ||
     !bounded(record.id, 36) || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(record.id) ||

@@ -36,4 +36,15 @@ describe("trusted team approvals", () => {
     expect(normalizeTeamReviewTrust({ ...f.trust, publicKey: "private or malformed" })).toBeUndefined();
     expect(normalizeTeamReviewTrust({ ...f.trust, origin: "http://127.0.0.1:3040" })).toBeDefined();
   });
+  it("verifies historical receipts signed by a retired key listed in previousPublicKeys", async () => {
+    const oldFixture = await fixture();
+    const newFixture = await fixture();
+    const oldReceipt = await oldFixture.sign();
+    await expect(verifyTeamApproval(oldReceipt, newFixture.trust)).rejects.toThrow(/signature/i);
+    const rotatedTrust = { ...newFixture.trust, previousPublicKeys: [oldFixture.trust.publicKey] };
+    const verified = await verifyTeamApproval(oldReceipt, rotatedTrust);
+    expect(verified.record).toEqual(oldFixture.record);
+    expect(verified.fingerprint).toBe(await reviewKeyFingerprint(oldFixture.trust));
+    expect(normalizeTeamReviewTrust({ ...newFixture.trust, previousPublicKeys: ["not a pem"] })).toBeUndefined();
+  });
 });

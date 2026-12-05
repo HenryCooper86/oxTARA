@@ -2,6 +2,16 @@ import { createHash, createPrivateKey, createPublicKey, randomUUID, sign, verify
 import { parseReviewSnapshot } from "./generated/snapshot.mjs";
 
 const digest = text => createHash("sha256").update(text).digest("hex");
+export const publicKeyId = key => createHash("sha256").update(key.export({ type: "spki", format: "der" })).digest("hex").slice(0, 16);
+export function parsePublicKeyBundle(pemText) {
+  const blocks = String(pemText ?? "").match(/-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/g) ?? [];
+  return blocks.map(block => {
+    const key = createPublicKey(block);
+    if (key.asymmetricKeyType !== "ed25519") throw new Error("Previous verification keys must use Ed25519");
+    return key;
+  });
+}
+
 export class ReviewError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
@@ -9,11 +19,22 @@ const requireValue = (condition, status, message) => { if (!condition) throw new
 const knownFields = (input, fields) => input && typeof input === "object" && !Array.isArray(input) && Object.keys(input).every(key => fields.includes(key));
 
 export class ReviewStore {
-  constructor({ db, members, privateKey, origin, now = () => new Date().toISOString() }) {
+  constructor({ db, members, privateKey, previousPublicKeys = [], origin, now = () => new Date().toISOString() }) {
     this.db = db; this.members = members; this.origin = origin; this.now = now;
     this.privateKey = privateKey?.type === "private" ? privateKey : createPrivateKey(privateKey);
     if (this.privateKey.asymmetricKeyType !== "ed25519") throw new Error("Team review signing key must use Ed25519");
     this.publicKey = createPublicKey(this.privateKey);
+    this.keyId = publicKeyId(this.publicKey);
+    const activePem = this.publicKey.export({ type: "spki", format: "pem" });
+    const seen = new Set([activePem]);
+    this.previousPublicKeys = [];
+    for (const raw of previousPublicKeys) {
+      const key = raw?.type === "public" ? raw : createPublicKey(raw);
+      if (key.asymmetricKeyType !== "ed25519") throw new Error("Previous verification keys must use Ed25519");
+      const pem = key.export({ type: "spki", format: "pem" });
+      if (!seen.has(pem)) { seen.add(pem); this.previousPublicKeys.push(key); }
+    }
+    this.verificationKeys = [this.publicKey, ...this.previousPublicKeys];
     db.exec(`CREATE TABLE IF NOT EXISTS team_reviews (id TEXT PRIMARY KEY, requester TEXT NOT NULL, reviewer TEXT NOT NULL, approver TEXT NOT NULL, snapshot TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS team_review_events (review_id TEXT NOT NULL REFERENCES team_reviews(id), revision INTEGER NOT NULL, envelope TEXT NOT NULL, PRIMARY KEY (review_id, revision));
       CREATE TABLE IF NOT EXISTS team_review_submissions (requester TEXT NOT NULL, request_key TEXT NOT NULL, review_id TEXT NOT NULL REFERENCES team_reviews(id), PRIMARY KEY (requester, request_key));
@@ -22,9 +43,27 @@ export class ReviewStore {
       CREATE INDEX IF NOT EXISTS review_approver ON team_reviews(approver);`);
   }
   hasRole(id, role) { return this.members.get(id)?.includes(role) === true; }
+  verifyEnvelope(envelope) {
+    if (envelope.version !== 1 || envelope.algorithm !== "Ed25519" || typeof envelope.payload !== "string" || typeof envelope.signature !== "string") return false;
+    const payloadBytes = Buffer.from(envelope.payload);
+    const sigBytes = Buffer.from(envelope.signature, "base64url");
+    return this.verificationKeys.some(key => verify(null, payloadBytes, key, sigBytes));
+  }
   envelope(record) {
     const payload = JSON.stringify(record);
     return { version: 1, algorithm: "Ed25519", payload, signature: sign(null, Buffer.from(payload), this.privateKey).toString("base64url") };
+  }
+  signingKeysDescriptor() {
+    return {
+      issuer: this.origin,
+      algorithm: "Ed25519",
+      keyId: this.keyId,
+      publicKey: this.publicKey.export({ type: "spki", format: "pem" }),
+      previousPublicKeys: this.previousPublicKeys.map(key => ({
+        keyId: publicKeyId(key),
+        publicKey: key.export({ type: "spki", format: "pem" }),
+      })),
+    };
   }
   transaction(action) {
     this.db.exec("BEGIN IMMEDIATE");
@@ -38,13 +77,13 @@ export class ReviewStore {
     try {
       rows.forEach((row, index) => {
         envelope = JSON.parse(row.envelope);
-        if (row.revision !== index || envelope.version !== 1 || envelope.algorithm !== "Ed25519" || typeof envelope.payload !== "string" || typeof envelope.signature !== "string" || !verify(null, Buffer.from(envelope.payload), this.publicKey, Buffer.from(envelope.signature, "base64url"))) throw new Error("Signature mismatch");
+        if (row.revision !== index || !this.verifyEnvelope(envelope)) throw new Error("Signature mismatch");
         record = JSON.parse(envelope.payload);
         if (record.id !== id || record.issuer !== this.origin || record.revision !== index || record.previous !== previous) throw new Error("Chain mismatch");
         previous = digest(row.envelope);
       });
     } catch { throw new ReviewError(409, "Review history integrity verification failed"); }
-    return { record, envelope, previous };
+    return { record, envelope, previous, envelopes: rows.map(row => JSON.parse(row.envelope)) };
   }
   authorize(actor, record) {
     requireValue(this.members.has(actor.id) && [record.requester.id, record.reviewerId, record.approverId].includes(actor.id), 404, "Review not found");
@@ -116,5 +155,64 @@ export class ReviewStore {
     requireValue(record.status === "approved", 409, "Only approved reviews have approval receipts");
     this.snapshot(actor, id);
     return envelope;
+  }
+  /** Inspects terminal reviews eligible for retention archival/pruning; fails closed on any tampered record. */
+  exportClosedReviews({ olderThanIso }) {
+    const cutoff = Date.parse(olderThanIso);
+    if (!Number.isFinite(cutoff)) throw new ReviewError(400, "olderThanIso must be a valid ISO timestamp");
+    const ids = this.db.prepare("SELECT id FROM team_reviews ORDER BY rowid ASC").all();
+    const eligible = [];
+    let skippedActive = 0;
+    let skippedRecent = 0;
+    for (const { id } of ids) {
+      const { record, envelopes } = this.read(id);
+      const row = this.db.prepare("SELECT snapshot FROM team_reviews WHERE id = ?").get(id);
+      requireValue(row && digest(row.snapshot) === record.digest, 409, "Review snapshot integrity verification failed");
+      if (!["approved", "changesRequested"].includes(record.status)) {
+        skippedActive++;
+        continue;
+      }
+      const lastEventAt = record.decisions.at(-1)?.occurredAt ?? record.createdAt;
+      const closedMs = Date.parse(lastEventAt);
+      if (!Number.isFinite(closedMs) || closedMs >= cutoff) {
+        skippedRecent++;
+        continue;
+      }
+      eligible.push({ id, record, envelopes, snapshot: row.snapshot });
+    }
+    return {
+      kind: "oxtara-team-review-archive",
+      version: 1,
+      issuer: this.origin,
+      exportedAt: this.now(),
+      olderThanIso,
+      skippedActive,
+      skippedRecent,
+      reviews: eligible,
+    };
+  }
+  /** Atomically removes verified terminal reviews strictly older than `olderThanIso`. Never removes active reviews. */
+  pruneClosedReviews({ olderThanIso, dryRun = false }) {
+    const archive = this.exportClosedReviews({ olderThanIso });
+    const prunedIds = archive.reviews.map(entry => entry.id);
+    if (!dryRun && prunedIds.length > 0) {
+      this.transaction(() => {
+        const delSubmissions = this.db.prepare("DELETE FROM team_review_submissions WHERE review_id = ?");
+        const delEvents = this.db.prepare("DELETE FROM team_review_events WHERE review_id = ?");
+        const delReview = this.db.prepare("DELETE FROM team_reviews WHERE id = ?");
+        for (const id of prunedIds) {
+          delSubmissions.run(id);
+          delEvents.run(id);
+          delReview.run(id);
+        }
+      });
+    }
+    return {
+      dryRun,
+      prunedIds,
+      skippedActive: archive.skippedActive,
+      skippedRecent: archive.skippedRecent,
+      archive,
+    };
   }
 }
