@@ -10,7 +10,20 @@ are pending publication. The multi-provider AI assistant supports OpenAI-compati
 Anthropic, Gemini, local [Ollama](https://ollama.com), and a curated built-in automotive threat
 knowledge base — so it works fully offline too.
 
-Documentation: [Changelog](CHANGELOG.md) · [Tata engineer pilot & quick start](docs/product/tata-engineer-pilot.md) · [Release process](docs/release.md)
+## Try your first assessment
+
+From the repository root, use npm with a Node.js version listed under [Prerequisites](#prerequisites) to launch the browser version. This route needs no Rust installation or provider key.
+
+```bash
+npm ci
+npm run dev
+```
+
+Open the local URL printed in the terminal. On an empty Home, choose **Learn with an example** to follow six guided steps through a fictional gateway assessment, or **Start my own assessment** to define your own system. If Home already lists analyses, the corresponding actions are **Create training example** and **Start an analysis**. The browser saves work in this browser profile at that local URL.
+
+For the desktop app, see the [platform prerequisites](#prerequisites) and [launch instructions](#getting-started). For help inside an assessment, follow the [engineer quick start](docs/product/tata-engineer-pilot.md#first-analysis). Engineers taking part in a facilitated session can go directly to the [participant task sheet](artifacts/pilot-handoff-2026-11-18/app-pilot/participant.md).
+
+[Changelog](CHANGELOG.md) · [Release process](docs/release.md)
 
 ---
 
@@ -134,7 +147,7 @@ Documentation: [Changelog](CHANGELOG.md) · [Tata engineer pilot & quick start](
 
 ## Prerequisites
 
-- [Node.js](https://nodejs.org) 22.12+ (or 24.x) and npm — required by Vite 7 and the Vitest 5 toolchain
+- [Node.js](https://nodejs.org) 22.20 or later in the 22.x line, or 24.12 or later in the 24.x line, with npm
 - [Rust](https://rustup.rs) (stable) with `cargo`
 - Platform build tools: Xcode Command Line Tools (macOS), MSVC Build Tools + WebView2 (Windows),
   WebKitGTK + build essentials (Linux) — see the
@@ -194,8 +207,9 @@ key is required. Add one or more named profiles and explicitly activate a ready 
 Use **Discover models** to verify connectivity and load the provider's model list without spending
 generation tokens. In **Manual selection**, only the active profile is used. In **Priority fallback**,
 oxTARA tries other enabled profiles by ascending priority only when the current provider fails before
-any response content is emitted, preventing mixed-model output. Provider profiles and API keys are
-stored locally in the app data directory.
+any response content is emitted, preventing mixed-model output. Provider profiles are stored locally
+in the app data directory, while API keys on desktop are stored in the OS credential store
+(Keychain / Credential Manager / Secret Service) and scrubbed from `settings.json`.
 
 ## Project structure
 
