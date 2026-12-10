@@ -192,10 +192,10 @@
 .threat-card-body { padding: 4px 12px 12px; border-top: 1px solid var(--border-subtle); }
 
 .path-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); margin: 7px 0; background: var(--surface-raised); }
-.feas-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.feas-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 6px; }
 .feas-cell { text-align: center; padding: 6px 4px; border-radius: var(--radius-md); background: var(--surface-canvas); border: 1px solid var(--border-subtle); }
-.feas-cell-select { padding: 2px; margin-top: 4px; font-size: var(--text-2xs-size); }
-.feas-grid-wrap { max-width: 360px; margin-top: 4px; }
+.feas-cell-select { padding: 2px; margin-top: 4px; font-size: var(--text-2xs-size); width: 100%; text-overflow: ellipsis; }
+.feas-grid-wrap { max-width: 56rem; margin-top: 4px; }
 .rationale-line { color: var(--text-secondary); white-space: pre-wrap; }
 .rationale-missing { align-self: flex-start; }
 .asset-title { font-size: var(--text-md-size); }

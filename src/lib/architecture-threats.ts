@@ -1,6 +1,6 @@
 import { newAttackPath, newThreat } from "./engine";
 import { mergeControlLinks } from "./controls";
-import { architectureThreatIdentity, generatedThreatIdentity, type GeneratedThreat } from "./dfd";
+import { architectureThreatIdentity, AUTOMOTIVE_RULE_PACK, generatedThreatIdentity, type GeneratedThreat } from "./dfd";
 import type { AttackPath, Project, ThreatScenario } from "./types";
 
 export interface ImportedArchitectureThreatRef {
@@ -45,6 +45,28 @@ export function materializeArchitectureThreat(generated: GeneratedThreat): Threa
       elementIds: [generated.interaction.sourceId, generated.interaction.targetId].filter((id): id is string => Boolean(id)),
     },
   });
+}
+
+type ArchitectureSource = NonNullable<ThreatScenario["architectureSource"]>;
+
+/**
+ * Human-readable provenance for a threat that came from the TARA Canvas rule pack, e.g.
+ * "From canvas rule AUTO-T-001 · oxTARA Automotive DFD v1.1.0". Shows what is STORED on the
+ * threat: the pack name is looked up from the stored id (an unknown pack falls back to its raw
+ * id) and the version is the one stamped at generation time, not the pack's current one.
+ */
+export function architectureProvenanceLabel(source: ArchitectureSource): string {
+  const manifest = AUTOMOTIVE_RULE_PACK.manifest;
+  const packName = source.rulePackId === manifest.id ? manifest.name : source.rulePackId;
+  const version = source.rulePackVersion?.trim().replace(/^v/i, "");
+  return `From canvas rule ${source.ruleId} · ${packName}${version ? ` v${version}` : ""}`;
+}
+
+/** The canvas object a provenance chip opens: the flow when the finding is about one, else the first element. */
+export function architectureProvenanceTarget(source: ArchitectureSource): { kind: "flow" | "element"; id: string } | null {
+  if (source.flowId) return { kind: "flow", id: source.flowId };
+  const elementId = source.elementIds?.[0];
+  return elementId ? { kind: "element", id: elementId } : null;
 }
 
 function uniqueStrings(values: Array<string | undefined>): string[] {

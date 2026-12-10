@@ -6,11 +6,13 @@ import { ControlPathFields } from "./ControlPathFields";
 import { StepHelp } from "../StepHelp";
 import { useApp, type AssetRecordSelection } from "../../lib/store-context";
 import {
-  FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, THREAT_STATUS_LABELS, attackFeasibility,
+  FEAS_METRIC_LABELS, IMPACT_CATEGORY_LABELS, RISK_NAMES, STRIDE_LABELS, THREAT_STATUS_LABELS, attackFeasibility, feasibilityOptionLabel, impactOptionLabel,
   attackPathRisk, assessmentGap, pathDamageIssue, firstInvalidImpactCategory, validImpact, assetMaxImpact, asilOf, damageAsil, hasRationale, impactValue, isSafetyRelevant,
   threatAsil, threatRisk, unratedFeasibility, unratedImpact,
 } from "../../lib/engine";
 import { riskModelOf } from "../../lib/risk-model";
+import { FEASIBILITY_METHOD_LABELS } from "../../lib/feasibility-method";
+import { architectureProvenanceLabel, architectureProvenanceTarget } from "../../lib/architecture-threats";
 import { controlEvidenceSummary } from "../../lib/control-evidence";
 import type { Asset, Asil, AttackPath, Control, ControlStatus, DamageScenario, InitialFeasibilityMetrics, HaraRating, HazardousEvent, InitialImpactRating, Project, RiskValue, SafetyGoal, StrideCat, ThreatScenario, ThreatStatus } from "../../lib/types";
 import { Button, Card, Field, IconBtn, Modal, Pill, RecordRef, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
@@ -48,7 +50,7 @@ export function NumSelect({ value, max, onChange, autoFocus }: {
   return (
     <select className="input select" value={valid ? value : ""} autoFocus={autoFocus} onChange={(e) => onChange(Number(e.target.value))}>
       {!valid && <option value="" disabled>Needs rating</option>}
-      {Array.from({ length: max + 1 }, (_, i) => <option key={i} value={i}>{i}</option>)}
+      {Array.from({ length: max + 1 }, (_, i) => <option key={i} value={i}>{max === 4 ? impactOptionLabel(i) : i}</option>)}
     </select>
   );
 }
@@ -61,7 +63,7 @@ export function FeasGrid<T extends InitialFeasibilityMetrics>({ m, editable, onC
       {FEAS_METRIC_LABELS.map((f) => (
         <div className="feas-cell" key={f.key} title={f.hint}>
           <b>{m[f.key] ?? "—"}</b>
-          <span>{fullLabels ? f.label : f.label.slice(0, 3).toUpperCase()}</span>
+          <span title={f.label}>{fullLabels ? f.label : f.short}</span>
           {editable && onChange && (
             <select
               className="input select feas-cell-select"
@@ -70,7 +72,7 @@ export function FeasGrid<T extends InitialFeasibilityMetrics>({ m, editable, onC
               onChange={(e) => onChange({ ...m, [f.key]: Number(e.target.value) })}
             >
               {m[f.key] === null && <option value="" disabled>Unrated</option>}
-              {[1, 2, 3, 4, 5].map((v) => <option key={v} value={v}>{v}</option>)}
+              {[1, 2, 3, 4, 5].map((v) => <option key={v} value={v}>{feasibilityOptionLabel(f.key, v)}</option>)}
             </select>
           )}
         </div>
@@ -118,7 +120,7 @@ function DamageModal({ focusRationale, focusImpact, onClose, initial, onSave, sa
           <Field key={c.key} label={<span>{c.label} <span className="muted-2">({c.hint})</span></span>}>
             <Select autoFocus={focusImpact && firstInvalidImpact?.key === c.key} aria-label={c.label + " impact"} value={impact[c.key] ?? ""}
               onChange={(event) => setImpact({ ...impact, [c.key]: event.target.value === "" ? null : Number(event.target.value) })}
-              options={[{ value: "", label: "Unrated" }, ...[0, 1, 2, 3, 4].map((v) => ({ value: String(v), label: String(v) }))]} />
+              options={[{ value: "", label: "Unrated" }, ...[0, 1, 2, 3, 4].map((v) => ({ value: String(v), label: impactOptionLabel(v) }))]} />
           </Field>
         ))}
       </div>
@@ -174,7 +176,7 @@ function ThreatModal({ open, onClose, initial, onSave }: {
       <Field label="Description"><TextArea value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
       <Field label="STRIDE category">
         <Select value={stride} onChange={(e) => setStride(e.target.value as StrideCat)}
-          options={STRIDE.map((s) => ({ value: s, label: s }))} />
+          options={STRIDE.map((s) => ({ value: s, label: STRIDE_LABELS[s] }))} />
       </Field>
     </Modal>
   );
@@ -638,6 +640,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                     <RecordRef value={refOf(t.id)} /><b className="fs-sm">{t.title}</b>
                     <StridePill stride={t.stride} />
                     <RiskPill value={risk} />
+                    {t.architectureSource && <span title={architectureProvenanceLabel(t.architectureSource)}><Pill tone="info">From canvas</Pill></span>}
                     {isSafetyRelevant(tAsil) && <Pill tone="danger">ASIL {tAsil} safety-relevant</Pill>}
                     <Pill tone={t.status === "mitigated" ? "success" : t.status === "notApplicable" ? "default" : "warn"}>
                       {THREAT_STATUS_LABELS[t.status ?? "notStarted"]}
@@ -653,6 +656,21 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
             {expanded && (
               <div className="threat-card-body" id={`${recordDomId("threat", t.id)}-content`}>
                 <div className="muted small mb-8">{t.description || "No description"}</div>
+                {t.architectureSource && (() => {
+                  const source = t.architectureSource;
+                  const label = architectureProvenanceLabel(source);
+                  const target = architectureProvenanceTarget(source);
+                  // Opens the originating flow/element in the canvas (same pending-selection
+                  // handoff the global search uses); without a stored id it stays a plain label.
+                  return target ? (
+                    <div className="small mb-8">
+                      <Button className="canvas-provenance" variant="subtle" size="sm" title="Open this rule's flow or element in the TARA Canvas" onClick={() => {
+                        app.setPendingSelection({ kind: target.kind, id: target.id, label: t.title, context: label, view: "architecture" });
+                        app.setView("architecture");
+                      }}>{label}</Button>
+                    </div>
+                  ) : <div className="muted small mb-8 canvas-provenance">{label}</div>;
+                })()}
                 {t.attackMethod && (
                   <div className="small mb-8"><span className="muted-2">Attack method:</span> {t.attackMethod}</div>
                 )}
@@ -693,7 +711,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                           <RecordRef value={refOf(ap.id)} /><b className="fs-sm">{ap.title}</b>
                           <Pill>{ap.vector}</Pill>
                           <RiskPill value={rv} showLabel={false} />
-                          <span className="muted-2 small">{rv === null ? assessmentGap(asset, ap) : `AF ${af} · risk ${rv}`}</span>
+                          <span className="muted-2 small">{rv === null ? assessmentGap(asset, ap) : `AF ${af} · risk ${rv} · ${RISK_NAMES[rv]}`}</span>
                           {damageIssue && <Button className="repair-path-impact" variant="subtle" size="sm" onClick={() => {
                             if (damageIssue.kind === "missing-link") {
                               setEditingPath({ path: ap, threatId: t.id });
@@ -711,6 +729,10 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                         </div>
                         <div className="muted small">{ap.description}</div>
                         <div className="muted-2 small">1 = very low feasibility · 5 = very high</div>
+                        <div className="muted-2 small feasibility-method-line">
+                          Feasibility method: {FEASIBILITY_METHOD_LABELS[app.feasibilityMethod]} ·{" "}
+                          <Button variant="ghost" size="sm" onClick={() => app.setView("settings")}>Change in Settings</Button>
+                        </div>
                         <div className="feas-grid-wrap">
                           <FeasGrid
                             m={ap.feasibility}
