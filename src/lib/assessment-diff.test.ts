@@ -30,3 +30,19 @@ describe("assessmentFieldChanges — matrix rendering", () => {
     expect(change.after).toBe("ap-1\nap-2");
   });
 });
+
+describe("assessmentFieldChanges — record labels", () => {
+  const before = [{ id: "ctl_abc_123", title: "Zonal firewall", status: "planned" }];
+  const after = [{ id: "ctl_abc_123", title: "Zonal firewall", status: "implemented" }];
+
+  it("labels a keyed record with its display reference, not the internal id", () => {
+    const [change] = assessmentFieldChanges("Linked controls", before, after, (id) => (id === "ctl_abc_123" ? "MT-004" : undefined));
+    expect(change.field).toBe("Zonal firewall [MT-004] › Status");
+    expect(change.field).not.toContain("ctl_");
+  });
+
+  it("falls back to the name alone when a reference is unavailable", () => {
+    const [change] = assessmentFieldChanges("Linked controls", before, after, () => undefined);
+    expect(change.field).toBe("Zonal firewall › Status");
+  });
+});

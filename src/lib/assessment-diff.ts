@@ -40,8 +40,10 @@ function displayValue(value: unknown): string {
   return String(value);
 }
 
-/** Identity-aware comparison keeps reordered damage/architecture records paired correctly. */
-export function assessmentFieldChanges(group: string, before: unknown, after: unknown): AssessmentFieldChange[] {
+/** Identity-aware comparison keeps reordered damage/architecture records paired correctly.
+ * `refOf` maps an internal record id to its display reference (MT-004, DS-002…) so field labels
+ * never expose the raw id; a record with no reference is labelled by name alone. */
+export function assessmentFieldChanges(group: string, before: unknown, after: unknown, refOf?: (id: string) => string | undefined): AssessmentFieldChange[] {
   const changes: AssessmentFieldChange[] = [];
   const visit = (oldValue: unknown, newValue: unknown, path: string[]) => {
     if (canonicalJson(oldValue) === canonicalJson(newValue)) return;
@@ -57,7 +59,9 @@ export function assessmentFieldChanges(group: string, before: unknown, after: un
       for (const id of [...new Set([...previous.keys(), ...current.keys()])].sort()) {
         const record = current.get(id) ?? previous.get(id)!;
         const name = record.title ?? record.name;
-        visit(previous.get(id), current.get(id), [...path, typeof name === "string" && name ? `${name} [${id}]` : id]);
+        const ref = refOf?.(id);
+        const hasName = typeof name === "string" && name;
+        visit(previous.get(id), current.get(id), [...path, hasName ? (ref ? `${name} [${ref}]` : refOf ? name : `${name} [${id}]`) : ref ?? id]);
       }
       return;
     }

@@ -158,7 +158,7 @@ describe("field-level baseline evidence", () => {
     expect(change.details).toContainEqual({ group: "Attack path", field: "Feasibility rationale", before: "Not recorded", after: "Requires bench access" });
   });
 
-  it("identifies damage records by ID when their order changes", () => {
+  it("identifies damage records by ID when their order changes, labelling them without the internal id", () => {
     const { project, baseline, asset } = fixture();
     asset.damageScenarios.push(makeDamage({ id: "damage-2", title: "Fleet disruption", impact: IMPACT(1) }));
     baseline.snapshot = structuredClone(project);
@@ -166,7 +166,7 @@ describe("field-level baseline evidence", () => {
     asset.damageScenarios.reverse();
     asset.damageScenarios.find((entry) => entry.id === "damage-2")!.impact.safety = 4;
     expect(compareAssessmentBaseline(project, baseline).changes[0].details).toEqual([
-      { group: "Damage evidence", field: "Fleet disruption [damage-2] › Impact › Safety", before: "1", after: "4" },
+      { group: "Damage evidence", field: "Fleet disruption › Impact › Safety", before: "1", after: "4" },
     ]);
   });
 
