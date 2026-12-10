@@ -40,6 +40,12 @@ All notable changes to oxTARA are documented here. The format follows
 ### Changed
 
 - Heavy views are lazy-loaded, reducing the main bundle size.
+- The window shell follows oxFuzz's and oxAudit's floating shell: the sidebar, a 40px top bar and
+  the status bar float on the window canvas as inset, rounded panels, so their frames no longer
+  meet in T-junctions. The top bar reads as a breadcrumb (open analysis › workspace), and the
+  workbench tools and theme switch form one toolbar group. Vertical scrollbars are no longer drawn
+  (every area still scrolls); horizontal ones stay thin so wide registers show that they continue.
+  Toasts and the narrow-window assistant panel clear the floating bars.
 
 ### Added
 

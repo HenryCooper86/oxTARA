@@ -341,6 +341,13 @@
   --elev-2: 0 8px 24px rgba(0, 0, 0, 0.55);
   --elev-3: 0 16px 48px rgba(0, 0, 0, 0.65);
   --shadow-float: 0 16px 48px rgba(0, 0, 0, 0.65);
+  /* Floating window shell (sidebar, top bar, status bar), after oxFuzz: a
+     soft lift plus a faint top highlight so the panel edge reads against the
+     canvas. */
+  --elev-shell: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 6px 20px rgba(0, 0, 0, 0.32);
+
+  /* ---- window shell: inset of the floating panels from the window edge ---- */
+  --space-shell: 8px;
 
   /* ---- motion ---- */
   --motion-fast: 120ms;
@@ -454,6 +461,7 @@
   --elev-2: 0 8px 24px rgba(0, 0, 0, 0.12);
   --elev-3: 0 16px 48px rgba(0, 0, 0, 0.16);
   --shadow-float: 0 16px 48px rgba(0, 0, 0, 0.16);
+  --elev-shell: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 4px 16px rgba(0, 0, 0, 0.06);
 }
 
 @media (prefers-color-scheme: light) {
@@ -559,6 +567,7 @@
     --elev-2: 0 8px 24px rgba(0, 0, 0, 0.12);
     --elev-3: 0 16px 48px rgba(0, 0, 0, 0.16);
     --shadow-float: 0 16px 48px rgba(0, 0, 0, 0.16);
+    --elev-shell: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 4px 16px rgba(0, 0, 0, 0.06);
   }
 }
 

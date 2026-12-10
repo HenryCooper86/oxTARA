@@ -14,11 +14,20 @@ body {
 
 ::selection { background: var(--accent-subtle); }
 
-/* scrollbars */
-* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
-*::-webkit-scrollbar { width: 4px; height: 4px; }
+/* Scrollbars, after oxFuzz and oxAudit: no vertical bar is drawn; on the
+   floating shell panels and cards they read as clutter, and every area still
+   scrolls by wheel, trackpad, keyboard and touch. Horizontal bars stay as a
+   thin 4px thumb, because a wide register, matrix or canvas strip has no other
+   cue that it continues sideways. `scrollbar-width` is set only for engines
+   without `::-webkit-scrollbar` (Firefox): on Chromium (WebView2) the standard
+   property would override the pseudo-elements below. */
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+}
+*::-webkit-scrollbar { width: 0; height: 4px; }
 *::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: var(--radius-sm); }
 *::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-corner { background: transparent; }
 
 button { font: inherit; color: inherit; cursor: pointer; }
 a { color: var(--accent-text); }
