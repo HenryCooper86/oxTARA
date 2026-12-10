@@ -131,7 +131,8 @@ export function allSafetyGoals(project: Project): Array<SafetyGoal & { itemId: s
 }
 
 /** The reviewer must be a different person from the owner (trimmed, case-insensitive). */
-export function reviewerIsOwner(state: Pick<FunctionalSafetyState, "owner" | "reviewer">): boolean {
+/** True when the named reviewer is the owner (trimmed, case-insensitive); used by the safety and report approval gates. */
+export function reviewerIsOwner(state: { owner?: string; reviewer?: string }): boolean {
   const reviewer = state.reviewer?.trim().toLowerCase();
   return !!reviewer && reviewer === state.owner?.trim().toLowerCase();
 }

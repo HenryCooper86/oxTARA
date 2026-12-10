@@ -109,7 +109,7 @@ For the desktop app, see the [platform prerequisites](#prerequisites) and [launc
   assessment report and can be exported independently as JSON.
 - **Professional Report Studio** — four evidence-backed editions (executive, engineering,
   assurance and supplier) compiled from the live TARA model. It provides publication gates,
-  claim-level source tracing in the studio, revision/baseline status, reviewer-gated approval and an AI-assisted
+  claim-level source tracing in the studio, revision/baseline status, approval gated on a reviewer other than the preparer, and an AI-assisted
   narrative that cannot enter the report until an engineer accepts it. Reports export as a real
   **Word document (.docx)** with styled headings and tables for review mark-up, are print-ready for
   **PDF** through the system print dialog, and remain exportable as **Markdown**; the full project

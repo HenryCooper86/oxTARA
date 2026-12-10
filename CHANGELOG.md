@@ -10,7 +10,9 @@ All notable changes to oxTARA are documented here. The format follows
 - Feature audit (see docs/product/2026-12-10-feature-audit.md): inserted AI drafts no longer read
   as "Edited after acceptance" in the evidence ledger; built-in methodology answers render as
   formatted text; creating a safety goal no longer revokes the engineer's acceptance; safety baseline
-  approval requires a reviewer other than the owner and records when it was approved; drafted assets
+  approval requires a reviewer other than the owner and records when it was approved; report
+  approval likewise requires a reviewer other than whoever prepared the report (approvals made
+  earlier stay valid with a warning); drafted assets
   get a name; Markdown report numbering matches Word; baseline diffs show references instead of
   internal ids; the Controls register fits a 1440px window; live OSV/NVD fetch is disabled with a
   reason in the browser build.

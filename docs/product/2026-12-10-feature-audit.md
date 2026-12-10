@@ -47,6 +47,7 @@ Advanced workspaces, which assume vocabulary the UI never explains.
 | 8 | Reports | Markdown numbered headings differently from the Word export ("1.1" vs "3.1.1") | Markdown uses the same 3.x.y numbering |
 | 9 | Baseline diff | Raw internal ids (`ctl_…`) shown instead of `MT-…` references | Diff labels use `MT-`/`DS-` references |
 | 10 | Controls | At 1440×900 row actions and the Owner field were clipped | The table fits; Owner is wider and row actions stack |
+| 11 | Report Studio | Report approval accepted the person who prepared the report as its reviewer | Approval is blocked until a different reviewer is named; reports approved earlier stay approved with a warning |
 
 ## Documentation corrected
 
@@ -123,11 +124,7 @@ learning-curve cost they impose.
    stencil needs a pointer.
 10. **Claim IDs in exports.** Claim-level source tracing exists in the studio but claim IDs do not
     appear in the .md or .docx. Adding them would make exported reports traceable on their own.
-11. **Report approval can be self-approval.** This change requires a reviewer other than the owner for
-    functional-safety baselines (earlier approvals stay valid with a warning). Report Studio approval
-    (`reporting.ts`) still accepts the owner as reviewer, so "reviewer-gated approval" in the README
-    holds only in name there. Applying the same rule needs the same care for existing approvals.
-12. **Monitor findings come back.** Resolving a monitor finding does not stop the next run raising
+11. **Monitor findings come back.** Resolving a monitor finding does not stop the next run raising
     the same CVE; a VEX statement does. The resolve UI now says so; whether resolution should
     suppress repeats is a design decision.
 
