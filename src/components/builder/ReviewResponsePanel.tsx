@@ -75,12 +75,15 @@ export function ReviewResponsePanel({ project, onOpen }: {
       const picked = await pickTextFile("oxTARA review response (JSON)", ["json"]);
       if (!picked || request !== loadRequest.current) return;
       const parsed = parseProjectFile(picked.text);
+      // A failed load must not leave the previous file's summary under the new error.
       if (!parsed.ok) {
+        setFile(null);
         setError(parsed.error);
         return;
       }
       const comparison = reviewResponseDiff(project, parsed.project, app.feasibilityMethod);
       if (comparison.error) {
+        setFile(null);
         setError(comparison.error);
         return;
       }
@@ -89,7 +92,10 @@ export function ReviewResponsePanel({ project, onOpen }: {
         selected: new Set(comparison.decisions.filter((decision) => !decision.basisChanged && !decision.replacesResidualRatings).map((decision) => decision.selectionKey)),
       });
     } catch {
-      if (request === loadRequest.current) setError("Could not read the review response. Choose the file again.");
+      if (request === loadRequest.current) {
+        setFile(null);
+        setError("Could not read the review response. Choose the file again.");
+      }
     } finally {
       if (request === loadRequest.current) setLoading(false);
     }
@@ -141,6 +147,10 @@ export function ReviewResponsePanel({ project, onOpen }: {
       }}>Close response</Button></div>}
       {diff && diff.decisions.length > 0 && (
         <>
+          {diff.decisions.some(decision => decision.basisChanged) && <p className="review-response-summary">
+            Decisions marked “Supporting assessment differs” are unticked because the reviewer’s copy rated the supporting
+            assessment differently, so adopting one would apply a decision made against different ratings.
+          </p>}
           <div className="review-response-list">
             {diff.decisions.map((decision: ReviewerDecisionChange) => (
               <article className="review-response-row" key={decision.pathId} data-response-path={decision.pathId}>
