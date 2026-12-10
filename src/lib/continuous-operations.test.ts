@@ -20,6 +20,7 @@ import {
   recordIntegrationSync,
   runAssuranceMonitor,
   setAssuranceFindingStatus,
+  monitorRunDisplaySummary,
 } from "./continuous-operations";
 import {
   GovernanceAuthorizationError,
@@ -514,5 +515,17 @@ describe("OSV CVSS vector severities", () => {
     project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-1", "caudit-run", ["finding-1"]);
     expect(project.continuousAssurance?.monitorRuns[0]).toMatchObject({ status: "attention", findingIds: ["finding-1"] });
     expect(project.continuousAssurance?.monitorFindings[0]).toMatchObject({ severity: "critical", status: "open" });
+  });
+});
+
+describe("monitorRunDisplaySummary", () => {
+  const run = { status: "attention", summary: "stale", findingIds: ["a", "b"] };
+  it("recounts unresolved findings with correct grammar", () => {
+    expect(monitorRunDisplaySummary(run, [{ id: "a", status: "open" }, { id: "b", status: "resolved" }])).toBe("1 assurance finding requires attention.");
+    expect(monitorRunDisplaySummary(run, [{ id: "a", status: "open" }, { id: "b", status: "acknowledged" }])).toBe("2 assurance findings require attention.");
+    expect(monitorRunDisplaySummary(run, [{ id: "a", status: "resolved" }, { id: "b", status: "resolved" }])).toBe("All findings from the last run are resolved.");
+  });
+  it("leaves healthy run summaries alone", () => {
+    expect(monitorRunDisplaySummary({ status: "healthy", summary: "ok", findingIds: [] }, [])).toBe("ok");
   });
 });

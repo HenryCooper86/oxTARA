@@ -834,7 +834,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         const committed = commitContinuousAssurance((latest) => runAssuranceMonitor(latest, monitor.id, governance.activeMemberId), project.id);
         if (!committed) return;
-        toast(`"${monitor.name}" monitor ran — check Continuous Operations`, "info");
+        toast(`"${monitor.name}" monitor ran — check Product assurance > Operations`, "info");
       } catch {
         // A raced pause/delete between the due check and the run is not an error worth a toast.
       }

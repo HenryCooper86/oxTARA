@@ -32,6 +32,7 @@ import {
   importBomDocument,
   latestAttackKnowledgeRevisions,
   previewAssuranceImport,
+  monitorRunDisplaySummary,
   publishAttackKnowledge,
   recordIntegrationSync,
   runAssuranceMonitor,
@@ -40,6 +41,7 @@ import {
   setEcosystemIntegrationStatus,
 } from "../lib/continuous-operations";
 import { BOM_COMPONENT_TYPE_LABELS } from "../lib/continuous-assurance";
+import { isTauri } from "../lib/store-context";
 import { fetchOsvAdvisories, osvEligibleComponents } from "../lib/osv-fetch";
 import { fetchNvdAdvisories, nvdEligibleComponents } from "../lib/nvd-fetch";
 import { governanceMemberCan } from "../lib/governance";
@@ -58,6 +60,19 @@ const KNOWLEDGE_STATUS_OPTIONS: { value: AttackKnowledgeStatus; label: string }[
 ];
 const COMPONENT_TYPE_OPTIONS = (Object.keys(BOM_COMPONENT_TYPE_LABELS) as BomComponentType[])
   .map((value) => ({ value, label: BOM_COMPONENT_TYPE_LABELS[value] }));
+/** First other supported format whose preview accepts the document with at least one valid record. */
+function detectImportFormat(document: string, exclude: AssuranceImportFormat): AssuranceImportFormat | null {
+  for (const format of Object.keys(ASSURANCE_IMPORT_FORMAT_LABELS) as AssuranceImportFormat[]) {
+    if (format === exclude) continue;
+    try {
+      if (previewAssuranceImport(document, format).validRecords > 0) return format;
+    } catch { /* not this format */ }
+  }
+  return null;
+}
+
+const LIVE_FETCH_BROWSER_REASON = "Live fetch needs the desktop app. In the browser, paste an OSV/NVD export into the JSON document box under Imports.";
+
 const IMPORT_FORMAT_OPTIONS = (Object.keys(ASSURANCE_IMPORT_FORMAT_LABELS) as AssuranceImportFormat[])
   .map((value) => ({ value, label: ASSURANCE_IMPORT_FORMAT_LABELS[value] }));
 const MONITOR_KIND_OPTIONS = (Object.keys(ASSURANCE_MONITOR_KIND_LABELS) as AssuranceMonitorKind[])
@@ -224,6 +239,8 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
     if (committed) setApplicationDraft({ revisionId: "", threatId: "", note: "" });
   }
 
+  // Live fetch goes through the desktop shell; the browser build has no proxy for it.
+  const desktop = isTauri();
   const [osvFetching, setOsvFetching] = useState(false);
   const [osvFailed, setOsvFailed] = useState(false);
   const osvComponents = useMemo(() => osvEligibleComponents(state), [state]);
@@ -283,13 +300,23 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
     }
   }
 
+  const importSealBlocker = !canImport
+    ? "Your role cannot import assurance data."
+    : !importDraft.document.trim() ? "Paste a JSON document first."
+    : !importPreview ? "Validate first."
+    : !importDraft.sourceName.trim() ? "Enter a source name."
+    : null;
+
   function previewImport() {
     try {
       const preview = previewAssuranceImport(importDraft.document, importDraft.format);
       setImportPreview(`${preview.summary} · sha256:${preview.documentDigest.slice(0, 16)}…`);
     } catch (error) {
       setImportPreview("");
-      app.toast(error instanceof Error ? error.message : String(error), "error");
+      const message = error instanceof Error ? error.message : String(error);
+      // The format defaults to CycloneDX, so pasted OSV/SPDX JSON fails with a BOM error; say which format fits.
+      const alternative = detectImportFormat(importDraft.document, importDraft.format);
+      app.toast(alternative ? `${message} This looks like ${ASSURANCE_IMPORT_FORMAT_LABELS[alternative]} — switch the format to ${ASSURANCE_IMPORT_FORMAT_LABELS[alternative]}.` : message, "error");
     }
   }
 
@@ -425,9 +452,10 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
                   ? `${osvComponents.length} BOM component${osvComponents.length === 1 ? "" : "s"} with a package URL${osvFailed ? " · last fetch failed" : ""}`
                   : "No BOM component carries a package URL yet — import a CycloneDX/SPDX BOM, seed a platform pack in the Threat library, or add components in Product assurance first."}</p>
               </div>
-              <Button size="sm" variant="subtle" disabled={!canImport || !osvComponents.length || osvFetching} onClick={() => void fetchOsv()}>
+              <Button size="sm" variant="subtle" disabled={!canImport || !osvComponents.length || osvFetching || !desktop} title={desktop ? undefined : LIVE_FETCH_BROWSER_REASON} onClick={() => void fetchOsv()}>
                 {osvFetching ? "Fetching…" : "Fetch advisories from OSV"}
               </Button>
+              {desktop ? null : <small className="continuous-ops-finding-hint">{LIVE_FETCH_BROWSER_REASON}</small>}
             </div>
             <div className="continuous-osv-fetch">
               <div>
@@ -436,9 +464,10 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
                   ? `${nvdComponents.length} BOM component${nvdComponents.length === 1 ? "" : "s"} with a CPE · first 50 records each · no API key, rate limits apply${nvdFailed ? " · last fetch failed" : ""}`
                   : "No BOM component carries a CPE yet — pin a CPE on a component in Product assurance to query the NVD CVE feed."}</p>
               </div>
-              <Button size="sm" variant="subtle" disabled={!canImport || !nvdComponents.length || nvdFetching} onClick={() => void fetchNvd()}>
+              <Button size="sm" variant="subtle" disabled={!canImport || !nvdComponents.length || nvdFetching || !desktop} title={desktop ? undefined : LIVE_FETCH_BROWSER_REASON} onClick={() => void fetchNvd()}>
                 {nvdFetching ? "Fetching…" : "Fetch advisories from NVD"}
               </Button>
+              {desktop ? null : <small className="continuous-ops-finding-hint">{LIVE_FETCH_BROWSER_REASON}</small>}
             </div>
             <div className="continuous-form">
               <Field label="Format"><Select value={importDraft.format} onChange={(event) => { setImportDraft((draft) => ({ ...draft, format: event.target.value as AssuranceImportFormat })); setImportPreview(""); }} options={IMPORT_FORMAT_OPTIONS} /></Field>
@@ -446,7 +475,8 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
               <Field label="Integration"><Select value={importDraft.integrationId} onChange={(event) => setImportDraft((draft) => ({ ...draft, integrationId: event.target.value }))} options={[{ value: "", label: "Manual intake" }, ...state.integrations.map((integration) => ({ value: integration.id, label: integration.name }))]} /></Field>
               <Field label="JSON document" hint="Maximum 5 MB / 10,000 records"><TextArea rows={12} value={importDraft.document} onChange={(event) => { setImportDraft((draft) => ({ ...draft, document: event.target.value })); setImportPreview(""); }} placeholder="Paste CycloneDX, SPDX, or advisory JSON" /></Field>
               {importPreview ? <div className="continuous-ops-preview"><IconBadgeCheck size={17} /><span>{importPreview}</span></div> : null}
-              <div className="continuous-ops-actions"><Button variant="subtle" disabled={!importDraft.document.trim()} onClick={previewImport}>Validate</Button><Button disabled={!canImport || !importDraft.sourceName.trim() || !importDraft.document.trim() || !importPreview} onClick={executeImport}>Import and seal</Button></div>
+              <div className="continuous-ops-actions"><Button variant="subtle" disabled={!importDraft.document.trim()} onClick={previewImport}>Validate</Button><Button disabled={importSealBlocker !== null} title={importSealBlocker ?? undefined} ariaDescribedBy={importSealBlocker ? "import-seal-reason" : undefined} onClick={executeImport}>Import and seal</Button></div>
+              {importSealBlocker ? <small id="import-seal-reason" className="continuous-ops-finding-hint">{importSealBlocker}</small> : null}
             </div>
           </aside>
         </div>
@@ -459,10 +489,10 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
             {state.monitors.length === 0 ? <div className="continuous-empty"><IconRefresh size={24} /><b>No assurance monitors configured</b><span>Create deterministic local checks for exposure, evidence freshness, baseline drift, or connector health.</span></div> : (
               <div className="continuous-ops-list">{state.monitors.map((monitor) => {
                 const latest = latestRuns.get(monitor.id);
-                return <article id={`continuous-monitor-${monitor.id}`} tabIndex={-1} className={`continuous-ops-card ${searchTarget === `monitor-${monitor.id}` ? "is-search-target" : ""}`} key={monitor.id}><div className="continuous-ops-card-head"><div><span>{ASSURANCE_MONITOR_CADENCE_LABELS[monitor.cadence]} · {ASSURANCE_MONITOR_KIND_LABELS[monitor.kind]}</span><b>{monitor.name}</b></div><Pill tone={monitor.status === "active" ? (latest?.status === "attention" ? "warn" : "success") : "default"}>{monitor.status === "paused" ? "Paused" : latest ? latest.status : "Ready"}</Pill></div><p>{latest?.summary ?? "No execution receipt recorded yet."}</p><div className="continuous-ops-actions"><Button size="sm" disabled={!canMonitor || monitor.status !== "active"} onClick={() => commit((current) => runAssuranceMonitor(current, monitor.id, activeId), `${monitor.name} monitor completed`)}>Run now</Button><Button size="sm" variant="ghost" disabled={!canMonitor} onClick={() => commit((current) => setAssuranceMonitorStatus(current, monitor.id, monitor.status === "active" ? "paused" : "active", activeId), `${monitor.name} ${monitor.status === "active" ? "paused" : "resumed"}`)}>{monitor.status === "active" ? "Pause" : "Resume"}</Button></div></article>;
+                return <article id={`continuous-monitor-${monitor.id}`} tabIndex={-1} className={`continuous-ops-card ${searchTarget === `monitor-${monitor.id}` ? "is-search-target" : ""}`} key={monitor.id}><div className="continuous-ops-card-head"><div><span>{ASSURANCE_MONITOR_CADENCE_LABELS[monitor.cadence]} · {ASSURANCE_MONITOR_KIND_LABELS[monitor.kind]}</span><b>{monitor.name}</b></div><Pill tone={monitor.status === "active" ? (latest?.status === "attention" ? "warn" : "success") : "default"}>{monitor.status === "paused" ? "Paused" : latest ? latest.status : "Ready"}</Pill></div><p>{latest ? monitorRunDisplaySummary(latest, state.monitorFindings) : "No execution receipt recorded yet."}</p><div className="continuous-ops-actions"><Button size="sm" disabled={!canMonitor || monitor.status !== "active"} onClick={() => commit((current) => runAssuranceMonitor(current, monitor.id, activeId), `${monitor.name} monitor completed`)}>Run now</Button><Button size="sm" variant="ghost" disabled={!canMonitor} onClick={() => commit((current) => setAssuranceMonitorStatus(current, monitor.id, monitor.status === "active" ? "paused" : "active", activeId), `${monitor.name} ${monitor.status === "active" ? "paused" : "resumed"}`)}>{monitor.status === "active" ? "Pause" : "Resume"}</Button></div></article>;
               })}</div>
             )}
-            {state.monitorFindings.length ? <div className="continuous-ops-findings"><div className="continuous-panel-head"><div><span>Decision queue</span><b>Assurance findings</b></div></div>{[...state.monitorFindings].reverse().map((finding) => <article id={`continuous-finding-${finding.id}`} tabIndex={-1} className={`continuous-ops-finding ${searchTarget === `finding-${finding.id}` ? "is-search-target" : ""}`} key={finding.id}><div><span>{ASSURANCE_MONITOR_KIND_LABELS[state.monitors.find((monitor) => monitor.id === finding.monitorId)?.kind ?? "vulnerabilityExposure"]}</span><b>{finding.title}</b><p>{finding.detail}</p></div><Pill tone={finding.status === "resolved" ? "success" : findingTone(finding.severity)}>{finding.status === "resolved" ? "Resolved" : finding.severity}</Pill>{finding.status !== "resolved" ? <div className="continuous-ops-finding-actions"><TextInput aria-label={`Decision note for ${finding.title}`} value={findingNotes[finding.id] ?? ""} onChange={(event) => setFindingNotes((notes) => ({ ...notes, [finding.id]: event.target.value }))} placeholder="Decision or resolution note" />{finding.status === "open" ? <Button size="sm" variant="subtle" disabled={!canMonitor} onClick={() => updateFinding(finding.id, "acknowledged")}>Acknowledge</Button> : null}<Button size="sm" disabled={!canMonitor || !findingNotes[finding.id]?.trim()} onClick={() => updateFinding(finding.id, "resolved")}>Resolve</Button></div> : <small>{finding.decisionNote}</small>}</article>)}</div> : null}
+            {state.monitorFindings.length ? <div className="continuous-ops-findings"><div className="continuous-panel-head"><div><span>Decision queue</span><b>Assurance findings</b></div></div>{[...state.monitorFindings].reverse().map((finding) => <article id={`continuous-finding-${finding.id}`} tabIndex={-1} className={`continuous-ops-finding ${searchTarget === `finding-${finding.id}` ? "is-search-target" : ""}`} key={finding.id}><div><span>{ASSURANCE_MONITOR_KIND_LABELS[state.monitors.find((monitor) => monitor.id === finding.monitorId)?.kind ?? "vulnerabilityExposure"]}</span><b>{finding.title}</b><p>{finding.detail}</p></div><Pill tone={finding.status === "resolved" ? "success" : findingTone(finding.severity)}>{finding.status === "resolved" ? "Resolved" : finding.severity}</Pill>{finding.status !== "resolved" ? <div className="continuous-ops-finding-actions"><TextInput aria-label={`Decision note for ${finding.title}`} value={findingNotes[finding.id] ?? ""} onChange={(event) => setFindingNotes((notes) => ({ ...notes, [finding.id]: event.target.value }))} placeholder="Decision or resolution note" />{finding.status === "open" ? <Button size="sm" variant="subtle" disabled={!canMonitor} onClick={() => updateFinding(finding.id, "acknowledged")}>Acknowledge</Button> : null}<Button size="sm" disabled={!canMonitor || !findingNotes[finding.id]?.trim()} onClick={() => updateFinding(finding.id, "resolved")}>Resolve</Button><small className="continuous-ops-finding-hint">Resolving closes this finding only. To stop the monitor raising it again, record a VEX statement (Vulnerabilities tab, Record VEX statement).</small></div> : <small>{finding.decisionNote}</small>}</article>)}</div> : null}
           </section>
           <aside className="continuous-panel continuous-side-panel">
             <div className="continuous-panel-head"><div><span>Controlled action</span><b>Create monitor</b></div><IconRefresh size={18} /></div>

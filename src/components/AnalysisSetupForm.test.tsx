@@ -113,5 +113,7 @@ describe("AnalysisSetupForm", () => {
     const actionButton = markup.slice(markup.lastIndexOf("<button", actionAt), markup.indexOf("</button>", actionAt));
     expect(actionButton).toContain("btn-primary");
     expect(actionButton).toContain("disabled");
+    expect(actionButton).toContain("aria-describedby=\"analysis-setup-name-reason\"");
+    expect(markup).toContain("Enter a name to continue");
   });
 });

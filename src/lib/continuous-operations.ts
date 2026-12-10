@@ -967,7 +967,7 @@ export function runAssuranceMonitor(
     monitorId: monitor.id,
     status: drafts.length ? "attention" : "healthy",
     summary: drafts.length
-      ? `${drafts.length} assurance finding${drafts.length === 1 ? "" : "s"} require attention.`
+      ? `${drafts.length} assurance finding${drafts.length === 1 ? " requires" : "s require"} attention.`
       : autoResolved
         ? `No active findings; ${autoResolved} prior finding${autoResolved === 1 ? "" : "s"} automatically resolved.`
         : "No assurance findings detected.",
@@ -991,6 +991,22 @@ export function runAssuranceMonitor(
     summary: `${monitor.name} completed with ${run.status} status`,
   }, state);
   return withContinuousAssuranceState(project, next, occurredAt);
+}
+
+/**
+ * Card text for a monitor's latest run. The stored run summary is sealed at run time, so it goes
+ * stale as findings are resolved; for an "attention" run, recount the run's findings that are
+ * still unresolved. Display only: monitor logic and the sealed receipt are unchanged.
+ */
+export function monitorRunDisplaySummary(
+  run: { status: string; summary: string; findingIds: readonly string[] },
+  findings: readonly { id: string; status: AssuranceFindingStatus }[],
+): string {
+  if (run.status !== "attention") return run.summary;
+  const byId = new Map(findings.map((finding) => [finding.id, finding.status]));
+  const active = run.findingIds.filter((id) => byId.has(id) && byId.get(id) !== "resolved").length;
+  if (active === 0) return "All findings from the last run are resolved.";
+  return `${active} assurance finding${active === 1 ? " requires" : "s require"} attention.`;
 }
 
 const FINDING_TRANSITIONS: Record<AssuranceFindingStatus, readonly AssuranceFindingStatus[]> = {

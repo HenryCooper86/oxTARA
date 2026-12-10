@@ -748,7 +748,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
     if (goals.length) push(`**Safety goals:** ${goals.map((g) => `${g.title} (ASIL ${g.asil})`).join(", ")}`);
     push();
     item.assets.forEach((asset, j) => {
-      push(`#### ${i + 1}.${j + 1} Asset: ${asset.name}`);
+      push(`#### 3.${i + 1}.${j + 1} Asset: ${asset.name}`);
       push();
       push(`**Description:** ${asset.description || "—"}`);
       if (asset.securityProperties.length) {

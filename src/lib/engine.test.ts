@@ -597,6 +597,11 @@ describe("generateReport — readiness policy", () => {
     expect(md).toContain("Readiness policy: A verified control with passing evidence.");
   });
 
+  it("numbers asset headings under their item, matching the Word export (3.1.1)", () => {
+    const md = generateReport(makeProject({ items: [makeItem({ assets: [makeAsset({ name: "Gateway" })] })] }), "max");
+    expect(md).toContain("#### 3.1.1 Asset: Gateway");
+  });
+
   it("omits the verified-with-evidence tally and prints the default methodology line", () => {
     const md = generateReport(treatmentGapProject(), "max");
     expect(md).toContain("controls defined (1, 0 implemented)");

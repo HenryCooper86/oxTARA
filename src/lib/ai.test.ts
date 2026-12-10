@@ -256,3 +256,16 @@ describe("generateStructured normalization", () => {
     }]);
   });
 });
+
+describe("offline draft at item level", () => {
+  it("names the drafted asset when only an item is selected (no asset context)", async () => {
+    const res = await generateStructured(
+      DEFAULT_AI_SETTINGS,
+      { kind: "draft", assetName: "", assetDescription: "", itemName: "Telematics unit", itemDescription: "Cellular gateway." },
+      "sig-draft-item",
+    );
+    const asset = res.items[0] as { name: string };
+    expect(asset.name.trim()).not.toBe("");
+    expect(asset.name).toContain("Telematics unit");
+  });
+});

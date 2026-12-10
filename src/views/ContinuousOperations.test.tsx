@@ -144,7 +144,7 @@ describe("ContinuousOperations fetch & run-now wiring — source-level guards", 
   });
 
   it("live-fetch buttons are gated on the import permission and an eligible component", () => {
-    expect(viewSource).toContain("disabled={!canImport || !osvComponents.length || osvFetching}");
-    expect(viewSource).toContain("disabled={!canImport || !nvdComponents.length || nvdFetching}");
+    expect(viewSource).toContain("disabled={!canImport || !osvComponents.length || osvFetching || !desktop}");
+    expect(viewSource).toContain("disabled={!canImport || !nvdComponents.length || nvdFetching || !desktop}");
   });
 });

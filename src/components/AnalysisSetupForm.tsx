@@ -98,7 +98,15 @@ export function AnalysisSetupDialog({ open, onClose, ...formProps }: AnalysisSet
       footer={(
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={formProps.onSubmit} disabled={!formProps.draft.name.trim()}>
+          {/* The reason is visible and programmatic (aria-describedby) so a disabled primary action is never silent. */}
+          {formProps.draft.name.trim() ? null : <small id="analysis-setup-name-reason" className="modal-disabled-reason">Enter a name to continue</small>}
+          <Button
+            variant="primary"
+            onClick={formProps.onSubmit}
+            disabled={!formProps.draft.name.trim()}
+            ariaDescribedBy={formProps.draft.name.trim() ? undefined : "analysis-setup-name-reason"}
+            title={formProps.draft.name.trim() ? undefined : "Enter a name to continue"}
+          >
             Create and define boundary
           </Button>
         </>

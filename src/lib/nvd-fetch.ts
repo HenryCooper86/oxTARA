@@ -115,7 +115,7 @@ export function nvdToGenericAdvisory(results: NvdFetchResult[]): NvdMergedDocume
 
 /** Queries NVD for every eligible component. Desktop shell only; the dev browser has no proxy. */
 export async function fetchNvdAdvisories(components: BomComponent[]): Promise<NvdMergedDocument> {
-  if (!isTauri()) throw new Error("Live NVD fetch requires the desktop app; import an NVD export file in the browser.");
+  if (!isTauri()) throw new Error("Live NVD fetch requires the desktop app; paste an NVD export into the JSON document box under Product assurance > Operations > Imports.");
   const cpes = components.map((component) => component.cpe?.trim() ?? "").filter(Boolean);
   const { invoke } = await import("@tauri-apps/api/core");
   const results = await invoke<NvdFetchResult[]>("fetch_nvd_advisories", { cpes });
