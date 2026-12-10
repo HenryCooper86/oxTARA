@@ -88,7 +88,7 @@ describe("RegisterImportDialog", () => {
         <RegisterImportDialog file={{ name: "odd.csv", text: "Item,Asset\nA,B", separator: "," }} project={project} onClose={() => {}} onImported={() => {}} onOpenComparison={() => {}} />
       </AppProvider>,
     );
-    expect(markup).toContain("no threat column");
+    expect(markup).toContain("No threat scenario column found");
     expect(markup).not.toMatch(/Import \d+ rows?/);
     expect(markup).toContain(">Close</button>");
   });
