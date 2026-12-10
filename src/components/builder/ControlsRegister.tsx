@@ -58,8 +58,8 @@ function MergeControlDialog({ source, rows, onClose, onMerge }: {
     <Field label="Control to keep"><Select value={target?.id ?? ""} onChange={event => setSelectedId(event.target.value)}
       options={[{ value: "", label: candidates.length ? "Choose a control…" : "No matching controls" },
         ...candidates.map(row => ({ value: row.id, label: `${row.ref} ${row.title}` }))]} /></Field>
-    {target && <p role="status">{target.ref} {target.title} will keep the links and test evidence from both controls.
-      {" "}Its status after merging will be {CONTROL_STATUS_LABELS[mergedStatus([target.status, source.status])]}.</p>}
+    {target && <p role="status">{target.ref} {target.title} stays; {source.ref} {source.title} is removed and its threat links and test evidence move to {target.ref}.
+      {" "}Status after merging: {CONTROL_STATUS_LABELS[mergedStatus([target.status, source.status])]}.</p>}
   </Modal>;
 }
 
@@ -205,7 +205,7 @@ export function ControlsRegister({ project, method, onOpen, focus }: {
                 <td><ControlEvidenceButton project={project} controlId={row.id} title={row.title} summary={row.evidence} matches={matchingControlTests(row, query)} />
                   {!row.evidence.invalid && row.evidence.latest?.testedBuild?.trim() && <small>Latest tested build · {row.evidence.latest.testedBuild}</small>}
                 </td>
-                <td className="row gap-8">
+                <td><div className="controls-actions">
                   <Button variant="ghost" size="sm" ariaLabel={`Merge ${row.ref} ${row.title} into another control`}
                     disabled={rows.length < 2} onClick={() => setMergeSourceId(row.id)}>Merge into…</Button>
                   <Button variant="ghost" size="sm" ariaLabel={`Record evidence for ${row.ref} ${row.title}`} onClick={() => setEvidenceFor(row)}>Record evidence…</Button>
@@ -214,7 +214,7 @@ export function ControlsRegister({ project, method, onOpen, focus }: {
                     app.toast(updated ? `"${row.title}" updated in the control library` : `"${row.title}" saved to the control library`, "success");
                   }}>Save to library</Button>
                   <Button variant="ghost" size="sm" ariaLabel={`Delete control ${row.ref} ${row.title}`} onClick={() => remove(row)}>Delete</Button>
-                </td>
+                </div></td>
               </tr>
             ))}
             {!displayed.length && <tr className="table-empty-row"><td colSpan={7}><b>{rows.length ? "No matching controls" : "No controls recorded yet"}</b><p>{rows.length ? "Try another search or status." : "Choose New control to record a proposed control. You can link it to a threat scenario later."}</p>{rows.length > 0 && <Button variant="subtle" size="sm" onClick={() => { setQuery(""); setStatus("all"); }}>Clear filters</Button>}</td></tr>}

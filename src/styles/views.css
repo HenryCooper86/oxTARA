@@ -1391,7 +1391,7 @@
    window: 1200 > 1010, forcing `.register-table-wrap`'s `overflow-x: auto` to kick in even
    though the row had room to fit). 980px keeps a ~12px margin over the measured 968px floor
    while comfortably under that ~1010px wrap width. */
-.controls-table { min-width: 980px; }
+.controls-table { min-width: 840px; }
 .controls-table td:first-child, .controls-table td:nth-child(2) { width: auto; }
 /* Any pill inside this table stays on one line -- without it, a short label like the
    Evidence column's "1 · Passed" still wraps at its own internal space/`·` even though its
@@ -1401,14 +1401,12 @@
    the Actions cell again, the buttons stay on one line and the table scrolls horizontally
    (`.register-table-wrap` already sets `overflow-x: auto`) instead of wrapping their text
    onto a second line. */
-.controls-table td.row.gap-8 .btn { white-space: nowrap; }
-/* The Merge-into select's unconstrained natural width tracks its longest OPTION text (often
-   a long control title), not its short "Merge into…" display value -- left alone it measured
-   ~176px and was most of the gap between the 980px floor and the old 1200px one. Capped to a
-   compact-but-still-legible range instead: never so wide it reclaims that slack, never so
-   narrow ("Mer", measured at an unconstrained 46px once the two buttons take their share of a
-   tight row) that its own label stops being readable. */
-.controls-table td.row.gap-8 select { min-width: 100px; max-width: 150px; }
+.controls-table .controls-actions .btn { white-space: nowrap; }
+/* Four row actions side by side made the table ~1077px wide, clipping Save to library and Delete
+   at 1440x900. Stack them in one column so the Actions column is only as wide as its longest label. */
+.controls-actions { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+/* A bare flex-shrunk input collapsed to ~38px; keep room for a name. */
+.controls-table .mitigation-owner { min-width: 120px; }
 .register-table small, .register-record span { display: block; color: var(--text-secondary); font-size: var(--text-2xs-size); line-height: 1.5; margin-top: 5px; }
 .register-record b { font-weight: 600; }
 .register-record:hover b { color: var(--accent-text); text-decoration: underline; }
