@@ -997,6 +997,7 @@
 .safety-decision-dot.decision-accepted { background: var(--status-success-fg); }
 .safety-decision-dot.decision-rejected { background: var(--status-danger-fg); }
 .safety-nav-empty { padding: 16px 8px; color: var(--text-tertiary); text-align: center; font-size: var(--text-2xs-size); }
+.safety-form-reason { margin: 0; color: var(--text-secondary); font-size: var(--text-2xs-size); }
 .safety-event-nav > .btn { justify-content: center; margin: 7px; border-top: 1px solid var(--border-subtle); }
 .safety-editor { min-width: 0; min-height: 0; overflow: hidden; background: var(--surface-canvas); }
 .safety-editor > .empty { height: 100%; border: 0; border-radius: var(--radius-none); }

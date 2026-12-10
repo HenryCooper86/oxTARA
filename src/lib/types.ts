@@ -909,6 +909,8 @@ export interface FunctionalSafetyState {
   owner?: string;
   reviewer?: string;
   approvalNote?: string;
+  /** ISO time the baseline was approved; set by Approve, cleared when the next revision opens. Optional for older projects. */
+  approvedAt?: string;
   updatedAt?: string;
   baselineFingerprint?: string;
   hazardousEvents: HazardousEvent[];

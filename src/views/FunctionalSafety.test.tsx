@@ -40,3 +40,23 @@ describe("FunctionalSafety.tsx source — delete confirmations", () => {
     expect(body.slice(confirmAt, mutateAt)).toMatch(/safety-goal link/);
   });
 });
+
+describe("FunctionalSafety.tsx source — acceptance and approval guards", () => {
+  it("linking or creating a safety goal does not reset engineer acceptance", () => {
+    expect(handlerBody(safetySource, "saveGoal")).not.toMatch(/decision = \{ status: "pending" \}/);
+    expect(safetySource).toMatch(/"Link safety goal to event", false\)/);
+  });
+
+  it("tells the user when an edit resets an accepted classification", () => {
+    const body = handlerBody(safetySource, "updateEvent");
+    expect(body).toMatch(/wasAccepted/);
+    expect(body).toMatch(/Acceptance was reset/);
+  });
+
+  it("refuses approval before mutating when reviewer is owner, and stamps approvedAt", () => {
+    const body = handlerBody(safetySource, "approve");
+    expect(body.indexOf("reviewerIsOwner(state)")).toBeGreaterThanOrEqual(0);
+    expect(body.indexOf("reviewerIsOwner(state)")).toBeLessThan(body.indexOf("mutateSafety("));
+    expect(body).toMatch(/approvedAt = nowIso\(\)/);
+  });
+});

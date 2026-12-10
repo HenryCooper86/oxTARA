@@ -464,7 +464,7 @@ function functionalSafetyScalarsProblem(safety: Record<string, unknown>): string
   if (safety.revision !== undefined && !Number.isInteger(safety.revision)) {
     return `The functional-safety revision must be a whole number, not ${displayValue(safety.revision)}.`;
   }
-  for (const [key, what] of [["standardVersion", "standard version"], ["owner", "owner"], ["reviewer", "reviewer"], ["approvalNote", "approval note"], ["updatedAt", "last-update date"], ["baselineFingerprint", "baseline fingerprint"]] as const) {
+  for (const [key, what] of [["standardVersion", "standard version"], ["owner", "owner"], ["reviewer", "reviewer"], ["approvalNote", "approval note"], ["approvedAt", "approval date"], ["updatedAt", "last-update date"], ["baselineFingerprint", "baseline fingerprint"]] as const) {
     const problem = optionalStringProblem("The functional-safety state", safety[key], what);
     if (problem) return problem;
   }

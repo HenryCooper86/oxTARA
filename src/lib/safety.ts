@@ -78,6 +78,7 @@ export function functionalSafetyState(project: Project): FunctionalSafetyState {
     owner: project.functionalSafety?.owner,
     reviewer: project.functionalSafety?.reviewer,
     approvalNote: project.functionalSafety?.approvalNote,
+    approvedAt: project.functionalSafety?.approvedAt,
     updatedAt: project.functionalSafety?.updatedAt,
     baselineFingerprint: project.functionalSafety?.baselineFingerprint,
     hazardousEvents: project.functionalSafety?.hazardousEvents ?? [],
@@ -129,8 +130,27 @@ export function allSafetyGoals(project: Project): Array<SafetyGoal & { itemId: s
   })));
 }
 
+/** The reviewer must be a different person from the owner (trimmed, case-insensitive). */
+export function reviewerIsOwner(state: Pick<FunctionalSafetyState, "owner" | "reviewer">): boolean {
+  const reviewer = state.reviewer?.trim().toLowerCase();
+  return !!reviewer && reviewer === state.owner?.trim().toLowerCase();
+}
+
+/** Natural-language goal title from a hazard phrase, e.g. "Vehicle cannot decelerate as requested."
+ *  becomes "Avoid: Vehicle cannot decelerate as requested". */
+export function suggestedGoalTitle(event: Pick<HazardousEvent, "hazard" | "title">): string {
+  const text = (event.hazard || event.title).trim().replace(/[.!\s]+$/, "");
+  return text ? `Avoid: ${text}` : "";
+}
+
+/** On-screen label: the title is the human reference, so no internal id. */
+export function safetyGoalDisplayLabel(goal: SafetyGoal): string {
+  return `${goal.title.trim() || "Untitled safety goal"} · ${ASIL_META[goal.asil].label}`;
+}
+
+/** Report label: keeps the id so exported documents stay traceable. */
 export function safetyGoalLabel(goal: SafetyGoal): string {
-  return `${goal.title.trim() || "Untitled safety goal"} · ${ASIL_META[goal.asil].label} · ${goal.id}`;
+  return `${safetyGoalDisplayLabel(goal)} · ${goal.id}`;
 }
 
 /** An event can cite a goal before its own ratings are complete. The goal belongs to the event's item. */
@@ -309,6 +329,9 @@ export function safetyReadiness(project: Project): SafetyReadiness {
     } else if (!classificationRatingsComplete(event.classification)) pendingGoal.push(event);
     else if (effectiveAsil(event) !== "QM") missingGoal.push(event);
   }
+  // FTTI is not applicable to every goal, so a missing one is informational only.
+  const noFtti = allSafetyGoals(project).filter((goal) => goal.asil !== "QM" && !goal.faultTolerantTimeInterval?.trim()).length;
+  const ftti = noFtti ? ` FTTI not specified for ${noFtti} goal${noFtti === 1 ? "" : "s"} (informational).` : "";
   const incompleteGoals = allSafetyGoals(project).filter((goal) => goal.asil !== "QM" && (!goal.safeState?.trim() || !goal.verificationCriteria?.trim()));
   const unlinked = events.filter((event) => event.linkedDamageScenarioIds.length === 0);
   const invalidReferences = events.filter((event) => !eventReferencesComplete(project, event));
@@ -374,8 +397,8 @@ export function safetyReadiness(project: Project): SafetyReadiness {
       detail: weakGoal.length
         ? `${weakGoal.length} safety goal${weakGoal.length === 1 ? " is" : "s are"} assigned below the linked event ASIL.`
         : incompleteGoals.length
-          ? `${incompleteGoals.length} safety goal${incompleteGoals.length === 1 ? " needs" : "s need"} a safe state and verification criteria.`
-          : pendingAlignment.length ? "Complete the linked event ratings to check goal alignment." : "No outstanding goal integrity checks.",
+          ? `${incompleteGoals.length} safety goal${incompleteGoals.length === 1 ? " needs" : "s need"} a safe state and verification criteria.${ftti}`
+          : pendingAlignment.length ? `Complete the linked event ratings to check goal alignment.${ftti}` : `No outstanding goal integrity checks.${ftti}`,
       state: weakGoal.length ? "blocking" : incompleteGoals.length || pendingAlignment.length ? "warning" : "passed",
       eventIds: [...weakGoal, ...pendingAlignment].map((event) => event.id),
     },
@@ -389,8 +412,10 @@ export function safetyReadiness(project: Project): SafetyReadiness {
     {
       id: "reviewer",
       label: "Independent review assignment",
-      detail: state.reviewer?.trim() ? `Review responsibility is assigned to ${state.reviewer.trim()}.` : "Assign a functional-safety reviewer before approval.",
-      state: state.reviewer?.trim() ? "passed" : "blocking",
+      detail: !state.reviewer?.trim() ? "Assign a functional-safety reviewer before approval."
+        : reviewerIsOwner(state) ? `The reviewer (${state.reviewer.trim()}) is also the analysis owner. Assign a different person as independent reviewer before approval.`
+        : `Review responsibility is assigned to ${state.reviewer.trim()}.`,
+      state: state.reviewer?.trim() && !reviewerIsOwner(state) ? "passed" : "blocking",
       eventIds: [],
     },
   ];
