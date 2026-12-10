@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSET_TEMPLATES, draftAsset, draftThreats, suggestAttackPaths, suggestFeasibility, templateFor } from "./catalog";
+import { ASSET_TEMPLATES, draftAsset, draftThreats, suggestAttackPaths, suggestFeasibility, templateFor, OFFLINE_QA, offlineAnswer } from "./catalog";
 import { evidenceFingerprint } from "./evidence";
 import type { AttackPathTemplate } from "./catalog";
 import type { FeasibilityMetrics } from "./types";
@@ -218,5 +218,20 @@ describe("suggestAttackPaths — no arbitrary suggestions", () => {
     const template = templateFor("Gateway ECU");
     const first = template.threats[0];
     expect(suggestAttackPaths("Gateway ECU", `${first.title.split(" ")[0]} — custom variant`)).toEqual(first.attackPaths);
+  });
+});
+
+describe("offline methodology answers", () => {
+  // Regression (2026-12-10 audit): the answers were written with escaped "\\n", so
+  // the chat showed literal backslash-n and rendered each answer as one bold block.
+  it("use real line breaks, never a literal backslash-n", () => {
+    for (const pair of OFFLINE_QA) {
+      expect(pair.answer).not.toContain("\\n");
+      expect(pair.answer).toContain("\n");
+    }
+  });
+
+  it("answers a feasibility question with a markdown heading on its own line", () => {
+    expect(offlineAnswer("How is attack feasibility rated?")).toMatch(/^## Attack feasibility[^\n]*\n/);
   });
 });
