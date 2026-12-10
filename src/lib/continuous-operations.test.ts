@@ -7,6 +7,7 @@ import {
   verifyContinuousAssuranceHistory,
   verifySealedAssuranceRecord,
   recordVexStatement,
+  updateVulnerability,
 } from "./continuous-assurance";
 import {
   applyAttackKnowledge,
@@ -385,6 +386,54 @@ describe("continuous monitors and ecosystem receipts", () => {
     expect(project.continuousAssurance?.monitorFindings[0]).toMatchObject({
       status: "resolved",
       decisionNote: "Automatically resolved when the monitor condition cleared.",
+    });
+  });
+
+  describe("engineer resolutions across runs", () => {
+    const resolvedExposure = () => {
+      let project = withBom();
+      const componentId = project.continuousAssurance!.components[0].id;
+      project = addVulnerability(project, {
+        cveId: "CVE-2026-12345",
+        summary: "TLS parser memory corruption",
+        severity: "high",
+        componentIds: [componentId],
+      }, "owner", T2, "vulnerability-1", "caudit-vulnerability");
+      project = createAssuranceMonitor(project, { name: "CVE exposure", kind: "vulnerabilityExposure", cadence: "daily" }, "owner", T2, "monitor-1", "caudit-monitor");
+      project = runAssuranceMonitor(project, "monitor-1", "owner", T2, "run-1", "caudit-run-1", ["finding-1"]);
+      project = setAssuranceFindingStatus(project, "finding-1", "resolved", "owner", "Accepted: unreachable parser path", T3, "caudit-resolve");
+      return { project, componentId };
+    };
+
+    it("does not raise a resolved condition again while it persists unchanged", () => {
+      let { project } = resolvedExposure();
+      project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-2", "caudit-run-2", ["finding-repeat"]);
+      project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-3", "caudit-run-3", ["finding-repeat-2"]);
+      const state = project.continuousAssurance!;
+      expect(state.monitorFindings.map((finding) => [finding.id, finding.status])).toEqual([["finding-1", "resolved"]]);
+      expect(state.monitorRuns[2]).toMatchObject({ status: "healthy", findingIds: ["finding-1"] });
+      expect(state.monitorRuns[2].summary).toBe("No new findings. 1 condition is still present and stays resolved by an engineer decision.");
+      expect(verifyContinuousAssuranceHistory(state).valid).toBe(true);
+    });
+
+    it("raises the condition again when it cleared and then returned", () => {
+      const fixture = resolvedExposure();
+      const { componentId } = fixture;
+      let { project } = fixture;
+      project = recordVexStatement(project, { vulnerabilityId: "vulnerability-1", componentId, status: "fixed", impactStatement: "Patched." }, "owner", T3, "vex-fixed", "caudit-vex-fixed");
+      project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-2", "caudit-run-2");
+      project = recordVexStatement(project, { vulnerabilityId: "vulnerability-1", componentId, status: "affected", impactStatement: "Regression in rebuild.", actionStatement: "Rebuild with the patched parser." }, "owner", T3, "vex-affected", "caudit-vex-affected");
+      project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-3", "caudit-run-3", ["finding-returned"]);
+      const state = project.continuousAssurance!;
+      expect(state.monitorFindings.find((finding) => finding.id === "finding-returned")).toMatchObject({ status: "open" });
+      expect(state.monitorRuns[2]).toMatchObject({ status: "attention", findingIds: ["finding-returned"] });
+    });
+
+    it("raises the condition again when its severity escalates", () => {
+      let { project } = resolvedExposure();
+      project = updateVulnerability(project, "vulnerability-1", { severity: "critical" }, "owner", T3, "caudit-escalate");
+      project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-2", "caudit-run-2", ["finding-critical"]);
+      expect(project.continuousAssurance!.monitorFindings.find((finding) => finding.id === "finding-critical")).toMatchObject({ status: "open", severity: "critical" });
     });
   });
 

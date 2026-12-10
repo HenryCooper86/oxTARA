@@ -48,6 +48,7 @@ Advanced workspaces, which assume vocabulary the UI never explains.
 | 9 | Baseline diff | Raw internal ids (`ctl_…`) shown instead of `MT-…` references | Diff labels use `MT-`/`DS-` references |
 | 10 | Controls | At 1440×900 row actions and the Owner field were clipped | The table fits; Owner is wider and row actions stack |
 | 11 | Report Studio | Report approval accepted the person who prepared the report as its reviewer | Approval is blocked until a different reviewer is named; reports approved earlier stay approved with a warning |
+| 12 | Product assurance | A resolved monitor finding came back as a new open finding on the next run, beside the resolved one | A resolution carries over while the condition persists unchanged; it is raised again only if the condition clears and returns, or becomes more severe |
 
 ## Documentation corrected
 
@@ -77,7 +78,7 @@ the project package, not a report JSON; change review needs a sealed baseline fr
   response load clears the previous file; unticked review decisions say why; the Controls merge dialog
   states what moves; deleting a damage scenario, threat or attack path says how to undo (damage and
   threat deletes previously showed nothing); monitor cards recount after a finding is resolved and
-  explain that a VEX statement stops repeats; toasts use the real view names.
+  explain what resolving does and when a VEX statement is the right record; toasts use the real view names.
 - **Smaller fixes:** STRIDE categories show readable names; the first boundary step names the
   ISO/SAE 21434 item; internal `hev_`/`sg_` ids no longer appear in Functional safety; safety goal
   titles read naturally ("Avoid: …"); the Annex G method label says it is a 5-level adaptation.
@@ -124,9 +125,6 @@ learning-curve cost they impose.
    stencil needs a pointer.
 10. **Claim IDs in exports.** Claim-level source tracing exists in the studio but claim IDs do not
     appear in the .md or .docx. Adding them would make exported reports traceable on their own.
-11. **Monitor findings come back.** Resolving a monitor finding does not stop the next run raising
-    the same CVE; a VEX statement does. The resolve UI now says so; whether resolution should
-    suppress repeats is a design decision.
 
 ## Not verified
 
