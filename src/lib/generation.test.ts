@@ -7,6 +7,9 @@
 // into every mitigation the moment mitigations became records.
 import { describe, expect, it, vi } from "vitest";
 import { applyGeneratedItems } from "./generation";
+import { createEvidenceEntityRef, evidenceReviewStatus } from "./evidence";
+import { resolvePendingControls } from "./controls";
+import type { AiEvidenceRecord, Project } from "./types";
 import { generateStructured, type GenContext } from "./ai";
 import { DEFAULT_AI_SETTINGS } from "./providers";
 import { makeAsset, makeControl, makeControlLink, makeItem, makeProject, makeThreat } from "./__fixtures__/project";
@@ -47,8 +50,7 @@ describe("applyGeneratedItems — the built-in draft payload", () => {
     const applied = applyGeneratedItems(project, "draft", items, { itemId: "itm-1" });
 
     expect(applied.count).toBeGreaterThan(0);
-    const titles = project.items[0].assets.flatMap((asset) =>
-      asset.threatScenarios.flatMap((threat) => threat.pendingControlTitles ?? []));
+    const titles = linkedControlTitles(project);
     expect(titles.length).toBeGreaterThan(0);
     for (const title of titles) {
       expect(title).not.toBe("[object Object]");
@@ -65,7 +67,40 @@ describe("applyGeneratedItems — the built-in draft payload", () => {
       mitigations: ["Secure boot", { title: "Signed updates" }, { id: "x" }, null, 7],
     }], { itemId: "itm-1", assetId: "ast-1" });
 
-    expect(project.items[0].assets[0].threatScenarios[0].pendingControlTitles).toEqual(["Secure boot", "Signed updates"]);
+    expect(linkedControlTitles(project)).toEqual(["Secure boot", "Signed updates"]);
+  });
+});
+
+/** Titles of the registry controls the project's threats link to, in link order. */
+function linkedControlTitles(project: Project): string[] {
+  return project.items.flatMap((item) => item.assets.flatMap((asset) => asset.threatScenarios.flatMap((threat) =>
+    (threat.controlLinks ?? []).map((link) => project.controls?.find((control) => control.id === link.controlId)?.title ?? "?"))));
+}
+
+describe("applyGeneratedItems — evidence fingerprints", () => {
+  // Regression (2026-12-10 audit): mitigations used to stay staged as
+  // `pendingControlTitles` until the store's next `resolvePendingControls`, so the
+  // ref was fingerprinted before that and every inserted threat -- and every asset
+  // carrying one -- read as "Edited after acceptance" with nothing edited.
+  it.each(["threats", "draft"] as const)("keeps freshly inserted %s accepted once the store resolves controls", (kind) => {
+    const project = makeProject({ items: [makeItem({ id: "itm-1", assets: [makeAsset({ id: "ast-1" })] })] });
+    const items = kind === "threats"
+      ? [{ title: "Firmware tampering", mitigations: ["Secure boot"] }]
+      : [{ name: "Gateway", threatScenarios: [{ title: "Firmware tampering", mitigations: ["Secure boot"] }] }];
+    const applied = applyGeneratedItems(project, kind, items, { itemId: "itm-1", assetId: "ast-1" });
+    const record = { decision: { status: "accepted" }, linkedEntities: applied.linkedEntities } as unknown as AiEvidenceRecord;
+
+    const stored = resolvePendingControls(project);
+
+    expect(evidenceReviewStatus(stored, record)).toBe("accepted");
+  });
+
+  it("still reports a real edit after acceptance", () => {
+    const threat = makeThreat({ id: "thr-1", title: "Original" });
+    const project = makeProject({ items: [makeItem({ assets: [makeAsset({ threatScenarios: [threat] })] })] });
+    const record = { decision: { status: "accepted" }, linkedEntities: [createEvidenceEntityRef("threat", threat, threat.title, threat.id)] } as unknown as AiEvidenceRecord;
+    threat.title = "Changed";
+    expect(evidenceReviewStatus(project, record)).toBe("edited");
   });
 });
 
