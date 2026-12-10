@@ -464,8 +464,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   <><IconWarning size={12} /> {decisions.required - decisions.decided} decisions needed</>
                 ) : readiness.openTreatmentCount > 0 ? (
                   <><IconWarning size={12} /> {readiness.openTreatmentCount} control coverage gap{readiness.openTreatmentCount === 1 ? "" : "s"}</>
+                ) : readiness.score === 100 ? (
+                  // The score covers the core TARA steps only; publication checks
+                  // (reviewers, safety gates, evidence) live in Reports and can
+                  // still block, so "done" must not read as "finished".
+                  <><IconShield size={12} /> Analysis steps done · report checks next</>
                 ) : (
-                  <><IconShield size={12} /> Analysis checks completed</>
+                  <>{readiness.steps.filter((step) => step.complete).length}/{readiness.steps.length} analysis steps done</>
                 )}
               </div>
             </button>

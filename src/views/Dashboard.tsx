@@ -331,7 +331,7 @@ export function Dashboard({ position, onPositionChange }: {
                 </div>
                 <div className="project-readiness">
                   <div className="readiness-row"><span>Checks completed</span><b>{readiness === undefined ? "Not calculated" : `${readiness}%`}</b></div>
-                  {readiness !== undefined && <div className="progress-track project-progress" role="progressbar" aria-label={`${project.name} analysis checks completed`} aria-valuenow={readiness} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${readiness}%` }} /></div>}
+                  {readiness !== undefined && <div className="progress-track project-progress" role="progressbar" aria-label={`${project.name} analysis steps done`} aria-valuenow={readiness} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${readiness}%` }} /></div>}
                 </div>
                 <div className="project-next">
                   <Pill tone={status.tone}>{status.tone === "danger" || status.tone === "warn" ? <IconWarning size={11} /> : <IconShield size={11} />}{status.label}</Pill>
