@@ -120,6 +120,10 @@ export function FunctionalSafety() {
   const currentFingerprint = project ? safetyFingerprint(project) : "";
   const baselineChanged = state?.status === "approved" && state.baselineFingerprint !== currentFingerprint;
   const locked = state?.status === "approved";
+  // Shown beside the disabled Approve button (a title alone is unreachable by keyboard).
+  const approveBlockedReason = readiness && readiness.blockers > 0
+    ? `${readiness.blockers} blocking readiness gate${readiness.blockers === 1 ? "" : "s"} to resolve first${state && reviewerIsOwner(state) ? ", including a reviewer other than the owner" : ""}.`
+    : undefined;
 
   useEffect(() => {
     if (!events.some((event) => event.id === selectedEventId)) setSelectedEventId(events[0]?.id ?? null);
@@ -639,8 +643,9 @@ export function FunctionalSafety() {
                 <Field label="Independent reviewer"><TextInput disabled={locked} value={state.reviewer ?? ""} placeholder="Required for approval" onChange={(e) => mutateSafety((p) => { p.functionalSafety!.reviewer = e.target.value; }, "Edit functional-safety reviewer")} /></Field>
                 <Field label="Review note"><TextArea disabled={locked} rows={3} value={state.approvalNote ?? ""} placeholder="Decision, assumptions or release constraints" onChange={(e) => mutateSafety((p) => { p.functionalSafety!.approvalNote = e.target.value; }, "Edit functional-safety review note")} /></Field>
                 {state.status === "draft" && <Button variant="subtle" size="sm" onClick={sendForReview}>Send for review</Button>}
-                {state.status === "inReview" && <Button variant="accent" size="sm" disabled={readiness.blockers > 0} title={readiness.blockers > 0 ? (reviewerIsOwner(state) ? "The reviewer must differ from the analysis owner." : `${readiness.blockers} blocking readiness gate${readiness.blockers === 1 ? "" : "s"} to resolve first.`) : undefined} onClick={approve}>Approve baseline</Button>}
-                {state.status === "approved" && state.approvedAt && <p className="safety-form-reason">Approved {new Date(state.approvedAt).toLocaleString()}{state.reviewer?.trim() ? ` · reviewer ${state.reviewer.trim()}` : ""}</p>}
+                {state.status === "inReview" && <Button variant="accent" size="sm" disabled={readiness.blockers > 0} title={approveBlockedReason} ariaDescribedBy={approveBlockedReason ? "safety-approve-reason" : undefined} onClick={approve}>Approve baseline</Button>}
+                {state.status === "inReview" && approveBlockedReason && <p id="safety-approve-reason" className="safety-form-reason">{approveBlockedReason}</p>}
+                {state.status === "approved" && state.approvedAt && !Number.isNaN(Date.parse(state.approvedAt)) && <p className="safety-form-reason">Approved {new Date(state.approvedAt).toLocaleString()}{state.reviewer?.trim() ? ` · reviewer ${state.reviewer.trim()}` : ""}</p>}
                 {state.status === "approved" && <Button variant="accent" size="sm" onClick={nextRevision}>Create next revision</Button>}
               </div>
               <div className="safety-standard-note"><IconShield size={14} /><p><b>Human authority retained.</b> oxTARA assists with structure, consistency and traceability. It does not certify the item or replace the responsible safety engineer.</p></div>

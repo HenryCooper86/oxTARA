@@ -139,7 +139,7 @@ export function reviewerIsOwner(state: Pick<FunctionalSafetyState, "owner" | "re
 /** Natural-language goal title from a hazard phrase, e.g. "Vehicle cannot decelerate as requested."
  *  becomes "Avoid: Vehicle cannot decelerate as requested". */
 export function suggestedGoalTitle(event: Pick<HazardousEvent, "hazard" | "title">): string {
-  const text = (event.hazard || event.title).trim().replace(/[.!\s]+$/, "");
+  const text = (event.hazard?.trim() || event.title.trim()).replace(/[.!\s]+$/, "");
   return text ? `Avoid: ${text}` : "";
 }
 
@@ -412,10 +412,14 @@ export function safetyReadiness(project: Project): SafetyReadiness {
     {
       id: "reviewer",
       label: "Independent review assignment",
+      // A baseline approved before independence was enforced stays approved: its
+      // owner/reviewer fields are locked, so blocking it would leave only "Create next
+      // revision", discarding a valid approval. It warns instead; the next revision is gated.
       detail: !state.reviewer?.trim() ? "Assign a functional-safety reviewer before approval."
+        : reviewerIsOwner(state) && state.status === "approved" ? `Approved with ${state.reviewer.trim()} as both owner and reviewer, before independent review was required. The next revision needs a different reviewer.`
         : reviewerIsOwner(state) ? `The reviewer (${state.reviewer.trim()}) is also the analysis owner. Assign a different person as independent reviewer before approval.`
         : `Review responsibility is assigned to ${state.reviewer.trim()}.`,
-      state: state.reviewer?.trim() && !reviewerIsOwner(state) ? "passed" : "blocking",
+      state: !state.reviewer?.trim() ? "blocking" : !reviewerIsOwner(state) ? "passed" : state.status === "approved" ? "warning" : "blocking",
       eventIds: [],
     },
   ];

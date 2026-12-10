@@ -294,9 +294,10 @@ describe("legacyHaraCandidates", () => {
 });
 
 describe("reviewer independence gate", () => {
-  const reviewerCheck = (owner: string | undefined, reviewer: string | undefined) => {
+  const reviewerCheck = (owner: string | undefined, reviewer: string | undefined, status?: "approved") => {
     const project = makeProject();
-    project.functionalSafety = { ...functionalSafetyState(project), owner, reviewer };
+    const base = functionalSafetyState(project);
+    project.functionalSafety = { ...base, owner, reviewer, status: status ?? base.status };
     return safetyReadiness(project).checks.find((check) => check.id === "reviewer")!;
   };
 
@@ -313,6 +314,14 @@ describe("reviewer independence gate", () => {
     expect(reviewerCheck("Alice", "  ").state).toBe("blocking");
   });
 
+  // A baseline approved by an earlier version with owner == reviewer has locked
+  // owner/reviewer fields; blocking it would force a new revision to recover.
+  it("only warns for a baseline already approved with the owner as reviewer", () => {
+    const check = reviewerCheck("Alice", "alice", "approved");
+    expect(check.state).toBe("warning");
+    expect(check.detail).toMatch(/next revision needs a different reviewer/);
+  });
+
   it("keeps the optional approval timestamp backward compatible", () => {
     expect(functionalSafetyState(makeProject()).approvedAt).toBeUndefined();
     const project = makeProject();
@@ -326,6 +335,7 @@ describe("goal titles and integrity notes", () => {
     expect(suggestedGoalTitle({ hazard: "Vehicle cannot decelerate as requested.", title: "x" })).toBe("Avoid: Vehicle cannot decelerate as requested");
     expect(suggestedGoalTitle({ hazard: "", title: "Unintended braking" })).toBe("Avoid: Unintended braking");
     expect(suggestedGoalTitle({ hazard: " ", title: "" })).toBe("");
+    expect(suggestedGoalTitle({ hazard: "  ", title: "Unintended braking" })).toBe("Avoid: Unintended braking");
   });
 
   it("does not show internal ids in goal labels", () => {
