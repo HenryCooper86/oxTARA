@@ -95,6 +95,13 @@ function isOrderedList(line: string): boolean {
   return i > 0 && m[i] === "." && m[i + 1] === " ";
 }
 
+/** A line that opens a non-paragraph block, so it ends a running paragraph. */
+function startsBlock(line: string): boolean {
+  const t = line.trim();
+  return t.startsWith(FENCE) || t.startsWith("#") || t.startsWith(">") || t.startsWith("|")
+    || t.startsWith("- ") || t.startsWith("* ") || isOrderedList(line) || isHr(line);
+}
+
 function isTableSeparator(cells: string[]): boolean {
   return cells.every((c) => {
     const t = c.trim();
@@ -172,9 +179,11 @@ function splitBlocks(src: string): Block[] {
       continue;
     }
 
-    // paragraph
+    // paragraph -- ends at a blank line or at a line that opens another block, as in
+    // CommonMark. Swallowing following list items and headings made a line such as
+    // "rated 1 to 5:" followed by "1. Elapsed time" render as one run-on paragraph.
     const para: string[] = [];
-    while (i < lines.length && lines[i].trim() !== "" && !lines[i].trim().startsWith(FENCE)) {
+    while (i < lines.length && lines[i].trim() !== "" && (para.length === 0 || !startsBlock(lines[i]))) {
       para.push(lines[i].trim());
       i++;
     }
