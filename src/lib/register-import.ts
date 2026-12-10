@@ -142,6 +142,7 @@ export function readRegisterFile({ name, bytes }: { name: string; bytes: Uint8Ar
     } catch (error) {
       // Keep the zip/XML library's wording out of the sentence the engineer reads first.
       const detail = error instanceof Error ? error.message.trim() : "";
+      // eslint-disable-next-line preserve-caught-error -- the detail is carried in the message; this TS lib target has no Error `cause` option
       throw new Error(`This file is not a valid Excel workbook (.xlsx).${detail ? ` Detail: ${detail}` : ""}`);
     }
   }

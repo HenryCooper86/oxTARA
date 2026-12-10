@@ -21,6 +21,7 @@ import { SEC_PROP_LABELS } from "../../lib/engine";
 import { HARA_SCALE } from "../../lib/safety";
 import { hazardousEventSearchHit, type SafetyDamagePosition } from "../../lib/search";
 import { recordRef } from "../../lib/record-refs";
+import { undoHint } from "../../lib/commands";
 import {
   CONTROL_STATUSES, CONTROL_STATUS_LABELS, controlUsage, controlsOf, linkControlToThreat, linkControlsByTitle, pruneControlLinks,
   type ResolvedControl,
@@ -454,8 +455,17 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
       if (idx >= 0) t.attackPaths[idx] = p; else t.attackPaths.push(p);
     }, isNew ? "Add attack path" : "Edit attack path");
   };
-  const removeDamage = (id: string) => mutate((a) => { a.damageScenarios = a.damageScenarios.filter((x) => x.id !== id); }, "Delete damage scenario");
-  const removeThreat = (id: string) => mutate((a) => { a.threatScenarios = a.threatScenarios.filter((x) => x.id !== id); }, "Delete threat scenario");
+  // These deletes are immediate (no confirm); Cmd/Ctrl+Z restores them, so every toast says so.
+  const removeDamage = (id: string) => {
+    const label = refOf(id) ?? asset.damageScenarios.find((x) => x.id === id)?.title ?? "damage scenario";
+    mutate((a) => { a.damageScenarios = a.damageScenarios.filter((x) => x.id !== id); }, "Delete damage scenario");
+    app.toast(`Deleted ${label} · ${undoHint()}`, "info");
+  };
+  const removeThreat = (id: string) => {
+    const label = refOf(id) ?? asset.threatScenarios.find((x) => x.id === id)?.title ?? "threat scenario";
+    mutate((a) => { a.threatScenarios = a.threatScenarios.filter((x) => x.id !== id); }, "Delete threat scenario");
+    app.toast(`Deleted ${label} · ${undoHint()}`, "info");
+  };
   const removePath = (threatId: string, path: AttackPath) => {
     const label = refOf(path.id) ?? path.title;
     let deleted = false;
@@ -475,7 +485,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
     }, `Delete attack path ${label}`);
     if (!deleted) return;
     const scope = unlinked ? ` · ${unlinked} control${unlinked === 1 ? "" : "s"} unlinked from this threat` : "";
-    app.toast(`Deleted ${label}${scope}`, "info");
+    app.toast(`Deleted ${label}${scope} · ${undoHint()}`, "info");
     const next = nextPathId ? document.getElementById(recordDomId("attackPath", nextPathId))
       : document.getElementById(recordDomId("threat", threatId))?.querySelector<HTMLButtonElement>(".add-attack-path");
     next?.focus();
