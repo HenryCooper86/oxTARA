@@ -62,7 +62,8 @@ the project package, not a report JSON; change review needs a sealed baseline fr
 
 - **Rating scales have anchors.** Feasibility options read e.g. "5 — minutes (easiest for attacker)"
   to "1 — months (hardest for attacker)", taken from the app's own rating guidance; impact options
-  read "0 — Negligible" to "4 — Severe"; row abbreviations (ELA/SPE/…) are spelled out; the attack-path
+  read "0 — None", then Negligible, Moderate, Major and "4 — Severe", the ISO/SAE 21434 bands the
+  app's CAL table already uses; row abbreviations (ELA/SPE/…) are spelled out; the attack-path
   badge names the risk ("AF 3 · risk 3 · Medium").
 - **Feasibility method is visible where ratings are made**, with a link to change it in Settings.
 - **Canvas provenance is visible.** Threats inserted from the TARA Canvas rule pack show the rule id,
@@ -122,9 +123,10 @@ learning-curve cost they impose.
    stencil needs a pointer.
 10. **Claim IDs in exports.** Claim-level source tracing exists in the studio but claim IDs do not
     appear in the .md or .docx. Adding them would make exported reports traceable on their own.
-11. **Impact level names.** The impact selects now read Negligible, Low, Moderate, Major, Severe for
-    0–4. The app never defined names before, and ISO/SAE 21434 names four levels where oxTARA rates
-    five, so confirm these names (or category-specific definitions) before relying on them.
+11. **Report approval can be self-approval.** This change requires a reviewer other than the owner for
+    functional-safety baselines (earlier approvals stay valid with a warning). Report Studio approval
+    (`reporting.ts`) still accepts the owner as reviewer, so "reviewer-gated approval" in the README
+    holds only in name there. Applying the same rule needs the same care for existing approvals.
 12. **Monitor findings come back.** Resolving a monitor finding does not stop the next run raising
     the same CVE; a VEX statement does. The resolve UI now says so; whether resolution should
     suppress repeats is a design decision.

@@ -85,6 +85,12 @@ describe("Md block structure", () => {
     expect(html).toContain("<h2>Next</h2><ul><li>a</li><li>b</li></ul>");
   });
 
+  it("keeps prose that merely starts with a number or a hash in its paragraph", () => {
+    expect(renderToStaticMarkup(<Md text={"It was published in\n2021. It defines the TARA."} />)).toContain("<p>It was published in 2021. It defines the TARA.</p>");
+    expect(renderToStaticMarkup(<Md text={"This is the\n#2 risk overall."} />)).toContain("<p>This is the #2 risk overall.</p>");
+    expect(renderToStaticMarkup(<Md text={"#hashtag"} />)).toContain("<p>#hashtag</p>");
+  });
+
   it("still joins wrapped paragraph lines", () => {
     expect(renderToStaticMarkup(<Md text={"one\ntwo"} />)).toContain("<p>one two</p>");
   });

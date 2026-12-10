@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   newAttackPath, newDamage, asilOf, asilRank, assetMaxImpact, attackFeasibility, attackPathRisk, clamp, countByStride, damageAsil,
   generateReport, impactValue, isRiskAcceptable, isSafetyRelevant, projectReadiness, riskValue, summarizeProject,
-  threatAsil, threatRisk,
+  threatAsil, threatRisk, impactOptionLabel,
 } from "./engine";
 import { withRecordRefs } from "./record-refs";
 import { functionalSafetyState, newHazardousEvent, safetyFingerprint } from "./safety";
@@ -1091,5 +1091,12 @@ describe("generateReport handoff reliability", () => {
     event.title = "Unintended braking at speed";
     expect(generateReport(project, "max")).toContain("**Revision:** R1  |  **Status:** draft (safety baseline changed)");
     expect(generateReport(project, "max")).not.toContain("**Status:** approved");
+  });
+});
+
+describe("impact option labels", () => {
+  // The names must match the ISO/SAE 21434 bands the CAL table derives (treatment.ts impactBand).
+  it("uses the CAL bands, with 0 as no impact", () => {
+    expect([0, 1, 2, 3, 4].map(impactOptionLabel)).toEqual(["0 — None", "1 — Negligible", "2 — Moderate", "3 — Major", "4 — Severe"]);
   });
 });

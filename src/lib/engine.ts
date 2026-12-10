@@ -75,8 +75,12 @@ export function feasibilityOptionLabel(key: keyof FeasibilityMetrics, level: num
   return `${level} — ${anchor}${tail}`;
 }
 
-/** Generic severity names for the 0..4 impact selects (impact value = highest category + 1). */
-export const IMPACT_LEVEL_NAMES = ["Negligible", "Low", "Moderate", "Major", "Severe"] as const;
+/**
+ * Names for the 0..4 impact selects, matching the ISO/SAE 21434 bands the CAL table
+ * already uses (treatment.ts `impactBand`: category 4 -> severe, 3 -> major, 2 -> moderate,
+ * 0-1 -> negligible). 0 reads "None" so "no impact" and "negligible impact" stay distinct.
+ */
+export const IMPACT_LEVEL_NAMES = ["None", "Negligible", "Moderate", "Major", "Severe"] as const;
 export function impactOptionLabel(level: number): string {
   return `${level} — ${IMPACT_LEVEL_NAMES[level] ?? ""}`.trim();
 }

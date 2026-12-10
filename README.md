@@ -76,7 +76,7 @@ For the desktop app, see the [platform prerequisites](#prerequisites) and [launc
   never initial ratings or scope.
 - **Live operations** — in the desktop app, fetch the day's advisories from **OSV.dev** for every
   BOM component with a package URL (no API key; sealed through the same immutable import path as a
-  file; the browser build imports a pasted OSV/NVD export instead),
+  file; the browser build imports a pasted OSV export or Generic advisory JSON instead),
   and active daily/weekly monitors run automatically once their cadence elapses while oxTARA
   is open — each run a sealed receipt with a toast, nothing invisible.
 - **ISO/SAE 21434-style risk engine**
