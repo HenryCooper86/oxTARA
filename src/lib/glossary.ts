@@ -43,7 +43,7 @@ export const GLOSSARY = {
   ftti: {
     term: "FTTI",
     expansion: "Fault tolerant time interval",
-    definition: "The longest time a fault may be present before it can lead to a hazardous event if the system has not reacted.",
+    definition: "The shortest time from a fault occurring to a possible hazardous event if no safety mechanism reacts, so detection and reaction must complete within it.",
     clause: "ISO 26262-1",
   },
   safeState: {
