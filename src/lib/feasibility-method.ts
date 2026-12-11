@@ -15,6 +15,20 @@ import type { FeasibilityMethod, FeasibilityMetrics, Project } from "./types";
  * deciding what previously-exported projects mean. */
 export const FEASIBILITY_METHODS: readonly FeasibilityMethod[] = ["max", "average", "attackPotential"];
 
+/**
+ * Two DIFFERENT defaults that must never be conflated:
+ *
+ *  - `DEFAULT_NEW_ANALYSIS_METHOD`: what an analysis created from now on captures
+ *    when the user never chose a device default. It is ISO/SAE 21434 Annex G's own
+ *    attack-potential approach.
+ *  - `LEGACY_FEASIBILITY_METHOD`: what a project saved BEFORE the per-project field
+ *    existed (no stored method) was rated under, and therefore must keep resolving
+ *    and being stamped as. Changing this would silently re-rate every legacy
+ *    analysis, so it stays "average" regardless of the new-analysis default.
+ */
+export const DEFAULT_NEW_ANALYSIS_METHOD: FeasibilityMethod = "attackPotential";
+export const LEGACY_FEASIBILITY_METHOD: FeasibilityMethod = "average";
+
 export const FEASIBILITY_METHOD_LABELS: Record<FeasibilityMethod, string> = {
   max: "max of the five metrics",
   average: "average of the five metrics",
@@ -51,21 +65,59 @@ export function attackPotentialSum(metrics: FeasibilityMetrics): number {
 }
 
 /**
- * Maps total Attack Potential effort score to oxTARA's 1..5 feasibility rating
- * using Annex G Table G.7 cutoffs:
- *   0..9   -> 5 (Very High feasibility)
- *   10..13 -> 4 (High feasibility)
- *   14..19 -> 3 (Medium feasibility)
- *   20..24 -> 2 (Low feasibility)
- *   >= 25  -> 1 (Very Low feasibility)
+ * Sum bands -> oxTARA's 1..5 feasibility rating. Annex G (Table G.7) has four
+ * feasibility ratings; oxTARA's scale has five, so Annex G's "High" band
+ * (0..13) is split at 9/10 into rating 5 and rating 4. This table is the single
+ * source for both `attackPotentialFeasibility` and the documentation of the
+ * adaptation shown in Settings and reports, so the two cannot drift.
  */
+export const ATTACK_POTENTIAL_BANDS: readonly {
+  readonly rating: 1 | 2 | 3 | 4 | 5;
+  readonly minSum: number;
+  readonly maxSum: number; // Infinity for the open top band
+  readonly annexG: string;
+}[] = [
+  { rating: 5, minSum: 0, maxSum: 9, annexG: "High (lower part, split by oxTARA)" },
+  { rating: 4, minSum: 10, maxSum: 13, annexG: "High (upper part, split by oxTARA)" },
+  { rating: 3, minSum: 14, maxSum: 19, annexG: "Medium" },
+  { rating: 2, minSum: 20, maxSum: 24, annexG: "Low" },
+  { rating: 1, minSum: 25, maxSum: Infinity, annexG: "Very Low" },
+];
+
+/** Maps total Attack Potential effort score to oxTARA's 1..5 feasibility rating (see ATTACK_POTENTIAL_BANDS). */
 export function attackPotentialFeasibility(metrics: FeasibilityMetrics): number {
   const sum = attackPotentialSum(metrics);
-  if (sum <= 9) return 5;
-  if (sum <= 13) return 4;
-  if (sum <= 19) return 3;
-  if (sum <= 24) return 2;
-  return 1;
+  const band = ATTACK_POTENTIAL_BANDS.find((b) => sum >= b.minSum && sum <= b.maxSum);
+  return band ? band.rating : 1;
+}
+
+export const ATTACK_POTENTIAL_FACTOR_LABELS: Record<keyof FeasibilityMetrics, string> = {
+  elapsedTime: "Elapsed time",
+  specialistExpertise: "Specialist expertise",
+  knowledge: "Knowledge of the item",
+  windowOfOpportunity: "Window of opportunity",
+  equipment: "Equipment",
+};
+
+export const ATTACK_POTENTIAL_ADAPTATION_NOTE =
+  "An adaptation of ISO/SAE 21434 Annex G: its 4-level factor tables are interpolated onto oxTARA's 1–5 levels and its \"High\" feasibility band is split in two. These are not the standard's exact tables.";
+
+/** The adaptation as data, derived from the constants the computation uses. */
+export function describeAttackPotentialAdaptation() {
+  return {
+    note: ATTACK_POTENTIAL_ADAPTATION_NOTE,
+    factors: (Object.keys(ATTACK_POTENTIAL_WEIGHTS) as (keyof FeasibilityMetrics)[]).map((metric) => ({
+      metric,
+      label: ATTACK_POTENTIAL_FACTOR_LABELS[metric],
+      /** points for oxTARA levels 1..5 */
+      points: [...ATTACK_POTENTIAL_WEIGHTS[metric]],
+    })),
+    bands: ATTACK_POTENTIAL_BANDS.map((b) => ({
+      rating: b.rating,
+      range: Number.isFinite(b.maxSum) ? `${b.minSum}–${b.maxSum}` : `≥ ${b.minSum}`,
+      annexG: b.annexG,
+    })),
+  };
 }
 
 /** Runtime guard for values from JSON (imports, older stores, manual edits):
@@ -84,7 +136,7 @@ export function isFeasibilityMethod(value: unknown): value is FeasibilityMethod 
  */
 export function feasibilityMethodOf(
   project: Pick<Project, "feasibilityMethod"> | null | undefined,
-  fallback: FeasibilityMethod = "average",
+  fallback: FeasibilityMethod = LEGACY_FEASIBILITY_METHOD,
 ): FeasibilityMethod {
   const stored = project?.feasibilityMethod;
   return isFeasibilityMethod(stored) ? stored : fallback;
@@ -99,7 +151,7 @@ export function feasibilityMethodOf(
  * reproducible: the same stored-or-defaulted value is written back exactly
  * once, never recomputed from a later device default.
  */
-export function withFeasibilityMethod<T extends Project>(project: T, fallback: FeasibilityMethod = "average"): T {
+export function withFeasibilityMethod<T extends Project>(project: T, fallback: FeasibilityMethod = LEGACY_FEASIBILITY_METHOD): T {
   const method = feasibilityMethodOf(project, fallback);
   return project.feasibilityMethod === method ? project : { ...project, feasibilityMethod: method };
 }

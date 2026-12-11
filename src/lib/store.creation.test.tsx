@@ -153,6 +153,13 @@ describe.each(["browser store", "native command boundary"])("Project creation: %
     const other = await render().loadProject(existing.id);
     expect(other).toMatchObject({ name: "Existing real analysis", items: [] });
   });
+  it("gives a new analysis the attack-potential default when no device choice was stored, and keeps an explicit one", async () => {
+    const fresh = await render().createProject({ name: "Default method", description: "", vehicleType: "" });
+    expect(fresh?.feasibilityMethod).toBe("attackPotential");
+    render().setDefaultFeasibilityMethod("average");
+    const explicit = await render().createProject({ name: "Explicit average", description: "", vehicleType: "" });
+    expect(explicit?.feasibilityMethod).toBe("average");
+  });
   it("keeps training policy separate from the defaults for real new analyses", async () => {
     const app = render();
     app.setDefaultFeasibilityMethod("average");

@@ -1,3 +1,4 @@
+import { isFeasibilityMethod } from "./feasibility-method";
 import { sha256 } from "./governance";
 import { isRecord, validateImportedProject } from "./project-validate";
 import type { Project } from "./types";
@@ -27,7 +28,7 @@ export function parseReviewSnapshot(text: string) {
   if ("governance" in value.project || "updatedAt" in value.project || "teamApprovals" in value.project) throw new Error("Review snapshots must exclude local governance, save timestamps and approval receipts");
   const problem = validateImportedProject(value.project);
   if (problem) throw new Error(problem);
-  if (!["max", "average"].includes(value.project.feasibilityMethod as string)) throw new Error("The review snapshot must state its feasibility method");
+  if (!isFeasibilityMethod(value.project.feasibilityMethod)) throw new Error("The review snapshot must state its feasibility method");
   return { text: canonical, digest: sha256(canonical), projectId: value.project.id as string, name: value.project.name as string, project: value.project as unknown as Project };
 }
 

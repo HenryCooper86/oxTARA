@@ -7,7 +7,11 @@
 // exactly once and is reproducible.
 import { describe, expect, it } from "vitest";
 import {
+  ATTACK_POTENTIAL_WEIGHTS,
   attackPotentialFeasibility,
+  DEFAULT_NEW_ANALYSIS_METHOD,
+  describeAttackPotentialAdaptation,
+  LEGACY_FEASIBILITY_METHOD,
   attackPotentialSum,
   FEASIBILITY_METHODS,
   feasibilityMethodOf,
@@ -114,5 +118,49 @@ describe("ISO/SAE 21434 Annex G weighted attack potential", () => {
 
   it("keeps unrated metrics returning null under attackPotential", () => {
     expect(attackFeasibility({ elapsedTime: 4, specialistExpertise: null, knowledge: 4, windowOfOpportunity: 4, equipment: 4 }, "attackPotential")).toBeNull();
+  });
+});
+
+describe("new-analysis default versus legacy fallback", () => {
+  it("defaults new analyses to attackPotential but resolves and stamps unstamped legacy projects as average", () => {
+    expect(DEFAULT_NEW_ANALYSIS_METHOD).toBe("attackPotential");
+    expect(LEGACY_FEASIBILITY_METHOD).toBe("average");
+    const legacy = { ...newProject() } as Project;
+    delete (legacy as { feasibilityMethod?: unknown }).feasibilityMethod;
+    expect(feasibilityMethodOf(legacy)).toBe("average");
+    expect(withFeasibilityMethod(legacy).feasibilityMethod).toBe("average");
+    // Explicit stored choices are never overridden by either default.
+    for (const method of FEASIBILITY_METHODS) {
+      expect(feasibilityMethodOf({ feasibilityMethod: method })).toBe(method);
+    }
+  });
+
+  it("leaves a legacy project's rated risks unchanged by the new default", () => {
+    const metrics = { elapsedTime: 3, specialistExpertise: 2, knowledge: 4, windowOfOpportunity: 3, equipment: 5 };
+    const legacy = { feasibilityMethod: undefined };
+    expect(attackFeasibility(metrics, feasibilityMethodOf(legacy))).toBe(attackFeasibility(metrics, "average"));
+    expect(feasibilityMethodOf(legacy)).not.toBe(DEFAULT_NEW_ANALYSIS_METHOD);
+  });
+});
+
+describe("describeAttackPotentialAdaptation", () => {
+  const levels = [1, 2, 3, 4, 5];
+  it("reproduces attackPotentialFeasibility for every level combination", () => {
+    const adaptation = describeAttackPotentialAdaptation();
+    const pointsOf = (metric: string, level: number) => adaptation.factors.find((f) => f.metric === metric)!.points[level - 1];
+    const ratingOf = (sum: number) => {
+      const band = adaptation.bands.find((b) => {
+        const [lo, hi] = b.range.startsWith("≥") ? [Number(b.range.slice(2)), Infinity] : b.range.split("–").map(Number);
+        return sum >= lo && sum <= hi;
+      })!;
+      return band.rating;
+    };
+    expect(adaptation.factors.map((f) => f.points)).toEqual(Object.values(ATTACK_POTENTIAL_WEIGHTS));
+    for (const a of levels) for (const b of levels) for (const c of levels) for (const d of levels) for (const e of levels) {
+      const m = { elapsedTime: a, specialistExpertise: b, knowledge: c, windowOfOpportunity: d, equipment: e };
+      const sum = pointsOf("elapsedTime", a) + pointsOf("specialistExpertise", b) + pointsOf("knowledge", c) + pointsOf("windowOfOpportunity", d) + pointsOf("equipment", e);
+      expect(sum).toBe(attackPotentialSum(m));
+      expect(ratingOf(sum)).toBe(attackPotentialFeasibility(m));
+    }
   });
 });

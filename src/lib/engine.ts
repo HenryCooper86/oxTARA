@@ -19,7 +19,7 @@ import { ANNEX_MAPPING_QUALIFIER, annexMapping, annexMappingMarkdown } from "./a
 import { COVERAGE_QUALIFIER, coverageMarkdown, standardsCoverage } from "./standards-coverage";
 import { NARRATIVE_FRESHNESS_DETAIL, reportAssuranceCase, reportNarrativeView, reportPublicationState, reportTreatmentSummary, priorityRisks, reportTreatmentRows, treatmentInitialRiskLabel, treatmentPathLabel } from "./reporting";
 import { classificationRatingsComplete, eventSafetyGoal, safetyDamageTrace, safetyFingerprint } from "./safety";
-import { attackPotentialFeasibility, FEASIBILITY_METHOD_LABELS, feasibilityMethodOf } from "./feasibility-method";
+import { attackPotentialFeasibility, describeAttackPotentialAdaptation, FEASIBILITY_METHOD_LABELS, feasibilityMethodOf } from "./feasibility-method";
 
 // ---------- labels ----------
 export const SEC_PROP_LABELS: Record<SecProp, string> = {
@@ -987,6 +987,21 @@ export function generateReport(p: Project, method: FeasibilityMethod, appendix?:
   push();
   push(`**Attack feasibility metrics (1 = very low feasibility — the attack is hard to execute … 5 = very high feasibility — the attack is easy to execute):** elapsed time, specialist expertise, knowledge of the item, window of opportunity, equipment. Impact categories (0–4): safety, financial, operational, privacy. Risk value: 1 none, 2 low, 3 medium, 4 high, 5 critical. Values ≤ ${model.acceptableMax} are considered acceptable.`);
   push();
+  if (method === "attackPotential") {
+    const adaptation = describeAttackPotentialAdaptation();
+    push("### Attack-potential method (Annex G adaptation)");
+    push();
+    push(`_${adaptation.note}_`);
+    push();
+    push("| Factor | Level 1 | Level 2 | Level 3 | Level 4 | Level 5 |");
+    push("|---|---|---|---|---|---|");
+    for (const factor of adaptation.factors) push(`| ${factor.label} (points) | ${factor.points.join(" | ")} |`);
+    push();
+    push("| Total points | Feasibility rating | Annex G band |");
+    push("|---|---|---|");
+    for (const band of adaptation.bands) push(`| ${band.range} | ${band.rating} | ${band.annexG} |`);
+    push();
+  }
   push("### CAL (Cybersecurity Assurance Level) determination table");
   push();
   push("_ISO/SAE 21434:2021 Annex E (informative), Table E.1 example CAL determination — verified against the standard text on 2026-09-08. Rendered directly from the single exported `CAL_TABLE` constant so a correction is a one-place edit._");

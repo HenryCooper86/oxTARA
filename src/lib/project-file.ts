@@ -47,7 +47,7 @@ function resolveFeasibilityMethod(
   const meta = shape === "package" && isRecord(root.meta) ? root.meta.feasibilityMethod : undefined;
   const stated = candidate.feasibilityMethod;
   if (meta !== undefined && !isFeasibilityMethod(meta)) {
-    return { error: `The export header's feasibility method ${displayValue(meta)} is not supported; use "max" or "average".` };
+    return { error: `The export header's feasibility method ${displayValue(meta)} is not supported; use "max", "average", or "attackPotential".` };
   }
   if (meta !== undefined && stated !== undefined && meta !== stated) {
     return { error: `The export header's feasibility method ${displayValue(meta)} conflicts with the project's ${displayValue(stated)}.` };

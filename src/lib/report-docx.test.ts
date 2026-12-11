@@ -380,3 +380,16 @@ describe("generateReportDocx handoff reliability", () => {
     expect(document).not.toContain('<w:t xml:space="preserve">approved</w:t>');
   });
 });
+
+describe("Annex G adaptation table in the Methodology section", () => {
+  it("appears in both exports only for attackPotential analyses", () => {
+    const base = richProject();
+    const ap = { ...base, feasibilityMethod: "attackPotential" as const };
+    const avg = { ...base, feasibilityMethod: "average" as const };
+    expect(generateReport(ap, "max")).toContain("Attack-potential method (Annex G adaptation)");
+    expect(generateReport(ap, "max")).toContain("not the standard's exact tables");
+    expect(generateReport(avg, "max")).not.toContain("Annex G adaptation");
+    expect(documentOf(ap)).toContain("Attack-potential method (Annex G adaptation)");
+    expect(documentOf(avg)).not.toContain("Annex G adaptation");
+  });
+});

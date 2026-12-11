@@ -8,7 +8,7 @@ import type { AiSettings, CanvasSavedView, Control, FeasibilityMethod, Project, 
 import { LS_CONTROL_LIBRARY, dedupeLibraryControls, libraryControlFromControl, removeLibraryControl, sanitizeLibraryControl, upsertLibraryControl, type LibraryControl } from "./control-library";
 import { incompleteDamageScenarios, newProject, projectMeta } from "./engine";
 import { buildRiskRegister, filterRiskRegister } from "./risk-register";
-import { feasibilityMethodOf, withFeasibilityMethod } from "./feasibility-method";
+import { DEFAULT_NEW_ANALYSIS_METHOD, feasibilityMethodOf, withFeasibilityMethod } from "./feasibility-method";
 import { validateImportedProject } from "./project-validate";
 import { createHistory, type History } from "./history";
 import type { SystemCanvasCommand } from "./tara-canvas-commands";
@@ -212,7 +212,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // capture — local legacy projects resolve through the frozen capture below,
   // so toggling this default never re-rates existing work.
   //
-  // Default: average. `max` discards four of the five ISO/SAE 21434 metrics and
+  // Default for NEW analyses: attackPotential (ISO/SAE 21434 Annex G's own approach).
+  // LS_METHOD is written only by an explicit choice, so an absent key means "never
+  // chose" and gets the new default; a stored value (including an explicit "average")
+  // is kept. Legacy projects do NOT follow this default: they resolve through
+  // legacyFeasibilityMethodRef, which falls back to LEGACY_FEASIBILITY_METHOD
+  // ("average") when no pre-upgrade choice exists, so no existing analysis re-rates.
+  // Why not `max`: `max` discards four of the five ISO/SAE 21434 metrics and
   // saturates -- roughly a third of template attack paths rate 5 under it, which
   // destroys the discrimination the risk matrix exists to provide. Averaging is
   // monotonic in the Annex G sum, so it preserves that ordering. `max` stays
@@ -221,7 +227,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // never overwritten -- LS_METHOD is only ever written by setDefaultFeasibilityMethod
   // below, so this default reaches exactly the installs that never chose.
   const [feasibilityMethod, setFeasibilityMethodState] = useState<FeasibilityMethod>(() =>
-    lsLoad<FeasibilityMethod>(LS_METHOD, "average"),
+    lsLoad<FeasibilityMethod>(LS_METHOD, DEFAULT_NEW_ANALYSIS_METHOD),
   );
   // Mirrors the state for the callbacks that must NOT be re-created when the
   // default changes: persistProject and refreshProjects are `useCallback(_, [])`

@@ -2269,8 +2269,8 @@ describe("store.tsx source — the default feasibility method", () => {
     expect(storeSource).toMatch(/notifyStorageWarning\(stored\.warning, stored\.recovered\)/);
   });
 
-  it("defaults to average, and only ever writes LS_METHOD on an explicit default choice", () => {
-    expect(storeSource).toMatch(/lsLoad<FeasibilityMethod>\(LS_METHOD,\s*"average"\)/);
+  it("defaults new analyses to attackPotential, and only ever writes LS_METHOD on an explicit default choice", () => {
+    expect(storeSource).toMatch(/lsLoad<FeasibilityMethod>\(LS_METHOD,\s*DEFAULT_NEW_ANALYSIS_METHOD\)/);
     // The default only reaches installs that never chose, which is what makes flipping it
     // safe for anyone who deliberately selected "max". That property is exactly "nothing
     // writes LS_METHOD except setDefaultFeasibilityMethod" -- so pin the write count at
