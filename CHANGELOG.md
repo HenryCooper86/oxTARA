@@ -5,6 +5,21 @@ All notable changes to oxTARA are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Architecture, drawn and animated: seven diagrams show how oxTARA fits together, one attack path
+  rated step by step, how records link from the item to an approved report, the canvas rule pack,
+  the optional AI assistant, review and approval, and the release pipeline. One source,
+  `src/architecture/diagrams.ts`, draws them; `npm run docs:architecture` writes them to
+  `docs/architecture/`, which the README, `docs/architecture.md` and the website show.
+  `docs/architecture.md` adds Mermaid sequence charts for saving, the canvas, the assistant,
+  review and releases.
+
+### Build and CI
+
+- `npm run check:architecture` runs in CI and fails when the diagram files are out of date; tests
+  check that every label fits its box and every box fits its drawing.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added

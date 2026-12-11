@@ -15,7 +15,7 @@ A desktop workbench for automotive Threat Analysis and Risk Assessment under ISO
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-555.svg)](#build-the-desktop-app)
 [![Tauri 2](https://img.shields.io/badge/Tauri-2-24c8db.svg)](https://v2.tauri.app)
 
-[**Website**](https://oxtara.bionicloud.net) &middot; [**Download**](https://github.com/HenryCooper86/oxTARA/releases/latest) &middot; [**Try it**](#try-it-in-five-minutes) &middot; [**Features**](docs/features.md) &middot; [**Methodology**](docs/methodology.md) &middot; [**Documentation**](#documentation) &middot; [**Changelog**](CHANGELOG.md)
+[**Website**](https://oxtara.bionicloud.net) &middot; [**Download**](https://github.com/HenryCooper86/oxTARA/releases/latest) &middot; [**Try it**](#try-it-in-five-minutes) &middot; [**Features**](docs/features.md) &middot; [**Methodology**](docs/methodology.md) &middot; [**Architecture**](docs/architecture.md) &middot; [**Documentation**](#documentation) &middot; [**Changelog**](CHANGELOG.md)
 
 </div>
 
@@ -56,6 +56,26 @@ Every feature in detail: **[docs/features.md](docs/features.md)**.
     <td><sub>Reports list what blocks approval, each with a link to fix it.</sub></td>
   </tr>
 </table>
+
+## How it works
+
+![How oxTARA fits together: a React workbench on a small Rust shell. Projects, keys and exports stay on your computer; the network is used only when you ask.](docs/architecture/overview.svg)
+
+All the domain logic, from the risk engine to the report compiler, is plain TypeScript under
+`src/lib`, tested without a browser. The Rust shell stays small: files, Trash, the OS keychain,
+streaming model requests, advisory fetches and the updater.
+
+![One attack path, rated: four impact ratings give the impact value, five feasibility metrics give attack feasibility by the Annex G method, the 5×5 matrix gives the risk value, and anything above the threshold needs a treatment decision.](docs/architecture/rating.svg)
+
+The same calculation in the app: raising three metrics on the training example turns a medium
+risk critical, and Reports flags it at once.
+
+<p align="center"><img src="docs/images/rate-attack-path.gif" width="760" alt="Recording of the app: on the training example's attack path AP-001, elapsed time, specialist expertise and equipment are raised to 5, the feasibility becomes 5 and the risk badge changes from Medium to Critical"></p>
+
+[Architecture](docs/architecture.md) has the rest, animated: how records link from the item to the
+approved report, the canvas rule pack, the optional AI assistant, review and approval, and the
+release pipeline, each with a sequence chart. The website shows them at
+[oxtara.bionicloud.net/architecture](https://oxtara.bionicloud.net/architecture/).
 
 ## Try it in five minutes
 
@@ -110,7 +130,7 @@ test.
 | [Features](docs/features.md) | Everything the workbench does, workflow by workflow |
 | [Methodology](docs/methodology.md) | Risk matrix, feasibility methods, the Annex G adaptation, treatment policy, ISO 26262 |
 | [Model providers](docs/model-providers.md) | Setting up the optional AI assistant |
-| [Architecture](docs/architecture.md) | Tech stack and source layout for contributors |
+| [Architecture](docs/architecture.md) | Animated diagrams of every part, sequence charts, tech stack and source layout |
 | [Engineer quick start](docs/product/engineer-pilot.md) | A first analysis, step by step |
 | [Release process](docs/release.md) | Versioning, signing and the updater |
 | [Changelog](CHANGELOG.md) | What changed in each version |
