@@ -95,6 +95,26 @@ function isOrderedList(line: string): boolean {
   return i > 0 && m[i] === "." && m[i + 1] === " ";
 }
 
+/** ATX heading: 1-6 "#" followed by a space or the end of the line ("#2 risk" is text). */
+function isHeading(line: string): boolean {
+  const t = line.trim();
+  let level = 0;
+  while (level < t.length && t[level] === "#") level++;
+  return level >= 1 && level <= 6 && (level === t.length || t[level] === " " || t[level] === "\t");
+}
+
+/**
+ * A line that opens a non-paragraph block, so it ends a running paragraph. As in
+ * CommonMark, only an ordered list starting at 1 may interrupt: model prose such as
+ * "published in" / "2021. It defines…" must stay one paragraph, not become a list
+ * item that drops the year.
+ */
+function startsBlock(line: string): boolean {
+  const t = line.trim();
+  return t.startsWith(FENCE) || isHeading(line) || t.startsWith(">") || t.startsWith("|")
+    || t.startsWith("- ") || t.startsWith("* ") || t.startsWith("1. ") || isHr(line);
+}
+
 function isTableSeparator(cells: string[]): boolean {
   return cells.every((c) => {
     const t = c.trim();
@@ -121,7 +141,7 @@ function splitBlocks(src: string): Block[] {
       continue;
     }
 
-    if (trimmed.startsWith("#")) {
+    if (isHeading(line)) {
       let level = 0;
       while (level < trimmed.length && trimmed[level] === "#") level++;
       const text = trimmed.slice(level).trim();
@@ -172,9 +192,11 @@ function splitBlocks(src: string): Block[] {
       continue;
     }
 
-    // paragraph
+    // paragraph -- ends at a blank line or at a line that opens another block, as in
+    // CommonMark. Swallowing following list items and headings made a line such as
+    // "rated 1 to 5:" followed by "1. Elapsed time" render as one run-on paragraph.
     const para: string[] = [];
-    while (i < lines.length && lines[i].trim() !== "" && !lines[i].trim().startsWith(FENCE)) {
+    while (i < lines.length && lines[i].trim() !== "" && (para.length === 0 || !startsBlock(lines[i]))) {
       para.push(lines[i].trim());
       i++;
     }

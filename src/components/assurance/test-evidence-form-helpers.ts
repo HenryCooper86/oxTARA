@@ -12,6 +12,16 @@ export function evidenceFormCanSeal(draft: Pick<TestEvidenceDraft, "title" | "ex
   return canRecord && draft.title.trim().length > 0 && Number.isFinite(Date.parse(draft.executedAt)) && draft.outcome !== "";
 }
 
+/** What still blocks sealing, in form order, so a disabled button can say why. */
+export function evidenceFormMissing(draft: Pick<TestEvidenceDraft, "title" | "executedAt" | "outcome">, canRecord: boolean): string[] {
+  const missing: string[] = [];
+  if (!canRecord) missing.push("a recording role (see the top of this form)");
+  if (!draft.title.trim()) missing.push("Evidence title");
+  if (draft.outcome === "") missing.push("Outcome");
+  if (!Number.isFinite(Date.parse(draft.executedAt))) missing.push("Executed at");
+  return missing;
+}
+
 export function evidenceFormPayload(draft: TestEvidenceDraft) {
   if (!draft.outcome) throw new Error("Select a test outcome.");
   return {

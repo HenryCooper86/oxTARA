@@ -13,7 +13,7 @@ export interface FirstRunChecklistProps {
 }
 
 const FIRST_RUN_STEPS = [
-  { question: "What are you assessing?", professionalTerm: "System boundary" },
+  { question: "What are you assessing?", professionalTerm: "System boundary (ISO/SAE 21434 item)" },
   { question: "What needs protection?", professionalTerm: "Assets" },
   { question: "What harm could occur?", professionalTerm: "Damage scenarios" },
 ] as const;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { materializeArchitectureThreat, refreshArchitectureThreat, syncArchitectureThreat } from "./architecture-threats";
+import { architectureProvenanceLabel, architectureProvenanceTarget, materializeArchitectureThreat, refreshArchitectureThreat, syncArchitectureThreat } from "./architecture-threats";
 import type { GeneratedThreat } from "./dfd";
 import { FEAS, makeAsset, makeAttackPath, makeItem, makeProject } from "./__fixtures__/project";
 
@@ -200,5 +200,20 @@ describe("syncArchitectureThreat", () => {
     expect(syncArchitectureThreat(project, GENERATED)).toEqual({ kind: "consolidated", count: 2 });
     expect(fewerLinksAsset.threatScenarios).toHaveLength(0);
     expect(moreLinksAsset.threatScenarios).toHaveLength(1);
+  });
+});
+
+describe("architecture provenance chip", () => {
+  const source = { generatedThreatId: "g", ruleId: "AUTO-T-001", rulePackId: "tara-automotive-dfd", rulePackVersion: "1.1.0", flowId: "f1", elementIds: ["e1", "e2"] };
+  it("names the rule, pack and stored version", () => {
+    expect(architectureProvenanceLabel(source)).toBe("From canvas rule AUTO-T-001 · oxTARA Automotive DFD v1.1.0");
+  });
+  it("falls back to the raw pack id and omits a missing version", () => {
+    expect(architectureProvenanceLabel({ ...source, rulePackId: "custom-pack", rulePackVersion: "" })).toBe("From canvas rule AUTO-T-001 · custom-pack");
+  });
+  it("targets the flow, else the first element, else nothing", () => {
+    expect(architectureProvenanceTarget(source)).toEqual({ kind: "flow", id: "f1" });
+    expect(architectureProvenanceTarget({ ...source, flowId: undefined })).toEqual({ kind: "element", id: "e1" });
+    expect(architectureProvenanceTarget({ ...source, flowId: undefined, elementIds: [] })).toBeNull();
   });
 });

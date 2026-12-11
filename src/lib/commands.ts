@@ -75,6 +75,11 @@ export function detectPlatform(nav?: { platform?: string; userAgent?: string }):
   return /Mac|iPhone|iPad|iPod/.test(signal) ? "mac" : "other";
 }
 
+/** Toast suffix telling the engineer how to undo an immediate delete. */
+export function undoHint(platform: Platform = detectPlatform()): string {
+  return platform === "mac" ? "Press ⌘Z to undo" : "Press Ctrl+Z to undo";
+}
+
 // Every "view<N>" member of ShortcutId -- computed from the type itself
 // (not hand-listed) purely so the exhaustiveness guard just below has
 // something to check the hand-written VIEW_SHORTCUT_IDS array against.

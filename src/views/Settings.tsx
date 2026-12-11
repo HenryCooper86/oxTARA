@@ -358,7 +358,7 @@ export function Settings() {
               options={[
                 { value: "max", label: "Maximum of the five metrics (conservative)" },
                 { value: "average", label: "Average of the five metrics (default)" },
-                { value: "attackPotential", label: "ISO/SAE 21434 Annex G weighted attack potential" },
+                { value: "attackPotential", label: "ISO/SAE 21434 Annex G-derived attack potential (5-level adaptation)" },
               ]}
             />
           </Field>
@@ -373,7 +373,7 @@ export function Settings() {
             options={[
               { value: "max", label: "Maximum of the five metrics (conservative)" },
               { value: "average", label: "Average of the five metrics (default)" },
-              { value: "attackPotential", label: "ISO/SAE 21434 Annex G weighted attack potential" },
+              { value: "attackPotential", label: "ISO/SAE 21434 Annex G-derived attack potential (5-level adaptation)" },
             ]}
           />
         </Field>

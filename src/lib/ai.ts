@@ -496,7 +496,10 @@ function builtInFallback(kind: GenKind, ctx: GenContext, trace: AiEvidenceProvid
     case "feasibility":
       return { ok: true, source: "built-in", note, items: [suggestFeasibility(ctx.assetName)], ...meta };
     case "draft": {
-      const a = draftAsset(ctx.assetName, ctx.assetDescription);
+      // "Draft item" runs with only an item selected, so ctx.assetName is "" and the offline
+      // template used to produce an asset with an empty name. Name it after the item instead.
+      const draftName = ctx.assetName.trim() || (ctx.itemName?.trim() ? `${ctx.itemName.trim()} asset` : "New asset");
+      const a = draftAsset(draftName, ctx.assetDescription.trim() || ctx.itemDescription || "");
       return {
         ok: true,
         source: "built-in",

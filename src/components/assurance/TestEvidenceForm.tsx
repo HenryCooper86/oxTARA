@@ -14,6 +14,7 @@ import { Button, Field, RecordRef, Select, TextArea, TextInput } from "../ui";
 import {
   EVIDENCE_SEALED_TOAST,
   evidenceFormCanSeal,
+  evidenceFormMissing,
   evidenceFormPayload,
   evidenceFormReset,
   localDateTimeValue,
@@ -43,7 +44,7 @@ function EvidenceRecordingRole({ project }: { project: Project }) {
 
   if (governance?.members.length === 0) return (
     <div className="continuous-form">
-      <Field label="Project owner name" hint="Set up the first local project owner to record evidence.">
+      <Field label="Project owner name" hint="Evidence is sealed under a named owner, so set up the first local project owner to record it.">
         <TextInput value={name} onChange={(event) => setName(event.target.value)} />
       </Field>
       <Button variant="subtle" disabled={!name.trim()} onClick={() => configure()}>Set up project owner</Button>
@@ -145,6 +146,9 @@ export function TestEvidenceForm({ project, initialControlIds = [], lockedContro
   };
 
   const controls = project.controls ?? [];
+  const sealable = evidenceFormCanSeal(draft, canRecordEvidence);
+  // Say which required fields are still open instead of leaving the button silently disabled.
+  const missingHint = sealable ? undefined : `To seal, still needed: ${evidenceFormMissing(draft, canRecordEvidence).join(", ")}.`;
   return (
     <div className="continuous-form">
       {canRecordEvidence
@@ -179,7 +183,8 @@ export function TestEvidenceForm({ project, initialControlIds = [], lockedContro
       <Field label="Artifact URI"><TextInput value={draft.artifactUri} onChange={(e) => set("artifactUri", e.target.value)} placeholder="artifact://ci/run/1842" /></Field>
       <Field label="Artifact hash"><TextInput value={draft.artifactHash} onChange={(e) => set("artifactHash", e.target.value)} placeholder="sha256:…" /></Field>
       <Field label="Notes"><TextArea rows={3} value={draft.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
-      <Button disabled={!evidenceFormCanSeal(draft, canRecordEvidence)} onClick={seal}>Seal evidence record</Button>
+      <Button disabled={!sealable} title={missingHint} onClick={seal}>Seal evidence record</Button>
+      {missingHint && <p className="field-hint" role="status">{missingHint}</p>}
     </div>
   );
 }

@@ -75,3 +75,23 @@ describe("Md link rendering", () => {
     expect(markup).not.toContain("<a ");
   });
 });
+
+describe("Md block structure", () => {
+  // Regression (2026-12-10 audit): a list or heading directly after a sentence was
+  // folded into that sentence's paragraph, so built-in answers read as one run-on block.
+  it("lets a list and a heading interrupt a paragraph", () => {
+    const html = renderToStaticMarkup(<Md text={"Rated 1 to 5:\n1. **Elapsed time** — how long\n2. Expertise\nAfter the list.\n## Next\n- a\n- b"} />);
+    expect(html).toContain("<p>Rated 1 to 5:</p><ol><li><strong>Elapsed time</strong> — how long</li><li>Expertise</li></ol>");
+    expect(html).toContain("<h2>Next</h2><ul><li>a</li><li>b</li></ul>");
+  });
+
+  it("keeps prose that merely starts with a number or a hash in its paragraph", () => {
+    expect(renderToStaticMarkup(<Md text={"It was published in\n2021. It defines the TARA."} />)).toContain("<p>It was published in 2021. It defines the TARA.</p>");
+    expect(renderToStaticMarkup(<Md text={"This is the\n#2 risk overall."} />)).toContain("<p>This is the #2 risk overall.</p>");
+    expect(renderToStaticMarkup(<Md text={"#hashtag"} />)).toContain("<p>#hashtag</p>");
+  });
+
+  it("still joins wrapped paragraph lines", () => {
+    expect(renderToStaticMarkup(<Md text={"one\ntwo"} />)).toContain("<p>one two</p>");
+  });
+});

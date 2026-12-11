@@ -179,6 +179,9 @@ export function compareAssessmentBaseline(project: Project, baseline: ProjectBas
   const after = assessmentRecords(project);
   const beforeLabels = recordLabels(baseline.snapshot, before);
   const afterLabels = recordLabels(project, after);
+  // Field labels show the MT-/DS-… reference, never the internal id; a record deleted since the
+  // baseline keeps the reference it had then.
+  const refOf = (id: string) => recordRef(project, id) ?? recordRef(baseline.snapshot, id);
   const changes: AssessmentChange[] = [];
   for (const id of new Set([...after.keys(), ...before.keys()])) {
     const previous = before.get(id);
@@ -192,8 +195,8 @@ export function compareAssessmentBaseline(project: Project, baseline: ProjectBas
     if (matched && !groups.length && !decisionChanged) continue;
     const details = groups.flatMap(group => group === "Link scope"
       ? coverageDetails(previous?.groups["Link scope"], current?.groups["Link scope"], beforeLabels, afterLabels)
-      : assessmentFieldChanges(group, previous?.groups[group], current?.groups[group]));
-    if (decisionChanged) details.push(...assessmentFieldChanges("Treatment decision", previous?.decision, current?.decision));
+      : assessmentFieldChanges(group, previous?.groups[group], current?.groups[group], refOf));
+    if (decisionChanged) details.push(...assessmentFieldChanges("Treatment decision", previous?.decision, current?.decision, refOf));
     changes.push({
       id, recordId: record.target.id, state: !previous ? "added" : !current ? "removed" : "changed",
       label: record.target.label, context: record.target.context,

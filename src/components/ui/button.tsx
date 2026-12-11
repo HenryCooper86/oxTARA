@@ -3,11 +3,11 @@ import React from "react";
 
 export function Button({
   children, variant = "primary", size = "md", icon, onClick, disabled, loading = false,
-  title, ariaLabel, type = "button", className = "", style,
+  title, ariaLabel, ariaDescribedBy, type = "button", className = "", style,
 }: {
   children?: React.ReactNode; variant?: "primary" | "ghost" | "danger" | "subtle" | "accent";
   size?: "sm" | "md" | "lg"; icon?: React.ReactNode; onClick?: (e: React.MouseEvent) => void;
-  disabled?: boolean; loading?: boolean; title?: string; ariaLabel?: string; type?: "button" | "submit"; className?: string;
+  disabled?: boolean; loading?: boolean; title?: string; ariaLabel?: string; ariaDescribedBy?: string; type?: "button" | "submit"; className?: string;
   style?: React.CSSProperties;
 }) {
   return (
@@ -15,6 +15,7 @@ export function Button({
       type={type}
       title={title}
       aria-label={ariaLabel}
+      aria-describedby={ariaDescribedBy}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       onClick={loading ? undefined : onClick}

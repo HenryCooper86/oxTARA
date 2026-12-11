@@ -47,10 +47,13 @@ export function RegisterExportButtons({ name, projectName, hasRows, csv, xlsx }:
     }
   }
 
+  // A disabled control with no reason reads as broken; say why when filters leave nothing to export.
+  const none = hasRows ? undefined : "No rows match the current filters";
   return <>
     <Button variant="subtle" size="sm" icon={<IconDownload size={15} />} disabled={!hasRows || !!format}
+      title={none}
       onClick={event => void save("xlsx", event.currentTarget)}>{format === "xlsx" ? "Exporting…" : "Export matching rows to Excel"}</Button>
     <Button variant="ghost" size="sm" icon={<IconDownload size={15} />} disabled={!hasRows || !!format}
-      title="Export all matching rows to CSV" onClick={event => void save("csv", event.currentTarget)}>{format === "csv" ? "Exporting…" : "CSV"}</Button>
+      title={none ?? "Export all matching rows to CSV"} onClick={event => void save("csv", event.currentTarget)}>{format === "csv" ? "Exporting…" : "CSV"}</Button>
   </>;
 }

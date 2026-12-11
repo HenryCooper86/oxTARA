@@ -30,13 +30,15 @@ For the desktop app, see the [platform prerequisites](#prerequisites) and [launc
 ## Features
 
 - **Risk command center & analysis checks** — every project surfaces its analysis-readiness score
-  (share of analysis checks completed), priority risks, treatment gaps and next best action, so
+  (share of the core analysis steps done; report publication checks are listed separately in
+  Reports), priority risks, treatment gaps and next best action, so
   engineers can resume work without hunting through forms. Portfolio-level counts make the overall
   risk posture visible at a glance. Home search and attention filters help find unfinished work;
   portfolio totals exclude labeled training examples and distinguish missing counts from zero.
-- **Guided reference TARA** — create a realistic zonal-gateway analysis in one click, complete with a
-  populated item, automotive asset, damage and threat scenarios, attack paths, mitigations and a
-  multi-boundary vehicle architecture. It doubles as an interactive product tour.
+- **Guided reference TARA** — **Learn with an example** creates a compact zonal-gateway practice
+  analysis in one click: one item with an automotive asset, a damage scenario, a threat scenario,
+  an attack path and a control, plus a vehicle architecture with three trust zones. It doubles as a
+  six-step interactive product tour. Add templates from the threat library for a fuller register.
 - **TARA workflow** — item definition → asset identification → damage scenarios → threat scenarios
   (STRIDE) → attack paths → attack feasibility → risk values → mitigations. Every item, asset,
   damage scenario, threat scenario and attack path carries a stable reference (`AS-001`, `TS-002`,
@@ -57,27 +59,32 @@ For the desktop app, see the [platform prerequisites](#prerequisites) and [launc
   status and owner, merge and delete; controls are shared records that threats link to, so one
   measure is tracked once and quoted once (`MT-004`).
   Each control shows its latest test-evidence outcome, and a row action seals new evidence
-  against it through the same immutable path as the Continuous Assurance view.
-- **Daily change review** — compare assessment records with a sealed baseline, identify changed
+  against it through the same immutable path as the **Product assurance** view.
+- **Daily change review** — compare assessment records with a sealed baseline (a named, read-only
+  checkpoint created in **Governance → Baselines**, which needs a local project owner), identify changed
   supporting evidence and potentially stale treatment decisions, inspect exact before/after values,
   and jump to the affected record.
-- **Whole-project review draft** — a fourth register tab collects the day's judgement items
+- **Whole-project review draft** — the **Review draft** register tab collects the day's judgement items
   (undecided treatments, potentially stale decisions since the last baseline, unassessed
   threats, control-evidence advisories, missing rationales) into one ordered, navigable list,
   with an optional AI summary paragraph (built-in deterministic fallback, provenance always
   shown, advisory only).
 - **Review by file** — export a project package to a colleague; when they return it,
-  **Changes since baseline → Load review response…** verifies the same analysis, digests the
-  snapshot, lists every treatment decision they added or changed (before/after), and adopts
-  the ones you accept in one undo-able edit — decisions only, never ratings or scope.
-- **Live operations** — fetch the day's advisories from **OSV.dev** for every BOM component
-  with a package URL (no API key; sealed through the same immutable import path as a file),
+  **Risk register → Review response → Load review response…** verifies the same analysis, digests
+  the snapshot, lists every treatment decision they added or changed (before/after), and adopts
+  the ones you accept in one undo-able edit — decisions with their rationale and residual results,
+  never initial ratings or scope.
+- **Live operations** — in the desktop app, fetch the day's advisories from **OSV.dev** for every
+  BOM component with a package URL (no API key; sealed through the same immutable import path as a
+  file; the browser build imports a pasted OSV export or Generic advisory JSON instead),
   and active daily/weekly monitors run automatically once their cadence elapses while oxTARA
   is open — each run a sealed receipt with a toast, nothing invisible.
-- **ISO/SAE 21434 risk engine**
+- **ISO/SAE 21434-style risk engine**
   - Impact rated per damage scenario across **Safety / Financial / Operational / Privacy** (0–4).
   - Attack feasibility from the five standard metrics: **elapsed time, specialist expertise,
-    knowledge of the item, window of opportunity, equipment** (1–5).
+    knowledge of the item, window of opportunity, equipment** (1–5), combined per analysis by one
+    of three methods chosen in Settings: average (the default for new analyses), maximum, or an
+    Annex G-derived weighted attack potential.
   - 5×5 **risk matrix** (impact × feasibility) → risk value 1–5 (none → critical) with an
     accept/review/treat decision.
   - Per attack path risk, linked optionally to a specific damage scenario.
@@ -102,11 +109,12 @@ For the desktop app, see the [platform prerequisites](#prerequisites) and [launc
   assessment report and can be exported independently as JSON.
 - **Professional Report Studio** — four evidence-backed editions (executive, engineering,
   assurance and supplier) compiled from the live TARA model. It provides publication gates,
-  claim-level source tracing, revision/baseline status, reviewer-gated approval and an AI-assisted
+  claim-level source tracing in the studio, revision/baseline status, approval gated on a reviewer other than the preparer, and an AI-assisted
   narrative that cannot enter the report until an engineer accepts it. Reports export as a real
   **Word document (.docx)** with styled headings and tables for review mark-up, are print-ready for
-  **PDF**, and remain exportable as **Markdown** and **JSON** — all through a zero-dependency OOXML
-  writer, so no new library enters the supply chain. A **Coverage** tab (and a report section in
+  **PDF** through the system print dialog, and remain exportable as **Markdown**; the full project
+  is available as a **JSON** package. The Word writer is a zero-dependency OOXML writer, so no new
+  library enters the supply chain. A **Coverage** tab (and a report section in
   every format) shows the derived standards-coverage matrix: where each ISO/SAE 21434 /
   ISO 26262 work product's evidence lives and its current state. An advisory UN R155 Annex 5
   mapping also groups threats and controls; organisation-wide compliance remains outside the workbench.

@@ -115,7 +115,7 @@ describe("supplier worksheet headings", () => {
   it("asks for the heading when a lone scenario label below a title could be metadata", () => {
     const grid = [["Review"], ["Scenario", "Document classification"], ["Threat"], ["Continuity"]];
     expect(worksheetHeadings(grid)).toEqual({ selected: null, candidates: [1, 2] });
-    expect(() => parseRegisterGrid(grid)).toThrow(/no threat column/);
+    expect(() => parseRegisterGrid(grid)).toThrow(/No threat scenario column/);
     expect(parseRegisterGrid(grid, { headerIndex: 2 }).rows.map(row => row.threat)).toEqual(["Continuity"]);
     expect(parseRegisterGrid([["Threat"], ["Scenario"], ["Continuity"]]).rows.map(row => row.threat)).toEqual(["Scenario", "Continuity"]);
   });
@@ -198,7 +198,7 @@ describe("parseRegisterGrid", () => {
   });
 
   it("throws when no threat-like column exists", () => {
-    expect(() => parseRegisterGrid(gridOf([["Item", "Asset"], ["A", "B"]]))).toThrow(/no threat column/i);
+    expect(() => parseRegisterGrid(gridOf([["Item", "Asset"], ["A", "B"]]))).toThrow(/no threat scenario column/i);
   });
 
   it("flags an unrecognized STRIDE label", () => {

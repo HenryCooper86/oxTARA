@@ -47,13 +47,43 @@ export const IMPACT_CATEGORY_LABELS: { key: keyof ImpactRating; label: string; h
   { key: "privacy", label: "Privacy", hint: "Personal data" },
 ];
 
-export const FEAS_METRIC_LABELS: { key: keyof FeasibilityMetrics; label: string; hint: string }[] = [
-  { key: "elapsedTime", label: "Elapsed time", hint: "Time the attacker needs" },
-  { key: "specialistExpertise", label: "Specialist expertise", hint: "Skill level required" },
-  { key: "knowledge", label: "Knowledge of item", hint: "Insider knowledge required" },
-  { key: "windowOfOpportunity", label: "Window of opportunity", hint: "Access opportunity" },
-  { key: "equipment", label: "Equipment", hint: "Tools / hardware required" },
+export const FEAS_METRIC_LABELS: { key: keyof FeasibilityMetrics; label: string; short: string; hint: string }[] = [
+  { key: "elapsedTime", label: "Elapsed time", short: "Time", hint: "Time the attacker needs" },
+  { key: "specialistExpertise", label: "Specialist expertise", short: "Expertise", hint: "Skill level required" },
+  { key: "knowledge", label: "Knowledge of item", short: "Knowledge", hint: "Insider knowledge required" },
+  { key: "windowOfOpportunity", label: "Window of opportunity", short: "Window", hint: "Access opportunity" },
+  { key: "equipment", label: "Equipment", short: "Equipment", hint: "Tools / hardware required" },
 ];
+
+/**
+ * Per-level anchors for the 1..5 feasibility selects. The direction is the app's: 5 = very high
+ * FEASIBILITY (easy for the attacker), 1 = very low. Index 0 is level 1. The wording condenses
+ * the rating guidance in catalog.ts (`ASSET_TEMPLATES` header comment).
+ */
+export const FEAS_LEVEL_ANCHORS: Record<keyof FeasibilityMetrics, readonly [string, string, string, string, string]> = {
+  elapsedTime: ["months", "weeks", "days", "hours", "minutes"],
+  specialistExpertise: ["several fields at once", "rare specialism", "expert", "proficient", "layman"],
+  knowledge: ["keys or credentials", "proprietary internals", "sensitive", "restricted", "public"],
+  windowOfOpportunity: ["narrow moment or teardown", "difficult", "moderate", "easy", "always reachable"],
+  equipment: ["lab-grade", "bespoke", "specialised commercial", "cheap commodity", "standard"],
+};
+
+/** Select option text for a feasibility level, making the direction unmistakable at both ends. */
+export function feasibilityOptionLabel(key: keyof FeasibilityMetrics, level: number): string {
+  const anchor = FEAS_LEVEL_ANCHORS[key][level - 1];
+  const tail = level === 5 ? " (easiest for attacker)" : level === 1 ? " (hardest for attacker)" : "";
+  return `${level} — ${anchor}${tail}`;
+}
+
+/**
+ * Names for the 0..4 impact selects, matching the ISO/SAE 21434 bands the CAL table
+ * already uses (treatment.ts `impactBand`: category 4 -> severe, 3 -> major, 2 -> moderate,
+ * 0-1 -> negligible). 0 reads "None" so "no impact" and "negligible impact" stay distinct.
+ */
+export const IMPACT_LEVEL_NAMES = ["None", "Negligible", "Moderate", "Major", "Severe"] as const;
+export function impactOptionLabel(level: number): string {
+  return `${level} — ${IMPACT_LEVEL_NAMES[level] ?? ""}`.trim();
+}
 
 // `RISK_LABELS` and `RISK_NAMES` moved to risk-labels.ts so risk-model.ts can
 // use them without a risk-model↔engine import cycle; imported above and re-exported here so
@@ -748,7 +778,7 @@ export function generateReport(p: Project, method: FeasibilityMethod): string {
     if (goals.length) push(`**Safety goals:** ${goals.map((g) => `${g.title} (ASIL ${g.asil})`).join(", ")}`);
     push();
     item.assets.forEach((asset, j) => {
-      push(`#### ${i + 1}.${j + 1} Asset: ${asset.name}`);
+      push(`#### 3.${i + 1}.${j + 1} Asset: ${asset.name}`);
       push();
       push(`**Description:** ${asset.description || "—"}`);
       if (asset.securityProperties.length) {

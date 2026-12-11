@@ -863,6 +863,12 @@ export interface AssuranceMonitorFinding {
   vulnerabilityId?: string;
   evidenceId?: string;
   integrationId?: string;
+  /**
+   * What the condition covered when the finding was raised (for vulnerability exposure,
+   * the exposed component ids). A resolution carries to later runs only while this is
+   * unchanged. Absent on findings raised before it was recorded.
+   */
+  conditionKey?: string;
   ownerId?: string;
   decisionNote?: string;
   createdAt: string;
@@ -909,6 +915,8 @@ export interface FunctionalSafetyState {
   owner?: string;
   reviewer?: string;
   approvalNote?: string;
+  /** ISO time the baseline was approved; set by Approve, cleared when the next revision opens. Optional for older projects. */
+  approvedAt?: string;
   updatedAt?: string;
   baselineFingerprint?: string;
   hazardousEvents: HazardousEvent[];

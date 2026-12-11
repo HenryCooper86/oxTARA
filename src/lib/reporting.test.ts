@@ -327,6 +327,45 @@ describe("reportReadiness", () => {
 
   const check = (project: Project, id: string) => reportReadiness(project, "max").checks.find((c) => c.id === id)!;
 
+  describe("independent report review", () => {
+    const withStudio = (owner: string | undefined, reviewer: string | undefined, status: "draft" | "inReview" | "approved" = "inReview") => {
+      const project = completeProject();
+      project.reportStudio = { ...reportStudioState(project), owner, reviewer, status };
+      return project;
+    };
+
+    it("blocks approval while the reviewer also prepared the report, ignoring case and spacing", () => {
+      const gate = check(withStudio("Alice", "  alice "), "review-assignment");
+      expect(gate.state).toBe("blocking");
+      expect(gate.detail).toMatch(/also prepared the report/);
+    });
+
+    it("passes a distinct reviewer and still blocks a missing one", () => {
+      expect(check(withStudio("Alice", "Bob"), "review-assignment").state).toBe("passed");
+      expect(check(withStudio(undefined, "Bob"), "review-assignment").state).toBe("passed");
+      expect(check(withStudio("Alice", " "), "review-assignment").state).toBe("blocking");
+    });
+
+    // Its names are locked once approved, so blocking would force a new revision.
+    it("keeps a report approved before the rule approved and current, with a warning", () => {
+      const project = withStudio("Alice", "Alice", "approved");
+      project.reportStudio!.baselineFingerprint = reportFingerprint(project, "max");
+      expect(reportPublicationState(project, "max")).toEqual({ status: "approved", baselineCurrent: true });
+      const gate = check(project, "review-assignment");
+      expect(gate.state).toBe("warning");
+      expect(gate.detail).toMatch(/next revision needs a different reviewer/);
+    });
+
+    it("moves the narrative inputs only while self-review blocks, never for an approved report", () => {
+      const base = completeProject();
+      const fp = (owner: string, status: "inReview" | "approved") => narrativeSourceFingerprint(
+        { ...base, reportStudio: { ...reportStudioState(base), owner, reviewer: "Alice", status } }, "max", "engineering");
+      expect(fp("Alice", "approved")).toBe(fp("Bob", "approved"));
+      expect(fp("Alice", "inReview")).not.toBe(fp("Bob", "inReview"));
+      expect(fp("Bob", "inReview")).toBe(fp("Bob", "approved"));
+    });
+  });
+
   describe("control evidence", () => {
     function evidenceRecord(over: Partial<TestEvidenceRecord> & Pick<TestEvidenceRecord, "id" | "executedAt" | "controlIds">): TestEvidenceRecord {
       return sealTestEvidence({

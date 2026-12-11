@@ -136,7 +136,16 @@ function detectSeparator(source: string, preferred: ColumnSeparator): ColumnSepa
 }
 
 export function readRegisterFile({ name, bytes }: { name: string; bytes: Uint8Array }): RegisterImportFile {
-  if (/\.xlsx$/i.test(name)) return { name, sheets: readWorkbookSheets(bytes) };
+  if (/\.xlsx$/i.test(name)) {
+    try {
+      return { name, sheets: readWorkbookSheets(bytes) };
+    } catch (error) {
+      // Keep the zip/XML library's wording out of the sentence the engineer reads first.
+      const detail = error instanceof Error ? error.message.trim() : "";
+      // eslint-disable-next-line preserve-caught-error -- the detail is carried in the message; this TS lib target has no Error `cause` option
+      throw new Error(`This file is not a valid Excel workbook (.xlsx).${detail ? ` Detail: ${detail}` : ""}`);
+    }
+  }
   const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le"
     : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "utf-8";
   let source: string;
@@ -206,6 +215,26 @@ function text(cell: SheetCell | undefined): string | undefined {
   return value === "" ? undefined : value;
 }
 
+const THREAT_HEADER_HINT = "a header like “Threat scenario”, “Threat” or “Scenario”";
+
+/** Say what is actually wrong: nothing in the file, or headers that lack a threat column. */
+export function missingThreatColumnMessage(grid: SheetCell[][], headerIndex?: number): string {
+  const rowIndex = headerIndex ?? grid.findIndex(row => row.some(cell => text(cell)));
+  if (rowIndex < 0) return "This file is empty, so there are no rows to import. Choose a register exported from oxTARA, or a spreadsheet with a threat scenario column.";
+  const found = (grid[rowIndex] ?? []).flatMap(cell => text(cell) ?? []);
+  const list = `Columns found: ${found.map(name => `“${name}”`).join(", ")}.`;
+  const referenceOnly = found.some(name => {
+    const key = name.toLocaleLowerCase();
+    return COLUMN_ALIASES.ref.includes(key) || COLUMN_ALIASES.threatRef.includes(key);
+  });
+  if (referenceOnly) {
+    // Every row hangs on a threat scenario title, which is also what a new record is created
+    // from when the reference matches nothing; a reference-only row has nothing to fall back on.
+    return `A threat scenario name column is required. References alone cannot be imported, because a row whose reference matches nothing would have no threat name to create a record from. Add a column with ${THREAT_HEADER_HINT}. ${list}`;
+  }
+  return `No threat scenario column found. Expected ${THREAT_HEADER_HINT}. ${list}`;
+}
+
 /**
  * Maps a header row + data rows onto typed import rows. Unrecognized headers are ignored;
  * recognized-but-unimportable ones produce one warning each; rows without a threat are
@@ -214,7 +243,7 @@ function text(cell: SheetCell | undefined): string | undefined {
 export function parseRegisterGrid(grid: SheetCell[][], { useGenericRationale = false, headerIndex = worksheetHeadings(grid).selected }: {
   useGenericRationale?: boolean; headerIndex?: number | null;
 } = {}) {
-  if (headerIndex === null) throw new Error("no threat column identified — expected a header like “Threat scenario”, “Threat” or “Scenario”");
+  if (headerIndex === null) throw new Error(missingThreatColumnMessage(grid));
   const header = grid[headerIndex] ?? [];
   if (isComparisonHeader(header.map(normalizeHeader))) {
     throw new Error("This worksheet lists baseline changes. Open Changes since baseline to review the checkpoint.");
@@ -247,9 +276,7 @@ export function parseRegisterGrid(grid: SheetCell[][], { useGenericRationale = f
   for (const ignored of IGNORED_COLUMNS) {
     if (locate(ignored.aliases) !== undefined) warnings.push(ignored.warning);
   }
-  if (columns.threat === undefined) {
-    throw new Error("no threat column found — expected a header like “Threat scenario”, “Threat” or “Scenario”");
-  }
+  if (columns.threat === undefined) throw new Error(missingThreatColumnMessage(grid, headerIndex));
   const rows: RegisterImportRow[] = [];
   const skipped: RegisterImportRow[] = [];
   grid.slice(headerIndex + 1).forEach((gridRow, rowIndex) => {

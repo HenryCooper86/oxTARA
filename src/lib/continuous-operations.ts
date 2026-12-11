@@ -814,21 +814,28 @@ export function setAssuranceMonitorStatus(
 
 type FindingDraft = Omit<AssuranceMonitorFinding, "id" | "monitorId" | "runId" | "status" | "createdAt" | "updatedAt">;
 
+const FINDING_SEVERITY_RANK: Record<AssuranceMonitorFinding["severity"], number> = { info: 0, low: 1, medium: 2, high: 3, critical: 4 };
+
 function vulnerabilityFindings(state: ContinuousAssuranceState): FindingDraft[] {
   const findings: FindingDraft[] = [];
   for (const vulnerability of state.vulnerabilities) {
     if (vulnerability.severity !== "high" && vulnerability.severity !== "critical") continue;
-    const open = vulnerability.componentIds.some((componentId) => {
+    const exposed = vulnerability.componentIds.filter((componentId) => {
       const vex = latestVexStatement(state, vulnerability.id, componentId);
       return !vex || vex.status === "affected" || vex.status === "underInvestigation";
     });
-    if (!open) continue;
+    if (!exposed.length) continue;
+    const names = exposed.map((componentId) => {
+      const component = state.components.find((candidate) => candidate.id === componentId);
+      return component ? `${component.name} ${component.version}`.trim() : componentId;
+    });
     findings.push({
       fingerprint: `vulnerability:${vulnerability.id}`,
       severity: vulnerability.severity,
       title: `${vulnerability.cveId} remains exposed`,
-      detail: vulnerability.summary,
+      detail: `${vulnerability.summary} Exposed: ${names.join(", ")}.`,
       vulnerabilityId: vulnerability.id,
+      conditionKey: `components:${[...exposed].sort().join(",")}`,
     });
   }
   return findings;
@@ -933,11 +940,30 @@ export function runAssuranceMonitor(
   const existingOpen = new Map(state.monitorFindings
     .filter((finding) => finding.monitorId === monitor.id && finding.status !== "resolved")
     .map((finding) => [finding.fingerprint, finding]));
+  // An engineer's resolution is a decision about the condition as it stood. While that
+  // condition persists without a break (the monitor's previous run still listed the
+  // resolved finding) and has not escalated in severity, changed in kind (title) or
+  // changed in scope (`conditionKey`: for a vulnerability, which components are exposed),
+  // the run carries the decision forward instead of raising a duplicate. A condition that
+  // cleared in between, or changed, is raised again as a new finding. A finding resolved
+  // before scope was recorded has no key, so a scoped condition is raised once more.
+  const previousRun = [...state.monitorRuns].reverse().find((run) => run.monitorId === monitor.id);
+  const previousIds = new Set(previousRun?.findingIds ?? []);
+  const decided = new Map(state.monitorFindings
+    .filter((finding) => finding.monitorId === monitor.id && finding.status === "resolved" && previousIds.has(finding.id))
+    .map((finding) => [finding.fingerprint, finding]));
   const activeFingerprints = new Set(drafts.map((draft) => draft.fingerprint));
   const newFindings: AssuranceMonitorFinding[] = [];
+  let carried = 0;
   const activeFindingIds = drafts.map((draft, index) => {
     const existing = existingOpen.get(draft.fingerprint);
     if (existing) return existing.id;
+    const decision = decided.get(draft.fingerprint);
+    if (decision && decision.title === draft.title && decision.conditionKey === draft.conditionKey
+      && FINDING_SEVERITY_RANK[draft.severity] <= FINDING_SEVERITY_RANK[decision.severity]) {
+      carried += 1;
+      return decision.id;
+    }
     const finding: AssuranceMonitorFinding = {
       ...draft,
       id: findingIds?.[index] ?? generatedAssuranceId("finding"),
@@ -962,13 +988,17 @@ export function runAssuranceMonitor(
       updatedAt: occurredAt,
     };
   });
+  const raised = drafts.length - carried;
+  const carriedText = `${carried} condition${carried === 1 ? " is" : "s are"} still present and stay${carried === 1 ? "s" : ""} resolved by an engineer decision.`;
   const unsigned: Omit<AssuranceMonitorRun, "recordDigest"> = {
     id: runId,
     monitorId: monitor.id,
-    status: drafts.length ? "attention" : "healthy",
-    summary: drafts.length
-      ? `${drafts.length} assurance finding${drafts.length === 1 ? "" : "s"} require attention.`
-      : autoResolved
+    status: raised ? "attention" : "healthy",
+    summary: raised
+      ? `${raised} assurance finding${raised === 1 ? " requires" : "s require"} attention.${carried ? ` ${carriedText}` : ""}`
+      : carried
+        ? `No new findings. ${carriedText}`
+        : autoResolved
         ? `No active findings; ${autoResolved} prior finding${autoResolved === 1 ? "" : "s"} automatically resolved.`
         : "No assurance findings detected.",
     findingIds: activeFindingIds,
@@ -991,6 +1021,22 @@ export function runAssuranceMonitor(
     summary: `${monitor.name} completed with ${run.status} status`,
   }, state);
   return withContinuousAssuranceState(project, next, occurredAt);
+}
+
+/**
+ * Card text for a monitor's latest run. The stored run summary is sealed at run time, so it goes
+ * stale as findings are resolved; for an "attention" run, recount the run's findings that are
+ * still unresolved. Display only: monitor logic and the sealed receipt are unchanged.
+ */
+export function monitorRunDisplaySummary(
+  run: { status: string; summary: string; findingIds: readonly string[] },
+  findings: readonly { id: string; status: AssuranceFindingStatus }[],
+): string {
+  if (run.status !== "attention") return run.summary;
+  const byId = new Map(findings.map((finding) => [finding.id, finding.status]));
+  const active = run.findingIds.filter((id) => byId.has(id) && byId.get(id) !== "resolved").length;
+  if (active === 0) return "All findings from the last run are resolved.";
+  return `${active} assurance finding${active === 1 ? " requires" : "s require"} attention.`;
 }
 
 const FINDING_TRANSITIONS: Record<AssuranceFindingStatus, readonly AssuranceFindingStatus[]> = {

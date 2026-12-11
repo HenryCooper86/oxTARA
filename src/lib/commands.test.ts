@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   baseCommands,
   detectPlatform,
+  undoHint,
   navTargetForShortcut,
   runShortcut,
   shouldSkipForTextEntry,
@@ -831,5 +832,12 @@ describe("CommandPalette", () => {
       expect(ran).toBe(false);
       expect(closed).toBe(false);
     });
+  });
+});
+
+describe("undoHint", () => {
+  it("names the platform's undo shortcut", () => {
+    expect(undoHint("mac")).toBe("Press ⌘Z to undo");
+    expect(undoHint("other")).toBe("Press Ctrl+Z to undo");
   });
 });

@@ -113,6 +113,21 @@ export function generationTargetError(project: Project, kind: GenKind, context: 
   return null;
 }
 
+// Generated threats arrive with their mitigations staged as `pendingControlTitles`;
+// the store's `resolvePendingControls` turns those into registry links on the next
+// save. The evidence ref's fingerprint must be taken of the record as it will be
+// stored, so resolve them here first -- fingerprinting the staged form made every
+// freshly inserted threat (and any asset carrying threats) read as "Edited after
+// acceptance" the moment the store resolved it.
+function resolveStagedControls(project: Project, threats: readonly ThreatScenario[]): void {
+  for (const threat of threats) {
+    const titles = threat.pendingControlTitles;
+    if (titles === undefined) continue;
+    delete threat.pendingControlTitles;
+    linkControlsByTitle(project, threat, titles);
+  }
+}
+
 export function applyGeneratedItems(
   project: Project,
   kind: GenKind,
@@ -126,6 +141,7 @@ export function applyGeneratedItems(
     if (!target) return { linkedEntities, count: 0 };
     const inserted = items.map(toAsset);
     target.assets.push(...inserted);
+    for (const asset of inserted) resolveStagedControls(project, asset.threatScenarios);
     linkedEntities.push(...inserted.map((asset) => createEvidenceEntityRef("asset", asset, asset.name, asset.id)));
   } else if (kind === "damage") {
     const target = findAsset(project, context.assetId);
@@ -138,6 +154,7 @@ export function applyGeneratedItems(
     if (!target) return { linkedEntities, count: 0 };
     const inserted = items.map(toThreat);
     target.threatScenarios.push(...inserted);
+    resolveStagedControls(project, inserted);
     linkedEntities.push(...inserted.map((threat) => createEvidenceEntityRef("threat", threat, threat.title, threat.id)));
   } else if (kind === "attackPaths") {
     const target = findThreat(project, context.threatId);

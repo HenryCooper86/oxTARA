@@ -7,6 +7,24 @@ All notable changes to oxTARA are documented here. The format follows
 
 ### Fixed
 
+- Feature audit (see docs/product/2026-12-10-feature-audit.md): inserted AI drafts no longer read
+  as "Edited after acceptance" in the evidence ledger; built-in methodology answers render as
+  formatted text; creating a safety goal no longer revokes the engineer's acceptance; safety baseline
+  approval requires a reviewer other than the owner and records when it was approved; report
+  approval likewise requires a reviewer other than whoever prepared the report (approvals made
+  earlier stay valid with a warning); a resolved monitor finding is no longer raised again while
+  its condition persists unchanged, only when it clears and returns, becomes more severe or exposes a
+  different set of components; drafted assets
+  get a name; Markdown report numbering matches Word; baseline diffs show references instead of
+  internal ids; the Controls register fits a 1440px window; live OSV/NVD fetch is disabled with a
+  reason in the browser build.
+- Readiness reads as core analysis steps rather than "checks completed", and points to the report's
+  publication checks once the steps are done.
+- Rating selects explain each level, the feasibility method is shown where attack paths are rated,
+  canvas-generated threats show their rule-pack provenance, disabled controls state why, and import,
+  review-response, merge and delete messages say what happened and how to recover.
+- README feature claims corrected where they overstated or misplaced a feature.
+
 - Browser project writes refuse malformed existing storage instead of replacing it with an empty
   list. Moving to Trash waits for pending saves and cannot race an in-flight import replacement.
 

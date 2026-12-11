@@ -29,6 +29,7 @@ import {
   safetyFingerprint,
   safetyReadiness,
   safetySummary,
+  reviewerIsOwner,
 } from "./safety";
 import {
   type AssuranceReadiness,
@@ -385,6 +386,10 @@ export function narrativeSourceFingerprint(project: Project, method: Feasibility
   return evidenceFingerprint({
     ...analysisFingerprintPayload(project, feasibilityMethodOf(project, method)),
     reviewerAssigned: !!reportStudioState(project).reviewer?.trim(),
+    // The review gate blocks while the reviewer prepared the report, which changes the
+    // readiness counts a draft quotes. Present only then, and never on a stored approval,
+    // so narratives saved before this rule (and every approved report) keep their hash.
+    ...(selfReviewBlocks(reportStudioState(project)) ? { reviewerIsOwner: true } : {}),
     audience,
     narrativeSource: NARRATIVE_SOURCE_VERSION,
     ...(source === "model" && scenarioCount(project) > narrativeRiskLimit(audience) ? { riskExcerptVersion: 1 } : {}),
@@ -729,6 +734,15 @@ function assuranceCheckRefs(project: Project, check: AssuranceReadinessCheck): R
   }));
 }
 
+/**
+ * Report approval needs a reviewer other than the person who prepared it. A report
+ * approved before this rule keeps its approval (its names are locked, so blocking it
+ * would force a new revision); it warns instead, and the next revision is gated.
+ */
+export function selfReviewBlocks(studio: Pick<ReportStudioState, "owner" | "reviewer" | "status">): boolean {
+  return reviewerIsOwner(studio) && studio.status !== "approved";
+}
+
 export function reportReadiness(project: Project, method: FeasibilityMethod): ReportReadiness {
   const effectiveMethod = feasibilityMethodOf(project, method);
   const model = riskModelOf(project);
@@ -936,10 +950,14 @@ export function reportReadiness(project: Project, method: FeasibilityMethod): Re
     {
       id: "review-assignment",
       label: "Review assignment",
-      detail: studio.reviewer?.trim()
-        ? `Review responsibility is assigned to ${studio.reviewer.trim()}.`
-        : "Assign an accountable reviewer before approving the report baseline.",
-      state: studio.reviewer?.trim() ? "passed" : "blocking",
+      detail: !studio.reviewer?.trim()
+        ? "Assign an accountable reviewer before approving the report baseline."
+        : selfReviewBlocks(studio)
+          ? `The reviewer (${studio.reviewer.trim()}) also prepared the report. Assign a different person as reviewer before approval.`
+          : reviewerIsOwner(studio)
+            ? `Approved with ${studio.reviewer.trim()} as both preparer and reviewer, before independent review was required. The next revision needs a different reviewer.`
+            : `Review responsibility is assigned to ${studio.reviewer.trim()}.`,
+      state: !studio.reviewer?.trim() || selfReviewBlocks(studio) ? "blocking" : reviewerIsOwner(studio) ? "warning" : "passed",
       sourceRefs: [projectRef(project)],
     },
   ];

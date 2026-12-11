@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  reviewerIsOwner, safetyGoalDisplayLabel, suggestedGoalTitle,
   classificationComplete, eventDefinitionComplete, functionalSafetyState,
   safetyDamageTrace, legacyHaraCandidates, newHazardousEvent, safetyFingerprint, safetyGoalAlignment, safetyReadiness, safetySummary,
 } from "./safety";
@@ -289,5 +290,65 @@ describe("legacyHaraCandidates", () => {
     expect(candidates[1].classification.exposure).toBeNull();
     expect(candidates[1].classification.controllability).toBeNull();
     expect(classificationComplete(candidates[1].classification)).toBe(false);
+  });
+});
+
+describe("reviewer independence gate", () => {
+  const reviewerCheck = (owner: string | undefined, reviewer: string | undefined, status?: "approved") => {
+    const project = makeProject();
+    const base = functionalSafetyState(project);
+    project.functionalSafety = { ...base, owner, reviewer, status: status ?? base.status };
+    return safetyReadiness(project).checks.find((check) => check.id === "reviewer")!;
+  };
+
+  it("blocks approval when the reviewer is the owner, ignoring case and whitespace", () => {
+    const check = reviewerCheck("Alice", "  alice ");
+    expect(check.state).toBe("blocking");
+    expect(check.detail).toMatch(/also the analysis owner/);
+    expect(reviewerIsOwner({ owner: "Alice", reviewer: "ALICE" })).toBe(true);
+  });
+
+  it("passes for a distinct reviewer and still blocks an empty one", () => {
+    expect(reviewerCheck("Alice", "Bob").state).toBe("passed");
+    expect(reviewerCheck(undefined, "Bob").state).toBe("passed");
+    expect(reviewerCheck("Alice", "  ").state).toBe("blocking");
+  });
+
+  // A baseline approved by an earlier version with owner == reviewer has locked
+  // owner/reviewer fields; blocking it would force a new revision to recover.
+  it("only warns for a baseline already approved with the owner as reviewer", () => {
+    const check = reviewerCheck("Alice", "alice", "approved");
+    expect(check.state).toBe("warning");
+    expect(check.detail).toMatch(/next revision needs a different reviewer/);
+  });
+
+  it("keeps the optional approval timestamp backward compatible", () => {
+    expect(functionalSafetyState(makeProject()).approvedAt).toBeUndefined();
+    const project = makeProject();
+    project.functionalSafety = { ...functionalSafetyState(project), approvedAt: "2026-01-02T03:04:05.000Z" };
+    expect(functionalSafetyState(project).approvedAt).toBe("2026-01-02T03:04:05.000Z");
+  });
+});
+
+describe("goal titles and integrity notes", () => {
+  it("reads naturally for typical hazard phrasing", () => {
+    expect(suggestedGoalTitle({ hazard: "Vehicle cannot decelerate as requested.", title: "x" })).toBe("Avoid: Vehicle cannot decelerate as requested");
+    expect(suggestedGoalTitle({ hazard: "", title: "Unintended braking" })).toBe("Avoid: Unintended braking");
+    expect(suggestedGoalTitle({ hazard: " ", title: "" })).toBe("");
+    expect(suggestedGoalTitle({ hazard: "  ", title: "Unintended braking" })).toBe("Avoid: Unintended braking");
+  });
+
+  it("does not show internal ids in goal labels", () => {
+    const label = safetyGoalDisplayLabel({ id: "sg_abc123", title: "Avoid braking loss", description: "", asil: "C", safeState: "", verificationCriteria: "" });
+    expect(label).toBe("Avoid braking loss · ASIL C");
+  });
+
+  it("mentions missing FTTI informationally", () => {
+    const project = makeProject();
+    const item = project.items[0];
+    item.safetyGoals = [{ id: "g", title: "G", description: "", asil: "B", safeState: "Stop", verificationCriteria: "Test" }];
+    project.functionalSafety = { ...functionalSafetyState(project), hazardousEvents: [newHazardousEvent({ itemId: item.id })] };
+    const check = safetyReadiness(project).checks.find((entry) => entry.id === "goal-integrity")!;
+    expect(check.detail).toMatch(/FTTI not specified for 1 goal \(informational\)/);
   });
 });

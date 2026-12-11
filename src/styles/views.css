@@ -192,10 +192,10 @@
 .threat-card-body { padding: 4px 12px 12px; border-top: 1px solid var(--border-subtle); }
 
 .path-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); margin: 7px 0; background: var(--surface-raised); }
-.feas-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.feas-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 6px; }
 .feas-cell { text-align: center; padding: 6px 4px; border-radius: var(--radius-md); background: var(--surface-canvas); border: 1px solid var(--border-subtle); }
-.feas-cell-select { padding: 2px; margin-top: 4px; font-size: var(--text-2xs-size); }
-.feas-grid-wrap { max-width: 360px; margin-top: 4px; }
+.feas-cell-select { padding: 2px; margin-top: 4px; font-size: var(--text-2xs-size); width: 100%; text-overflow: ellipsis; }
+.feas-grid-wrap { max-width: 56rem; margin-top: 4px; }
 .rationale-line { color: var(--text-secondary); white-space: pre-wrap; }
 .rationale-missing { align-self: flex-start; }
 .asset-title { font-size: var(--text-md-size); }
@@ -997,6 +997,7 @@
 .safety-decision-dot.decision-accepted { background: var(--status-success-fg); }
 .safety-decision-dot.decision-rejected { background: var(--status-danger-fg); }
 .safety-nav-empty { padding: 16px 8px; color: var(--text-tertiary); text-align: center; font-size: var(--text-2xs-size); }
+.safety-form-reason { margin: 0; color: var(--text-secondary); font-size: var(--text-2xs-size); }
 .safety-event-nav > .btn { justify-content: center; margin: 7px; border-top: 1px solid var(--border-subtle); }
 .safety-editor { min-width: 0; min-height: 0; overflow: hidden; background: var(--surface-canvas); }
 .safety-editor > .empty { height: 100%; border: 0; border-radius: var(--radius-none); }
@@ -1390,7 +1391,7 @@
    window: 1200 > 1010, forcing `.register-table-wrap`'s `overflow-x: auto` to kick in even
    though the row had room to fit). 980px keeps a ~12px margin over the measured 968px floor
    while comfortably under that ~1010px wrap width. */
-.controls-table { min-width: 980px; }
+.controls-table { min-width: 840px; }
 .controls-table td:first-child, .controls-table td:nth-child(2) { width: auto; }
 /* Any pill inside this table stays on one line -- without it, a short label like the
    Evidence column's "1 · Passed" still wraps at its own internal space/`·` even though its
@@ -1400,14 +1401,12 @@
    the Actions cell again, the buttons stay on one line and the table scrolls horizontally
    (`.register-table-wrap` already sets `overflow-x: auto`) instead of wrapping their text
    onto a second line. */
-.controls-table td.row.gap-8 .btn { white-space: nowrap; }
-/* The Merge-into select's unconstrained natural width tracks its longest OPTION text (often
-   a long control title), not its short "Merge into…" display value -- left alone it measured
-   ~176px and was most of the gap between the 980px floor and the old 1200px one. Capped to a
-   compact-but-still-legible range instead: never so wide it reclaims that slack, never so
-   narrow ("Mer", measured at an unconstrained 46px once the two buttons take their share of a
-   tight row) that its own label stops being readable. */
-.controls-table td.row.gap-8 select { min-width: 100px; max-width: 150px; }
+.controls-table .controls-actions .btn { white-space: nowrap; }
+/* Four row actions side by side made the table ~1077px wide, clipping Save to library and Delete
+   at 1440x900. Stack them in one column so the Actions column is only as wide as its longest label. */
+.controls-actions { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+/* A bare flex-shrunk input collapsed to ~38px; keep room for a name. */
+.controls-table .mitigation-owner { min-width: 120px; }
 .register-table small, .register-record span { display: block; color: var(--text-secondary); font-size: var(--text-2xs-size); line-height: 1.5; margin-top: 5px; }
 .register-record b { font-weight: 600; }
 .register-record:hover b { color: var(--accent-text); text-decoration: underline; }
@@ -1482,6 +1481,9 @@
 
 .continuous-osv-fetch { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0 12px; border-bottom: 1px solid var(--border-subtle); margin-bottom: 12px; }
 .continuous-osv-fetch p { margin: 3px 0 0; color: var(--text-secondary); font-size: var(--text-xs-size); }
+.continuous-osv-fetch { flex-wrap: wrap; }
+.continuous-ops-finding-actions { flex-wrap: wrap; }
+.continuous-ops-finding-hint { flex: 1 1 100%; color: var(--text-secondary); font-size: var(--text-xs-size); }
 
 /* ---------- Review draft panel ---------- */
 
@@ -1585,3 +1587,5 @@
 .asset-card-heading > .icon-btn { flex: 0 0 auto; }
 .asset-card-identity { min-width: 0; flex: 1; flex-wrap: wrap; }
 .asset-card-identity b { min-width: 0; flex: 1 1 160px; overflow-wrap: anywhere; }
+
+.modal-disabled-reason { color: var(--text-secondary); font-size: var(--text-xs-size); align-self: center; }

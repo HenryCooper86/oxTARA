@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TestEvidenceForm } from "./TestEvidenceForm";
 import {
-  EVIDENCE_SEALED_TOAST, evidenceFormCanSeal, evidenceFormPayload, evidenceFormReset, localDateTimeValue,
+  EVIDENCE_SEALED_TOAST, evidenceFormCanSeal, evidenceFormMissing, evidenceFormPayload, evidenceFormReset, localDateTimeValue,
   type TestEvidenceDraft,
 } from "./test-evidence-form-helpers";
 import { makeControl, makeProject } from "../../lib/__fixtures__/project";
@@ -149,6 +149,18 @@ describe("evidenceFormCanSeal", () => {
 
   it("is true once title, execution time and permission are all present", () => {
     expect(evidenceFormCanSeal({ title: "T", executedAt: "2026-01-01T12:00", outcome: "passed" }, true)).toBe(true);
+  });
+});
+
+describe("evidenceFormMissing", () => {
+  it("lists every unmet requirement in form order", () => {
+    expect(evidenceFormMissing({ title: " ", executedAt: "", outcome: "" }, true)).toEqual(["Evidence title", "Outcome", "Executed at"]);
+    expect(evidenceFormMissing({ title: "T", executedAt: "2026-01-01T12:00", outcome: "" }, true)).toEqual(["Outcome"]);
+  });
+
+  it("names the missing role and is empty once sealable", () => {
+    expect(evidenceFormMissing({ title: "T", executedAt: "2026-01-01T12:00", outcome: "passed" }, false)[0]).toMatch(/recording role/);
+    expect(evidenceFormMissing({ title: "T", executedAt: "2026-01-01T12:00", outcome: "passed" }, true)).toEqual([]);
   });
 });
 

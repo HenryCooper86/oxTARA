@@ -6,7 +6,9 @@ import {
   ensureProjectContinuousAssurance,
   verifyContinuousAssuranceHistory,
   verifySealedAssuranceRecord,
+  addBomComponent,
   recordVexStatement,
+  updateVulnerability,
 } from "./continuous-assurance";
 import {
   applyAttackKnowledge,
@@ -20,6 +22,7 @@ import {
   recordIntegrationSync,
   runAssuranceMonitor,
   setAssuranceFindingStatus,
+  monitorRunDisplaySummary,
 } from "./continuous-operations";
 import {
   GovernanceAuthorizationError,
@@ -387,6 +390,92 @@ describe("continuous monitors and ecosystem receipts", () => {
     });
   });
 
+  describe("engineer resolutions across runs", () => {
+    const resolvedExposure = () => {
+      let project = withBom();
+      const componentId = project.continuousAssurance!.components[0].id;
+      project = addVulnerability(project, {
+        cveId: "CVE-2026-12345",
+        summary: "TLS parser memory corruption",
+        severity: "high",
+        componentIds: [componentId],
+      }, "owner", T2, "vulnerability-1", "caudit-vulnerability");
+      project = createAssuranceMonitor(project, { name: "CVE exposure", kind: "vulnerabilityExposure", cadence: "daily" }, "owner", T2, "monitor-1", "caudit-monitor");
+      project = runAssuranceMonitor(project, "monitor-1", "owner", T2, "run-1", "caudit-run-1", ["finding-1"]);
+      project = setAssuranceFindingStatus(project, "finding-1", "resolved", "owner", "Accepted: unreachable parser path", T3, "caudit-resolve");
+      return { project, componentId };
+    };
+
+    it("does not raise a resolved condition again while it persists unchanged", () => {
+      let { project } = resolvedExposure();
+      project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-2", "caudit-run-2", ["finding-repeat"]);
+      project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-3", "caudit-run-3", ["finding-repeat-2"]);
+      const state = project.continuousAssurance!;
+      expect(state.monitorFindings.map((finding) => [finding.id, finding.status])).toEqual([["finding-1", "resolved"]]);
+      expect(state.monitorRuns[2]).toMatchObject({ status: "healthy", findingIds: ["finding-1"] });
+      expect(state.monitorRuns[2].summary).toBe("No new findings. 1 condition is still present and stays resolved by an engineer decision.");
+      expect(verifyContinuousAssuranceHistory(state).valid).toBe(true);
+    });
+
+    it("raises the condition again when it cleared and then returned", () => {
+      const fixture = resolvedExposure();
+      const { componentId } = fixture;
+      let { project } = fixture;
+      project = recordVexStatement(project, { vulnerabilityId: "vulnerability-1", componentId, status: "fixed", impactStatement: "Patched." }, "owner", T3, "vex-fixed", "caudit-vex-fixed");
+      project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-2", "caudit-run-2");
+      project = recordVexStatement(project, { vulnerabilityId: "vulnerability-1", componentId, status: "affected", impactStatement: "Regression in rebuild.", actionStatement: "Rebuild with the patched parser." }, "owner", T3, "vex-affected", "caudit-vex-affected");
+      project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-3", "caudit-run-3", ["finding-returned"]);
+      const state = project.continuousAssurance!;
+      expect(state.monitorFindings.find((finding) => finding.id === "finding-returned")).toMatchObject({ status: "open" });
+      expect(state.monitorRuns[2]).toMatchObject({ status: "attention", findingIds: ["finding-returned"] });
+    });
+
+    // The resolution covered the components exposed at the time; a change in either
+    // direction (another component exposed, or one closed by VEX) asks for a new decision.
+    const withSecondComponent = () => {
+      const fixture = resolvedExposure();
+      const project = addBomComponent(fixture.project, { name: "zlib", version: "1.3", type: "library" }, "owner", T3, "component-zlib", "caudit-zlib");
+      return { project, componentId: fixture.componentId };
+    };
+
+    it("raises the condition again when another component becomes exposed", () => {
+      const scoped = withSecondComponent();
+      const { componentId } = scoped;
+      let { project } = scoped;
+      project = updateVulnerability(project, "vulnerability-1", { componentIds: [componentId, "component-zlib"] }, "owner", T3, "caudit-link-zlib");
+      project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-2", "caudit-run-2", ["finding-wider"]);
+      const finding = project.continuousAssurance!.monitorFindings.find((candidate) => candidate.id === "finding-wider");
+      expect(finding).toMatchObject({ status: "open", conditionKey: `components:${[componentId, "component-zlib"].sort().join(",")}` });
+      expect(finding?.detail).toMatch(/Exposed: .*zlib 1\.3/);
+      // The new decision then carries like any other while the wider scope persists.
+      project = setAssuranceFindingStatus(project, "finding-wider", "resolved", "owner", "Accepted for both", T3, "caudit-resolve-wider");
+      project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-3", "caudit-run-3", ["finding-none"]);
+      expect(project.continuousAssurance!.monitorFindings.some((candidate) => candidate.id === "finding-none")).toBe(false);
+      expect(project.continuousAssurance!.monitorRuns[2]).toMatchObject({ status: "healthy", findingIds: ["finding-wider"] });
+    });
+
+    it("raises the condition again when one exposed component is closed by VEX", () => {
+      const scoped = withSecondComponent();
+      const { componentId } = scoped;
+      let { project } = scoped;
+      project = updateVulnerability(project, "vulnerability-1", { componentIds: [componentId, "component-zlib"] }, "owner", T3, "caudit-link-zlib");
+      project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-2", "caudit-run-2", ["finding-both"]);
+      project = setAssuranceFindingStatus(project, "finding-both", "resolved", "owner", "Accepted for both", T3, "caudit-resolve-both");
+      project = recordVexStatement(project, { vulnerabilityId: "vulnerability-1", componentId: "component-zlib", status: "fixed", impactStatement: "Patched." }, "owner", T3, "vex-zlib", "caudit-vex-zlib");
+      project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-3", "caudit-run-3", ["finding-narrower"]);
+      expect(project.continuousAssurance!.monitorFindings.find((candidate) => candidate.id === "finding-narrower")).toMatchObject({
+        status: "open", conditionKey: `components:${componentId}`,
+      });
+    });
+
+    it("raises the condition again when its severity escalates", () => {
+      let { project } = resolvedExposure();
+      project = updateVulnerability(project, "vulnerability-1", { severity: "critical" }, "owner", T3, "caudit-escalate");
+      project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-2", "caudit-run-2", ["finding-critical"]);
+      expect(project.continuousAssurance!.monitorFindings.find((finding) => finding.id === "finding-critical")).toMatchObject({ status: "open", severity: "critical" });
+    });
+  });
+
   it("records credential-free connector configuration and immutable sync health", () => {
     let project = createEcosystemIntegration(governedProject(), {
       name: "OSV advisory feed",
@@ -514,5 +603,17 @@ describe("OSV CVSS vector severities", () => {
     project = runAssuranceMonitor(project, "monitor-1", "owner", T3, "run-1", "caudit-run", ["finding-1"]);
     expect(project.continuousAssurance?.monitorRuns[0]).toMatchObject({ status: "attention", findingIds: ["finding-1"] });
     expect(project.continuousAssurance?.monitorFindings[0]).toMatchObject({ severity: "critical", status: "open" });
+  });
+});
+
+describe("monitorRunDisplaySummary", () => {
+  const run = { status: "attention", summary: "stale", findingIds: ["a", "b"] };
+  it("recounts unresolved findings with correct grammar", () => {
+    expect(monitorRunDisplaySummary(run, [{ id: "a", status: "open" }, { id: "b", status: "resolved" }])).toBe("1 assurance finding requires attention.");
+    expect(monitorRunDisplaySummary(run, [{ id: "a", status: "open" }, { id: "b", status: "acknowledged" }])).toBe("2 assurance findings require attention.");
+    expect(monitorRunDisplaySummary(run, [{ id: "a", status: "resolved" }, { id: "b", status: "resolved" }])).toBe("All findings from the last run are resolved.");
+  });
+  it("leaves healthy run summaries alone", () => {
+    expect(monitorRunDisplaySummary({ status: "healthy", summary: "ok", findingIds: [] }, [])).toBe("ok");
   });
 });

@@ -10,7 +10,7 @@ import {
   classificationRatingsComplete,
   effectiveAsil,
   eventSafetyGoal,
-  safetyGoalLabel,
+  safetyGoalDisplayLabel,
   eventDefinitionComplete,
   damageWithinEventScope,
   eventReferencesComplete,
@@ -19,6 +19,8 @@ import {
   functionalSafetyState,
   legacyHaraCandidates,
   newHazardousEvent,
+  reviewerIsOwner,
+  suggestedGoalTitle,
   safetyFingerprint,
   safetyGoalAlignment,
   safetyReadiness,
@@ -56,6 +58,8 @@ function AsilPill({ asil }: { asil: Asil }) {
 /** Stable empty fallback so the reconcile effect's `events` dep keeps its
  *  identity while no project is open, instead of tripping every render. */
 const EMPTY_HAZARDOUS_EVENTS: HazardousEvent[] = [];
+
+const NO_ITEM_REASON = "An item (system boundary) is needed first. Add one in the item definition, then return to add hazardous events.";
 
 function decisionLabel(event: HazardousEvent): string {
   if (event.classification.decision.status === "accepted") return "Accepted";
@@ -116,6 +120,10 @@ export function FunctionalSafety() {
   const currentFingerprint = project ? safetyFingerprint(project) : "";
   const baselineChanged = state?.status === "approved" && state.baselineFingerprint !== currentFingerprint;
   const locked = state?.status === "approved";
+  // Shown beside the disabled Approve button (a title alone is unreachable by keyboard).
+  const approveBlockedReason = readiness && readiness.blockers > 0
+    ? `${readiness.blockers} blocking readiness gate${readiness.blockers === 1 ? "" : "s"} to resolve first${state && reviewerIsOwner(state) ? ", including a reviewer other than the owner" : ""}.`
+    : undefined;
 
   useEffect(() => {
     if (!events.some((event) => event.id === selectedEventId)) setSelectedEventId(events[0]?.id ?? null);
@@ -220,6 +228,8 @@ export function FunctionalSafety() {
   };
 
   const updateEvent = (eventId: string, mutate: (event: HazardousEvent) => void, label: string, resetDecision = true) => {
+    // Read from the rendered state, not inside mutateProject, so the notice below fires once.
+    const wasAccepted = eventsById.get(eventId)?.classification.decision.status === "accepted";
     mutateSafety((p) => {
       const event = p.functionalSafety!.hazardousEvents.find((candidate) => candidate.id === eventId);
       if (!event) return;
@@ -227,6 +237,8 @@ export function FunctionalSafety() {
       event.updatedAt = nowIso();
       if (resetDecision) event.classification.decision = { status: "pending" };
     }, label);
+    // Editing classified content silently revoking acceptance was easy to miss: say so.
+    if (resetDecision && wasAccepted) app.toast("Acceptance was reset by this edit. Re-accept the classification when you have reviewed the change.", "info");
   };
 
   const importCandidates = () => {
@@ -254,7 +266,7 @@ export function FunctionalSafety() {
     // Always irreversible: the S/E/C classification, ASIL and rationales go
     // with the event, and goals lose it from their sourceHazardousEventIds.
     const event = events.find((candidate) => candidate.id === eventId);
-    if (!window.confirm(`Delete hazardous event "${event?.title ?? eventId}"? Its S/E/C classification, ASIL and rationales are lost and it is removed from any referencing safety goals. This cannot be undone.`)) return;
+    if (!window.confirm(`Delete hazardous event "${event?.title || "Untitled event"}"? Its S/E/C classification, ASIL and rationales are lost and it is removed from any referencing safety goals. This cannot be undone.`)) return;
     mutateSafety((p) => {
       p.functionalSafety!.hazardousEvents = p.functionalSafety!.hazardousEvents.filter((event) => event.id !== eventId);
       for (const item of p.items) for (const goal of item.safetyGoals ?? []) {
@@ -293,7 +305,7 @@ export function FunctionalSafety() {
   const openGoalDialog = (itemId: string, goal?: SafetyGoal, eventId?: string) => {
     const event = events.find((candidate) => candidate.id === eventId);
     setGoalDialog({ itemId, goal, eventId });
-    setGoalTitle(goal?.title ?? (event ? `Prevent ${event.hazard || event.title}` : ""));
+    setGoalTitle(goal?.title ?? (event ? suggestedGoalTitle(event) : ""));
     setGoalDescription(goal?.description ?? (event ? `Prevent or sufficiently mitigate ${event.malfunctioningBehavior || event.title} in the defined operational situation.` : ""));
     setGoalAsil(goal?.asil ?? (event && classificationRatingsComplete(event.classification) ? effectiveAsil(event) : ""));
     setGoalSafeState(goal?.safeState ?? "");
@@ -301,6 +313,10 @@ export function FunctionalSafety() {
     setGoalVerification(goal?.verificationCriteria ?? "");
     setGoalOwner(goal?.owner ?? "");
   };
+
+  const goalSaveBlocker = !goalDialog?.itemId ? "Choose an item for this safety goal."
+    : !goalTitle.trim() ? "Enter a safety goal statement to save."
+    : !goalAsil ? "Select an ASIL to save." : "";
 
   const saveGoal = () => {
     if (!goalDialog?.itemId || !goalTitle.trim() || !goalAsil || locked) return;
@@ -329,8 +345,9 @@ export function FunctionalSafety() {
         const event = p.functionalSafety!.hazardousEvents.find((candidate) => candidate.id === goalDialog.eventId);
         if (event) {
           event.safetyGoalId = goalId;
+          // Linking a goal does not change the classified content (S/E/C, rationales,
+          // definition), so the engineer's acceptance stays valid.
           event.updatedAt = nowIso();
-          event.classification.decision = { status: "pending" };
         }
       }
     }, goalDialog.goal ? "Edit safety goal" : "Add safety goal");
@@ -343,7 +360,7 @@ export function FunctionalSafety() {
     // Always irreversible: deletes the goal and clears safetyGoalId on every
     // hazardous event that references it.
     const goal = project?.items.find((item) => item.id === itemId)?.safetyGoals?.find((candidate) => candidate.id === goalId);
-    if (!window.confirm(`Delete safety goal "${goal?.title ?? goalId}"? Hazardous events that reference it lose their safety-goal link. This cannot be undone.`)) return;
+    if (!window.confirm(`Delete safety goal "${goal?.title || "Untitled safety goal"}"? Hazardous events that reference it lose their safety-goal link. This cannot be undone.`)) return;
     mutateSafety((p) => {
       const item = p.items.find((candidate) => candidate.id === itemId);
       if (item) item.safetyGoals = (item.safetyGoals ?? []).filter((goal) => goal.id !== goalId);
@@ -382,10 +399,12 @@ export function FunctionalSafety() {
   };
 
   const approve = () => {
+    if (reviewerIsOwner(state)) { app.toast("The reviewer must be a different person from the analysis owner. Assign an independent reviewer before approval.", "error"); return; }
     if (readiness.blockers) { app.toast(`Resolve ${readiness.blockers} blocking readiness gate${readiness.blockers === 1 ? "" : "s"} before approval`, "error"); return; }
     mutateSafety((p) => {
       p.functionalSafety!.status = "approved";
       p.functionalSafety!.baselineFingerprint = safetyFingerprint(p);
+      p.functionalSafety!.approvedAt = nowIso();
     }, "Approve functional-safety baseline");
     app.toast("Functional-safety baseline approved", "success");
   };
@@ -396,6 +415,7 @@ export function FunctionalSafety() {
       p.functionalSafety!.revision += 1;
       p.functionalSafety!.baselineFingerprint = undefined;
       p.functionalSafety!.approvalNote = undefined;
+      p.functionalSafety!.approvedAt = undefined;
     }, "Open new functional-safety revision");
     app.toast("New functional-safety revision opened", "success");
   };
@@ -551,10 +571,10 @@ export function FunctionalSafety() {
                   <div className="safety-section-title"><span>03</span><div><b>Safety goal and TARA trace</b><small>ASIL events require a safety goal; cybersecurity damage scenarios remain linked evidence, not ASIL inputs.</small></div></div>
                   <div className="safety-trace-grid">
                     <Field label="Safety goal">
-                      <Select disabled={locked} value={selectedEvent.safetyGoalId ?? ""} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.safetyGoalId = e.target.value || undefined; }, "Link safety goal to event")} options={[
+                      <Select disabled={locked} value={selectedEvent.safetyGoalId ?? ""} onChange={(e) => updateEvent(selectedEvent.id, (event) => { event.safetyGoalId = e.target.value || undefined; }, "Link safety goal to event", false)} options={[
                         { value: "", label: !selectedRatingsComplete ? "No goal linked" : effectiveAsil(selectedEvent) === "QM" ? "No safety goal required for QM" : "Select or create a safety goal" },
-                        ...(selectedEvent.safetyGoalId && goalTrace && !goalTrace.goal ? [{ value: selectedEvent.safetyGoalId, label: goalTrace.label }] : []),
-                        ...goals.filter(goal => goal.itemId === selectedEvent.itemId).map(goal => ({ value: goal.id, label: safetyGoalLabel(goal) })),
+                        ...(selectedEvent.safetyGoalId && goalTrace && !goalTrace.goal ? [{ value: selectedEvent.safetyGoalId, label: "Goal missing from this item" }] : []),
+                        ...goals.filter(goal => goal.itemId === selectedEvent.itemId).map(goal => ({ value: goal.id, label: safetyGoalDisplayLabel(goal) })),
                       ]} />
                     </Field>
                     <div className="safety-trace-action">
@@ -610,7 +630,7 @@ export function FunctionalSafety() {
                       <summary>Choose an affected event ({check.eventIds.length})</summary>
                       <ul className="report-assessment-list">
                         {check.eventIds.map(id => <li key={id}><button type="button" onClick={() => inspectReferences(id)}>
-                          {eventsById.get(id)?.title} · {id}
+                          {eventsById.get(id)?.title || "Untitled event"}
                         </button></li>)}
                       </ul>
                     </details>}
@@ -623,7 +643,9 @@ export function FunctionalSafety() {
                 <Field label="Independent reviewer"><TextInput disabled={locked} value={state.reviewer ?? ""} placeholder="Required for approval" onChange={(e) => mutateSafety((p) => { p.functionalSafety!.reviewer = e.target.value; }, "Edit functional-safety reviewer")} /></Field>
                 <Field label="Review note"><TextArea disabled={locked} rows={3} value={state.approvalNote ?? ""} placeholder="Decision, assumptions or release constraints" onChange={(e) => mutateSafety((p) => { p.functionalSafety!.approvalNote = e.target.value; }, "Edit functional-safety review note")} /></Field>
                 {state.status === "draft" && <Button variant="subtle" size="sm" onClick={sendForReview}>Send for review</Button>}
-                {state.status === "inReview" && <Button variant="accent" size="sm" disabled={readiness.blockers > 0} onClick={approve}>Approve baseline</Button>}
+                {state.status === "inReview" && <Button variant="accent" size="sm" disabled={readiness.blockers > 0} title={approveBlockedReason} ariaDescribedBy={approveBlockedReason ? "safety-approve-reason" : undefined} onClick={approve}>Approve baseline</Button>}
+                {state.status === "inReview" && approveBlockedReason && <p id="safety-approve-reason" className="safety-form-reason">{approveBlockedReason}</p>}
+                {state.status === "approved" && state.approvedAt && !Number.isNaN(Date.parse(state.approvedAt)) && <p className="safety-form-reason">Approved {new Date(state.approvedAt).toLocaleString()}{state.reviewer?.trim() ? ` · reviewer ${state.reviewer.trim()}` : ""}</p>}
                 {state.status === "approved" && <Button variant="accent" size="sm" onClick={nextRevision}>Create next revision</Button>}
               </div>
               <div className="safety-standard-note"><IconShield size={14} /><p><b>Human authority retained.</b> oxTARA assists with structure, consistency and traceability. It does not certify the item or replace the responsible safety engineer.</p></div>
@@ -643,13 +665,13 @@ export function FunctionalSafety() {
               const pending = alignments.includes("pending");
               return (
                 <article className="safety-goal-card" key={goal.id}>
-                  <header><div><span id={`safety-goal-reference-${goal.id}`}>{goal.itemName} · <code>{goal.id}</code></span><h3 id={`safety-goal-heading-${goal.id}`} aria-describedby={`safety-goal-reference-${goal.id}`} tabIndex={-1}>{goal.title.trim() || "Untitled safety goal"}</h3></div><AsilPill asil={goal.asil} /></header>
+                  <header><div><span id={`safety-goal-reference-${goal.id}`}>{goal.itemName}</span><h3 id={`safety-goal-heading-${goal.id}`} aria-describedby={`safety-goal-reference-${goal.id}`} tabIndex={-1}>{goal.title.trim() || "Untitled safety goal"}</h3></div><AsilPill asil={goal.asil} /></header>
                   <p>{goal.description || "No safety-goal description recorded."}</p>
                   <dl><div><dt>Safe state</dt><dd>{goal.safeState || "Not defined"}</dd></div><div><dt>FTTI</dt><dd>{goal.faultTolerantTimeInterval || "Not recorded"}</dd></div><div><dt>Verification</dt><dd>{goal.verificationCriteria || "Not defined"}</dd></div><div><dt>Owner</dt><dd>{goal.owner || "Unassigned"}</dd></div></dl>
                   <div className="safety-goal-trace"><span>{linkedEvents.length} linked event{linkedEvents.length === 1 ? "" : "s"}</span><Pill tone={conflict ? "danger" : pending || !linkedEvents.length ? "default" : "success"}>{conflict ? "ASIL conflict" : pending ? "Assessment required" : linkedEvents.length ? "ASIL aligned" : "No event linked"}</Pill></div>
                   {linkedEvents.length > 0 && <ul className="report-assessment-list" aria-label="Linked hazardous events">
                     {linkedEvents.map(event => <li key={event.id}><button type="button" onClick={() => openHazardousEvent(event.id)}>
-                      {event.title} · {event.id}
+                      {event.title || "Untitled event"}
                     </button></li>)}
                   </ul>}
                   {!locked && <footer><Button variant="ghost" size="sm" icon={<IconEdit size={13} />} onClick={() => openGoalDialog(goal.itemId, goal)}>Edit</Button><Button variant="ghost" size="sm" icon={<IconTrash size={13} />} onClick={() => removeGoal(goal.itemId, goal.id)}>Delete</Button></footer>}
@@ -676,7 +698,7 @@ export function FunctionalSafety() {
                   <td><button id={safetyEventRowDomId(event.id)} onClick={() => openHazardousEvent(event.id)}>{event.title}</button><small>{event.hazard || "Hazard not defined"}</small></td>
                   <td><code>S{event.classification.severity ?? "—"} · E{event.classification.exposure ?? "—"} · C{event.classification.controllability ?? "—"}</code></td>
                   <td>{rated ? <AsilPill asil={effectiveAsil(event)} /> : <Pill>Not rated</Pill>}</td>
-                  <td>{traceGoal.goal ? <button onClick={() => openSafetyGoal(traceGoal.goal.id)}>{traceGoal.label}</button> : <small>{traceGoal.label}</small>}</td>
+                  <td>{traceGoal.goal ? <button onClick={() => openSafetyGoal(traceGoal.goal.id)}>{traceGoal.label.replace(` · ${traceGoal.goal.id}`, "")}</button> : <small>{traceGoal.label}</small>}</td>
                   <td><Pill tone={decision === "accepted" ? "success" : decision === "rejected" ? "danger" : "warn"}>{decision}</Pill></td>
                 </tr>;
               })}
@@ -686,13 +708,15 @@ export function FunctionalSafety() {
         </div>
       )}
 
-      <Modal open={showNewEvent} title="Add hazardous event" onClose={() => setShowNewEvent(false)} footer={<><Button variant="ghost" onClick={() => setShowNewEvent(false)}>Cancel</Button><Button variant="accent" disabled={!newEventTitle.trim() || !project.items.length} onClick={addEvent}>Add event</Button></>}>
+      <Modal open={showNewEvent} title="Add hazardous event" onClose={() => setShowNewEvent(false)} footer={<><Button variant="ghost" onClick={() => setShowNewEvent(false)}>Cancel</Button><Button variant="accent" disabled={!newEventTitle.trim() || !project.items.length} title={!project.items.length ? NO_ITEM_REASON : !newEventTitle.trim() ? "Enter a hazardous-event title first." : undefined} onClick={addEvent}>Add event</Button></>}>
+        {!project.items.length && <p className="safety-form-reason" role="status">{NO_ITEM_REASON}</p>}
         <Field label="Item"><Select value={newEventItemId} onChange={(e) => setNewEventItemId(e.target.value)} options={project.items.map((item) => ({ value: item.id, label: item.name }))} /></Field>
         <Field label="Hazardous-event title" hint="Use a concise description of the hazard in an operational situation."><TextInput autoFocus value={newEventTitle} onChange={(e) => setNewEventTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addEvent()} /></Field>
       </Modal>
 
-      <Modal open={!!goalDialog} width={680} title={goalDialog?.goal ? "Edit safety goal" : "Create safety goal"} onClose={() => setGoalDialog(null)} footer={<><Button variant="ghost" onClick={() => setGoalDialog(null)}>Cancel</Button><Button variant="accent" disabled={!goalDialog?.itemId || !goalTitle.trim() || !goalAsil} onClick={saveGoal}>Save safety goal</Button></>}>
+      <Modal open={!!goalDialog} width={680} title={goalDialog?.goal ? "Edit safety goal" : "Create safety goal"} onClose={() => setGoalDialog(null)} footer={<><Button variant="ghost" onClick={() => setGoalDialog(null)}>Cancel</Button><Button variant="accent" disabled={!!goalSaveBlocker} title={goalSaveBlocker || undefined} onClick={saveGoal}>Save safety goal</Button></>}>
         <div className="safety-goal-form">
+          {goalSaveBlocker && <p className="safety-form-reason safety-form-wide" role="status">{goalSaveBlocker}</p>}
           {goalDialog && <Field label="Item" className="safety-form-wide">
             <Select value={goalDialog.itemId} disabled={!!goalDialog.goal || !!goalDialog.eventId || project.items.length === 1}
               onChange={e => setGoalDialog({ ...goalDialog, itemId: e.target.value })} options={[

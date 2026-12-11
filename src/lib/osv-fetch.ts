@@ -64,7 +64,7 @@ export function mergeOsvResponses(results: OsvFetchResult[]): OsvMergedDocument 
 
 /** Queries OSV.dev for every eligible component. Desktop shell only; the dev browser has no proxy. */
 export async function fetchOsvAdvisories(components: BomComponent[]): Promise<OsvMergedDocument> {
-  if (!isTauri()) throw new Error("Live OSV fetch requires the desktop app; import an OSV export file in the browser.");
+  if (!isTauri()) throw new Error("Live OSV fetch requires the desktop app; paste an OSV export into the JSON document box under Product assurance > Operations > Imports.");
   const purls = components.map((component) => component.purl?.trim() ?? "").filter(Boolean);
   const { invoke } = await import("@tauri-apps/api/core");
   const results = await invoke<OsvFetchResult[]>("fetch_osv_advisories", { purls });

@@ -18,7 +18,7 @@ export const FEASIBILITY_METHODS: readonly FeasibilityMethod[] = ["max", "averag
 export const FEASIBILITY_METHOD_LABELS: Record<FeasibilityMethod, string> = {
   max: "max of the five metrics",
   average: "average of the five metrics",
-  attackPotential: "ISO/SAE 21434 Annex G weighted attack potential",
+  attackPotential: "ISO/SAE 21434 Annex G-derived attack potential (5-level adaptation)",
 };
 
 /**

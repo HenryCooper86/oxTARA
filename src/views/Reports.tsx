@@ -39,6 +39,7 @@ import {
   reportReadiness,
   reportTreatmentRows,
   reportStudioState,
+  selfReviewBlocks,
   type ReportReadinessCheck,
 } from "../lib/reporting";
 import { useApp } from "../lib/store-context";
@@ -433,6 +434,10 @@ export function Reports({ returnTrace, onTracePosition }: {
   };
 
   const setWorkflowStatus = (status: ReportWorkflowStatus) => {
+    if (status === "approved" && selfReviewBlocks(reportStudioState(project))) {
+      app.toast("The reviewer must be a different person from whoever prepared the report. Assign an independent reviewer before approval.", "error");
+      return;
+    }
     if (status === "approved" && readiness.blockers > 0) {
       app.toast(`Resolve ${readiness.blockers} blocking report check${readiness.blockers === 1 ? "" : "s"} before approval`, "error");
       return;
