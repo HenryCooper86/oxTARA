@@ -57,6 +57,16 @@ export const GLOSSARY = {
     expansion: "Vulnerability Exploitability eXchange",
     definition: "A statement of whether a product is actually affected by a known vulnerability (CVE), with a justification when it is not.",
   },
+  bom: {
+    term: "BOM",
+    expansion: "Bill of materials (SBOM when it lists software)",
+    definition: "The inventory of every component, with its version and supplier, that makes up the product, so a newly published vulnerability can be matched to what you actually ship.",
+  },
+  sealedRecord: {
+    term: "Sealed record",
+    expansion: "Sealed record",
+    definition: "An entry whose content is locked by a SHA-256 digest and chained into the audit history, so any later change to it is detectable.",
+  },
   attackPotential: {
     term: "Attack potential",
     expansion: "Attack potential-based approach",

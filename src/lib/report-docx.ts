@@ -39,7 +39,7 @@ import { recordRef } from "./record-refs";
 import { ANNEX_MAPPING_QUALIFIER, ANNEX_MAPPING_STATE_LABELS, annexMapping } from "./annex-mapping";
 import { COVERAGE_QUALIFIER, COVERAGE_STATE_LABELS, standardsCoverage } from "./standards-coverage";
 import { CLAIM_TRACE_HEADING, CLAIM_TRACE_NOTE, claimTraceRows, NARRATIVE_FRESHNESS_DETAIL, REPORT_EDITIONS, reportAssuranceCase, reportNarrativeView, reportPublicationState, reportTreatmentSummary, priorityRisks, reportTreatmentRows, treatmentInitialRiskLabel, treatmentPathLabel } from "./reporting";
-import { FEASIBILITY_METHOD_LABELS, feasibilityMethodOf } from "./feasibility-method";
+import { describeAttackPotentialAdaptation, FEASIBILITY_METHOD_LABELS, feasibilityMethodOf } from "./feasibility-method";
 import { classificationRatingsComplete, eventSafetyGoal, safetyDamageTrace, safetyFingerprint } from "./safety";
 import { isDefaultRiskModel, riskModelOf } from "./risk-model";
 import { readinessPolicyOf, readinessPolicySummary, treatingControls } from "./readiness-policy";
@@ -332,6 +332,21 @@ export function generateReportDocx(project: Project, method: FeasibilityMethod):
     kind: "paragraph",
     runs: runs(`Attack feasibility metrics (1 = very low feasibility — the attack is hard to execute … 5 = very high feasibility — the attack is easy to execute): elapsed time, specialist expertise, knowledge of the item, window of opportunity, equipment. Impact categories (0–4): safety, financial, operational, privacy. Risk value: 1 none, 2 low, 3 medium, 4 high, 5 critical. Values ≤ ${model.acceptableMax} are considered acceptable.`),
   });
+  if (method === "attackPotential") {
+    const adaptation = describeAttackPotentialAdaptation();
+    blocks.push({ kind: "heading", level: 2, text: "Attack-potential method (Annex G adaptation)" });
+    blocks.push({ kind: "note", text: adaptation.note });
+    blocks.push({
+      kind: "table",
+      headers: ["Factor (points)", "Level 1", "Level 2", "Level 3", "Level 4", "Level 5"],
+      rows: adaptation.factors.map((factor) => [factor.label, ...factor.points] as (string | number)[]),
+    });
+    blocks.push({
+      kind: "table",
+      headers: ["Total points", "Feasibility rating", "Annex G band"],
+      rows: adaptation.bands.map((band) => [band.range, band.rating, band.annexG] as (string | number)[]),
+    });
+  }
   blocks.push({ kind: "heading", level: 2, text: "CAL (Cybersecurity Assurance Level) determination table" });
   blocks.push({
     kind: "table",

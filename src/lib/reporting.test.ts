@@ -3,7 +3,7 @@ import * as ai from "./ai";
 import {
   deterministicNarrative, generateReportNarrative, NARRATIVE_FRESHNESS_DETAIL, narrativeFreshness,
   narrativeSourceFingerprint, priorityRisks, reportClaims, reportExport, reportFingerprint,
-  reportNarrativeView, reportPublicationState, reportReadiness, reportStudioState, treatmentDecisionRows,
+  reportChecklist, reportNarrativeView, reportPublicationState, reportReadiness, reportStudioState, treatmentDecisionRows,
 } from "./reporting";
 import { attackPathRisk, generateReport } from "./engine";
 import { assuranceState, newClaim, newGoal } from "./assurance";
@@ -2022,5 +2022,25 @@ describe("the project's stored feasibility method takes precedence in report API
     delete (project as { feasibilityMethod?: unknown }).feasibilityMethod;
     expect(reportExport(project, "max").priorityRisks[0].risk).toBe(3);
     expect(reportExport(project, "average").priorityRisks[0].risk).toBe(2);
+  });
+});
+
+describe("reportChecklist", () => {
+  const check = (id: string, state: "passed" | "warning" | "blocking") => ({ id, label: id, detail: "", state, sourceRefs: [] });
+
+  it("orders blocking before advisory, collapses passed, and words the progress as text", () => {
+    const list = reportChecklist({ checks: [check("a", "passed"), check("b", "warning"), check("c", "blocking"), check("d", "blocking"), check("e", "passed")] });
+    expect(list.blocking.map((entry) => entry.id)).toEqual(["c", "d"]);
+    expect(list.advisory.map((entry) => entry.id)).toEqual(["b"]);
+    expect(list.done.map((entry) => entry.id)).toEqual(["a", "e"]);
+    expect(list.progress).toBe("2 of 5 checks pass · 2 blocking · 1 advisory");
+    expect(list.approveBlockedReason).toBe("2 blocking checks left — see What's left before approval.");
+  });
+
+  it("has no approve reason once nothing blocks and omits zero counts", () => {
+    const list = reportChecklist({ checks: [check("a", "passed"), check("b", "warning")] });
+    expect(list.approveBlockedReason).toBeNull();
+    expect(list.progress).toBe("1 of 2 checks pass · 1 advisory");
+    expect(reportChecklist({ checks: [check("a", "blocking")] }).approveBlockedReason).toContain("1 blocking check left");
   });
 });

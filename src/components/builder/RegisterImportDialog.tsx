@@ -140,8 +140,8 @@ export function RegisterImportDialog({ file, project, onClose, onImported, onOpe
         <p className="register-import-note">Column headings on row {headerIndex + 1}. Rows above the headings are skipped.</p>}
       {comparison ? <div className="register-import">
         <p><b>{fileName}</b> contains baseline comparison fields for review.</p>
-        {checkpoint ? <p>Open <b>{checkpoint.name}</b> to compare this checkpoint with the current analysis. Spreadsheet edits stay in the file.</p>
-          : <p>{comparison.checkpointId ? "This checkpoint is unavailable in the current analysis. Open the analysis that supplied the spreadsheet to review it." : "The rows do not identify a single checkpoint. Select a checkpoint in Changes since baseline to review it."}</p>}
+        {checkpoint ? <p>Open <b>{checkpoint.name}</b> to compare this baseline with the current analysis. Spreadsheet edits stay in the file.</p>
+          : <p>{comparison.checkpointId ? "This baseline is unavailable in the current analysis. Open the analysis that supplied the spreadsheet to review it." : "The rows do not identify a single baseline. Select a baseline in Changes since baseline to review it."}</p>}
       </div> : table.error ? <p className="register-import-error" role="alert"><IconWarning size={16} /> {table.error}</p> : !parsed || !grid ? <p>Choose the worksheet from <b>{fileName}</b> that you want to preview.</p> : headerIndex === null && chooseHeader ? <p>Choose the row containing the column headings to preview this worksheet.</p> : !parsed.ok ? (
         <p className="register-import-error" role="alert"><IconWarning size={16} /> {parsed.error}</p>
       ) : !plan ? null : (

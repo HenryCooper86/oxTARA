@@ -8,7 +8,7 @@ import type { AiSettings, CanvasSavedView, Control, FeasibilityMethod, Project, 
 import { LS_CONTROL_LIBRARY, dedupeLibraryControls, libraryControlFromControl, removeLibraryControl, sanitizeLibraryControl, upsertLibraryControl, type LibraryControl } from "./control-library";
 import { incompleteDamageScenarios, newProject, projectMeta } from "./engine";
 import { buildRiskRegister, filterRiskRegister } from "./risk-register";
-import { feasibilityMethodOf, withFeasibilityMethod } from "./feasibility-method";
+import { DEFAULT_NEW_ANALYSIS_METHOD, feasibilityMethodOf, legacyImportMethod, withFeasibilityMethod } from "./feasibility-method";
 import { validateImportedProject } from "./project-validate";
 import { createHistory, type History } from "./history";
 import type { SystemCanvasCommand } from "./tara-canvas-commands";
@@ -212,7 +212,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // capture — local legacy projects resolve through the frozen capture below,
   // so toggling this default never re-rates existing work.
   //
-  // Default: average. `max` discards four of the five ISO/SAE 21434 metrics and
+  // Default for NEW analyses: attackPotential (ISO/SAE 21434 Annex G's own approach).
+  // LS_METHOD is written only by an explicit choice, so an absent key means "never
+  // chose" and gets the new default; a stored value (including an explicit "average")
+  // is kept. Legacy projects do NOT follow this default: they resolve through
+  // legacyFeasibilityMethodRef, which falls back to LEGACY_FEASIBILITY_METHOD
+  // ("average") when no pre-upgrade choice exists, so no existing analysis re-rates.
+  // Why not `max`: `max` discards four of the five ISO/SAE 21434 metrics and
   // saturates -- roughly a third of template attack paths rate 5 under it, which
   // destroys the discrimination the risk matrix exists to provide. Averaging is
   // monotonic in the Annex G sum, so it preserves that ordering. `max` stays
@@ -221,7 +227,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // never overwritten -- LS_METHOD is only ever written by setDefaultFeasibilityMethod
   // below, so this default reaches exactly the installs that never chose.
   const [feasibilityMethod, setFeasibilityMethodState] = useState<FeasibilityMethod>(() =>
-    lsLoad<FeasibilityMethod>(LS_METHOD, "average"),
+    lsLoad<FeasibilityMethod>(LS_METHOD, DEFAULT_NEW_ANALYSIS_METHOD),
   );
   // Mirrors the state for the callbacks that must NOT be re-created when the
   // default changes: persistProject and refreshProjects are `useCallback(_, [])`
@@ -236,9 +242,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // stood at first run of this build, immutable for the app's lifetime and
   // across sessions. Every LOCAL unstamped read — portfolio rows, load, write
   // — resolves through this, never through the mutable future-project default.
-  // New-project creation and bare-legacy IMPORT stamping deliberately use
-  // feasibilityMethodRef instead: an import arriving today is new work on this
-  // device and captures today's default.
+  // New-project creation deliberately uses feasibilityMethodRef instead. A
+  // bare-legacy IMPORT uses legacyImportMethod: the device's explicit choice if
+  // one was made, otherwise the legacy default, never the new-analysis default.
   const legacyFeasibilityMethodRef = useRef<FeasibilityMethod>(
     capturedLegacyMethod(
       (key) => lsLoad<unknown>(key, null),
@@ -683,7 +689,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // captures the FROZEN legacy default HERE, on its first write, so the
     // on-disk data always carries an explicit method and never re-rates when
     // the future-project default changes later. (Bare-legacy imports are
-    // already stamped with the CURRENT default on the import path, so this
+    // already stamped on the import path via legacyImportMethod, so this
     // stamp is a no-op for them.) A project that already stores a method is
     // returned unchanged — the capture is written exactly once and stays
     // reproducible.
@@ -964,7 +970,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         {
           saveTimer, currentRef, deletedIds,
           clearTimer: (id) => window.clearTimeout(id),
-          captureFeasibilityMethod: (project) => withFeasibilityMethod(project, feasibilityMethodRef.current),
+          // A file stating no method keeps the old default unless this device has an
+          // explicit choice (see legacyImportMethod); never the new-analysis default.
+          captureFeasibilityMethod: (project) => withFeasibilityMethod(project, legacyImportMethod(lsLoad<unknown>(LS_METHOD, null))),
           validatePrepared: project => validateImportedProject(project, "working-copy"),
           persistProject, refreshProjects, clearHistory, applyCurrent, setView,
           shouldOpen: () => seq === openSeq.current,

@@ -20,6 +20,7 @@ import { IconChevronDown, IconChevronRight, IconEdit, IconPlus, IconTrash } from
 import { SEC_PROP_LABELS } from "../../lib/engine";
 import { HARA_SCALE } from "../../lib/safety";
 import { hazardousEventSearchHit, type SafetyDamagePosition } from "../../lib/search";
+import { damageHasSafetyImpact, uncoveredThreatIdSet } from "../../lib/advanced-links";
 import { recordRef } from "../../lib/record-refs";
 import { undoDeleteAction, undoHint } from "../../lib/commands";
 import {
@@ -313,6 +314,9 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
     }
     return links;
   }, [project?.functionalSafety?.hazardousEvents, itemId, asset.id]);
+  // Threats above the acceptance threshold with no covering cybersecurity goal: the same
+  // check as the assurance readiness gate, surfaced here as a pointer to Assurance case.
+  const uncoveredThreats = useMemo(() => uncoveredThreatIdSet(project, app.feasibilityMethod), [project, app.feasibilityMethod]);
   const [open, setOpen] = useState<"damage" | "damage-rationale" | "damage-impact" | "threat" | "path" | "path-link" | "path-rationale" | "control" | null>(null);
   const [editingDamage, setEditingDamage] = useState<DamageScenario | null>(null);
   const [editingThreat, setEditingThreat] = useState<ThreatScenario | null>(null);
@@ -610,6 +614,9 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
                 <div><Button size="sm" variant="subtle" onClick={() => returnToSafety(safetyOrigin)}>
                   {safetyOrigin.tab === "interface" ? "Back to TARA interface" : "Back to hazardous event"}
                 </Button></div>}
+              {damageHasSafetyImpact(d) && <div><Button size="sm" variant="ghost" ariaLabel={`Record the hazard for ${d.title} in Functional safety`} onClick={() => app.setView("safety")}>
+                Safety impact → record the hazard in Functional safety
+              </Button></div>}
               {eventsByDamage.has(d.id) && <div className="row row-wrap gap-8">
                 <span className="small muted">Hazardous events</span>
                 {eventsByDamage.get(d.id)?.map((event) => <Button key={event.id} size="sm" variant="ghost"
@@ -673,6 +680,11 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
             {expanded && (
               <div className="threat-card-body" id={`${recordDomId("threat", t.id)}-content`}>
                 <div className="muted small mb-8">{t.description || "No description"}</div>
+                {uncoveredThreats.has(t.id) && <div className="small mb-8">
+                  <Button size="sm" variant="ghost" ariaLabel={`Add a cybersecurity goal for ${t.title} in Assurance case`} onClick={() => app.setView("assurance")}>
+                    Above the acceptance threshold, no goal yet → add a cybersecurity goal
+                  </Button>
+                </div>}
                 {t.architectureSource && (() => {
                   const source = t.architectureSource;
                   const label = architectureProvenanceLabel(source);

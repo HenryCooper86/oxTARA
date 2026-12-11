@@ -7,6 +7,7 @@ import { controlEvidenceSummary } from "./control-evidence";
 import { validateImportedProject } from "./project-validate";
 import { generateReportDocx } from "./report-docx";
 import { readZipParts } from "./ooxml-test-utils";
+import { verifyContinuousAssuranceHistory } from "./continuous-assurance";
 import { eventReferencesComplete, classificationRatingsComplete } from "./safety";
 
 const example = () => populateGatewayTraining(newProject({ name: "Training" }));
@@ -35,6 +36,22 @@ describe("Gateway training example", () => {
     expect(controlEvidenceSummary(project, project.controls[0].id)).toMatchObject({ passed: 1, count: 1 });
     expect(treatmentDecisionRows(project, "max")[0].residualRisk).toBeLessThanOrEqual(2);
     expect(reportReadiness(project, "max").checks.find((check) => check.id === "review-assignment")?.state).toBe("blocking");
+  });
+  it("ships a small example BOM and one high-severity vulnerability whose seals and history verify", () => {
+    const project = example();
+    const state = project.continuousAssurance!;
+    expect(state.components.length).toBeGreaterThanOrEqual(3);
+    expect(state.components.length).toBeLessThanOrEqual(5);
+    expect(state.components.map(component => component.name)).toEqual(expect.arrayContaining(["Example RTOS", "Example TLS library", "Example CAN stack"]));
+    expect(state.vulnerabilities).toHaveLength(1);
+    const [vulnerability] = state.vulnerabilities;
+    expect(vulnerability.severity).toBe("high");
+    expect(vulnerability.summary).toContain("SYNTHETIC");
+    expect(vulnerability.componentIds).toHaveLength(1);
+    expect(state.components.find(component => component.id === vulnerability.componentIds[0])?.name).toBe("Example TLS library");
+    expect(verifyContinuousAssuranceHistory(state).valid).toBe(true);
+    expect(state.auditLog.some(entry => entry.action === "component.added")).toBe(true);
+    expect(validateImportedProject(project)).toBeNull();
   });
   it("keeps training identity through package exchange and labels the exported report", () => {
     const project = example();

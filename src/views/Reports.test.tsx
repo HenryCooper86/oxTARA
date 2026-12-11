@@ -36,14 +36,17 @@ describe("Reports review workflow", () => {
 
   it("shows blocking publication checks before claims and keeps passed checks expandable", () => {
     const markup = renderToStaticMarkup(<Reports />);
-    const checks = markup.indexOf('aria-label="Publication checks"');
+    const checks = markup.indexOf('id="report-whats-left-title"');
     const claims = markup.indexOf("Report claims");
     expect(checks).toBeGreaterThan(-1);
     expect(checks).toBeLessThan(claims);
     const passed = markup.match(/<details[^>]*class="report-passed-checks"[^>]*>/)?.[0];
     expect(passed).toBeDefined();
     expect(passed).not.toMatch(/\sopen(?:=|\s|>)/);
-    expect(markup).toContain(`${reportReadiness(holder.project!, "max").blockers} blocking checks`);
+    const readiness = reportReadiness(holder.project!, "max");
+    expect(markup).toContain(`${readiness.blockers} blocking checks`);
+    expect(markup).toContain(`${readiness.passed} of ${readiness.checks.length} checks pass`);
+    expect(markup).toContain(`Done (${readiness.passed})`);
   });
 
   it("retains each blocking explanation in a named inspection action", () => {

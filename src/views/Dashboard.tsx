@@ -392,6 +392,7 @@ export function Dashboard({ position, onPositionChange }: {
         onSelectExample={selectSetupExample}
         onClearExample={() => setSelectedSetupExampleId(null)}
         onSubmit={() => void create()}
+        feasibilityMethod={app.defaultFeasibilityMethod}
       />
     </div>
   );

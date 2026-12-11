@@ -73,7 +73,7 @@ describe("RegisterImportDialog", () => {
     ] };
     expect(render([review, { name: "Risk register", grid }])).toContain("Import 1 new row");
     const standalone = render([review]);
-    expect(standalone).toContain("checkpoint is unavailable");
+    expect(standalone).toContain("baseline is unavailable");
     expect(standalone).not.toContain("Open full comparison");
     expect(standalone).not.toContain("Import 1 new row");
   });

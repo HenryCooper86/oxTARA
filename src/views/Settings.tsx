@@ -6,6 +6,7 @@ import { isTauri, useApp } from "../lib/store-context";
 import { testProvider } from "../lib/ai";
 import { AppearanceControls } from "../components/AppearanceControls";
 import { riskModelSummary } from "../lib/risk-model";
+import { describeAttackPotentialAdaptation } from "../lib/feasibility-method";
 import { checkForUpdates } from "../lib/updater";
 import {
   OFFLINE_PROVIDER_ID,
@@ -42,6 +43,42 @@ const PROTOCOL_OPTIONS = [
 
 function isKeyOptional(provider: AiProviderConfig) {
   return provider.protocol === "ollama" || /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(provider.baseUrl);
+}
+
+// Attack potential is the default for NEW analyses because it is ISO/SAE 21434
+// Annex G's own approach. Existing analyses keep the method they were rated under.
+const FEASIBILITY_OPTIONS: { value: FeasibilityMethod; label: string }[] = [
+  { value: "max", label: "Maximum of the five metrics (conservative)" },
+  { value: "average", label: "Average of the five metrics" },
+  { value: "attackPotential", label: "ISO/SAE 21434 Annex G-derived attack potential (5-level adaptation) (default)" },
+];
+
+function AnnexGAdaptation() {
+  const adaptation = describeAttackPotentialAdaptation();
+  return (
+    <details className="annex-g-adaptation">
+      <summary>How Annex G is adapted</summary>
+      <p>{adaptation.note}</p>
+      <table className="table">
+        <caption>Points per factor at each oxTARA level</caption>
+        <thead><tr><th scope="col">Factor</th>{[1, 2, 3, 4, 5].map((level) => <th key={level} scope="col">Level {level}</th>)}</tr></thead>
+        <tbody>
+          {adaptation.factors.map((factor) => (
+            <tr key={factor.metric}><th scope="row">{factor.label}</th>{factor.points.map((points, i) => <td key={i}>{points}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+      <table className="table">
+        <caption>Total points to feasibility rating</caption>
+        <thead><tr><th scope="col">Total points</th><th scope="col">Feasibility rating</th><th scope="col">Annex G band</th></tr></thead>
+        <tbody>
+          {adaptation.bands.map((band) => (
+            <tr key={band.rating}><td>{band.range}</td><td>{band.rating}</td><td>{band.annexG}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
+  );
 }
 
 function SoftwareUpdatesCard() {
@@ -363,27 +400,24 @@ export function Settings() {
               value={app.feasibilityMethod}
               onChange={(event) => app.setFeasibilityMethod(event.target.value as FeasibilityMethod)}
               options={[
-                { value: "max", label: "Maximum of the five metrics (conservative)" },
-                { value: "average", label: "Average of the five metrics (default)" },
-                { value: "attackPotential", label: "ISO/SAE 21434 Annex G-derived attack potential (5-level adaptation)" },
+                ...FEASIBILITY_OPTIONS,
               ]}
             />
           </Field>
         )}
         <Field
           label="Default for new analyses"
-          hint="Captured when a new analysis is created or a legacy file without methodology is imported. Existing local analyses retain their captured method; changing this default never re-rates them."
+          hint="Attack potential is the default for new analyses: it is ISO/SAE 21434 Annex G's own approach. Captured when a new analysis is created or a legacy file without methodology is imported. Existing analyses retain their method; changing this default never re-rates them."
         >
           <Select
             value={app.defaultFeasibilityMethod}
             onChange={(event) => app.setDefaultFeasibilityMethod(event.target.value as FeasibilityMethod)}
             options={[
-              { value: "max", label: "Maximum of the five metrics (conservative)" },
-              { value: "average", label: "Average of the five metrics (default)" },
-              { value: "attackPotential", label: "ISO/SAE 21434 Annex G-derived attack potential (5-level adaptation)" },
+              ...FEASIBILITY_OPTIONS,
             ]}
           />
         </Field>
+        <AnnexGAdaptation />
       </Card>
 
       <div className="settings-savebar">

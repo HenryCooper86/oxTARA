@@ -199,7 +199,7 @@ export function RiskRegister({ project, method, onOpen, onTreat, focus, lastImpo
       </div>
       <div className="register-result-note"><span role="status">{scenarioCount === null ? `${visible.length} of ${rows.length} rows`
         : `${visible.length} highest-rated path${visible.length === 1 ? "" : "s"} across ${scenarioCount} scenario${scenarioCount === 1 ? "" : "s"}`}</span>
-        <span>Feasibility: {method === "max" ? "maximum" : "average"} · {registerSortLabels[filter] ?? "Initial risk, highest first within each review state"}</span></div>
+        <span>Feasibility: {method === "max" ? "maximum" : method === "attackPotential" ? "Annex G attack potential" : "average"} · {registerSortLabels[filter] ?? "Initial risk, highest first within each review state"}</span></div>
       <RegisterPages pages={pages} label="Assessment page" />
       <div className="table-wrap register-table-wrap" tabIndex={0} role="region" aria-label="Risk register results">
         <table className="table register-table">

@@ -16,6 +16,23 @@ All notable changes to oxTARA are documented here. The format follows
   the browser's native confirm. Focus starts on Cancel and Escape always cancels.
 - Keyboard placement on the TARA canvas: Enter or Space on a stencil places it at the centre of the
   view, clear of other elements, and focuses it for Alt+Arrow moves.
+- A "What's left before approval" checklist in Reports. Approve baseline is disabled, with the
+  reason shown, until blocking checks clear.
+- Seal a baseline straight from the Changes tab, without visiting Governance first.
+- How the Annex G adaptation maps levels to points and ratings, shown in Settings and in the
+  exported report's methodology section for analyses that use it.
+- Product assurance: a "When to use this" line on every tab, a "Start here" guide, an example BOM
+  with one vulnerability in new training projects, and "Choose file…" for JSON imports.
+- Links to Functional safety and Assurance case where a damage scenario or threat needs them, and a
+  "Go further" panel once the core analysis steps are recorded.
+
+### Changed
+
+- New analyses default to the ISO/SAE 21434 Annex G attack-potential method. Existing analyses
+  keep their method and numbers, and a project file that states no method still imports as average
+  unless you chose another method on this device.
+- "Baseline" is used throughout for sealed copies of the assessment, replacing "checkpoint",
+  "immutable snapshot" and similar wording.
 
 ### Fixed
 

@@ -2237,21 +2237,21 @@ describe("store.tsx source — the default feasibility method", () => {
   // (see the frozen-capture tests below), and re-pinning the old dep would
   // only freeze the removed wiring.
 
-  it("routes LOCAL unstamped reads through the frozen legacy capture, and creation/import through the mutable default", () => {
+  it("routes LOCAL unstamped reads through the frozen legacy capture, and bare-legacy imports through legacyImportMethod", () => {
     // The migration policy split, pinned at source because AppProvider's
     // callbacks are unreachable without a DOM: unopened/opened/saved LOCAL
     // legacy projects must keep rating under the default they were last rated
-    // under (legacyFeasibilityMethodRef — frozen at first run), while NEW
-// projects and bare-legacy IMPORTS capture today's future-project default
-    // (feasibilityMethodRef). Cross-wiring either ref re-introduces exactly
-    // the "toggling the default re-rated existing work" gap.
+    // under (legacyFeasibilityMethodRef — frozen at first run). A bare-legacy
+    // IMPORT takes the device's explicit choice or the legacy default
+    // (legacyImportMethod), never the new-analysis default. Cross-wiring
+    // re-introduces exactly the "changing the default re-rated existing work" gap.
     expect(storeSource).toMatch(/const fallback = legacyFeasibilityMethodRef\.current;/);
     expect(storeSource.match(/withFeasibilityMethod\((?:raw|ensureProtectedProjectState\(stored\)|project), (?:legacyFeasibilityMethodRef|feasibilityMethodRef)\.current\)/g) ?? [])
       .toEqual([
         "withFeasibilityMethod(raw, legacyFeasibilityMethodRef.current)",                       // write
         "withFeasibilityMethod(ensureProtectedProjectState(stored), legacyFeasibilityMethodRef.current)", // load
-        "withFeasibilityMethod(project, feasibilityMethodRef.current)",                          // import capture
       ]);
+    expect(storeSource).toMatch(/captureFeasibilityMethod: \(project\) => withFeasibilityMethod\(project, legacyImportMethod\(lsLoad<unknown>\(LS_METHOD, null\)\)\)/);
   });
 
   it("asks Tauri for project data, not for the stored meta blob", () => {
@@ -2269,8 +2269,8 @@ describe("store.tsx source — the default feasibility method", () => {
     expect(storeSource).toMatch(/notifyStorageWarning\(stored\.warning, stored\.recovered\)/);
   });
 
-  it("defaults to average, and only ever writes LS_METHOD on an explicit default choice", () => {
-    expect(storeSource).toMatch(/lsLoad<FeasibilityMethod>\(LS_METHOD,\s*"average"\)/);
+  it("defaults new analyses to attackPotential, and only ever writes LS_METHOD on an explicit default choice", () => {
+    expect(storeSource).toMatch(/lsLoad<FeasibilityMethod>\(LS_METHOD,\s*DEFAULT_NEW_ANALYSIS_METHOD\)/);
     // The default only reaches installs that never chose, which is what makes flipping it
     // safe for anyone who deliberately selected "max". That property is exactly "nothing
     // writes LS_METHOD except setDefaultFeasibilityMethod" -- so pin the write count at

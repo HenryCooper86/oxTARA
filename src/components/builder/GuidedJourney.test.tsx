@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ProjectReadiness, ReadinessStep } from "../../lib/types";
 import { BOUNDARY_EXAMPLES, buildGuidedJourney } from "../../lib/guided-experience";
-import { FirstRunChecklist, GuidedStageBanner } from "./GuidedJourney";
+import { FirstRunChecklist, GoFurtherPanel, GuidedStageBanner } from "./GuidedJourney";
 
 const STEP_IDS: readonly ReadinessStep["id"][] = [
   "scope",
@@ -112,5 +112,16 @@ describe("GuidedStageBanner", () => {
     expect(markup).toContain("Complete");
     expect(markup).toContain("Current");
     expect(markup).toContain("Upcoming");
+  });
+});
+
+describe("GoFurtherPanel", () => {
+  it("lists each advanced workspace as a named button with a one-line hint", () => {
+    const markup = renderToStaticMarkup(<GoFurtherPanel onOpen={() => {}} />);
+    expect(markup).toContain("Go further");
+    for (const label of ["TARA Canvas", "Functional safety", "Assurance case", "Governance", "Product assurance"]) {
+      expect(markup).toContain(`aria-label="Open ${label}:`);
+    }
+    expect(markup).toContain("Draw data flows and derive threats.");
   });
 });

@@ -1,7 +1,7 @@
 // oxTARA — pure helpers, mutators, and storage-boundary functions for store.tsx
 import type { AiSettings, CanvasSavedView, FeasibilityMethod, Project, ProjectMeta } from "./types";
 import { projectMeta } from "./engine";
-import { feasibilityMethodOf, isFeasibilityMethod } from "./feasibility-method";
+import { feasibilityMethodOf, isFeasibilityMethod, LEGACY_FEASIBILITY_METHOD } from "./feasibility-method";
 import type { History } from "./history";
 import { assertGovernanceTransition, ensureProjectGovernance } from "./governance";
 import {
@@ -102,7 +102,7 @@ export function capturedLegacyMethod(
   const captured = read(LS_METHOD_CAPTURE);
   if (isFeasibilityMethod(captured)) return captured;
   const priorDefault = read(LS_METHOD);
-  const value = isFeasibilityMethod(priorDefault) ? priorDefault : "average";
+  const value = isFeasibilityMethod(priorDefault) ? priorDefault : LEGACY_FEASIBILITY_METHOD;
   write(LS_METHOD_CAPTURE, value);
   return value;
 }

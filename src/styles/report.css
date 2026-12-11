@@ -56,7 +56,7 @@
 .report-assessment-list { padding-inline-start: var(--space-5); }
 .report-treatment-source, .report-assessment-list button { border: 0; padding: var(--space-1) 0; background: transparent; color: inherit; font: inherit; text-align: start; text-decoration: underline; text-underline-offset: .15em; overflow-wrap: anywhere; cursor: pointer; }
 .report-check-help { margin: var(--space-2) var(--space-1); color: var(--text-secondary); font-size: var(--text-xs-size); }
-.report-readiness-checks .report-readiness-check { width: 100%; display: grid; grid-template-columns: 17px minmax(0, 1fr); gap: var(--space-1); padding: var(--space-2) var(--space-1); text-align: left; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); }
+.report-readiness-checks .report-readiness-check { width: 100%; display: grid; grid-template-columns: 17px minmax(0, 1fr) auto; align-items: start; gap: var(--space-1); padding: var(--space-2) var(--space-1); text-align: left; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); }
 .report-readiness-checks .report-readiness-check:hover { color: var(--text-primary); background: var(--surface-overlay); }
 .report-readiness-checks .report-readiness-check > span { display: flex; min-width: 0; flex-direction: column; gap: var(--space-1); }
 .report-readiness-checks .report-readiness-check b, .report-readiness-checks .report-readiness-check small { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
@@ -387,3 +387,7 @@
 .report-studio-workbench .report-readiness-check b { font-size: var(--text-sm-size); }
 .report-studio-workbench .report-readiness-check small { font-size: var(--text-xs-size); line-height: 1.5; }
 .report-studio-workbench .report-inspector-section .field-label, .report-studio-workbench .report-inspector-section .input { font-size: var(--text-xs-size); }
+
+.report-checklist { margin: 0; padding: 0; list-style: none; }
+.report-checklist-heading { margin: var(--space-2) var(--space-1) 0; color: var(--text-secondary); font-size: var(--text-xs-size); font-weight: 600; }
+.report-readiness-checks .report-check-action { align-self: center; color: var(--text-primary); font-size: var(--text-2xs-size); font-style: normal; font-weight: 600; text-decoration: underline; }

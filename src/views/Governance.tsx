@@ -24,6 +24,7 @@ import {
   setGovernanceReviewStatus,
   verifyProjectBaseline,
 } from "../lib/governance";
+import { BASELINE_EXPLANATION } from "../lib/baseline-seal";
 import { Button, EmptyState, Field, Pill, Select, Tabs, TextArea, TextInput } from "../components/ui";
 import { IconBadgeCheck, IconCheck, IconFile, IconPlus, IconShield, IconWarning } from "../components/icons";
 
@@ -149,7 +150,7 @@ export function Governance() {
   function createBaseline() {
     const committed = commit(
       (current) => createProjectBaseline(current, baselineDraft, activeId),
-      "Immutable baseline sealed",
+      "Baseline sealed",
     );
     if (committed) setBaselineDraft({ name: "", note: "" });
   }
@@ -191,7 +192,7 @@ export function Governance() {
         <div><span>Active members</span><b>{summary.activeMembers}</b><small>role-controlled identities</small></div>
         <div><span>Open reviews</span><b>{summary.openReviews}</b><small>awaiting independent action</small></div>
         <div><span>Approved</span><b>{summary.approvedReviews}</b><small>completed review gates</small></div>
-        <div><span>Baselines</span><b>{summary.baselines}</b><small>immutable project snapshots</small></div>
+        <div><span>Baselines</span><b>{summary.baselines}</b><small>sealed assessment copies</small></div>
       </div>
 
       <div className="governance-toolbar">
@@ -303,9 +304,9 @@ export function Governance() {
       {tab === "baselines" && (
         <div className="governance-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="governance-panel">
-            <div className="governance-panel-head"><div><span>Release evidence</span><b>Sealed baselines</b></div><Pill>{summary.baselines} immutable</Pill></div>
+            <div className="governance-panel-head"><div><span>Release evidence</span><b>Sealed baselines</b></div><Pill>{summary.baselines} sealed</Pill></div>
             {governance.baselines.length === 0 ? (
-              <div className="governance-empty"><IconFile size={24} /><b>No baseline sealed</b><span>Capture an exact analytical project snapshot when a review or release milestone is reached.</span></div>
+              <div className="governance-empty"><IconFile size={24} /><b>No baseline sealed</b><span>Seal a baseline at a review or release milestone, then compare later changes against it in Risk register, Changes.</span></div>
             ) : (
               <div className="governance-baseline-list">
                 {[...governance.baselines].reverse().map((baseline) => {
@@ -320,12 +321,12 @@ export function Governance() {
             )}
           </section>
           <aside className="governance-panel governance-side-panel">
-            <div className="governance-panel-head"><div><span>Irreversible action</span><b>Seal baseline</b></div><IconShield size={18} /></div>
-            <div className="governance-warning"><IconWarning size={17} /><span>A baseline cannot be edited or deleted. A later correction must be sealed as a new baseline.</span></div>
+            <div className="governance-panel-head"><div><span>Controlled action</span><b>Seal baseline</b></div><IconShield size={18} /></div>
+            <div className="governance-warning"><IconWarning size={17} /><span>{BASELINE_EXPLANATION} A later correction is sealed as a new baseline.</span></div>
             <div className="governance-form">
               <Field label="Baseline name"><TextInput value={baselineDraft.name} onChange={(event) => setBaselineDraft((draft) => ({ ...draft, name: event.target.value }))} placeholder="Design freeze R1" /></Field>
               <Field label="Release note"><TextArea rows={4} value={baselineDraft.note} onChange={(event) => setBaselineDraft((draft) => ({ ...draft, note: event.target.value }))} placeholder="Review decision, release scope, and known constraints" /></Field>
-              <Button disabled={!canCreateBaselines || !baselineDraft.name.trim()} onClick={createBaseline}>Seal immutable baseline</Button>
+              <Button disabled={!canCreateBaselines || !baselineDraft.name.trim()} onClick={createBaseline}>Seal baseline</Button>
             </div>
           </aside>
         </div>

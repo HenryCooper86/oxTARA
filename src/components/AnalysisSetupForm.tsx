@@ -5,6 +5,8 @@ import {
   type AnalysisSetupExample,
   type AnalysisSetupExampleId,
 } from "../lib/guided-experience";
+import { DEFAULT_NEW_ANALYSIS_METHOD, FEASIBILITY_METHOD_LABELS } from "../lib/feasibility-method";
+import type { FeasibilityMethod } from "../lib/types";
 import { Button, Field, Modal, TextArea, TextInput } from "./ui";
 
 export interface AnalysisSetupFormProps {
@@ -14,6 +16,8 @@ export interface AnalysisSetupFormProps {
   onSelectExample: (example: AnalysisSetupExample) => void;
   onClearExample: () => void;
   onSubmit: () => void;
+  /** Device default captured by the new analysis; shown read-only (changed in Settings). */
+  feasibilityMethod?: FeasibilityMethod;
 }
 
 export function AnalysisSetupForm({
@@ -23,6 +27,7 @@ export function AnalysisSetupForm({
   onSelectExample,
   onClearExample,
   onSubmit,
+  feasibilityMethod = DEFAULT_NEW_ANALYSIS_METHOD,
 }: AnalysisSetupFormProps) {
   const update = (field: keyof AnalysisSetupDraft) => (
     event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
@@ -80,6 +85,15 @@ export function AnalysisSetupForm({
           placeholder="Telematics cloud, diagnostic tools, mobile app, CAN and Ethernet networks"
         />
       </Field>
+
+      <p className="analysis-setup-method">
+        <b>Feasibility method:</b> {FEASIBILITY_METHOD_LABELS[feasibilityMethod]}
+        {feasibilityMethod === DEFAULT_NEW_ANALYSIS_METHOD ? " (default)" : ""}.{" "}
+        {feasibilityMethod === DEFAULT_NEW_ANALYSIS_METHOD
+          ? "The default is ISO/SAE 21434 Annex G's own attack-potential approach. "
+          : ""}
+        Change it in Settings → Analysis method.
+      </p>
     </div>
   );
 }
