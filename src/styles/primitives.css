@@ -181,6 +181,16 @@
   line-height: 1.4; text-align: left; white-space: normal; box-shadow: var(--elev-1); pointer-events: none;
 }
 .term-def.is-open { display: block; }
+/* The definition sits inside host labels (metric tiles, section titles) whose
+   descendant rules, e.g. `.safety-metric-strip span` / `b`, outrank `.term-def`
+   and would restyle it as an uppercase caption. Re-assert its typography at a
+   higher specificity so it reads as plain text wherever it is placed. */
+.term-wrap .term-def, .term-wrap .term-def b {
+  color: var(--text-primary); font-size: var(--text-2xs-size); font-style: normal;
+  text-transform: none; letter-spacing: normal; line-height: 1.4;
+}
+.term-wrap .term-def { font-weight: 500; }
+.term-wrap .term-def b { font-weight: 650; }
 
 /* ---------- menu ---------- */
 .menu-wrap { position: relative; display: inline-flex; }
