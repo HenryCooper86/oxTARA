@@ -122,7 +122,9 @@ async function closeNativeWindow() {
   let responseError;
   try { await client.request("DELETE", `/session/${client.session}/window`); }
   catch (error) { responseError = error; }
-  const deadline = Date.now() + 3000;
+  // WebView2 teardown on a Windows runner can outlast 3 s after the window has closed;
+  // the loop returns as soon as the process exits, so a longer bound only affects a hang.
+  const deadline = Date.now() + 10000;
   while (child.exitCode === null && child.signalCode === null && Date.now() < deadline) await delay(50);
   if (child.exitCode !== 0 || child.signalCode) {
     const detail = await client.execute("return window.closeError ?? 'No close error reported'").catch(() => String(responseError ?? ""));

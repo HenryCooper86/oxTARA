@@ -12,7 +12,7 @@ export function WorkbenchTools({ hasProject, platform, onOpen }: {
     <div className="workbench-tools" role="group" aria-label="Workbench tools">
       <button type="button" className="workspace-command" aria-label={`Search commands ${keyLabel} K`} aria-haspopup="dialog"
         aria-keyshortcuts={`${modifier}+k`} title={`Search commands (${keyLabel} K)`} onClick={() => onOpen("palette")}>
-        <IconCommand size={15} aria-hidden="true" /><span>Search commands</span><kbd aria-hidden="true">{keyLabel} K</kbd>
+        <IconCommand size={15} aria-hidden="true" /><span>Search commands</span>{" "}<kbd aria-hidden="true">{keyLabel} K</kbd>
       </button>
       <button type="button" className="icon-btn" aria-label="Search this project" aria-haspopup="dialog"
         aria-keyshortcuts={`${modifier}+f`} title={hasProject ? `Search this project (${keyLabel} F)` : "Open a project to search"}

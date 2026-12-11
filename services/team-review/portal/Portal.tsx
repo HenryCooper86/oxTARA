@@ -127,7 +127,9 @@ export function TeamReviewPortal() {
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [selected, session, enabled, refresh]);
-  useEffect(() => { if (record) reviewHeading.current?.focus(); }, [record]);
+  // Layout effect: focus moves in the same commit that renders the review, so there is
+  // no painted frame where the review is shown but focus is still elsewhere.
+  useLayoutEffect(() => { if (record) reviewHeading.current?.focus(); }, [record]);
   function open(id: string | null) {
     const url = new URL(location.href); if (id) url.searchParams.set("review", id); else url.searchParams.delete("review");
     history.pushState(null, "", url); setSelected(id); setNote(""); setError("");
