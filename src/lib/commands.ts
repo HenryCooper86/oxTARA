@@ -12,8 +12,8 @@
 // store.tsx to get it (store.tsx already exports `useApp`; that's enough).
 import { persistenceErrorMessage } from "./store-helpers";
 import type { useApp, View } from "./store-context";
-import { newAsset, newAttackPath, newDamage, newThreat, generateReport } from "./engine";
-import { reportStudioState } from "./reporting";
+import { newAsset, newAttackPath, newDamage, newThreat } from "./engine";
+import { reportMarkdown, reportStudioState } from "./reporting";
 import { slugify } from "./download";
 import { saveTextFile } from "./file-exchange";
 import { exportProjectFlow, importProjectFlow } from "./project-exchange";
@@ -269,7 +269,7 @@ async function exportProject(app: AppContext, project: Project, kind: "markdown"
   const method = app.feasibilityMethod;
   const base = slugify(project.name);
   const filename = `${base}-TARA-R${reportStudioState(project).revision}.md`;
-  const content = generateReport(project, method);
+  const content = reportMarkdown(project, method);
   try {
     const written = await saveTextFile(filename, content, kind, "Markdown");
     if (written) app.toast("Report exported", "success");

@@ -20,7 +20,6 @@ import {
   attackFeasibility,
   pathImpactValue,
   assessmentGap,
-  generateReport,
   summarizeProject,
   uid,
 } from "../lib/engine";
@@ -39,6 +38,7 @@ import {
   reportReadiness,
   reportTreatmentRows,
   reportStudioState,
+  reportMarkdown,
   selfReviewBlocks,
   type ReportReadinessCheck,
 } from "../lib/reporting";
@@ -186,7 +186,7 @@ export function Reports({ returnTrace, onTracePosition }: {
     [project, app.feasibilityMethod],
   );
   const report = useMemo(
-    () => project ? generateReport(project, app.feasibilityMethod) : "",
+    () => project ? reportMarkdown(project, app.feasibilityMethod) : "",
     [project, app.feasibilityMethod],
   );
   const coverageRows = useMemo(

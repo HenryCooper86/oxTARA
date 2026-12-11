@@ -8,8 +8,10 @@ import {
   projectReadiness,
   summarizeProject,
   assessThreatPaths,
+  generateReport,
   uid,
 } from "./engine";
+import { markdownReportText } from "./markdown-report-text";
 import { feasibilityMethodOf } from "./feasibility-method";
 import { controlsOf, isImplemented } from "./controls";
 import { controlEvidenceAdvisories } from "./control-evidence";
@@ -981,6 +983,51 @@ function narrativeReadiness(project: Project, method: FeasibilityMethod): Report
   const blockers = checks.filter((check) => check.state === "blocking").length;
   const score = Math.max(0, Math.round(((passed + warnings * 0.5) / checks.length) * 100));
   return { score, passed, warnings, blockers, checks };
+}
+
+/** One row of the exported claim trace: the studio's claim, its basis and its sources. */
+export interface ClaimTraceRow {
+  id: string;
+  statement: string;
+  basis: string;
+  sources: string[];
+}
+
+export const CLAIM_TRACE_HEADING = "10. Claim trace";
+export const CLAIM_TRACE_NOTE = "Each claim ID matches the claim marker on the report sheet in Report Studio. Sources are the records the claim is computed from, by their record references.";
+
+/**
+ * The studio's claim trace for the exported report, so a reader of the .md or .docx can
+ * follow each claim ID to its sources without the app. Derived entirely from the analysis
+ * the report fingerprint already hashes; source labels follow the studio's trace panel.
+ */
+export function claimTraceRows(project: Project, method: FeasibilityMethod): ClaimTraceRow[] {
+  return reportClaims(project, method).map((claim) => ({
+    id: claim.id,
+    statement: claim.statement,
+    basis: claim.confidence === "deterministic" ? "Deterministic" : "Reviewed AI",
+    sources: claim.sourceRefs.map((source) => {
+      const ref = recordRef(project, source.id);
+      if (!ref) return source.label;
+      const prefix = [`${ref} · `, `[${ref}] `].find((value) => source.label.startsWith(value));
+      return `${ref} · ${prefix ? source.label.slice(prefix.length) : source.label}`;
+    }),
+  }));
+}
+
+/** The Markdown report export: the analysis report plus the claim trace appendix. */
+export function reportMarkdown(project: Project, method: FeasibilityMethod): string {
+  const rows = claimTraceRows(project, method);
+  const appendix = [
+    `## ${CLAIM_TRACE_HEADING}`,
+    "",
+    `_${CLAIM_TRACE_NOTE}_`,
+    "",
+    "| Claim | Statement | Basis | Sources |",
+    "|---|---|---|---|",
+    ...rows.map((row) => `| ${row.id} | ${markdownReportText(row.statement)} | ${row.basis} | ${row.sources.length ? row.sources.map(markdownReportText).join("; ") : "—"} |`),
+  ].join("\n");
+  return generateReport(project, method, appendix);
 }
 
 export function reportClaims(project: Project, method: FeasibilityMethod, recordedRows = reportTreatmentRows(project, method)): ReportClaim[] {
