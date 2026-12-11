@@ -129,7 +129,11 @@ All notable changes to oxTARA are documented here. The format follows
   declared version, then runs the full CI suite on the tagged commit before the signing matrix.
 - Release builds no longer fail when the Apple signing secrets are not configured: they are
   passed to the bundler only when set, so unsigned macOS builds are ad-hoc signed instead of
-  failing on an empty certificate. This is why the v0.2.0 tag produced no installers.
+  failing on an empty certificate.
+- The release job passes `GITHUB_TOKEN` to tauri-action, which needs it to create the draft
+  release and upload the installers. Without it every platform failed with "GITHUB_TOKEN is
+  required"; together with the empty certificate, this is why the v0.2.0 tag produced no
+  installers.
 
 ## [0.2.0] - 2026-10-26
 
