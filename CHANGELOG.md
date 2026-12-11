@@ -63,7 +63,8 @@ All notable changes to oxTARA are documented here. The format follows
   [features](docs/features.md), [methodology](docs/methodology.md) (including the Annex G tables),
   [model providers](docs/model-providers.md), [architecture](docs/architecture.md) and a
   [documentation index](docs/README.md). README feature claims were corrected where they overstated
-  or misplaced a feature.
+  or misplaced a feature. The engineer quick start and pilot guide moved to
+  `docs/product/engineer-pilot.md` and no longer names a particular organisation.
 
 ### Fixed
 

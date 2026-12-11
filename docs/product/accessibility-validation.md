@@ -98,6 +98,6 @@ Record OS, app commit, assistive technology/version, viewport/zoom, theme, task,
 - VoiceOver on macOS and NVDA on Windows: labels, relationships, status/error announcements, dynamic practice steps and the analysis canvas alternatives.
 - 200% text/zoom and narrow layouts: no lost controls, obscured errors or inaccessible scrolling. Inspect incomplete contrast nodes after scrolling them into view and closing overlays that obscure background content.
 - System theme changes, reduced motion and high-contrast preferences in supported native WebViews.
-- Real beginner sessions using the [engineer pilot](tata-engineer-pilot.md), including unassisted completion and interpretation of risk versus approval.
+- Real beginner sessions using the [engineer pilot](engineer-pilot.md), including unassisted completion and interpretation of risk versus approval.
 
 Use the [W3C WCAG 2.1 guidance](https://www.w3.org/TR/WCAG21/) for criterion-level evaluation. The 44 × 44 target-size criterion is Level AAA in WCAG 2.1, not an AA requirement; no blanket target-size or conformance claim is made here. [Target size guidance](https://www.w3.org/WAI/WCAG21/Understanding/target-size).

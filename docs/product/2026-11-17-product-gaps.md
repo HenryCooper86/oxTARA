@@ -27,7 +27,7 @@ Unknown defects cannot be enumerated in advance. These are important unanswered 
 
 | Question | Evidence needed / next experiment |
 | --- | --- |
-| Can beginners finish without assistance and distinguish progress, risk, decision and approval? | Run the existing [engineer pilot](tata-engineer-pilot.md) with 4–6 engineers. Record task completion, wrong destinations and interpretation errors. |
+| Can beginners finish without assistance and distinguish progress, risk, decision and approval? | Run the existing [engineer pilot](engineer-pilot.md) with 4–6 engineers. Record task completion, wrong destinations and interpretation errors. |
 | Do rating scales, aggregation and evidence policy match the actual organization? | Review representative assessments against its approved methodology with qualified engineers and the applicable licensed materials. Automated tests establish implementation consistency, not methodology approval. |
 | Does the current GUI work at laptop sizes, enlarged text and with assistive technology? | Current live screenshots, keyboard-only tasks and screen-reader testing across light/dark/system themes and supported platforms. DOM tests alone cannot establish visual or accessibility acceptance. |
 | How large can a project become before work slows or imports exhaust resources? | Synthetic and representative scale fixtures with agreed latency/memory targets; include malformed and oversized imports. No measured capacity promise yet. |

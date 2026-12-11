@@ -45,4 +45,4 @@ Treatment stays in the Analysis workspace:
 
 ## Remaining audit work
 
-Report task hierarchy, versioned worked examples, and a complete novice workflow trial with Tata engineers remain follow-up work. This pass improves the normal treatment path; it does not establish Tata process fit or usability through user testing.
+Report task hierarchy, versioned worked examples, and a complete novice workflow trial with pilot engineers remain follow-up work. This pass improves the normal treatment path; it does not establish organisational process fit or usability through user testing.

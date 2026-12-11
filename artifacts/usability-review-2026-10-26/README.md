@@ -2,7 +2,7 @@
 
 oxTARA has a credible foundation for automotive cybersecurity engineering. Its setup form, linked risk register, explicit treatment decisions, and report review are useful. It is not yet consistently easy to understand: the same assessment receives contradictory status language, several different progress measures, and an abrupt change of workspace during the guided journey.
 
-Audience assumption: Tata automotive engineers performing or reviewing TARA. No Tata engineers were interviewed, and no Tata internal process, risk policy, terminology, or reporting template was supplied. This is an expert walkthrough, not evidence of user adoption or standards compliance.
+Audience assumption: automotive engineers in a pilot organisation performing or reviewing TARA. No pilot engineers were interviewed, and no internal process, risk policy, terminology, or reporting template was supplied. This is an expert walkthrough, not evidence of user adoption or standards compliance.
 
 ## Scope and method
 
@@ -113,8 +113,8 @@ The native Tauri shell, persistence, file dialogs, AI provider setup, team excha
 1. Correct Home status semantics and residual-risk wording.
 2. Keep treatment within a clearly labeled guided journey; unify stage counts and explain outstanding work.
 3. Improve treatment labels and report task hierarchy; supply a versioned, coherent worked example.
-4. Validate with a small Tata pilot before expanding features.
+4. Validate with a small engineer pilot before expanding features.
 
 For that pilot, propose tasks rather than a presentation: define a gateway boundary, add an asset and damage scenario, explain a feasibility rating, record treatment with rationale, identify what blocks approval, and export a draft. Ask engineers to explain “control proposed,” “decision recorded,” and “risk accepted” in their own words. Observe completion time, wrong turns, assistance needed, and interpretation errors. Suggested targets are hypotheses to agree with the team, not established usability benchmarks.
 
-Confirm Tata's actual item structure, approved risk policy, reviewer responsibilities, supplier exchange format, and permitted AI deployment before claiming organization fit. Preserve the useful technical depth while making the normal path obvious: define scope → identify harm and attacks → assess risk → record treatment → review and share.
+Confirm the pilot organisation's actual item structure, approved risk policy, reviewer responsibilities, supplier exchange format, and permitted AI deployment before claiming organization fit. Preserve the useful technical depth while making the normal path obvious: define scope → identify harm and attacks → assess risk → record treatment → review and share.

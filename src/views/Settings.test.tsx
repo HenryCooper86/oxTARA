@@ -58,7 +58,7 @@ describe("Settings.tsx source — About card", () => {
     expect(callAt).toBeGreaterThan(guardAt);
     expect(body).toContain(`version || (isTauri() ? "" : "Browser preview")`);
     expect(body).toContain("CHANGELOG.md");
-    expect(body).toContain("docs/product/tata-engineer-pilot.md");
+    expect(body).toContain("docs/product/engineer-pilot.md");
   });
 });
 

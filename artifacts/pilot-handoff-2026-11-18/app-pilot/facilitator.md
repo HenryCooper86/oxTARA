@@ -1,6 +1,6 @@
 # Facilitator scorecard
 
-Copy this sheet for each participant. Give them only their assigned prompts from the [participant sheet](participant.md). Keep the quick start and the completion evidence in the [pilot guide](../../../docs/product/tata-engineer-pilot.md#proposed-pilot) with the facilitator. For a document-only handoff, use the [independent reviewer packet](../reviewer/README.md).
+Copy this sheet for each participant. Give them only their assigned prompts from the [participant sheet](participant.md). Keep the quick start and the completion evidence in the [pilot guide](../../../docs/product/engineer-pilot.md#proposed-pilot) with the facilitator. For a document-only handoff, use the [independent reviewer packet](../reviewer/README.md).
 
 ## Before the session
 

@@ -9,7 +9,7 @@ Start with the [README](../README.md) for what oxTARA is and how to run it.
 | [Features](features.md) | Everything the workbench does, workflow by workflow |
 | [Methodology](methodology.md) | Impact, feasibility methods, the Annex G adaptation, the risk matrix, treatment policy, ISO 26262 |
 | [Model providers](model-providers.md) | Setting up the optional AI assistant, routing and key storage |
-| [Engineer quick start and pilot guide](product/tata-engineer-pilot.md) | A first analysis, step by step, and the facilitated pilot |
+| [Engineer quick start and pilot guide](product/engineer-pilot.md) | A first analysis, step by step, and the facilitated pilot |
 | [Team review service](../services/team-review/README.md) | Running the optional GitHub sign-in and review portal |
 
 ## Building and releasing

@@ -16,7 +16,7 @@
 - Reuse existing risk, treatment, evidence, and report workflows; no new dependencies.
 - Training content and synthetic evidence must be conspicuously labeled and must never overwrite an existing analysis.
 - Retain explicit save, engineer decisions, and approval checks.
-- Actual Tata interviews, organization policy confirmation, and assistive-technology certification cannot be represented as completed by an automated walkthrough.
+- Actual user interviews, organization policy confirmation, and assistive-technology certification cannot be represented as completed by an automated walkthrough.
 
 ## Review Focus
 
@@ -63,18 +63,18 @@ Files: `artifacts/usability-completion-2026-10-26/`, `docs/product/` concise use
 - [x] Exercise boundary through treatment and draft export via a full data workflow test; verify report navigation and controls in the existing authorized preview. Browser file download was blocked by permission.
 - [x] Verify keyboard access, narrow desktop layout, and zoom/reflow where supported; save current screenshots.
 - [x] Run the full test suite, production build, style lint, and diff checks; obtain independent read-only review.
-- [x] Save an audit-item closure table, evidence/limitations, and a practical Tata pilot script. Report remaining external validation separately.
+- [x] Save an audit-item closure table, evidence/limitations, and a practical engineer pilot script. Report remaining external validation separately.
 
 Work remains uncommitted for user review; no deployment or merge is requested.
 
 ## Completion decisions and limits
 
-- Implemented together in the existing checkout, then moved all uncommitted work to `usability/tata-engineer-workflow`. No merge, deployment, or commit. This preserves the first increment without copying dirty files.
+- Implemented together in the existing checkout, then moved all uncommitted work to `usability/engineer-workflow`. No merge, deployment, or commit. This preserves the first increment without copying dirty files.
 - Training creation happens before first persistence, rather than a follow-up ordinary mutation: protected governance/evidence must be sealed by their existing APIs. This also avoids leaving a partially populated training project.
 - The training example explicitly uses the built-in matrix and maximum feasibility method so its teaching rationale remains reproducible. Real new analyses retain the user's device defaults.
 - The isolated browser origin and file-download permission gates were declined. No bypass attempted. Existing authorized preview checks and automated tests provide partial verification; native file dialogs and a fresh browser creation walkthrough remain unverified.
 - Independent review found one print regression; classified Important and fixed with a failing-then-passing native print event test. No other findings or deferred code issues.
-- Formal Tata user validation, organization policy approval, screen-reader validation, and native deployment acceptance remain external to this implementation.
+- Formal user validation, organization policy approval, screen-reader validation, and native deployment acceptance remain external to this implementation.
 
 ## Three-role follow-through
 

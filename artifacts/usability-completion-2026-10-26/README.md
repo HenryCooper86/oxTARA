@@ -1,8 +1,8 @@
 # oxTARA usability completion — 26 October 2026
 
-All six actionable product findings from the [initial audit](../usability-review-2026-10-26/README.md) have code changes. Engineering verification passed. Real Tata user validation and the permission-blocked browser creation/download checks are still outstanding.
+All six actionable product findings from the [initial audit](../usability-review-2026-10-26/README.md) have code changes. Engineering verification passed. Real user validation and the permission-blocked browser creation/download checks are still outstanding.
 
-Work is uncommitted on `usability/tata-engineer-workflow` in the original checkout; base `4b56271f2cecc4d90b8e4e7ceb10edae8b9e6f73`. No merge or deployment.
+Work is uncommitted on `usability/engineer-workflow` in the original checkout; base `4b56271f2cecc4d90b8e4e7ceb10edae8b9e6f73`. No merge or deployment.
 
 ## Audit closure
 
@@ -31,7 +31,7 @@ Work is uncommitted on `usability/tata-engineer-workflow` in the original checko
 
 ## All three engineering roles
 
-The user confirmed cybersecurity/TARA, ECU software and functional safety are all in scope. Guidance now explains each role's starting point and handoff, with direct workspace actions and a shared report-review action. No Tata risk policy was supplied or invented.
+The user confirmed cybersecurity/TARA, ECU software and functional safety are all in scope. Guidance now explains each role's starting point and handoff, with direct workspace actions and a shared report-review action. No organisational risk policy was supplied or invented.
 
 - The separate gateway training example includes a linked, explicitly synthetic hazardous-event draft. Severity, exposure and controllability are unset; classification remains pending and publication remains blocked. No safety goal or ASIL approval is fabricated.
 - Product assurance uses the clearer Components and Vulnerabilities tab labels. Evidence recording explains the required project role. Functional safety starts at Hazardous events and an unrated event no longer shows a QM-specific safety-goal placeholder.
@@ -66,6 +66,6 @@ The four screenshots below capture the task-first layout before a final CSS clea
 
 The browser permission gate declined opening `http://localhost:1420` for an isolated test portfolio. It also declined downloading the draft Markdown export from the existing preview. Neither action was bypassed or retried. Browser access was later restored for read-only checks in the already-authorized `127.0.0.1` preview; this does not clear either declined action.
 
-Consequently, fresh browser creation and real download completion are **not verified**. Export structures, text, package round trips and native-print event behavior passed automated tests. Native Tauri file dialogs/printing, Windows behavior, actual zoom, dark-theme contrast, complete keyboard-only operation, screen readers and formal Tata acceptance remain outside the verified scope.
+Consequently, fresh browser creation and real download completion are **not verified**. Export structures, text, package round trips and native-print event behavior passed automated tests. Native Tauri file dialogs/printing, Windows behavior, actual zoom, dark-theme contrast, complete keyboard-only operation, screen readers and formal organisational acceptance remain outside the verified scope.
 
-The [engineer quick start and pilot script](../../docs/product/tata-engineer-pilot.md) provides the next validation steps. Confirm Tata's actual operating context, approved risk policy, approval responsibilities and supplier exchange formats with the team before claiming organization fit.
+The [engineer quick start and pilot script](../../docs/product/engineer-pilot.md) provides the next validation steps. Confirm the pilot organisation's actual operating context, approved risk policy, approval responsibilities and supplier exchange formats with the team before claiming organization fit.

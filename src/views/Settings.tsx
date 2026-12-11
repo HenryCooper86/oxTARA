@@ -132,7 +132,7 @@ function AboutCard() {
         <b>oxTARA{label && ` ${label}`}</b> — AI-assisted automotive cybersecurity Threat Analysis and Risk Assessment per ISO/SAE 21434.
         The built-in automotive knowledge base remains available when every external provider is disabled or offline.
         This tool supports cybersecurity analysis and does not constitute a safety or certification assessment.
-        What changed in each release is in the changelog (<code>CHANGELOG.md</code>); the Tata engineer pilot &amp; quick start guide (<code>docs/product/tata-engineer-pilot.md</code>) walks through a first analysis.
+        What changed in each release is in the changelog (<code>CHANGELOG.md</code>); the engineer pilot &amp; quick start guide (<code>docs/product/engineer-pilot.md</code>) walks through a first analysis.
       </div>
     </Card>
   );
