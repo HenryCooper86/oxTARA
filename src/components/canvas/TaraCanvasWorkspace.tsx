@@ -47,6 +47,9 @@ export function TaraCanvasWorkspace({
     previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     surfaceRef.current?.focus();
     const handleKeyDown = (event: KeyboardEvent) => {
+      // A dialog or overlay open over the canvas has already taken this Esc to close
+      // itself; one Esc closes one layer, so focus mode stays on.
+      if (event.defaultPrevented) return;
       if (canvasFocusKeyEffect(event.key, event.metaKey, event.ctrlKey, event.altKey) !== "exit") return;
       event.preventDefault();
       onExitFocusRef.current();
