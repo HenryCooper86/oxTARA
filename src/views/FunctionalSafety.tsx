@@ -29,7 +29,7 @@ import {
 import { recordRef } from "../lib/record-refs";
 import { damageSearchHit, type SafetyDamagePosition } from "../lib/search";
 import type { Asil, HazardousEvent, Project, SafetyGoal } from "../lib/types";
-import { Button, EmptyState, Field, Modal, Pill, Select, Tabs, TextArea, TextInput } from "../components/ui";
+import { Button, EmptyState, Field, Modal, Pill, Select, Tabs, Term, TextArea, TextInput } from "../components/ui";
 import {
   IconCheck,
   IconEdit,
@@ -483,7 +483,7 @@ export function FunctionalSafety() {
       <div className="safety-metric-strip">
         <div><span>Readiness</span><b>{readiness.score}%</b><i><em style={{ width: `${readiness.score}%` }} /></i></div>
         <div><span>Accepted</span><b>{summary.acceptedCount}/{summary.eventCount}</b><small>classifications</small></div>
-        {ASIL_ORDER.map((asil) => <div key={asil} className={`safety-asil-metric asil-${asil.toLowerCase()}`}><span>{ASIL_META[asil].label}</span><b>{summary.asilCounts[asil]}</b><small>events</small></div>)}
+        {ASIL_ORDER.map((asil) => <div key={asil} className={`safety-asil-metric asil-${asil.toLowerCase()}`}><span>{asil === "QM" ? <Term k="qm" /> : ASIL_META[asil].label}</span><b>{summary.asilCounts[asil]}</b><small>events</small></div>)}
       </div>
 
       {tab === "hara" && (
@@ -542,7 +542,7 @@ export function FunctionalSafety() {
                 </section>
 
                 <section className="safety-editor-section">
-                  <div className="safety-section-title"><span>02</span><div><b>S/E/C classification</b><small>oxTARA calculates the ASIL deterministically; the engineering rationale and final acceptance remain human decisions.</small></div></div>
+                  <div className="safety-section-title"><span>02</span><div><b><Term k="sec" /> classification</b><small>oxTARA calculates the <Term k="asil" /> deterministically; the engineering rationale and final acceptance remain human decisions.</small></div></div>
                   <div className="safety-rating-grid">
                     {(["severity", "exposure", "controllability"] as const).map((key) => {
                       const title = key === "severity" ? "Severity" : key === "exposure" ? "Exposure" : "Controllability";
@@ -667,7 +667,7 @@ export function FunctionalSafety() {
                 <article className="safety-goal-card" key={goal.id}>
                   <header><div><span id={`safety-goal-reference-${goal.id}`}>{goal.itemName}</span><h3 id={`safety-goal-heading-${goal.id}`} aria-describedby={`safety-goal-reference-${goal.id}`} tabIndex={-1}>{goal.title.trim() || "Untitled safety goal"}</h3></div><AsilPill asil={goal.asil} /></header>
                   <p>{goal.description || "No safety-goal description recorded."}</p>
-                  <dl><div><dt>Safe state</dt><dd>{goal.safeState || "Not defined"}</dd></div><div><dt>FTTI</dt><dd>{goal.faultTolerantTimeInterval || "Not recorded"}</dd></div><div><dt>Verification</dt><dd>{goal.verificationCriteria || "Not defined"}</dd></div><div><dt>Owner</dt><dd>{goal.owner || "Unassigned"}</dd></div></dl>
+                  <dl><div><dt><Term k="safeState" /></dt><dd>{goal.safeState || "Not defined"}</dd></div><div><dt><Term k="ftti" /></dt><dd>{goal.faultTolerantTimeInterval || "Not recorded"}</dd></div><div><dt>Verification</dt><dd>{goal.verificationCriteria || "Not defined"}</dd></div><div><dt>Owner</dt><dd>{goal.owner || "Unassigned"}</dd></div></dl>
                   <div className="safety-goal-trace"><span>{linkedEvents.length} linked event{linkedEvents.length === 1 ? "" : "s"}</span><Pill tone={conflict ? "danger" : pending || !linkedEvents.length ? "default" : "success"}>{conflict ? "ASIL conflict" : pending ? "Assessment required" : linkedEvents.length ? "ASIL aligned" : "No event linked"}</Pill></div>
                   {linkedEvents.length > 0 && <ul className="report-assessment-list" aria-label="Linked hazardous events">
                     {linkedEvents.map(event => <li key={event.id}><button type="button" onClick={() => openHazardousEvent(event.id)}>
@@ -685,7 +685,7 @@ export function FunctionalSafety() {
 
       {tab === "interface" && (
         <div className="safety-interface-view" {...tabPanelProps(tabPanelId, tab)}>
-          <div className="safety-view-intro"><div><span>Cross-domain traceability</span><h2>TARA ↔ HARA interface</h2><p>Cybersecurity damage scenarios can contribute causes; ASIL remains determined solely by the functional-safety hazardous event.</p></div></div>
+          <div className="safety-view-intro"><div><span>Cross-domain traceability</span><h2>TARA ↔ <Term k="hara" /> interface</h2><p>Cybersecurity damage scenarios can contribute causes; ASIL remains determined solely by the functional-safety hazardous event.</p></div></div>
           <div className="safety-interface-flow"><div><IconFlow size={18} /><span>Cybersecurity evidence</span><b>Damage scenario</b></div><i /><div><IconWarning size={18} /><span>Functional safety</span><b>Hazardous event</b></div><i /><div><IconShield size={18} /><span>Safety concept</span><b>Safety goal</b></div></div>
           <div className="safety-interface-table-wrap">
             <table className="safety-interface-table"><thead><tr><th>Cybersecurity damage scenario</th><th>Hazardous event</th><th>S / E / C</th><th>ASIL</th><th>Safety goal</th><th>Decision</th></tr></thead><tbody>

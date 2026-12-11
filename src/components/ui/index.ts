@@ -16,6 +16,7 @@ export { RatingDots } from "./rating-dots";
 
 // New primitives (Phase 2, Task 9)
 export { Tooltip } from "./tooltip";
+export { Term } from "./Term";
 export { Menu } from "./menu";
 export type { MenuItem } from "./menu";
 export { Table } from "./table";

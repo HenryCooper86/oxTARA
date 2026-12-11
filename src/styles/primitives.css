@@ -163,6 +163,24 @@
 .tooltip-left { right: calc(100% + 6px); top: 50%; transform: translateY(-50%); }
 .tooltip-right { left: calc(100% + 6px); top: 50%; transform: translateY(-50%); }
 
+/* ---------- term (inline glossary definition) ---------- */
+.term-wrap { position: relative; display: inline; }
+.term-trigger {
+  display: inline; padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit;
+  letter-spacing: inherit; text-transform: inherit; cursor: help;
+  text-decoration: underline dotted; text-decoration-color: var(--text-muted); text-underline-offset: 3px;
+}
+.term-trigger:hover { text-decoration-color: var(--accent-text); }
+.term-trigger:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: var(--radius-sm); }
+.term-def {
+  display: none; position: absolute; z-index: 150; top: calc(100% + 6px); left: 0; width: max-content; max-width: min(320px, 80vw);
+  padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm);
+  background: var(--surface-chrome); border: 1px solid var(--border-default); color: var(--text-primary);
+  font-size: var(--text-2xs-size); font-weight: 500; font-style: normal; text-transform: none; letter-spacing: normal;
+  line-height: 1.4; text-align: left; white-space: normal; box-shadow: var(--elev-1); pointer-events: none;
+}
+.term-def.is-open { display: block; }
+
 /* ---------- menu ---------- */
 .menu-wrap { position: relative; display: inline-flex; }
 .menu-trigger { display: inline-flex; cursor: pointer; }

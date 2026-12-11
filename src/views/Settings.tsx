@@ -23,6 +23,7 @@ import {
   Pill,
   Select,
   TagInput,
+  Term,
   TextArea,
   TextInput,
   Toggle,
@@ -347,6 +348,7 @@ export function Settings() {
       </Card>
 
       <Card title="Analysis method">
+        <p className="field-hint"><Term k="attackPotential" /> rates attack feasibility from the effort an attacker needs; the method below decides how the five feasibility metrics combine.</p>
         {app.current && (
           <Field
             label={<span>Method for “{app.current.name}”</span>}
