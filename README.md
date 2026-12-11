@@ -10,12 +10,12 @@ A desktop workbench for automotive Threat Analysis and Risk Assessment under ISO
 
 [![CI](https://github.com/HenryCooper86/oxTARA/actions/workflows/ci.yml/badge.svg)](https://github.com/HenryCooper86/oxTARA/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Version 0.2.0](https://img.shields.io/badge/version-0.2.0%20preview-c8b560.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/github/v/release/HenryCooper86/oxTARA?color=c8b560&label=release)](https://github.com/HenryCooper86/oxTARA/releases/latest)
 [![ISO/SAE 21434](https://img.shields.io/badge/ISO%2FSAE-21434-2f6f4e.svg)](docs/methodology.md)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-555.svg)](#build-the-desktop-app)
 [![Tauri 2](https://img.shields.io/badge/Tauri-2-24c8db.svg)](https://v2.tauri.app)
 
-[**Website**](https://oxtara.bionicloud.net) &middot; [**Try it**](#try-it-in-five-minutes) &middot; [**Features**](docs/features.md) &middot; [**Methodology**](docs/methodology.md) &middot; [**Documentation**](#documentation) &middot; [**Changelog**](CHANGELOG.md)
+[**Website**](https://oxtara.bionicloud.net) &middot; [**Download**](https://github.com/HenryCooper86/oxTARA/releases/latest) &middot; [**Try it**](#try-it-in-five-minutes) &middot; [**Features**](docs/features.md) &middot; [**Methodology**](docs/methodology.md) &middot; [**Documentation**](#documentation) &middot; [**Changelog**](CHANGELOG.md)
 
 </div>
 
@@ -83,10 +83,11 @@ npm run tauri dev       # run with hot reload
 npm run tauri build     # installer for the current OS
 ```
 
-oxTARA is in private preview at version 0.2.0. The release workflow builds macOS (Apple silicon and
-Intel) and Windows installers; they are updater-signed but not yet notarized or code-signed, so the
-operating system may warn on first launch. Linux builds from source. See
-[docs/release.md](docs/release.md).
+Installers for macOS (Apple silicon and Intel) and Windows are on the
+[releases page](https://github.com/HenryCooper86/oxTARA/releases/latest). They are not yet notarized
+or code-signed, so the operating system warns on first launch: on macOS, right-click the app and
+choose **Open**, or allow it in System Settings → Privacy & Security; on Windows, choose
+**More info → Run anyway**. Linux builds from source. See [docs/release.md](docs/release.md).
 
 ## Tests
 

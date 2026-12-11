@@ -69,18 +69,34 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
-      - uses: tauri-apps/tauri-action@v1
+      # macOS signing + notarization, exported only for the secrets that are configured.
+      # An unset secret reaches `env:` as an empty string, and the Tauri bundler treats an
+      # empty APPLE_CERTIFICATE as a certificate to import, which fails the whole bundle
+      # (the v0.2.0 tag failed this way). Without these the app is ad-hoc signed
+      # (tauri.conf.json signingIdentity "-") and notarization is skipped.
+      - name: Export configured Apple signing secrets
+        shell: bash
         env:
-          # Updater package signing (docs/release.md §Key rotation).
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # macOS signing + notarization.
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -n "${!name}" ]; then
+              { echo "$name<<__OXTARA_SECRET_EOF__"; printf '%s\n' "${!name}"; echo "__OXTARA_SECRET_EOF__"; } >> "$GITHUB_ENV"
+              echo "$name: configured"
+            else
+              echo "$name: not configured"
+            fi
+          done
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          # Updater package signing (docs/release.md §Key rotation).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           # Windows signing (optional until the certificate exists — the build still ships unsigned).
         with:
           tagName: ${{ github.ref_name }}
