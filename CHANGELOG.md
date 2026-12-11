@@ -7,6 +7,11 @@ All notable changes to oxTARA are documented here. The format follows
 
 ### Fixed
 
+- CI passes again: the Tauri npm packages now match their Rust crates on the same minor version
+  (the desktop build refuses a mismatch), and `npm audit` is clean after updating `cross-spawn` and
+  `minimatch`. `@tauri-apps/api` stays on 2.12 because Tauri 2.13 needs GTK 0.19 while the pinned
+  desktop-test WebDriver plugin (1.5.1) still needs GTK 0.18; npm Tauri packages use `~` ranges so
+  a bump cannot drift ahead of its crate again.
 - Feature audit (see docs/product/2026-12-10-feature-audit.md): inserted AI drafts no longer read
   as "Edited after acceptance" in the evidence ledger; built-in methodology answers render as
   formatted text; creating a safety goal no longer revokes the engineer's acceptance; safety baseline
