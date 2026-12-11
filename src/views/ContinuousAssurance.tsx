@@ -38,6 +38,7 @@ import { TestEvidenceList } from "../components/assurance/TestEvidenceList";
 import { governanceMemberCan, governancePermissions, selectGovernanceActor } from "../lib/governance";
 import { Button, EmptyState, Field, Pill, Select, Tabs, Term, TextArea, TextInput } from "../components/ui";
 import { IconBadgeCheck, IconCheck, IconFile, IconPlus, IconRefresh, IconShield, IconWarning } from "../components/icons";
+import { WhenToUse } from "../components/assurance/WhenToUse";
 import { TestEvidenceForm } from "../components/assurance/TestEvidenceForm";
 import { ContinuousOperations } from "./ContinuousOperations";
 
@@ -340,8 +341,20 @@ export function ContinuousAssurance() {
         <div className="continuous-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="continuous-panel">
             <div className="continuous-panel-head"><div><span>Product inventory</span><b>Bill of materials</b></div><Pill>{summary.components} tracked</Pill></div>
+            <WhenToUse>Keep the <Term k="bom">bill of materials</Term> here: list every software, firmware and hardware component in the product, so a vulnerability or change can be tied to something you actually ship. Fill it in before you triage anything.</WhenToUse>
             {state.components.length === 0 ? (
-              <div className="continuous-empty"><IconFile size={24} /><b>No components recorded</b><span>Add the first versioned software, firmware, device, or container identity.</span></div>
+              <div className="continuous-empty"><IconFile size={24} /><b>No components recorded</b><span>Add the first versioned software, firmware, device, or container identity.</span>
+                {state.vulnerabilities.length === 0 && (
+                  <>
+                    <b>Start here</b>
+                    <ol className="continuous-start-here">
+                      <li>Add or import a <Term k="bom">BOM</Term>: add components with the form, or use Operations, then Imports, to load a CycloneDX or SPDX file.</li>
+                      <li>Triage vulnerabilities with <Term k="vex">VEX</Term>: on the Vulnerabilities tab, record each CVE and whether you are affected.</li>
+                      <li>Set a monitor: in Operations, then Monitoring, schedule a re-check so new advisories do not go unnoticed.</li>
+                    </ol>
+                  </>
+                )}
+              </div>
             ) : (
               <div className="continuous-record-list">
                 {state.components.map((component) => {
@@ -374,6 +387,7 @@ export function ContinuousAssurance() {
         <div className="continuous-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="continuous-panel">
             <div className="continuous-panel-head"><div><span>Exposure decisions</span><b>Vulnerability triage</b></div><Pill tone={summary.openVulnerabilities ? "warn" : "success"}>{summary.openVulnerabilities} open</Pill></div>
+            <WhenToUse>Record each known CVE against the component it affects and say whether the product is really exposed with a <Term k="vex">VEX</Term> statement; use it when an advisory arrives and before a release.</WhenToUse>
             {state.vulnerabilities.length === 0 ? (
               <div className="continuous-empty"><IconShield size={24} /><b>No vulnerabilities tracked</b><span>Add a CVE against a BOM component, then record an accountable VEX decision.</span></div>
             ) : (
@@ -429,6 +443,7 @@ export function ContinuousAssurance() {
         <div className="continuous-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="continuous-panel">
             <div className="continuous-panel-head"><div><span>Verification artifacts</span><b>Immutable test evidence</b></div><Pill>{summary.evidence} {summary.evidence === 1 ? "record" : "records"}</Pill></div>
+            <WhenToUse>Attach the test results that show a control works; use it when a reviewer or a report asks how you know a security claim holds.</WhenToUse>
             {state.testEvidence.length === 0 ? (
               <div className="continuous-empty"><IconBadgeCheck size={24} /><b>No evidence sealed</b><span>Record test results and artifact provenance against components, CVEs, or TARA threats.</span></div>
             ) : (
@@ -447,6 +462,7 @@ export function ContinuousAssurance() {
         <div className="continuous-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="continuous-panel">
             <div className="continuous-panel-head"><div><span>Release decisions</span><b>Change-impact queue</b></div><Pill tone={summary.openChanges ? "warn" : "success"}>{summary.openChanges} open</Pill></div>
+            <WhenToUse>Assess a planned change, such as a library upgrade or a new interface, for security impact and get it approved; use it before the change ships.</WhenToUse>
             {state.changeImpacts.length === 0 ? (
               <div className="continuous-empty"><IconRefresh size={24} /><b>No change assessed</b><span>Compare an engineering change to a sealed baseline and route it through independent approval.</span></div>
             ) : (

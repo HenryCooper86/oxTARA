@@ -45,7 +45,9 @@ import { isTauri } from "../lib/store-context";
 import { fetchOsvAdvisories, osvEligibleComponents } from "../lib/osv-fetch";
 import { fetchNvdAdvisories, nvdEligibleComponents } from "../lib/nvd-fetch";
 import { governanceMemberCan } from "../lib/governance";
-import { Button, Field, Pill, Select, Tabs, TextArea, TextInput } from "../components/ui";
+import { Button, Field, Pill, Select, Tabs, Term, TextArea, TextInput } from "../components/ui";
+import { WhenToUse } from "../components/assurance/WhenToUse";
+import { loadImportDocument } from "../lib/import-file";
 import { IconBadgeCheck, IconBrain, IconDownload, IconFlow, IconRefresh, IconWarning } from "../components/icons";
 
 type OperationsTab = "knowledge" | "imports" | "monitoring" | "integrations";
@@ -307,6 +309,19 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
     : !importDraft.sourceName.trim() ? "Enter a source name."
     : null;
 
+  /** Fills the same textarea as pasting does; failures go to the existing error toast. */
+  async function chooseImportFile() {
+    try {
+      const picked = await loadImportDocument();
+      if (!picked) return;
+      setImportDraft((draft) => ({ ...draft, document: picked.text, sourceName: draft.sourceName || picked.name.replace(/\.json$/i, "") }));
+      setImportPreview("");
+      app.toast(`Loaded ${picked.name}. Validate it before importing.`, "success");
+    } catch (error) {
+      app.toast(error instanceof Error ? error.message : String(error), "error");
+    }
+  }
+
   function previewImport() {
     try {
       const preview = previewAssuranceImport(importDraft.document, importDraft.format);
@@ -366,7 +381,7 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
   return (
     <div className="continuous-operations">
       <section className="continuous-ops-hero">
-        <div><span className="eyebrow">Assurance operations</span><h2>Knowledge, feeds, monitors, and ecosystem</h2><p>Reuse validated attack knowledge, ingest industry-standard BOM and advisory data, detect assurance drift, and keep connector outcomes auditable.</p></div>
+        <div><span className="eyebrow">Assurance operations</span><h2>Knowledge, feeds, monitors, and ecosystem</h2><p>Reuse validated attack knowledge, ingest industry-standard BOM and advisory data, detect assurance drift, and keep connector outcomes auditable.</p><WhenToUse>Come here once your BOM exists, to bring in supplier data, watch for new vulnerabilities and connect other tools; the four tabs below split those jobs.</WhenToUse></div>
         <div className="continuous-ops-metrics">
           <div><span>Knowledge</span><b>{summary.activeKnowledge}</b><small>{summary.applications} applications</small></div>
           <div><span>Imports</span><b>{summary.imports}</b><small>sealed receipts</small></div>
@@ -393,6 +408,7 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
         <div className="continuous-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="continuous-panel">
             <div className="continuous-panel-head"><div><span>Reusable security engineering</span><b>Published attack knowledge</b></div><Pill>{summary.knowledgeEntries} entries</Pill></div>
+            <WhenToUse>Save reusable attack patterns and control packages so later analyses start from proven material; use it when you have solved a problem you expect to meet again.</WhenToUse>
             {latestKnowledge.length === 0 ? <div className="continuous-empty"><IconBrain size={24} /><b>No reusable knowledge published</b><span>Capture attack patterns, steps, and control packages with immutable revision provenance.</span></div> : (
               <div className="continuous-ops-list">
                 {latestKnowledge.map((revision) => <article id={`continuous-knowledge-${revision.knowledgeId}`} tabIndex={-1} className={`continuous-ops-card ${searchTarget === `knowledge-${revision.knowledgeId}` ? "is-search-target" : ""}`} key={revision.knowledgeId}>
@@ -439,6 +455,7 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
         <div className="continuous-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="continuous-panel">
             <div className="continuous-panel-head"><div><span>Supply-chain intake</span><b>Immutable import receipts</b></div><Pill>{state.importRecords.length} sealed</Pill></div>
+            <WhenToUse>Load a supplier BOM or a vulnerability advisory file instead of retyping it; each import is kept as a <Term k="sealedRecord">sealed record</Term> so you can show where the data came from.</WhenToUse>
             {state.importRecords.length === 0 ? <div className="continuous-empty"><IconDownload size={24} /><b>No assurance data imported</b><span>Validate and import CycloneDX, SPDX, OSV, or generic CVE JSON with digest-backed provenance.</span></div> : (
               <div className="continuous-record-list">{[...state.importRecords].reverse().map((record) => <article id={`continuous-import-${record.id}`} tabIndex={-1} className={`continuous-record ${searchTarget === `import-${record.id}` ? "is-search-target" : ""}`} key={record.id}><div className="continuous-record-icon"><IconDownload size={19} /></div><div className="continuous-record-main"><span>{ASSURANCE_IMPORT_FORMAT_LABELS[record.format]} · {shortDate(record.importedAt)}</span><b>{record.sourceName}</b><p>{record.recordsAdded} added · {record.recordsUpdated} updated · {record.warnings.length} warnings</p><code>sha256:{record.documentDigest}</code></div><div className="continuous-record-meta"><Pill tone={record.warnings.length ? "warn" : "success"}>{record.recordsRead} read</Pill><small>{record.integrationId ? integrationNames.get(record.integrationId) ?? "Unknown integration" : "Manual intake"}</small></div></article>)}</div>
             )}
@@ -474,6 +491,10 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
               <Field label="Source name"><TextInput value={importDraft.sourceName} onChange={(event) => setImportDraft((draft) => ({ ...draft, sourceName: event.target.value }))} placeholder="Supplier release R12" /></Field>
               <Field label="Integration"><Select value={importDraft.integrationId} onChange={(event) => setImportDraft((draft) => ({ ...draft, integrationId: event.target.value }))} options={[{ value: "", label: "Manual intake" }, ...state.integrations.map((integration) => ({ value: integration.id, label: integration.name }))]} /></Field>
               <Field label="JSON document" hint="Maximum 5 MB / 10,000 records"><TextArea rows={12} value={importDraft.document} onChange={(event) => { setImportDraft((draft) => ({ ...draft, document: event.target.value })); setImportPreview(""); }} placeholder="Paste CycloneDX, SPDX, or advisory JSON" /></Field>
+              <div className="continuous-file-pick">
+                <Button size="sm" variant="subtle" disabled={!canImport} title={canImport ? undefined : "Your role cannot import assurance data."} ariaDescribedBy="import-file-types" onClick={() => void chooseImportFile()}>Choose file…</Button>
+                <small id="import-file-types" className="continuous-ops-finding-hint">Accepts .json only (CycloneDX, SPDX, OSV or generic advisory). You can also paste.</small>
+              </div>
               {importPreview ? <div className="continuous-ops-preview"><IconBadgeCheck size={17} /><span>{importPreview}</span></div> : null}
               <div className="continuous-ops-actions"><Button variant="subtle" disabled={!importDraft.document.trim()} onClick={previewImport}>Validate</Button><Button disabled={importSealBlocker !== null} title={importSealBlocker ?? undefined} ariaDescribedBy={importSealBlocker ? "import-seal-reason" : undefined} onClick={executeImport}>Import and seal</Button></div>
               {importSealBlocker ? <small id="import-seal-reason" className="continuous-ops-finding-hint">{importSealBlocker}</small> : null}
@@ -486,6 +507,7 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
         <div className="continuous-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="continuous-panel">
             <div className="continuous-panel-head"><div><span>Continuous checks</span><b>Monitors and findings</b></div><Pill tone={summary.openFindings ? "warn" : "success"}>{summary.openFindings} open</Pill></div>
+            <WhenToUse>Set a monitor to re-check your BOM, evidence and baselines on a schedule and raise findings when something drifts; use it after the BOM is in.</WhenToUse>
             {state.monitors.length === 0 ? <div className="continuous-empty"><IconRefresh size={24} /><b>No assurance monitors configured</b><span>Create deterministic local checks for exposure, evidence freshness, baseline drift, or connector health.</span></div> : (
               <div className="continuous-ops-list">{state.monitors.map((monitor) => {
                 const latest = latestRuns.get(monitor.id);
@@ -512,6 +534,7 @@ export function ContinuousOperations({ searchTarget }: { searchTarget: string | 
         <div className="continuous-grid" {...tabPanelProps(tabPanelId, tab)}>
           <section className="continuous-panel">
             <div className="continuous-panel-head"><div><span>Ecosystem boundary</span><b>Connector health</b></div><Pill>{summary.integrations} configured</Pill></div>
+            <WhenToUse>Register the outside tools this project exchanges data with, such as an issue tracker or a feed, and log each sync; use it when data flows to or from another system.</WhenToUse>
             {state.integrations.length === 0 ? <div className="continuous-empty"><IconFlow size={24} /><b>No ecosystem integrations configured</b><span>Register credential-free connector metadata, then seal each import, export, or sync outcome.</span></div> : (
               <div className="continuous-ops-list">{state.integrations.map((integration) => {
                 const latest = latestSyncs.get(integration.id);

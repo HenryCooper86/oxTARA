@@ -1,18 +1,18 @@
 import { newAsset, newAttackPath, newDamage, newItem, newThreat } from "./engine";
 import { newControl } from "./controls";
 import { addGovernanceMember, ensureProjectGovernance } from "./governance";
-import { ensureProjectContinuousAssurance, recordTestEvidence } from "./continuous-assurance";
+import { addBomComponent, addVulnerability, ensureProjectContinuousAssurance, recordTestEvidence } from "./continuous-assurance";
 import { withRecordRefs } from "./record-refs";
 import { uid } from "./uid";
 import { functionalSafetyState, newHazardousEvent } from "./safety";
-import type { Project } from "./types";
+import type { BomComponentType, Project } from "./types";
 
 export const GATEWAY_TRAINING_NAME = "Gateway training example · v1";
-export const GATEWAY_TRAINING_DESCRIPTION = "Synthetic training analysis: a telematics unit routes diagnostic traffic through a central gateway to a braking ECU. The boundary includes gateway routing policy and the diagnostic interface; telematics compromise is an assumed precondition, and brake control software is outside scope. Ratings illustrate the built-in matrix and maximum feasibility method; they are not Tata policy or vehicle validation. Practice: inspect the linked damage, rating rationales, treatment and synthetic evidence. Review the linked unrated hazardous event in Functional safety, then review the outstanding checks and assign a reviewer in Reports.";
+export const GATEWAY_TRAINING_DESCRIPTION = "Synthetic training analysis: a telematics unit routes diagnostic traffic through a central gateway to a braking ECU. The boundary includes gateway routing policy and the diagnostic interface; telematics compromise is an assumed precondition, and brake control software is outside scope. Ratings illustrate the built-in matrix and maximum feasibility method; they are not Tata policy or vehicle validation. Practice: inspect the linked damage, rating rationales, treatment and synthetic evidence. Review the linked unrated hazardous event in Functional safety, then review the outstanding checks and assign a reviewer in Reports. Product assurance also holds a small synthetic component list and one example vulnerability to triage.";
 
 /** Populates only a newly created empty analysis; never migrates or overwrites an example. */
 export function populateGatewayTraining(empty: Project, now = new Date().toISOString()): Project {
-  if (empty.items.length || empty.controls.length || empty.governance?.members.length || empty.continuousAssurance?.testEvidence.length) {
+  if (empty.items.length || empty.controls.length || empty.governance?.members.length || empty.continuousAssurance?.testEvidence.length || empty.continuousAssurance?.components.length || empty.continuousAssurance?.vulnerabilities.length) {
     throw new Error("Training content requires an empty new analysis.");
   }
   const damage = { ...newDamage({
@@ -75,5 +75,21 @@ export function populateGatewayTraining(empty: Project, now = new Date().toISOSt
     notes: "Synthetic teaching record. Given the modeled allowlist and authorization, an unauthorized request is rejected and an authorized service request is allowed. No vehicle, ECU, bench or automated test was run. Replace these assumptions with real requirements, test steps, artifacts and results in a separate production assessment.",
     threatIds: [threat.id], controlIds: [control.id],
   }, project.governance!.activeMemberId, now);
+  // Example bill of materials, created through the same lib calls as the Product assurance forms so the
+  // audit history and seals verify. Names are generic on purpose; versions and the CVE id are synthetic.
+  const actor = project.governance!.activeMemberId;
+  const bom: Array<{ name: string; version: string; type: BomComponentType; supplier: string; purl: string; licenses: string[] }> = [
+    { name: "Example RTOS", version: "4.2.0", type: "operatingSystem", supplier: "Synthetic RTOS vendor", purl: "pkg:generic/example-rtos@4.2.0", licenses: ["Apache-2.0"] },
+    { name: "Example TLS library", version: "3.1.4", type: "library", supplier: "Synthetic open-source project", purl: "pkg:generic/example-tls@3.1.4", licenses: ["Apache-2.0"] },
+    { name: "Example CAN stack", version: "2.0.1", type: "library", supplier: "Synthetic supplier", purl: "pkg:generic/example-can-stack@2.0.1", licenses: ["LicenseRef-Proprietary"] },
+    { name: "Gateway routing firmware", version: "1.0.0", type: "firmware", supplier: "Training team (synthetic)", purl: "pkg:generic/gateway-routing-firmware@1.0.0", licenses: ["LicenseRef-Proprietary"] },
+  ];
+  for (const component of bom) project = addBomComponent(project, component, actor, now);
+  const tls = project.continuousAssurance!.components.find((component) => component.name === "Example TLS library")!;
+  project = addVulnerability(project, {
+    cveId: "CVE-2026-0001",
+    summary: "SYNTHETIC — certificate validation can be bypassed in the example TLS library before 3.1.5. Illustrative record for practising triage; not a real advisory.",
+    severity: "high", cvssScore: 8.1, source: "Synthetic training advisory", componentIds: [tls.id], fixedVersion: "3.1.5",
+  }, actor, now);
   return withRecordRefs(project);
 }

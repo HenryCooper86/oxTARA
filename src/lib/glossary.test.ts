@@ -5,7 +5,7 @@ describe("glossary", () => {
   const entries = Object.entries(GLOSSARY) as [string, GlossaryEntry][];
 
   it("covers the vocabulary the UI relies on", () => {
-    for (const key of ["hara", "sec", "asil", "qm", "ftti", "safeState", "vex", "attackPotential", "cal"]) {
+    for (const key of ["hara", "sec", "asil", "qm", "ftti", "safeState", "vex", "bom", "sealedRecord", "attackPotential", "cal"]) {
       expect(Object.keys(GLOSSARY)).toContain(key);
     }
   });
