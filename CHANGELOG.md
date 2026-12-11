@@ -7,13 +7,18 @@ All notable changes to oxTARA are documented here. The format follows
 
 ### Added
 
-- Architecture, drawn and animated: seven diagrams show how oxTARA fits together, one attack path
+- Architecture, drawn and animated: eight diagrams show how oxTARA fits together, one attack path
   rated step by step, how records link from the item to an approved report, the canvas rule pack,
-  the optional AI assistant, review and approval, and the release pipeline. One source,
+  inside the TARA canvas, the optional AI assistant, review and approval, and the release
+  pipeline. One source,
   `src/architecture/diagrams.ts`, draws them; `npm run docs:architecture` writes them to
   `docs/architecture/`, which the README, `docs/architecture.md` and the website show.
   `docs/architecture.md` adds Mermaid sequence charts for saving, the canvas, the assistant,
   review and releases.
+- `docs/canvas.md`, a full tour of the TARA canvas with recordings: drawing with the automotive
+  stencils, flows and their modeled controls, model checks, the rule pack's threats, risk and
+  coverage overlays, attack-route tracing, asset drafts, navigation, editing, the keyboard and
+  export. The README gains a TARA canvas section.
 
 ### Build and CI
 

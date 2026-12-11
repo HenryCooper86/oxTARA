@@ -15,7 +15,7 @@ A desktop workbench for automotive Threat Analysis and Risk Assessment under ISO
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-555.svg)](#build-the-desktop-app)
 [![Tauri 2](https://img.shields.io/badge/Tauri-2-24c8db.svg)](https://v2.tauri.app)
 
-[**Website**](https://oxtara.bionicloud.net) &middot; [**Download**](https://github.com/HenryCooper86/oxTARA/releases/latest) &middot; [**Try it**](#try-it-in-five-minutes) &middot; [**Features**](docs/features.md) &middot; [**Methodology**](docs/methodology.md) &middot; [**Architecture**](docs/architecture.md) &middot; [**Documentation**](#documentation) &middot; [**Changelog**](CHANGELOG.md)
+[**Website**](https://oxtara.bionicloud.net) &middot; [**Download**](https://github.com/HenryCooper86/oxTARA/releases/latest) &middot; [**Try it**](#try-it-in-five-minutes) &middot; [**Features**](docs/features.md) &middot; [**Canvas**](docs/canvas.md) &middot; [**Methodology**](docs/methodology.md) &middot; [**Architecture**](docs/architecture.md) &middot; [**Documentation**](#documentation) &middot; [**Changelog**](CHANGELOG.md)
 
 </div>
 
@@ -38,7 +38,7 @@ engineer accepts them.
 | **Analyse** | Item definition → assets → damage scenarios → STRIDE threats → attack paths → feasibility → risk → treatment. Stable references (`AS-001`, `TS-002`, `AP-003`, `MT-004`) follow every record into the register, search, exports and reports. 14 threat-library templates, plus platform packs for Horizon Robotics and D-Robotics compute |
 | **Rate** | Impact across safety, financial, operational and privacy; feasibility on the five standard metrics, combined by the Annex G attack-potential method (or average, or maximum). A 5×5 matrix gives the risk value; each project can carry its own matrix and acceptance threshold |
 | **Treat** | Shared control records with status, owner and test evidence, so one measure is tracked once. Avoid, reduce, share or retain, with a rationale and residual risk. Optionally count a risk as treated only when its control is verified by passing evidence |
-| **Draw** | A vehicle data-flow canvas with automotive stencils and trust zones. A versioned rule pack proposes STRIDE threats for you to review and insert, and drafts assets from what you drew |
+| **Draw** | The [TARA canvas](docs/canvas.md): draw the vehicle with 26 automotive stencils, trust zones and data flows that record their protocol and controls. A versioned rule pack proposes STRIDE threats, each with its reason and a fix; risk and coverage overlays, attack-route tracing and asset drafts work on the same diagram |
 | **Review** | A project-wide risk register with Excel/CSV export and import, sealed baselines with exact before/after diffs, a daily review draft, and review by file: a colleague's returned decisions are adopted only when you accept them |
 | **Report** | Executive, engineering, assurance and supplier editions as Word, PDF or Markdown, with claim-level source tracing, a "What's left before approval" checklist, and approval by a reviewer other than the preparer. ReqIF and Jira CSV for engineering handoff |
 | **Go further** | ISO 26262 HARA and ASIL, cybersecurity goals and claims with a derived GSN assurance case, standards coverage for ISO/SAE 21434, ISO 26262, UN R155 and GB 44495/44496, and a sealed BOM with live OSV.dev and NVD advisories |
@@ -56,6 +56,30 @@ Every feature in detail: **[docs/features.md](docs/features.md)**.
     <td><sub>Reports list what blocks approval, each with a link to fix it.</sub></td>
   </tr>
 </table>
+
+## The TARA canvas
+
+Draw the vehicle, and the canvas turns it into threats you can review and add to the analysis.
+
+<p align="center"><img src="docs/images/canvas-build.gif" width="860" alt="Recording: a Keyless Entry Module is placed from the stencils, an Unlock request flow over UHF radio is drawn into the central gateway and marked as crossing a trust boundary, and Analyze grows from 10 to 15 generated threats, the first being spoofed keyless messages to the gateway"></p>
+
+- **Draw** with 26 automotive stencils (ECUs, data stores, external actors), custom objects and
+  trust zones. Each data flow records its protocol, whether it crosses a trust boundary, and seven
+  modeled controls such as source authentication, integrity and replay protection.
+- **Check** the model as you go: ISO/SAE 21434 completeness messages flag gaps such as an
+  unauthenticated sender crossing a boundary.
+- **Analyze**: the deterministic rule pack `tara-automotive-dfd` 1.1.0 proposes STRIDE threats,
+  each with why it was generated, a credible attack method and a recommended treatment. Add the
+  ones you choose to the analysis; each keeps its provenance.
+- **See risk on the diagram** with risk and coverage overlays, and trace an attack route hop by
+  hop from an entry point to a target.
+- **Work fast**: undo and redo, groups, locks, align and distribute, copy and paste with a
+  preview, a removal-impact preview, search, outline, saved views, a minimap, focus mode, full
+  keyboard control, and SVG or PNG export.
+
+<p align="center"><img src="docs/images/canvas-overlays.gif" width="860" alt="Recording: the Risk overlay tints elements and flows by threat severity, the Coverage overlay shows every element carries a threat, and an attack route is traced from the telematics unit through the central gateway to the braking ECU"></p>
+
+The full tour, with every panel: **[docs/canvas.md](docs/canvas.md)**.
 
 ## How it works
 
@@ -128,6 +152,7 @@ test.
 | Read | For |
 |---|---|
 | [Features](docs/features.md) | Everything the workbench does, workflow by workflow |
+| [TARA canvas](docs/canvas.md) | Drawing the vehicle, the rule pack, overlays, route tracing and every canvas tool |
 | [Methodology](docs/methodology.md) | Risk matrix, feasibility methods, the Annex G adaptation, treatment policy, ISO 26262 |
 | [Model providers](docs/model-providers.md) | Setting up the optional AI assistant |
 | [Architecture](docs/architecture.md) | Animated diagrams of every part, sequence charts, tech stack and source layout |

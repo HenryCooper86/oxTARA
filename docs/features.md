@@ -56,7 +56,8 @@ has the short version. [Methodology](methodology.md) explains how the numbers ar
   insert; each keeps its rule-pack provenance. **Draft assets…** stages asset drafts from the
   diagram you have drawn. The canvas has a minimap, saved views, search, copy and paste,
   keyboard placement and moves, and a preview of what an edit or removal would break. Diagrams
-  export as SVG or PNG.
+  export as SVG or PNG. Risk and coverage overlays and attack-route tracing work on the diagram
+  itself. The full tour: [The TARA canvas](canvas.md).
 
 ## Controls and treatment
 

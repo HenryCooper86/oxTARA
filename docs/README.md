@@ -16,6 +16,7 @@ Start with the [README](../README.md) for what oxTARA is and how to run it.
 
 | Page | What it covers |
 |---|---|
+| [TARA canvas](canvas.md) | Drawing the vehicle, the rule pack, overlays, route tracing and every canvas tool |
 | [Architecture](architecture.md) | Animated diagrams, sequence charts, tech stack, source layout and design rules |
 | [Release process](release.md) | Version bumps, signing secrets, the release workflow and the updater |
 | [Release notes](releases/) | Notes per published version |

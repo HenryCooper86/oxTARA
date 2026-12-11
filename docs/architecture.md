@@ -14,6 +14,7 @@ charts below them are Mermaid, which GitHub draws in place.
 - [One attack path, rated](#one-attack-path-rated)
 - [From the item to an approved report](#from-the-item-to-an-approved-report)
 - [From a diagram to threats](#from-a-diagram-to-threats)
+- [Inside the TARA canvas](#inside-the-tara-canvas)
 - [The optional AI assistant](#the-optional-ai-assistant)
 - [Review and approval](#review-and-approval)
 - [Build and release](#build-and-release)
@@ -106,6 +107,18 @@ sequenceDiagram
     C->>T: materializeArchitectureThreat: a threat scenario with its provenance
     Note over C,T: Editing the diagram later flags threats whose source changed
 ```
+
+## Inside the TARA canvas
+
+![One model of the vehicle. You draw it once; the checks, threats, overlays, routes and drafts all read from it.](architecture/canvas-model.svg)
+
+The canvas edits the project's architecture model directly (`src/lib/dfd.ts`,
+`src/lib/tara-canvas*.ts`, `src/components/canvas/`): elements, flows, trust zones and their
+security properties. Validation, threat generation, the risk and coverage overlays, attack-route
+tracing and asset drafts are all computed from that one model, so they never disagree with the
+diagram. Saved views, groups and position locks are presentation state stored with the project.
+The canvas is designed around five lenses on the same model; System ships today. See
+[The TARA canvas](canvas.md) for the full tour.
 
 ## The optional AI assistant
 

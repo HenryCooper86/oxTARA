@@ -338,4 +338,54 @@ const release: Diagram = {
   steps: { count: 5, seconds: 2.2 },
 };
 
-export const DIAGRAMS: readonly Diagram[] = [overview, rating, records, canvas, assistant, review, release];
+
+/* ------------------------------------------------------------- canvas model */
+
+const DRAW: [string, string, string][] = [
+  ["26 automotive stencils", "ECUs, data stores", "and external actors"],
+  ["Data flows", "A protocol and seven", "modeled controls"],
+  ["Trust zones", "The boundaries", "a flow can cross"],
+  ["Security profiles", "Authentication, secure", "boot, audit logging"],
+];
+const GIVES: [string, string][] = [
+  ["STRIDE threats", "From the rule pack, each with its reason and a fix"],
+  ["Risk and coverage overlays", "Threat severity and coverage on the diagram itself"],
+  ["Attack-route tracing", "Numbered hops from an entry point along the flows"],
+  ["Asset drafts", "Staged from what you drew, for you to accept"],
+  ["SVG and PNG export", "The diagram for reports and reviews"],
+  ["Into the TARA", "Only the threats you pick, with their provenance"],
+];
+const LENSES: [string, string][] = [
+  ["System", "Today"],
+  ["Assets & Harm", "Planned"],
+  ["Threats", "Planned"],
+  ["Attack Paths", "Planned"],
+  ["Risk Treatment", "Planned"],
+];
+
+const canvasModel: Diagram = {
+  id: "canvas-model",
+  width: 960,
+  height: 484,
+  title: "Inside the TARA canvas",
+  summary: "One model of the vehicle. You draw it once; the checks, threats, overlays, routes and drafts all read from it.",
+  groups: [
+    { x: 20, y: 16, w: 212, h: 356, title: "You draw", tone: "accent" },
+    { x: 536, y: 16, w: 404, h: 356, title: "It gives you", tone: "ok" },
+    { x: 20, y: 392, w: 920, h: 84, title: "Lenses on the same model" },
+  ],
+  nodes: [
+    ...DRAW.map(([title, a, b], index): DiagramNode => ({ x: 36, y: 48 + index * 80, w: 180, h: 70, title, lines: [a, b], tone: "accent" })),
+    { x: 268, y: 92, w: 232, h: 132, title: "Canvas model", lines: ["Elements, flows and zones", "with their properties", "Undo, groups and locks", "Saved views, search, outline"], tone: "accent" },
+    { x: 268, y: 262, w: 232, h: 76, title: "Model check", lines: ["ISO/SAE 21434 completeness", "messages as you draw"], tone: "warn" },
+    ...GIVES.map(([title, line], index): DiagramNode => ({ x: 552, y: 48 + index * 54, w: 372, h: 46, title, lines: [line], tone: index === 5 ? "ok" : "plain" })),
+    ...LENSES.map(([title, line], index): DiagramNode => ({ x: 36 + index * 180, y: 416, w: 165, h: 52, title, lines: [line], tone: index === 0 ? "accent" : "muted", small: true })),
+  ],
+  flows: [
+    ...DRAW.map((_, index) => ({ d: curve(216, 83 + index * 80, 266, 124 + index * 24), tone: "accent" as const })),
+    { d: down(384, 224, 260), tone: "warn" },
+    ...GIVES.map((_, index) => ({ d: curve(500, 158, 550, 71 + index * 54), tone: index === 5 ? ("ok" as const) : ("accent" as const) })),
+  ],
+};
+
+export const DIAGRAMS: readonly Diagram[] = [overview, rating, records, canvas, canvasModel, assistant, review, release];
