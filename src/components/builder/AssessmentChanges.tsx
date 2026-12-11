@@ -10,7 +10,8 @@ import type { FeasibilityMethod, Project } from "../../lib/types";
 import { RegisterPages } from "./RegisterPages";
 import { useRegisterPage } from "./use-register-page";
 import { IconSearch } from "../icons";
-import { Button, Pill, RecordRef, Select } from "../ui";
+import { Button, Field, Pill, RecordRef, Select, TextInput } from "../ui";
+import { BASELINE_EXPLANATION, baselineSealAccess, defaultBaselineName, sealBaselineFromChanges } from "../../lib/baseline-seal";
 
 export interface ComparisonPosition {
   action: "comparison";
@@ -22,6 +23,40 @@ export interface ComparisonPosition {
   changeId: string;
   sourceAction: "record" | "decision";
   expandedIds: string[];
+}
+
+/** One-step "Seal a baseline": the same governance path as the Governance view, without the detour. */
+function SealBaselineForm({ project }: { project: Project }) {
+  const app = useApp();
+  const access = baselineSealAccess(project);
+  const [name, setName] = useState(() => defaultBaselineName(project.governance?.baselines.length ?? 0));
+  const [ownerName, setOwnerName] = useState("");
+  const needsOwner = access.kind === "needsOwner";
+  const canSeal = access.kind !== "denied" && !!name.trim() && (!needsOwner || !!ownerName.trim());
+  function seal() {
+    try {
+      app.commitGovernance((current) => {
+        if (current.id !== project.id) throw new Error("The open project has changed.");
+        return sealBaselineFromChanges(current, { name, ownerName });
+      });
+      app.toast("Baseline sealed", "success");
+    } catch (error) {
+      app.toast(error instanceof Error ? error.message : String(error), "error");
+    }
+  }
+  return <div className="assessment-changes-empty">
+    <b>No baseline to compare yet</b>
+    <p>{BASELINE_EXPLANATION} Seal one now, then every later edit shows up here.</p>
+    {access.kind === "denied" ? <>
+      <p role="status">{access.reason} Switch to a role that can seal baselines in Governance.</p>
+      <Button variant="subtle" onClick={() => app.setView("governance")}>Open Governance</Button>
+    </> : <div className="governance-form">
+      <Field label="Baseline name"><TextInput value={name} onChange={(event) => setName(event.target.value)} /></Field>
+      {needsOwner && <Field label="Your name" hint="Sets you up as the local project owner, who is allowed to seal baselines.">
+        <TextInput value={ownerName} onChange={(event) => setOwnerName(event.target.value)} placeholder="Name or accountable team" /></Field>}
+      <Button variant="primary" disabled={!canSeal} onClick={seal}>Seal a baseline</Button>
+    </div>}
+  </div>;
 }
 
 export function AssessmentChanges({ project, method, onOpen, resume, initialCheckpointId }: {
@@ -94,13 +129,13 @@ export function AssessmentChanges({ project, method, onOpen, resume, initialChec
   }
 
   return <section ref={panelRef} className="assessment-changes" aria-labelledby="assessment-changes-heading">
-    <div className="assessment-changes-heading"><div><h3 id="assessment-changes-heading">Changes since baseline</h3><p>Compare the current TARA with a sealed engineering checkpoint.</p></div><Button variant="ghost" size="sm" onClick={() => app.setView("governance")}>Manage baselines</Button></div>
-    {!baseline ? <div className="assessment-changes-empty"><b>No baseline to compare yet</b><p>Create a named checkpoint in Governance after reviewing the analysis. Future edits can then be traced back to that checkpoint.</p><Button variant="subtle" onClick={() => app.setView("governance")}>Open governance</Button></div> : <>
+    <div className="assessment-changes-heading"><div><h3 id="assessment-changes-heading">Changes since baseline</h3><p>Compare the current assessment with a baseline: a fixed, tamper-evident copy that can't be edited or deleted.</p></div><Button variant="ghost" size="sm" onClick={() => app.setView("governance")}>Manage baselines</Button></div>
+    {!baseline ? <SealBaselineForm project={project} /> : <>
       <div className="assessment-changes-controls">
         <label><span>Compare with</span><Select aria-label="Comparison baseline" value={baseline.id} onChange={event => { setExpandedIds(new Set()); pages.setPage(1); setBaselineId(event.target.value); }} options={baselines.map((entry) => ({ value: entry.id, label: `${entry.name} · ${formatDate(entry.createdAt)}` }))} /></label>
         <label className="assessment-changes-check"><input ref={decisionFilter} type="checkbox" checked={onlyDecisions} onChange={event => filterDecisions(event.target.checked)} />Decisions to revisit ({decisions})</label>
       </div>
-      {!result?.valid ? <div role="alert" className="assessment-changes-empty"><b>This baseline cannot be verified</b><p>Its snapshot digest or project identity does not match. Choose another baseline or inspect its history in Governance.</p></div> : <>
+      {!result?.valid ? <div role="alert" className="assessment-changes-empty"><b>This baseline cannot be verified</b><p>Its stored digest or project identity does not match. Choose another baseline or inspect its history in Governance.</p></div> : <>
         <div className="register-summary" aria-label="Changes overview">
           <div><b>{changes.filter((change) => change.state === "added").length}</b><span>Added records</span></div>
           <div><b>{changes.filter((change) => change.state === "changed").length}</b><span>Changed records</span></div>

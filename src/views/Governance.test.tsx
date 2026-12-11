@@ -207,6 +207,6 @@ describe("Governance commit wiring — source-level guards", () => {
     expect(viewSource).toContain("selectGovernanceActor(current, event.target.value)");
     expect(viewSource).toContain('"Governance member added"');
     expect(viewSource).toContain('"Review assigned"');
-    expect(viewSource).toContain('"Immutable baseline sealed"');
+    expect(viewSource).toContain('"Baseline sealed"');
   });
 });

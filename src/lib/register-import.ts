@@ -246,7 +246,7 @@ export function parseRegisterGrid(grid: SheetCell[][], { useGenericRationale = f
   if (headerIndex === null) throw new Error(missingThreatColumnMessage(grid));
   const header = grid[headerIndex] ?? [];
   if (isComparisonHeader(header.map(normalizeHeader))) {
-    throw new Error("This worksheet lists baseline changes. Open Changes since baseline to review the checkpoint.");
+    throw new Error("This worksheet lists baseline changes. Open Changes since baseline to review the baseline.");
   }
   const index = new Map<string, number>();
   header.forEach((cell, position) => {
