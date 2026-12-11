@@ -792,7 +792,12 @@
 .tara-canvas-workspace.is-focus-mode {
   position: fixed;
   inset: 0;
-  z-index: 200;
+  /* Above the page it covers (the assistant button at 50, the narrow-screen
+     side panel at 80), below everything that opens on top of the canvas:
+     dialogs (.modal-backdrop, 100), the command palette and search
+     (.overlay-backdrop, 110) and toasts (.toast-host, 200). At 200 it hid
+     the Add data flow form and every other dialog opened in focus mode. */
+  z-index: 90;
 }
 
 /* ---------- command surfaces ---------- */

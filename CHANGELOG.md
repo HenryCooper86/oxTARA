@@ -20,6 +20,13 @@ All notable changes to oxTARA are documented here. The format follows
   coverage overlays, attack-route tracing, asset drafts, navigation, editing, the keyboard and
   export. The README gains a TARA canvas section.
 
+### Fixed
+
+- Dialogs opened from the TARA canvas in focus mode, such as Add data flow, now appear above the
+  canvas instead of opening invisibly behind it; the command palette, search and toasts show too.
+- In canvas focus mode, Esc in an open dialog closes only the dialog; a second Esc leaves focus
+  mode.
+
 ### Build and CI
 
 - `npm run check:architecture` runs in CI and fails when the diagram files are out of date; tests

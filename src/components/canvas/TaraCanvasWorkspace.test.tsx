@@ -9,6 +9,17 @@ import {
 } from ".";
 import workspaceSource from "./TaraCanvasWorkspace.tsx?raw";
 import taraCanvasCss from "../../styles/tara-canvas.css?raw";
+import primitivesCss from "../../styles/primitives.css?raw";
+import overlayCss from "../../styles/overlay.css?raw";
+
+/** The z-index declared in the rule whose selector list is exactly `selector`. */
+function zIndexOf(css: string, selector: string): number {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const rule = new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`, "m").exec(css);
+  const value = rule ? /z-index:\s*(-?\d+)/.exec(rule[1]) : null;
+  if (!value) throw new Error(`No z-index for ${selector}`);
+  return Number(value[1]);
+}
 
 const noop = () => {};
 
@@ -70,6 +81,19 @@ describe("Analyst Command Deck components", () => {
     expect(workspaceSource).toContain('document.documentElement.classList.remove("tara-canvas-focus-mode")');
     expect(workspaceSource).toContain("canvasFocusKeyEffect(event.key, event.metaKey, event.ctrlKey, event.altKey)");
     expect(workspaceSource).toContain("previousFocusRef.current?.isConnected");
+  });
+
+  it("keeps dialogs, overlays and toasts above the focus-mode canvas", () => {
+    const canvas = zIndexOf(taraCanvasCss, ".tara-canvas-workspace.is-focus-mode");
+    expect(canvas).toBeLessThan(zIndexOf(primitivesCss, ".modal-backdrop"));
+    expect(canvas).toBeLessThan(zIndexOf(overlayCss, ".overlay-backdrop"));
+    expect(canvas).toBeLessThan(zIndexOf(primitivesCss, ".toast-host"));
+  });
+
+  it("leaves focus mode on when an open dialog takes the Escape key", () => {
+    const handler = workspaceSource.slice(workspaceSource.indexOf("const handleKeyDown"));
+    expect(handler.indexOf("if (event.defaultPrevented) return;")).toBeGreaterThan(-1);
+    expect(handler.indexOf("if (event.defaultPrevented) return;")).toBeLessThan(handler.indexOf("canvasFocusKeyEffect("));
   });
 
   it("defines the complete Analyst Command Deck visual hierarchy", () => {
