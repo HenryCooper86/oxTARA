@@ -20,7 +20,7 @@ describe("compact TARA workspace", () => {
   });
 
   it("removes secondary topbar content without hiding save status in the footer", () => {
-    expect(compactRules).toMatch(/\.topbar-project,\s*\.topbar\s*>\s*\.btn\s*\{[^}]*display:\s*none/);
+    expect(compactRules).toMatch(/\.topbar-project,\s*\.topbar-crumb-sep,\s*\.topbar\s*>\s*\.btn\s*\{[^}]*display:\s*none/);
     expect(compactRules).not.toMatch(/\.save-ind[^}]*display:\s*none/);
     expect(compactRules).toMatch(/\.topbar-heading\s*\{[^}]*flex:\s*1/);
   });

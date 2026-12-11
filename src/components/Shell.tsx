@@ -241,7 +241,7 @@ export function WorkspaceStatusBar({ saveState, providerLabel, density, onToggle
   const densityLabel = density === "compact" ? "Compact" : "Comfortable";
   const densityAction = `Switch to ${density === "compact" ? "comfortable" : "compact"} density`;
   return (
-    <footer className="workspace-statusbar" aria-label="Workspace status">
+    <footer className="workspace-statusbar shell-panel" aria-label="Workspace status">
       <div className="workspace-save-status">
         <SaveIndicator saveState={saveState} />
         {saveState === "idle" && <span>Local workspace</span>}
@@ -439,7 +439,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <div className="shell">
         <aside
           id="app-sidebar"
-          className={`sidebar ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}
+          className={`sidebar shell-panel ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}
           aria-label="Application sidebar"
         >
           <div className="sidebar-header">
@@ -487,7 +487,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </aside>
 
         <div className="main">
-          <header className="topbar">
+          {/* The floating top bar (layout.css "shell"): sidebar controls, a
+              hairline, the breadcrumb; then the workbench tools and theme
+              switch as one toolbar group. */}
+          <header className="topbar shell-panel">
             <button
               type="button"
               className="icon-btn sidebar-toggle"
@@ -497,14 +500,23 @@ export function Shell({ children }: { children: React.ReactNode }) {
               title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
               onClick={toggleSidebar}
             >
-              <IconSidebar size={18} weight="bold" mirrored={sidebarCollapsed} />
+              <IconSidebar size={17} weight="bold" mirrored={sidebarCollapsed} />
             </button>
             {app.current && app.view !== "dashboard" && (
-              <button className="icon-btn" title="Close project and return Home" aria-label="Close project and return Home" onClick={app.closeProject}>
+              <button className="icon-btn topbar-back" title="Close project and return Home" aria-label="Close project and return Home" onClick={app.closeProject}>
                 <IconArrowLeft size={17} />
               </button>
             )}
+            <span className="toolbar-divider" aria-hidden="true" />
             <div className="topbar-heading">
+              {/* Breadcrumb, after oxFuzz: the open analysis leads, muted, and
+                  the workspace title follows it. */}
+              {app.current && app.view !== "dashboard" && (
+                <>
+                  <span className="topbar-project" title={app.current.name}>{app.current.name}</span>
+                  <IconChevronRight size={12} className="topbar-crumb-sep" aria-hidden="true" />
+                </>
+              )}
               {/* The third part of I2 (Phase 4 review): a workspace switch
                   announced nothing at all. The perverse result was that a
                   ⌘-digit that FAILED was announced (runShortcut toasts, and
@@ -519,11 +531,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   "Go to ..." commands, a sidebar click), and the workspace
                   name is not duplicated in the accessibility tree. */}
               <span className="topbar-title" aria-live="polite" aria-atomic="true">{viewTitle}</span>
-              {app.current && app.view !== "dashboard" && <span className="topbar-project">{app.current.name}</span>}
             </div>
             <div className="topbar-spacer" />
-            <WorkbenchTools hasProject={!!app.current} platform={detectPlatform()} onOpen={app.openOverlay} />
-            <AppearanceControls compact />
+            <div className="topbar-toolbar">
+              <WorkbenchTools hasProject={!!app.current} platform={detectPlatform()} onOpen={app.openOverlay} />
+              <span className="toolbar-divider" aria-hidden="true" />
+              <AppearanceControls compact />
+            </div>
             {app.saveState === "error" && <span className="header-save-error"><IconWarning size={15} />Save failed</span>}
             {app.view === "tara" && (
               <button
