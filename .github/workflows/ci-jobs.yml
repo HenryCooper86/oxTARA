@@ -35,6 +35,9 @@ jobs:
       - name: Lint styles
         run: npm run lint:styles
 
+      - name: Architecture diagrams are current
+        run: npm run check:architecture
+
       - name: Test
         run: npm run test:run
 
