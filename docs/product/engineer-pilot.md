@@ -1,6 +1,6 @@
-# oxTARA engineer quick start and Tata pilot
+# oxTARA engineer quick start and pilot guide
 
-This guide describes the current workflow. It does not establish Tata acceptance, approved risk policy, or compliance. Use fictional data for the first session.
+This guide describes the current workflow. It does not establish organisational acceptance, approved risk policy, or compliance. Use fictional data for the first session.
 
 ## First analysis
 
@@ -9,7 +9,7 @@ This guide describes the current workflow. It does not establish Tata acceptance
 3. Open the risk register. Compare initial risk, recorded treatment and residual risk. A proposed control, a recorded decision and an accepted risk are different facts.
 4. Open **Guidance → Find your engineering workflow**. Follow the entry point for cybersecurity/TARA, ECU software or functional safety. Under **ECU software**, choose **Review controls**, search by owner, and choose **View test** beside a control’s evidence count. Read the test notes and expand **Record details** for the recorder and artifact reference. Choose **Review test evidence** in Guidance to see tests for the full analysis. For safety work, open the hazardous event from the damage scenario. Its severity, exposure and controllability are initially unrated and its classification is pending. Under **Safety goal and TARA trace**, select the damage reference to return to the source. Choose **Review safety links** in Guidance to open the **TARA interface** tab and follow an event to its damage records. From the damage record, **Back to TARA interface** or **Back to hazardous event** returns keyboard focus to the link you followed. Supply and justify those decisions as a practice exercise; do not infer an ASIL from the cybersecurity rating.
 5. Open Reports. Review blocking checks, click a check to reach its records, and use **Assign reviewer** to reach the reviewer field. In the preview, select a claim number to see its evidence, then select a reference to open the source. Long lists can be searched by reference or name. Returning to Reports restores the claim and its search. Export remains available while the report is Draft. In the report’s **Outstanding assessments** list, each entry names its record and the missing evidence. Select a record in that list to open it. Under **Before approval**, **Assessment quality** opens the first unfinished record. If several need attention, **Choose an unfinished record** lets you go directly to another. For a missing link, select **Repair damage link**, choose the replacement by its damage record reference, and save. **Use highest impact on this asset** selects the asset-wide calculation.
-6. Return Home and **Start an analysis** for real engineering work. Define the boundary and operating context, add assets, describe damage, add threats and paths, justify ratings, then record controls and treatment. Use the project's approved policy; the training values are not Tata defaults.
+6. Return Home and **Start an analysis** for real engineering work. Define the boundary and operating context, add assets, describe damage, add threats and paths, justify ratings, then record controls and treatment. Use the project's approved policy; the training values are not organisational defaults.
 
 ## Finish an impact assessment
 
@@ -89,7 +89,7 @@ If Home reports that some analyses could not be listed, expand **Storage details
 
 ## Proposed pilot
 
-The requested audience includes all three teams: cybersecurity/TARA, ECU software and functional safety. Invite 4–6 representative engineers covering each role, a reviewer and supplier-evidence responsibilities. Agree the actual Tata business unit and vehicle context first. Run individual 30–45 minute sessions with tasks relevant to each participant, then a shared handoff review. This is a proposed study, not research already conducted.
+The requested audience includes all three teams: cybersecurity/TARA, ECU software and functional safety. Invite 4–6 representative engineers covering each role, a reviewer and supplier-evidence responsibilities. Agree the actual business unit and vehicle context first. Run individual 30–45 minute sessions with tasks relevant to each participant, then a shared handoff review. This is a proposed study, not research already conducted.
 
 Use a training copy for a short warm-up. For the scored tasks, use the starting assessment assigned on the facilitator scorecard. Ask participants to think aloud. Do not coach unless they are blocked; record each intervention.
 
@@ -121,7 +121,7 @@ For a document-only session using the fictional service display case, give the r
 
 For each assigned task, record the participant's role, outcome (unassisted, assisted, or incomplete), elapsed time, first intervention, record or export produced, and the participant's explanation. Calculate the unassisted rate using all assigned tasks, including incomplete attempts. Record any instance of treating a proposed control or a saved treatment as approval separately, even when the participant completed the task.
 
-## Decisions needed from the Tata team
+## Decisions needed from the pilot organisation
 
 - Actual item/boundary structure, vehicle program and ECU/domain ownership.
 - Approved risk matrix, acceptance threshold, feasibility aggregation and required rationales.

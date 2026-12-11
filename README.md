@@ -69,7 +69,7 @@ npm run dev
 Open the printed local URL and choose **Learn with an example** for a six-step guided tour of a
 fictional gateway assessment, or **Start my own assessment**. The browser build saves work in that
 browser profile. For help inside an assessment, follow the
-[engineer quick start](docs/product/tata-engineer-pilot.md#first-analysis).
+[engineer quick start](docs/product/engineer-pilot.md#first-analysis).
 
 ## Build the desktop app
 
@@ -110,7 +110,7 @@ test.
 | [Methodology](docs/methodology.md) | Risk matrix, feasibility methods, the Annex G adaptation, treatment policy, ISO 26262 |
 | [Model providers](docs/model-providers.md) | Setting up the optional AI assistant |
 | [Architecture](docs/architecture.md) | Tech stack and source layout for contributors |
-| [Engineer quick start](docs/product/tata-engineer-pilot.md) | A first analysis, step by step |
+| [Engineer quick start](docs/product/engineer-pilot.md) | A first analysis, step by step |
 | [Release process](docs/release.md) | Versioning, signing and the updater |
 | [Changelog](CHANGELOG.md) | What changed in each version |
 | [All documentation](docs/README.md) | Product reviews, validation reports and design records |
