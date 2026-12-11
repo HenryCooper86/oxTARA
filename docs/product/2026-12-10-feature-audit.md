@@ -1,6 +1,6 @@
 # oxTARA feature audit — does it work as advertised, and can an engineer pick it up?
 
-Date: 2026-12-10. Scope: every feature the [README](../../README.md#features) and the
+Date: 2026-12-10. Scope: every feature the [README](../../README.md) (feature list now in [features.md](../features.md)) and the
 [engineer quick start](tata-engineer-pilot.md) advertise, exercised in the **browser build**
 (`npm run dev`) with scripted headless Chrome, one isolated browser profile per feature group.
 Each group was walked twice: claim by claim against the README, and as a competent ISO/SAE 21434
