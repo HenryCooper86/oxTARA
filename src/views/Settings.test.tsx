@@ -4,7 +4,7 @@
 // clicks can't be driven (see Assurance.test.tsx's header for the general
 // limitation). The two behaviors pinned here live in handlers only a click
 // reaches, so they're guarded at source level instead, the same technique
-// Shell.test.tsx uses for its keydown listener: removing the `window.confirm`
+// Shell.test.tsx uses for its keydown listener: removing the `confirmAction`
 // gate or the `if (testingId) return` / try-finally in `runTest` turns these
 // red.
 import { describe, expect, it } from "vitest";
@@ -21,7 +21,7 @@ function handlerBody(source: string, name: string): string {
 describe("Settings.tsx source — destructive and async guards", () => {
   it("confirms before removing a provider, naming the credential loss", () => {
     const body = handlerBody(settingsSource, "removeProvider");
-    const confirmAt = body.indexOf("window.confirm(");
+    const confirmAt = body.indexOf("confirmAction(");
     const mutateAt = body.indexOf("app.updateSettings(");
     expect(confirmAt).toBeGreaterThanOrEqual(0);
     expect(mutateAt).toBeGreaterThan(confirmAt);

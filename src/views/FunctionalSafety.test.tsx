@@ -4,7 +4,7 @@
 // This repo's vitest config runs in `environment: "node"` — no DOM — so the
 // delete buttons can't be clicked (see Assurance.test.tsx's header for the
 // general limitation). `removeEvent` and `removeGoal` are irreversible deletes
-// that previously fired silently; their `window.confirm` gates are pinned at
+// that previously fired silently; their `confirmAction` gates are pinned at
 // source level here, the same technique Shell.test.tsx uses for its keydown
 // listener: deleting the guard (or moving the mutation above it) turns these
 // red.
@@ -22,7 +22,7 @@ function handlerBody(source: string, name: string): string {
 describe("FunctionalSafety.tsx source — delete confirmations", () => {
   it("confirms before deleting a hazardous event, naming the classification loss", () => {
     const body = handlerBody(safetySource, "removeEvent");
-    const confirmAt = body.indexOf("window.confirm(");
+    const confirmAt = body.indexOf("confirmAction(");
     const mutateAt = body.indexOf("mutateSafety(");
     expect(confirmAt).toBeGreaterThanOrEqual(0);
     expect(mutateAt).toBeGreaterThan(confirmAt);
@@ -32,7 +32,7 @@ describe("FunctionalSafety.tsx source — delete confirmations", () => {
 
   it("confirms before deleting a safety goal, naming the lost event links", () => {
     const body = handlerBody(safetySource, "removeGoal");
-    const confirmAt = body.indexOf("window.confirm(");
+    const confirmAt = body.indexOf("confirmAction(");
     const mutateAt = body.indexOf("mutateSafety(");
     expect(confirmAt).toBeGreaterThanOrEqual(0);
     expect(mutateAt).toBeGreaterThan(confirmAt);

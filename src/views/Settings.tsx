@@ -29,6 +29,7 @@ import {
   Toggle,
 } from "../components/ui";
 import { IconCheck, IconEdit, IconPlus, IconSparkle, IconTrash, IconWarning } from "../components/icons";
+import { confirmAction } from "../lib/confirm";
 
 type TestResult = { ok: boolean; detail: string; models?: string[]; latencyMs?: number };
 
@@ -129,11 +130,15 @@ export function Settings() {
     setIsNew(true);
   };
 
-  const removeProvider = (provider: AiProviderConfig) => {
+  const removeProvider = async (provider: AiProviderConfig) => {
     // Irreversible: drops the profile and its stored credential reference and,
     // when active, flips the app back to offline — same confirm-the-loss
     // pattern as Dashboard's project delete.
-    if (!window.confirm(`Delete provider "${provider.name}"? Its profile and stored credential reference are removed${settings.activeProviderId === provider.id ? " and analysis falls back to offline" : ""}. This cannot be undone.`)) return;
+    if (!await confirmAction({
+      title: "Delete provider?",
+      message: `Delete provider "${provider.name}"? Its profile and stored credential reference are removed${settings.activeProviderId === provider.id ? " and analysis falls back to offline" : ""}. This cannot be undone.`,
+      confirmLabel: "Delete provider",
+    })) return;
     const providers = settings.providers.filter((item) => item.id !== provider.id);
     app.updateSettings({
       providers,

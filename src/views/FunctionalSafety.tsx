@@ -68,6 +68,7 @@ function decisionLabel(event: HazardousEvent): string {
 }
 
 import { safetyEventRowDomId } from "./functional-safety-helpers";
+import { confirmAction } from "../lib/confirm";
 
 export function FunctionalSafety() {
   const tabPanelId = useId();
@@ -261,12 +262,16 @@ export function FunctionalSafety() {
     app.toast("Hazardous event added", "success");
   };
 
-  const removeEvent = (eventId: string) => {
+  const removeEvent = async (eventId: string) => {
     if (locked) return;
     // Always irreversible: the S/E/C classification, ASIL and rationales go
     // with the event, and goals lose it from their sourceHazardousEventIds.
     const event = events.find((candidate) => candidate.id === eventId);
-    if (!window.confirm(`Delete hazardous event "${event?.title || "Untitled event"}"? Its S/E/C classification, ASIL and rationales are lost and it is removed from any referencing safety goals. This cannot be undone.`)) return;
+    if (!await confirmAction({
+      title: "Delete hazardous event?",
+      message: `Delete hazardous event "${event?.title || "Untitled event"}"? Its S/E/C classification, ASIL and rationales are lost and it is removed from any referencing safety goals. This cannot be undone.`,
+      confirmLabel: "Delete event",
+    })) return;
     mutateSafety((p) => {
       p.functionalSafety!.hazardousEvents = p.functionalSafety!.hazardousEvents.filter((event) => event.id !== eventId);
       for (const item of p.items) for (const goal of item.safetyGoals ?? []) {
@@ -355,12 +360,16 @@ export function FunctionalSafety() {
     app.toast(goalDialog.goal ? "Safety goal updated" : "Safety goal created", "success");
   };
 
-  const removeGoal = (itemId: string, goalId: string) => {
+  const removeGoal = async (itemId: string, goalId: string) => {
     if (locked) return;
     // Always irreversible: deletes the goal and clears safetyGoalId on every
     // hazardous event that references it.
     const goal = project?.items.find((item) => item.id === itemId)?.safetyGoals?.find((candidate) => candidate.id === goalId);
-    if (!window.confirm(`Delete safety goal "${goal?.title || "Untitled safety goal"}"? Hazardous events that reference it lose their safety-goal link. This cannot be undone.`)) return;
+    if (!await confirmAction({
+      title: "Delete safety goal?",
+      message: `Delete safety goal "${goal?.title || "Untitled safety goal"}"? Hazardous events that reference it lose their safety-goal link. This cannot be undone.`,
+      confirmLabel: "Delete goal",
+    })) return;
     mutateSafety((p) => {
       const item = p.items.find((candidate) => candidate.id === itemId);
       if (item) item.safetyGoals = (item.safetyGoals ?? []).filter((goal) => goal.id !== goalId);

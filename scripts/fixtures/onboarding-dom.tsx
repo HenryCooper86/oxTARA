@@ -1,6 +1,7 @@
 import React, { useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
+import { ConfirmHost } from "../../src/components/ui";
 import { AppProvider } from "../../src/lib/store";
 import { useApp } from "../../src/lib/store-context";
 import { newAsset, newAttackPath, newDamage, newItem, newProject, newThreat } from "../../src/lib/engine";
@@ -74,7 +75,7 @@ export async function checkOnboarding() {
     check(JSON.stringify(latest.current) === before, `${action} changed records before Save`);
   };
   try {
-    flushSync(() => root.render(<AppProvider><Probe /></AppProvider>));
+    flushSync(() => root.render(<AppProvider><Probe /><ConfirmHost /></AppProvider>));
     const openGuide = async () => {
       await click("Guidance");
       const summary = host.querySelector<HTMLElement>(".engineering-workflow-guide > summary")!;
@@ -419,19 +420,26 @@ export async function checkOnboarding() {
     check(host.querySelector('.portfolio-stats')?.textContent === totalsBeforeFilters, "List filters changed portfolio totals");
 
     await click("Clear filters");
-    const confirmBefore = window.confirm;
+    // Destructive actions ask through the in-app dialog: answer it by activating its own buttons.
+    const answerConfirm = async (label: string) => {
+      const dialog = document.querySelector('.confirm-message')?.closest<HTMLElement>('[role="dialog"]');
+      check(dialog?.querySelector(".confirm-message"), `Expected a confirmation dialog before choosing ${label}`);
+      check(document.activeElement?.textContent?.trim() === "Cancel" && dialog!.contains(document.activeElement), "Confirmation did not focus Cancel first");
+      await click(label, dialog!); await settle();
+      check(!document.querySelector(".confirm-message"), `Confirmation stayed open after ${label}`);
+    };
     const namedClick = async (label: string, scope: ParentNode = document) => {
       const button = Array.from(scope.querySelectorAll<HTMLButtonElement>('button')).find(b => b.getAttribute('aria-label') === label);
       check(button && !button.disabled, `Missing enabled named action ${label}`);
       button!.focus(); flushSync(() => button!.click()); await settle();
     };
     try {
-      window.confirm = () => false;
       await namedClick(`Move ${practiceName} to Trash`, host);
+      await answerConfirm("Cancel");
       check(!!host.querySelector(`[aria-labelledby="project-${practiceId}"]`), "Cancelled move removed a project");
-      window.confirm = () => true;
       const projectBeforeTrash = JSON.stringify(latest!.current);
       await namedClick(`Move ${practiceName} to Trash`, host);
+      await answerConfirm("Move to Trash");
       check(!host.querySelector(`[aria-labelledby="project-${practiceId}"]`), "Moved project remained active");
       check(document.activeElement?.getAttribute('aria-label') === "Open Trash", "Moving a project lost focus");
       await namedClick("Open Trash", host);
@@ -447,16 +455,21 @@ export async function checkOnboarding() {
       check((await latest!.loadProject(practiceId))?.description === "Restored project remains editable", "Restored project's autosave guard was not cleared");
       flushSync(() => latest.setView("dashboard")); await settle();
       await namedClick(`Move ${practiceName} to Trash`, host);
+      await answerConfirm("Move to Trash");
       await namedClick("Open Trash", host);
-      window.confirm = () => false;
       await namedClick(`Delete permanently: ${practiceName}`);
+      // Escape closes only the innermost dialog: the confirmation, not Trash behind it.
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await settle();
+      check(!document.querySelector(".confirm-message") && document.querySelector(".project-trash"), "Escape on the confirmation did not close it alone");
+      await namedClick(`Delete permanently: ${practiceName}`);
+      await answerConfirm("Cancel");
       check(document.querySelector('[role="dialog"]')?.textContent?.includes(practiceName), "Cancelled permanent deletion removed the archive");
-      window.confirm = () => true;
       await namedClick(`Delete permanently: ${practiceName}`);
+      await answerConfirm("Delete permanently");
       check(document.querySelector('[role="dialog"]')?.textContent?.includes("Trash is empty"), "Permanent deletion did not remove the recovery copy");
       check(await latest!.loadProject(practiceId) === null, "Permanent deletion recreated an active project");
       await click("Close Trash", document.querySelector('[role="dialog"]')!);
-    } finally { window.confirm = confirmBefore; }
+    } finally { /* nothing to restore: no native dialog is stubbed */ }
     const scale = await latest!.importProject(performanceProject(110));
     await settle();
     check(scale && latest!.current?.id === scale.id, "Scale fixture did not open");

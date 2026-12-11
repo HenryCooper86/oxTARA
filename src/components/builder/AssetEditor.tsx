@@ -21,7 +21,7 @@ import { SEC_PROP_LABELS } from "../../lib/engine";
 import { HARA_SCALE } from "../../lib/safety";
 import { hazardousEventSearchHit, type SafetyDamagePosition } from "../../lib/search";
 import { recordRef } from "../../lib/record-refs";
-import { undoHint } from "../../lib/commands";
+import { undoDeleteAction, undoHint } from "../../lib/commands";
 import {
   CONTROL_STATUSES, CONTROL_STATUS_LABELS, controlUsage, controlsOf, linkControlToThreat, linkControlsByTitle, pruneControlLinks,
   type ResolvedControl,
@@ -455,16 +455,23 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
       if (idx >= 0) t.attackPaths[idx] = p; else t.attackPaths.push(p);
     }, isNew ? "Add attack path" : "Edit attack path");
   };
-  // These deletes are immediate (no confirm); Cmd/Ctrl+Z restores them, so every toast says so.
+  // These deletes are immediate (no confirm); Cmd/Ctrl+Z restores them, so every toast says so,
+  // and carries an Undo button for anyone who misses the shortcut. The button undoes only the
+  // delete it belongs to: the history entry on top of the stack is recorded right after the
+  // delete (a label check would not do -- two "Delete threat scenario" entries share a label)
+  // and if anything has been pushed or undone since, the button explains instead of reverting
+  // some other change. Same undo + "Undo: <label>" toast as the keyboard shortcut.
+  const toastDeleted = (message: string) =>
+    app.toast(`${message} · ${undoHint()}`, "info", { action: undoDeleteAction(app) });
   const removeDamage = (id: string) => {
     const label = refOf(id) ?? asset.damageScenarios.find((x) => x.id === id)?.title ?? "damage scenario";
     mutate((a) => { a.damageScenarios = a.damageScenarios.filter((x) => x.id !== id); }, "Delete damage scenario");
-    app.toast(`Deleted ${label} · ${undoHint()}`, "info");
+    toastDeleted(`Deleted ${label}`);
   };
   const removeThreat = (id: string) => {
     const label = refOf(id) ?? asset.threatScenarios.find((x) => x.id === id)?.title ?? "threat scenario";
     mutate((a) => { a.threatScenarios = a.threatScenarios.filter((x) => x.id !== id); }, "Delete threat scenario");
-    app.toast(`Deleted ${label} · ${undoHint()}`, "info");
+    toastDeleted(`Deleted ${label}`);
   };
   const removePath = (threatId: string, path: AttackPath) => {
     const label = refOf(path.id) ?? path.title;
@@ -485,7 +492,7 @@ export function AssetEditor({ itemId, asset, assetRecordSelection = null, onSele
     }, `Delete attack path ${label}`);
     if (!deleted) return;
     const scope = unlinked ? ` · ${unlinked} control${unlinked === 1 ? "" : "s"} unlinked from this threat` : "";
-    app.toast(`Deleted ${label}${scope} · ${undoHint()}`, "info");
+    toastDeleted(`Deleted ${label}${scope}`);
     const next = nextPathId ? document.getElementById(recordDomId("attackPath", nextPathId))
       : document.getElementById(recordDomId("threat", threatId))?.querySelector<HTMLButtonElement>(".add-attack-path");
     next?.focus();

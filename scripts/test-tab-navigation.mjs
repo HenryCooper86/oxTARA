@@ -20,7 +20,6 @@ const temporary = await mkdtemp(path.join(repo, ".tara-keyboard-"));
 const profile = await mkdtemp(path.join(os.tmpdir(), "oxtara-keyboard-"));
 const downloads = path.join(profile, "downloads");
 const dialogs = [];
-let expectedDialog;
 let server, child, socket, timeout;
 const pending = new Map();
 let sequence = 0;
@@ -53,17 +52,13 @@ try {
         }
         res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(files)); return;
       }
-      if (req.method === "POST" && ["/__key", "/__result", ...(journey ? ["/__text", "/__dialog"] : [])].includes(req.url)) {
+      if (req.method === "POST" && ["/__key", "/__result", ...(journey ? ["/__text"] : [])].includes(req.url)) {
         let text = ""; for await (const chunk of req) { text += chunk; if (text.length > 1000000) throw new Error("Oversized test request"); }
         const body = JSON.parse(text);
         if (req.url === "/__result") { resolveResult(body); res.end("ok"); return; }
         if (req.url === "/__text") {
           if (typeof body.text !== "string" || !body.text.length || body.text.length > 2000) throw new Error("Invalid journey text");
           await call("Input.insertText", { text: body.text }); res.end("ok"); return;
-        }
-        if (req.url === "/__dialog") {
-          if (expectedDialog || typeof body.message !== "string" || body.message.length > 1000 || typeof body.accept !== "boolean") throw new Error("Invalid dialog expectation");
-          expectedDialog = body; res.end("ok"); return;
         }
         if (!Object.hasOwn(keys, body.key) || ![0, 1, 2, 4, 8, 10, 12].includes(body.modifiers ?? 0)) throw new Error("Unsupported test key");
         const code = { " ": "Space", a: "KeyA", z: "KeyZ", "5": "Digit5" }[body.key] ?? body.key;
@@ -97,12 +92,12 @@ try {
   socket = new WebSocket(page.webSocketDebuggerUrl);
   socket.addEventListener("message", event => {
     const data = JSON.parse(event.data);
+    // Destructive confirmations are in-app dialogs now, driven with real key events by the journey
+    // fixture. Any native browser dialog is therefore a regression: record it, dismiss it, fail the run.
     if (data.method === "Page.javascriptDialogOpening") {
-      const expected = expectedDialog; expectedDialog = undefined;
-      const matched = journey && expected && data.params.type === "confirm" && data.params.message === expected.message;
-      dialogs.push({ type: data.params.type, message: data.params.message, accepted: matched ? expected.accept : false });
-      call("Page.handleJavaScriptDialog", { accept: matched ? expected.accept : false }).catch(rejectResult);
-      if (!matched) rejectResult(new Error(`Unexpected browser dialog: ${data.params.message}`));
+      dialogs.push({ type: data.params.type, message: data.params.message, accepted: false });
+      call("Page.handleJavaScriptDialog", { accept: false }).catch(rejectResult);
+      rejectResult(new Error(`Unexpected native browser dialog: ${data.params.message}`));
       return;
     }
     const request = pending.get(data.id);
@@ -128,8 +123,8 @@ try {
   if (result.error) throw new Error(result.error);
   if (journey) {
     const expected = ["setup-dialog", "create-assessment", "define-boundary", "edit-boundary", "add-asset", "markdown-export", "package-export", "cancel-trash", "restore-trash", "reopen-assessment", "practice-records", "feasibility-rating", "treatment-draft", "treatment-save", "register-review-return", "practice-complete", "practice-focus-recovery", "narrative-evidence-return"];
-    if (!result.trustedEvents || !result.trustedInputs || result.untrustedEvents || result.untrustedInputs || expectedDialog || dialogs.length !== 2 || dialogs[0].accepted || !dialogs[1].accepted || JSON.stringify(result.checks) !== JSON.stringify(expected)) throw new Error("Keyboard journey coverage incomplete");
-    console.log(`Keyboard journey passed ${expected.length} checkpoints; ${result.trustedEvents} trusted key events and ${result.trustedInputs} trusted text inputs. Browser confirmations were handled separately through the protocol.`);
+    if (!result.trustedEvents || !result.trustedInputs || result.untrustedEvents || result.untrustedInputs || dialogs.length !== 0 || JSON.stringify(result.checks) !== JSON.stringify(expected)) throw new Error("Keyboard journey coverage incomplete");
+    console.log(`Keyboard journey passed ${expected.length} checkpoints; ${result.trustedEvents} trusted key events and ${result.trustedInputs} trusted text inputs. Destructive confirmations were driven through the in-app dialog; no native browser dialog opened.`);
   } else {
   const expected = new Map([["Report sections", 5], ["Engineering library sections", 4], ["Functional safety sections", 3], ["Assurance sections", 3], ["Local governance sections", 4], ["Assurance operation sections", 4], ["Product assurance sections", 6], ["TARA Canvas lenses", 5], ["System lens mode", 2], ["Canvas tool panels", 4]]);
   if (!result.trustedEvents || result.untrustedEvents || result.groups.length !== expected.size || new Set(result.groups.map(group => group.label)).size !== expected.size || result.groups.some(group => expected.get(group.label) !== group.count)) throw new Error("Keyboard coverage incomplete");

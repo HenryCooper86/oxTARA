@@ -11,7 +11,7 @@
 // shape of the store's context without a type error, and never needs to touch
 // store.tsx to get it (store.tsx already exports `useApp`; that's enough).
 import { persistenceErrorMessage } from "./store-helpers";
-import type { useApp, View } from "./store-context";
+import type { ToastAction, useApp, View } from "./store-context";
 import { newAsset, newAttackPath, newDamage, newThreat } from "./engine";
 import { reportMarkdown, reportStudioState } from "./reporting";
 import { slugify } from "./download";
@@ -78,6 +78,28 @@ export function detectPlatform(nav?: { platform?: string; userAgent?: string }):
 /** Toast suffix telling the engineer how to undo an immediate delete. */
 export function undoHint(platform: Platform = detectPlatform()): string {
   return platform === "mac" ? "Press ⌘Z to undo" : "Press Ctrl+Z to undo";
+}
+
+/**
+ * The "Undo" button on a delete toast. Call it right AFTER the delete: it
+ * records which history entry is on top then. The button undoes only if that
+ * entry is still on top; if anything was pushed or undone since, it says so
+ * instead of reverting some other change. (A label check would not be enough:
+ * two deletes of the same kind carry the same label.) Otherwise it behaves
+ * exactly like the undo shortcut, including the "Undo: <label>" toast.
+ */
+export function undoDeleteAction(app: AppContext): ToastAction {
+  const mark = app.undoMark();
+  return {
+    label: "Undo",
+    run: () => {
+      if (mark === undefined || app.undoMark() !== mark) {
+        app.toast("Other changes were made since this delete, so it can no longer be undone from here.", "info");
+        return;
+      }
+      runShortcut("undo", app);
+    },
+  };
 }
 
 // Every "view<N>" member of ShortcutId -- computed from the type itself

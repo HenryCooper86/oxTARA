@@ -29,6 +29,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { sealTestEvidence } from "../../lib/__fixtures__/project";
 import { AssetEditor } from "./AssetEditor";
+import assetEditorSource from "./AssetEditor.tsx?raw";
 import {
   buildControlDraft,
   buildDamageRecord,
@@ -633,5 +634,17 @@ describe("attack-path risk uses the project's own risk model", () => {
   it("rates the same path risk 5 once the project carries the strict risk model", () => {
     setMockCurrent({ ...DEFAULT_MOCK_CURRENT, riskModel: STRICT_RISK_MODEL });
     expect(renderPathRow()).toContain("AF 1 · risk 5");
+  });
+});
+
+// The delete handlers only run on a click, which this node environment cannot drive, so the wiring is
+// pinned at source level: every immediate delete (damage scenario, threat scenario, attack path) must toast
+// through `toastDeleted`, which attaches the Undo action (its behaviour is tested in commands.test.ts).
+describe("AssetEditor delete toasts carry an Undo action", () => {
+  it("routes all three deletes through the Undo-carrying toast and keeps the keyboard hint", () => {
+    expect(assetEditorSource).toMatch(/const toastDeleted = [\s\S]*?\{ action: undoDeleteAction\(app\) \}/);
+    expect(assetEditorSource).toContain("${undoHint()}");
+    expect(assetEditorSource.match(/toastDeleted\(`Deleted /g)).toHaveLength(3);
+    expect(assetEditorSource).not.toMatch(/app\.toast\(`Deleted /);
   });
 });

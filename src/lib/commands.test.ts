@@ -9,6 +9,7 @@ import {
   baseCommands,
   detectPlatform,
   undoHint,
+  undoDeleteAction,
   navTargetForShortcut,
   runShortcut,
   shouldSkipForTextEntry,
@@ -79,6 +80,7 @@ function stubApp(overrides: Partial<AppContext> = {}): AppContext {
     commitGovernance: () => {},
     commitContinuousAssurance: () => true,
     undo: () => undefined,
+    undoMark: () => undefined,
     redo: () => undefined,
     canUndo: false,
     canRedo: false,
@@ -97,6 +99,7 @@ function stubApp(overrides: Partial<AppContext> = {}): AppContext {
     setDensity: (d) => { app.density = d; },
     toasts: [],
     toast: () => {},
+    dismissToast: () => {},
     assistantOpen: false,
     setAssistantOpen: (b) => { app.assistantOpen = b; },
     overlay: null,
@@ -538,6 +541,32 @@ describe("runShortcut", () => {
     const toasts: string[] = [];
     runShortcut("undo", stubApp({ undo: () => "Add asset", toast: (msg) => toasts.push(msg) }));
     expect(toasts).toEqual(["Undo: Add asset"]);
+  });
+
+  describe("undoDeleteAction (the Undo button on delete toasts)", () => {
+    it("undoes the delete and toasts it like the shortcut when its entry is still on top", () => {
+      const toasts: string[] = [];
+      let undone = 0;
+      const app = stubApp({ undoMark: () => 7, undo: () => { undone++; return "Delete threat scenario"; }, toast: (msg) => toasts.push(msg) });
+      const action = undoDeleteAction(app);
+      expect(action.label).toBe("Undo");
+      action.run();
+      expect(undone).toBe(1);
+      expect(toasts).toEqual(["Undo: Delete threat scenario"]);
+    });
+
+    it("does not undo something else once the history has moved on", () => {
+      const toasts: string[] = [];
+      let undone = 0;
+      let mark: number | undefined = 7;
+      const app = stubApp({ undoMark: () => mark, undo: () => { undone++; return "Edit"; }, toast: (msg) => toasts.push(msg) });
+      const action = undoDeleteAction(app);
+      mark = 8; // another edit landed after the delete
+      action.run();
+      expect(undone).toBe(0);
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0]).toMatch(/no longer be undone/);
+    });
   });
 
   it("does not toast when undo has nothing to undo", () => {

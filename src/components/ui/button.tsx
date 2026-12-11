@@ -3,12 +3,12 @@ import React from "react";
 
 export function Button({
   children, variant = "primary", size = "md", icon, onClick, disabled, loading = false,
-  title, ariaLabel, ariaDescribedBy, type = "button", className = "", style,
+  title, ariaLabel, ariaDescribedBy, type = "button", className = "", style, autoFocus,
 }: {
   children?: React.ReactNode; variant?: "primary" | "ghost" | "danger" | "subtle" | "accent";
   size?: "sm" | "md" | "lg"; icon?: React.ReactNode; onClick?: (e: React.MouseEvent) => void;
   disabled?: boolean; loading?: boolean; title?: string; ariaLabel?: string; ariaDescribedBy?: string; type?: "button" | "submit"; className?: string;
-  style?: React.CSSProperties;
+  style?: React.CSSProperties; autoFocus?: boolean;
 }) {
   return (
     <button
@@ -20,6 +20,7 @@ export function Button({
       aria-busy={loading || undefined}
       onClick={loading ? undefined : onClick}
       style={style}
+      autoFocus={autoFocus}
       className={`btn btn-${variant} btn-${size} ${loading ? "btn-loading" : ""} ${className}`}
     >
       {loading ? <span className="btn-spinner" aria-hidden="true" /> : icon}

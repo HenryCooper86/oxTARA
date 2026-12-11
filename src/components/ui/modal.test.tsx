@@ -314,6 +314,12 @@ describe("modal.tsx source — focus-trap and Esc wiring", () => {
   // OverlayHost's capture-phase listener can outrank it (see OverlayHost.tsx).
   // Adding `true` here would put both on the same footing again and let one
   // Esc close the overlay AND the modal behind it.
+  it("lets only the innermost dialog handle Esc, so a confirmation closes without its parent Modal", () => {
+    const escStart = modalSource.indexOf('if (event.key !== "Escape") return;');
+    const preventAt = modalSource.indexOf("event.preventDefault();", escStart);
+    expect(modalSource.slice(escStart, preventAt)).toMatch(/if \(!isTopFocusTrap\(containerRef\)\) return;/);
+  });
+
   it("keeps Modal's own Esc listener in the bubble phase", () => {
     const escStart = modalSource.indexOf('if (event.key !== "Escape") return;');
     expect(escStart).toBeGreaterThan(-1);

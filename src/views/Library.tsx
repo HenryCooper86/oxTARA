@@ -16,6 +16,7 @@ import { IconChevronDown, IconChevronRight, IconPlus, IconSearch, IconShield } f
 import { SEC_PROP_LABELS, STRIDE_LABELS } from "../lib/engine";
 import type { Control, StrideCat } from "../lib/types";
 import { EngineeringWorkflowGuide } from "../components/EngineeringWorkflowGuide";
+import { confirmAction } from "../lib/confirm";
 
 function TemplateGrid({ templates, idPrefix, expanded, toggle, onAdd, disabled, disabledTitle }: {
   templates: AssetTemplate[];
@@ -165,12 +166,15 @@ export function Library() {
   const addDisabled = !project || !effectiveTarget;
   const addDisabledTitle = !project ? "Open an analysis first" : !effectiveTarget ? "Define a system boundary first" : undefined;
 
-  const applyStarter = (starter: ArchitectureTemplate) => {
+  const applyStarter = async (starter: ArchitectureTemplate) => {
     if (!project) { app.toast("Open a project first", "error"); return; }
     const existing = project.architecture ?? { elements: [], flows: [] };
     if (existing.elements.length > 0) {
-      const confirmed = window.confirm(
-        `Replace this analysis's diagram (${existing.elements.length} elements · ${existing.flows.length} flows) with the "${starter.name}" starter? Elements and flows are replaced; your TARA records are untouched.`);
+      const confirmed = await confirmAction({
+        title: "Replace diagram?",
+        message: `Replace this analysis's diagram (${existing.elements.length} elements · ${existing.flows.length} flows) with the "${starter.name}" starter? Elements and flows are replaced; your TARA records are untouched.`,
+        confirmLabel: "Replace diagram",
+      });
       if (!confirmed) return;
     }
     const resolveAssetId = (assetTemplateName: string) =>

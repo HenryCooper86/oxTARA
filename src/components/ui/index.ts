@@ -12,6 +12,7 @@ export { Tabs } from "./tabs";
 export { EmptyState } from "./empty-state";
 export { StatCard } from "./stat-card";
 export { ToastHost } from "./toast-host";
+export { ConfirmHost } from "./confirm-dialog";
 export { RatingDots } from "./rating-dots";
 
 // New primitives (Phase 2, Task 9)
