@@ -9,6 +9,7 @@
 A desktop workbench for automotive Threat Analysis and Risk Assessment under ISO/SAE 21434.
 
 [![CI](https://github.com/HenryCooper86/oxTARA/actions/workflows/ci.yml/badge.svg)](https://github.com/HenryCooper86/oxTARA/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Version 0.2.0](https://img.shields.io/badge/version-0.2.0%20preview-c8b560.svg)](CHANGELOG.md)
 [![ISO/SAE 21434](https://img.shields.io/badge/ISO%2FSAE-21434-2f6f4e.svg)](docs/methodology.md)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-555.svg)](#build-the-desktop-app)
@@ -125,3 +126,7 @@ test.
   engineer accepts it.
 - Imported registers start unassessed. Risk values and treatment decisions are never taken from a
   flat file.
+
+## License
+
+[MIT](LICENSE)
