@@ -94,6 +94,8 @@ jobs:
           done
       - uses: tauri-apps/tauri-action@v1
         env:
+          # Creates the draft release and uploads the installers and latest.json to it.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Updater package signing (docs/release.md §Key rotation).
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
