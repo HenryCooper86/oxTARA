@@ -48,7 +48,7 @@ Advanced workspaces, which assume vocabulary the UI never explains.
 | 9 | Baseline diff | Raw internal ids (`ctl_…`) shown instead of `MT-…` references | Diff labels use `MT-`/`DS-` references |
 | 10 | Controls | At 1440×900 row actions and the Owner field were clipped | The table fits; Owner is wider and row actions stack |
 | 11 | Report Studio | Report approval accepted the person who prepared the report as its reviewer | Approval is blocked until a different reviewer is named; reports approved earlier stay approved with a warning |
-| 12 | Product assurance | A resolved monitor finding came back as a new open finding on the next run, beside the resolved one | A resolution carries over while the condition persists unchanged; it is raised again only if the condition clears and returns, or becomes more severe |
+| 12 | Product assurance | A resolved monitor finding came back as a new open finding on the next run, beside the resolved one | A resolution carries over while the condition persists unchanged; it is raised again only if the condition clears and returns, becomes more severe, or (for a vulnerability) the set of exposed components changes |
 
 ## Documentation corrected
 

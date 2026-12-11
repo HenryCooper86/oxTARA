@@ -820,17 +820,22 @@ function vulnerabilityFindings(state: ContinuousAssuranceState): FindingDraft[] 
   const findings: FindingDraft[] = [];
   for (const vulnerability of state.vulnerabilities) {
     if (vulnerability.severity !== "high" && vulnerability.severity !== "critical") continue;
-    const open = vulnerability.componentIds.some((componentId) => {
+    const exposed = vulnerability.componentIds.filter((componentId) => {
       const vex = latestVexStatement(state, vulnerability.id, componentId);
       return !vex || vex.status === "affected" || vex.status === "underInvestigation";
     });
-    if (!open) continue;
+    if (!exposed.length) continue;
+    const names = exposed.map((componentId) => {
+      const component = state.components.find((candidate) => candidate.id === componentId);
+      return component ? `${component.name} ${component.version}`.trim() : componentId;
+    });
     findings.push({
       fingerprint: `vulnerability:${vulnerability.id}`,
       severity: vulnerability.severity,
       title: `${vulnerability.cveId} remains exposed`,
-      detail: vulnerability.summary,
+      detail: `${vulnerability.summary} Exposed: ${names.join(", ")}.`,
       vulnerabilityId: vulnerability.id,
+      conditionKey: `components:${[...exposed].sort().join(",")}`,
     });
   }
   return findings;
@@ -937,9 +942,11 @@ export function runAssuranceMonitor(
     .map((finding) => [finding.fingerprint, finding]));
   // An engineer's resolution is a decision about the condition as it stood. While that
   // condition persists without a break (the monitor's previous run still listed the
-  // resolved finding) and has neither escalated in severity nor changed in kind (title),
-  // the run carries the decision forward instead of raising a duplicate. A condition
-  // that cleared in between, or that worsened, is raised again as a new finding.
+  // resolved finding) and has not escalated in severity, changed in kind (title) or
+  // changed in scope (`conditionKey`: for a vulnerability, which components are exposed),
+  // the run carries the decision forward instead of raising a duplicate. A condition that
+  // cleared in between, or changed, is raised again as a new finding. A finding resolved
+  // before scope was recorded has no key, so a scoped condition is raised once more.
   const previousRun = [...state.monitorRuns].reverse().find((run) => run.monitorId === monitor.id);
   const previousIds = new Set(previousRun?.findingIds ?? []);
   const decided = new Map(state.monitorFindings
@@ -952,7 +959,8 @@ export function runAssuranceMonitor(
     const existing = existingOpen.get(draft.fingerprint);
     if (existing) return existing.id;
     const decision = decided.get(draft.fingerprint);
-    if (decision && decision.title === draft.title && FINDING_SEVERITY_RANK[draft.severity] <= FINDING_SEVERITY_RANK[decision.severity]) {
+    if (decision && decision.title === draft.title && decision.conditionKey === draft.conditionKey
+      && FINDING_SEVERITY_RANK[draft.severity] <= FINDING_SEVERITY_RANK[decision.severity]) {
       carried += 1;
       return decision.id;
     }

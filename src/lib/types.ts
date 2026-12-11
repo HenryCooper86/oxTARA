@@ -863,6 +863,12 @@ export interface AssuranceMonitorFinding {
   vulnerabilityId?: string;
   evidenceId?: string;
   integrationId?: string;
+  /**
+   * What the condition covered when the finding was raised (for vulnerability exposure,
+   * the exposed component ids). A resolution carries to later runs only while this is
+   * unchanged. Absent on findings raised before it was recorded.
+   */
+  conditionKey?: string;
   ownerId?: string;
   decisionNote?: string;
   createdAt: string;
