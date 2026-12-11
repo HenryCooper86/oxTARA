@@ -1,6 +1,6 @@
 [package]
 name = "tara-agent"
-version = "0.2.0"
+version = "0.3.0"
 description = "oxTARA — AI-assisted ISO/SAE 21434 threat analysis and risk assessment for automotive applications"
 authors = ["oxTara"]
 license = "MIT"

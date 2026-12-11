@@ -5,6 +5,8 @@ All notable changes to oxTARA are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
 ### Added
 
 - Plain-language definitions for HARA, S/E/C, ASIL, QM, FTTI, safe state, VEX, attack potential
@@ -125,6 +127,9 @@ All notable changes to oxTARA are documented here. The format follows
   cross-project guard on live OSV/NVD fetches.
 - A release tag now builds nothing on its own: release.yml first checks the tag against every
   declared version, then runs the full CI suite on the tagged commit before the signing matrix.
+- Release builds no longer fail when the Apple signing secrets are not configured: they are
+  passed to the bundler only when set, so unsigned macOS builds are ad-hoc signed instead of
+  failing on an empty certificate. This is why the v0.2.0 tag produced no installers.
 
 ## [0.2.0] - 2026-10-26
 
