@@ -49,6 +49,7 @@ Advanced workspaces, which assume vocabulary the UI never explains.
 | 10 | Controls | At 1440×900 row actions and the Owner field were clipped | The table fits; Owner is wider and row actions stack |
 | 11 | Report Studio | Report approval accepted the person who prepared the report as its reviewer | Approval is blocked until a different reviewer is named; reports approved earlier stay approved with a warning |
 | 12 | Product assurance | A resolved monitor finding came back as a new open finding on the next run, beside the resolved one | A resolution carries over while the condition persists unchanged; it is raised again only if the condition clears and returns, becomes more severe, or (for a vulnerability) the set of exposed components changes |
+| 13 | Reports | Claim IDs (C-001…) marked the studio sheet but the .md and .docx exports had none, so a reader could not trace a statement to its sources | Both exports end with a claim trace: each claim ID, its statement, its basis and its sources by record reference |
 
 ## Documentation corrected
 
@@ -57,7 +58,7 @@ multi-record analysis); **Load review response** is on the register's **Review r
 under Changes since baseline; adopted review decisions carry their residual results (never initial
 ratings or scope); live advisory fetching needs the desktop app; the risk engine is
 "ISO/SAE 21434-style" with a selectable feasibility method whose default for new analyses is the
-average of the five metrics; claim-level tracing is in the studio, not in exported files; "JSON" is
+average of the five metrics; claim-level tracing is in the studio, and now also in a claim trace appendix of the Word and Markdown exports; "JSON" is
 the project package, not a report JSON; change review needs a sealed baseline from Governance.
 
 ## Learnability fixes in this change
@@ -123,8 +124,7 @@ learning-curve cost they impose.
    Control deletion and other destructive actions still use the browser's native confirm dialog.
 9. **Keyboard-only canvas.** Elements can be moved and selected from the keyboard, but placing a
    stencil needs a pointer.
-10. **Claim IDs in exports.** Claim-level source tracing exists in the studio but claim IDs do not
-    appear in the .md or .docx. Adding them would make exported reports traceable on their own.
+
 
 ## Not verified
 

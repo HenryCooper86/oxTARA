@@ -14,7 +14,8 @@ All notable changes to oxTARA are documented here. The format follows
   approval likewise requires a reviewer other than whoever prepared the report (approvals made
   earlier stay valid with a warning); a resolved monitor finding is no longer raised again while
   its condition persists unchanged, only when it clears and returns, becomes more severe or exposes a
-  different set of components; drafted assets
+  different set of components; the Word and Markdown report exports end with a claim trace listing
+  each claim ID with its sources; drafted assets
   get a name; Markdown report numbering matches Word; baseline diffs show references instead of
   internal ids; the Controls register fits a 1440px window; live OSV/NVD fetch is disabled with a
   reason in the browser build.
