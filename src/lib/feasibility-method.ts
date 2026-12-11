@@ -29,6 +29,19 @@ export const FEASIBILITY_METHODS: readonly FeasibilityMethod[] = ["max", "averag
 export const DEFAULT_NEW_ANALYSIS_METHOD: FeasibilityMethod = "attackPotential";
 export const LEGACY_FEASIBILITY_METHOD: FeasibilityMethod = "average";
 
+/**
+ * The method a project imported WITHOUT any stated method (no per-project field
+ * and no package meta) is stamped with. Such a file predates the per-project
+ * field, so it was rated under the old default unless the engineer had
+ * explicitly chosen another method on this device: use that explicit choice
+ * when one is stored, otherwise the legacy default. Deliberately NOT
+ * DEFAULT_NEW_ANALYSIS_METHOD, so an old file's risk values do not change just
+ * because the default for brand-new analyses did.
+ */
+export function legacyImportMethod(explicitDeviceChoice: unknown): FeasibilityMethod {
+  return isFeasibilityMethod(explicitDeviceChoice) ? explicitDeviceChoice : LEGACY_FEASIBILITY_METHOD;
+}
+
 export const FEASIBILITY_METHOD_LABELS: Record<FeasibilityMethod, string> = {
   max: "max of the five metrics",
   average: "average of the five metrics",

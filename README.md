@@ -60,8 +60,9 @@ For the desktop app, see the [platform prerequisites](#prerequisites) and [launc
   measure is tracked once and quoted once (`MT-004`).
   Each control shows its latest test-evidence outcome, and a row action seals new evidence
   against it through the same immutable path as the **Product assurance** view.
-- **Daily change review** — compare assessment records with a sealed baseline (a named, read-only
-  checkpoint created in **Governance → Baselines**, which needs a local project owner), identify changed
+- **Daily change review** — compare assessment records with a sealed baseline (a named, tamper-evident
+  copy of the assessment, sealed from the Changes tab in one step or from **Governance → Baselines**;
+  the first seal also records you as the local project owner), identify changed
   supporting evidence and potentially stale treatment decisions, inspect exact before/after values,
   and jump to the affected record.
 - **Whole-project review draft** — the **Review draft** register tab collects the day's judgement items
@@ -83,8 +84,8 @@ For the desktop app, see the [platform prerequisites](#prerequisites) and [launc
   - Impact rated per damage scenario across **Safety / Financial / Operational / Privacy** (0–4).
   - Attack feasibility from the five standard metrics: **elapsed time, specialist expertise,
     knowledge of the item, window of opportunity, equipment** (1–5), combined per analysis by one
-    of three methods chosen in Settings: average (the default for new analyses), maximum, or an
-    Annex G-derived weighted attack potential.
+    of three methods chosen in Settings: Annex G-derived attack potential (the default for new
+    analyses), average, or maximum.
   - 5×5 **risk matrix** (impact × feasibility) → risk value 1–5 (none → critical) with an
     accept/review/treat decision.
   - Per attack path risk, linked optionally to a specific damage scenario.
@@ -228,7 +229,7 @@ src/
     types.ts        domain model
     engine.ts       ISO/SAE 21434 risk engine + report generator
     risk-model.ts   project risk policy: the 5×5 matrix and acceptance threshold
-    feasibility-method.ts  per-project feasibility aggregation (average/max) + migration
+    feasibility-method.ts  per-project feasibility aggregation (attack potential/average/max) + migration
     risk-labels.ts  display text for the five risk values
     readiness-policy.ts   what makes a threat count as treated
     catalog.ts      built-in automotive threat library + offline fallback
@@ -344,15 +345,19 @@ Two complementary analyses are combined:
 Risk value is computed as `f(impact value, attack feasibility value)` using the project’s 5×5 matrix.
 The oxTARA built-in matrix is the starting policy. Confirm the matrix and acceptance threshold with
 your methodology owner before using them for engineering decisions. New analyses default to the
-**average** of the five metrics. **Maximum** remains
-available as a conservative choice. Settings separates the current analysis's method from the
+**Annex G-derived attack potential**: a 5-level adaptation of ISO/SAE 21434 Annex G that
+interpolates its 4-level factor tables onto the 1–5 scale and splits its "High" band. Settings
+("How Annex G is adapted") and the exported report's methodology section show the exact mapping.
+**Average** and **Maximum** (a conservative choice) remain available. Settings separates the current analysis's method from the
 device default for future analyses. The selected method is stored with the project and travels
 with exported files; changing the future default never re-rates existing work.
 
 Existing local analyses without a stored method retain a one-time capture of the pre-upgrade
 device method. Older project packages recover their exported `meta.feasibilityMethod`. A legacy
-file with neither field captures the importing device's default with an explicit notice; review
-that choice because missing historical methodology cannot be inferred.
+file with neither field captures the method explicitly chosen on the importing device, or average
+(the default before attack potential became the default for new analyses) when none was chosen,
+with an explicit notice; review that choice because missing historical methodology cannot be
+inferred.
 
 By default risk values ≤ 2 are treated as acceptable and higher values require an explicit
 treatment decision. Each project can carry its own matrix and acceptance threshold

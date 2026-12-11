@@ -7,6 +7,7 @@
 // exactly once and is reproducible.
 import { describe, expect, it } from "vitest";
 import {
+  legacyImportMethod,
   ATTACK_POTENTIAL_WEIGHTS,
   attackPotentialFeasibility,
   DEFAULT_NEW_ANALYSIS_METHOD,
@@ -162,5 +163,18 @@ describe("describeAttackPotentialAdaptation", () => {
       expect(sum).toBe(attackPotentialSum(m));
       expect(ratingOf(sum)).toBe(attackPotentialFeasibility(m));
     }
+  });
+});
+
+describe("legacyImportMethod", () => {
+  it("keeps the old default for a file that states no method when the device has no explicit choice", () => {
+    expect(legacyImportMethod(null)).toBe("average");
+    expect(legacyImportMethod(undefined)).toBe("average");
+    expect(legacyImportMethod("minimum")).toBe("average");
+  });
+  it("honours an explicit device choice, including attack potential", () => {
+    expect(legacyImportMethod("max")).toBe("max");
+    expect(legacyImportMethod("average")).toBe("average");
+    expect(legacyImportMethod("attackPotential")).toBe("attackPotential");
   });
 });
