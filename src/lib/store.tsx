@@ -33,6 +33,7 @@ import {
   type SaveState,
   type Toast,
   type ToastKind,
+  type ToastOptions,
   type WorkspaceRoute,
   type WorkspaceSection,
 } from "./store-context";
@@ -401,9 +402,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const toast = useCallback((msg: string, kind: ToastKind = "info") => {
+  // Plain toasts expire on a store timer. A toast carrying an action is NOT
+  // timed here: ToastHost owns its (longer, hover/focus-pausable) timer so a
+  // keyboard or pointer user reaching for the button is never raced (WCAG 2.2.1).
+  const dismissToast = useCallback((id: number) => {
+    setToasts((t) => t.filter((x) => x.id !== id));
+  }, []);
+  const toast = useCallback((msg: string, kind: ToastKind = "info", options?: ToastOptions) => {
     const id = toastId.current++;
-    setToasts((t) => [...t, { id, kind, msg }]);
+    setToasts((t) => [...t, { id, kind, msg, ...(options?.action ? { action: options.action } : {}) }]);
+    if (options?.action) return;
     const timer = window.setTimeout(() => {
       toastTimers.current.delete(timer);
       setToasts((t) => t.filter((x) => x.id !== id));
@@ -744,6 +752,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [persistProject, projectSaves],
   );
 
+  const undoMark = useCallback(() => historyRef.current.topId(), []);
   const { updateProject, undo, redo, clearHistory } = useMemo(
     () => createProjectMutators({
       currentRef, historyRef, redoBufferRef, applyCurrent, scheduleSave, syncHistoryFlags,
@@ -1104,7 +1113,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     initialSection: typeof route !== "string" && route.projectId === current?.id ? route.section : undefined,
     ...listing, projectRecoveries, acknowledgeProjectRecoveries: () => setProjectRecoveries([]), refreshProjects, storedProjectExists,
     current, openProject, closeProject, createProject, defaultRiskModel, setDefaultRiskModel, controlLibrary, saveControlToLibrary, removeControlFromLibrary, clearControlLibrary, deleteProject, listTrashedProjects, restoreTrashedProject, purgeTrashedProject, loadProject, importProject,
-    updateProject, updateCanvasSavedViews, previewCanvasCommand, executeCanvasCommand, mutateProject, importTeamApproval, commitGovernance, commitContinuousAssurance, undo, redo, canUndo, canRedo, saveNow, saveState,
+    updateProject, updateCanvasSavedViews, previewCanvasCommand, executeCanvasCommand, mutateProject, importTeamApproval, commitGovernance, commitContinuousAssurance, undo, redo, undoMark, canUndo, canRedo, saveNow, saveState,
     settings, updateSettings, saveSettingsNow,
     // Effective method of the open project (its stored method, falling back to
     // the device default — stamped at load/save, so in practice always stored),
@@ -1116,7 +1125,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     defaultFeasibilityMethod: feasibilityMethod,
     setDefaultFeasibilityMethod,
     theme, setTheme, density, setDensity,
-    toasts, toast,
+    toasts, toast, dismissToast,
     assistantOpen, setAssistantOpen,
     overlay, openOverlay, closeOverlay,
     pendingSelection, setPendingSelection, consumePendingSelection,

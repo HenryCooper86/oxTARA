@@ -3,7 +3,7 @@ import { lazy, Suspense, useState, type ReactNode } from "react";
 import { AppProvider } from "./lib/store";
 import { useApp, type View } from "./lib/store-context";
 import { Shell } from "./components/Shell";
-import { ToastHost } from "./components/ui";
+import { ConfirmHost, ToastHost } from "./components/ui";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { OverlayHost } from "./components/overlay/OverlayHost";
 import { OVERLAY_TITLES } from "./components/overlay/overlay-host-helpers";
@@ -98,6 +98,7 @@ export default function App() {
       {DesktopTestBridge && <Suspense fallback={null}><DesktopTestBridge /></Suspense>}
       <Router />
       <Toasts />
+      <ConfirmHost />
       {/* Mounted here, not inside Router/Shell: the palette/search/shortcut
           stack is global chrome, reachable from every view (and from no
           project being open at all), not scoped to whichever view is
@@ -116,7 +117,7 @@ export default function App() {
 
 function Toasts() {
   const app = useApp();
-  return <ToastHost toasts={app.toasts} />;
+  return <ToastHost toasts={app.toasts} onDismiss={app.dismissToast} />;
 }
 
 function OverlayShell() {

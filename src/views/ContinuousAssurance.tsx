@@ -36,7 +36,7 @@ import {
 } from "./continuous-assurance-helpers";
 import { TestEvidenceList } from "../components/assurance/TestEvidenceList";
 import { governanceMemberCan, governancePermissions, selectGovernanceActor } from "../lib/governance";
-import { Button, EmptyState, Field, Pill, Select, Tabs, TextArea, TextInput } from "../components/ui";
+import { Button, EmptyState, Field, Pill, Select, Tabs, Term, TextArea, TextInput } from "../components/ui";
 import { IconBadgeCheck, IconCheck, IconFile, IconPlus, IconRefresh, IconShield, IconWarning } from "../components/icons";
 import { TestEvidenceForm } from "../components/assurance/TestEvidenceForm";
 import { ContinuousOperations } from "./ContinuousOperations";
@@ -395,7 +395,7 @@ export function ContinuousAssurance() {
             )}
           </section>
           <aside className="continuous-panel continuous-side-panel">
-            <div className="continuous-panel-head"><div><span>Controlled actions</span><b>CVE and VEX</b></div><IconWarning size={18} /></div>
+            <div className="continuous-panel-head"><div><span>Controlled actions</span><b>CVE and <Term k="vex" /></b></div><IconWarning size={18} /></div>
             <details className="continuous-disclosure" open={editingVulnerabilityId !== null || state.vulnerabilities.length === 0}>
               <summary>{editingVulnerabilityId ? "Edit vulnerability" : "Add vulnerability"}</summary>
               <div className="continuous-form">

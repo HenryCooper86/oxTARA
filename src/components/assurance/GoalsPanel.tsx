@@ -23,7 +23,7 @@ import { recordRef } from "../../lib/record-refs";
 import { riskModelOf } from "../../lib/risk-model";
 import type {
   Asset, AssuranceState, AttackVector, Cal, CybersecurityClaim, CybersecurityGoal, Item, Project, RiskValue, SecProp, FeasibilityMethod, ThreatScenario } from "../../lib/types";
-import { Banner, Button, EmptyState, Field, IconBtn, Modal, Pill, RiskPill, Select, StridePill, TextArea, TextInput } from "../ui";
+import { Banner, Button, EmptyState, Field, IconBtn, Modal, Pill, RiskPill, Select, StridePill, Term, TextArea, TextInput } from "../ui";
 import { IconBadgeCheck, IconCheck, IconPlus, IconTrash, IconWarning } from "../icons";
 import { goalRowDomId } from "./goals-panel-helpers";
 
@@ -403,7 +403,7 @@ function GoalEditor({ headingRef, goal, claims, threatEntries, uncoveredThreatId
       </section>
 
       <section className="assurance-record-section">
-        <div className="assurance-record-section-title"><span>03</span><div><b>Cybersecurity Assurance Level</b><small>Engineer-set. Never derived automatically — see the suggestion below.</small></div></div>
+        <div className="assurance-record-section-title"><span>03</span><div><b>Cybersecurity Assurance Level (<Term k="cal" />)</b><small>Engineer-set. Never derived automatically — see the suggestion below.</small></div></div>
         <Field label="Attack vector (for CAL determination)" hint="Chosen by the engineer; feeds only the suggestion below, never written to CAL by itself.">
           <Select
             value={goal.attackVector ?? ""}

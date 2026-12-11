@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "../lib/store-context";
 import type { TrashListing, TrashedProject } from "../lib/project-trash";
 import { Button, Modal } from "./ui";
+import { confirmAction } from "../lib/confirm";
 
 export function ProjectTrash({ onClose }: { onClose: () => void }) {
   const { listTrashedProjects, restoreTrashedProject, purgeTrashedProject } = useApp();
@@ -26,7 +27,11 @@ export function ProjectTrash({ onClose }: { onClose: () => void }) {
 
   const act = async (entry: TrashedProject, permanent: boolean) => {
     if (busy) return;
-    if (permanent && !window.confirm(`Permanently delete "${entry.name}" from Trash? This removes its recovery copy and cannot be undone.`)) return;
+    if (permanent && !await confirmAction({
+      title: "Delete permanently?",
+      message: `Permanently delete "${entry.name}" from Trash? This removes its recovery copy and cannot be undone.`,
+      confirmLabel: "Delete permanently",
+    })) return;
     setBusy(entry.entryId); setNotice("");
     try {
       const ok = await (permanent ? purgeTrashedProject(entry.entryId) : restoreTrashedProject(entry.entryId));

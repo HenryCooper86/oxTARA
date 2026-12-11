@@ -120,7 +120,7 @@ export function threatJumpHit(threat: ControlsRowThreat): SearchHit {
   };
 }
 
-/** The `window.confirm` text for deleting a control, or `null` when nothing would be lost
+/** The confirmation dialog text for deleting a control, or `null` when nothing would be lost
  *  (unlinked, no sealed evidence) -- deletion needs no confirmation then. `sealed` is the
  *  caller's own `evidenceForControl(project, row.id).length` (this module doesn't read
  *  evidence itself), so the two things a delete can orphan -- threat links and sealed

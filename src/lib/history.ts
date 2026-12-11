@@ -13,6 +13,8 @@ const COALESCE_WINDOW_MS = 500;
 export interface HistoryEntry {
   snapshot: Project;
   label: string;
+  /** Unique per kept entry; lets a caller tell "my change is still on top" from "same label, other change". */
+  id: number;
 }
 
 export interface History {
@@ -37,6 +39,8 @@ export interface History {
    * deterministic as it was.
    */
   push(takeSnapshot: () => Project, label: string, at: number): void;
+  /** Id of the entry undo() would restore, or undefined when there is none. */
+  topId(): number | undefined;
   undo(): HistoryEntry | undefined;
   redo(): HistoryEntry | undefined;
   canUndo(): boolean;
@@ -48,6 +52,7 @@ export interface History {
 export function createHistory(limit: number = DEFAULT_LIMIT): History {
   let undoStack: HistoryEntry[] = [];
   let redoStack: HistoryEntry[] = [];
+  let nextId = 1;
   // Tracks the most recent push of *any* kind — coalesced or not (see the
   // `lastPushAt = at` inside the coalescing branch below). That makes the
   // 500ms window a *sliding* one, deliberately: a burst of same-label pushes
@@ -89,7 +94,7 @@ export function createHistory(limit: number = DEFAULT_LIMIT): History {
       return;
     }
 
-    undoStack.push({ snapshot: takeSnapshot(), label });
+    undoStack.push({ snapshot: takeSnapshot(), label, id: nextId++ });
     if (undoStack.length > limit) undoStack.shift();
     lastPushAt = at;
     lastPushLabel = label;
@@ -113,6 +118,10 @@ export function createHistory(limit: number = DEFAULT_LIMIT): History {
     return entry;
   }
 
+  function topId(): number | undefined {
+    return undoStack[undoStack.length - 1]?.id;
+  }
+
   function canUndo(): boolean {
     return undoStack.length > 0;
   }
@@ -132,5 +141,5 @@ export function createHistory(limit: number = DEFAULT_LIMIT): History {
     return undoStack.length;
   }
 
-  return { push, undo, redo, canUndo, canRedo, clear, size };
+  return { push, topId, undo, redo, canUndo, canRedo, clear, size };
 }

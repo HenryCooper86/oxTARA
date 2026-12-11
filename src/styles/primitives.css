@@ -10,7 +10,8 @@
 .tag-suggest button:focus-visible,
 .segmented-btn:focus-visible,
 .menu-item:focus-visible,
-.table-row-action:focus-visible {
+.table-row-action:focus-visible,
+.toast-action:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
@@ -163,6 +164,34 @@
 .tooltip-left { right: calc(100% + 6px); top: 50%; transform: translateY(-50%); }
 .tooltip-right { left: calc(100% + 6px); top: 50%; transform: translateY(-50%); }
 
+/* ---------- term (inline glossary definition) ---------- */
+.term-wrap { position: relative; display: inline; }
+.term-trigger {
+  display: inline; padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit;
+  letter-spacing: inherit; text-transform: inherit; cursor: help;
+  text-decoration: underline dotted; text-decoration-color: var(--text-muted); text-underline-offset: 3px;
+}
+.term-trigger:hover { text-decoration-color: var(--accent-text); }
+.term-trigger:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: var(--radius-sm); }
+.term-def {
+  display: none; position: absolute; z-index: 150; top: calc(100% + 6px); left: 0; width: max-content; max-width: min(320px, 80vw);
+  padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm);
+  background: var(--surface-chrome); border: 1px solid var(--border-default); color: var(--text-primary);
+  font-size: var(--text-2xs-size); font-weight: 500; font-style: normal; text-transform: none; letter-spacing: normal;
+  line-height: 1.4; text-align: left; white-space: normal; box-shadow: var(--elev-1); pointer-events: none;
+}
+.term-def.is-open { display: block; }
+/* The definition sits inside host labels (metric tiles, section titles) whose
+   descendant rules, e.g. `.safety-metric-strip span` / `b`, outrank `.term-def`
+   and would restyle it as an uppercase caption. Re-assert its typography at a
+   higher specificity so it reads as plain text wherever it is placed. */
+.term-wrap .term-def, .term-wrap .term-def b {
+  color: var(--text-primary); font-size: var(--text-2xs-size); font-style: normal;
+  text-transform: none; letter-spacing: normal; line-height: 1.4;
+}
+.term-wrap .term-def { font-weight: 500; }
+.term-wrap .term-def b { font-weight: 650; }
+
 /* ---------- menu ---------- */
 .menu-wrap { position: relative; display: inline-flex; }
 .menu-trigger { display: inline-flex; cursor: pointer; }
@@ -254,6 +283,7 @@
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--border-subtle); }
 .modal-title { font-weight: 600; font-size: var(--text-md-size); }
 .modal-body { padding: var(--space-4) 18px; overflow: auto; display: flex; flex-direction: column; gap: var(--space-3); }
+.confirm-message { margin: 0; white-space: pre-line; }
 .modal-foot { padding: var(--space-3) 18px; border-top: 1px solid var(--border-subtle); display: flex; justify-content: flex-end; gap: var(--space-2); }
 
 /* ---------- tabs ---------- */
@@ -306,6 +336,13 @@
 }
 .toast-success { border-color: var(--status-success-border); }
 .toast-error { border-color: var(--status-danger-border); }
+.toast-with-action { display: flex; align-items: center; gap: var(--space-3); }
+.toast-with-action .toast-msg { flex: 1; min-width: 0; }
+.toast-action {
+  flex: none; padding: var(--space-1) var(--space-3); border-radius: var(--radius-sm); cursor: pointer;
+  font: inherit; font-weight: 600; background: var(--accent-subtle); border: 1px solid var(--accent-border); color: var(--accent-text);
+}
+.toast-action:hover { border-color: var(--border-strong); }
 @keyframes slidein { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
 /* ---------- dots ---------- */

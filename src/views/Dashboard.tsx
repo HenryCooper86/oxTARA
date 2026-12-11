@@ -19,6 +19,7 @@ import {
 import { exportProjectByIdFlow, importProjectFlow } from "../lib/project-exchange";
 import { attentionReasons, countLabel, filterPortfolio, isKnownCount, portfolioSummary, projectCountLabel, projectStatus, type AttentionReason, type PortfolioFilter } from "../lib/portfolio";
 import { ProjectTrash } from "../components/ProjectTrash";
+import { confirmAction } from "../lib/confirm";
 
 function timeAgo(iso: string): string {
   if (!iso) return "—";
@@ -167,7 +168,12 @@ export function Dashboard({ position, onPositionChange }: {
   };
 
   const remove = async (id: string, projectName: string) => {
-    if (movingId || !window.confirm(`Move project "${projectName}" to Trash? You can restore it from Trash on Home.`)) return;
+    if (movingId) return;
+    if (!await confirmAction({
+      title: "Move project to Trash?",
+      message: `Move project "${projectName}" to Trash? You can restore it from Trash on Home.`,
+      confirmLabel: "Move to Trash",
+    })) return;
     setMovingId(id);
     try {
       if (await app.deleteProject(id)) {

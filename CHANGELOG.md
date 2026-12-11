@@ -5,6 +5,18 @@ All notable changes to oxTARA are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Plain-language definitions for HARA, S/E/C, ASIL, QM, FTTI, safe state, VEX, attack potential
+  and CAL, shown on hover or keyboard focus where each term is first used.
+- An Undo button in delete toasts. It stays while hovered or focused and refuses to undo if other
+  changes were made since the delete.
+- An in-app confirmation dialog for destructive actions (deleting controls, safety records,
+  providers or Trash entries, moving projects to Trash, replacing a diagram or project), replacing
+  the browser's native confirm. Focus starts on Cancel and Escape always cancels.
+- Keyboard placement on the TARA canvas: Enter or Space on a stencil places it at the centre of the
+  view, clear of other elements, and focuses it for Alt+Arrow moves.
+
 ### Fixed
 
 - CI passes again: the Tauri npm packages now match their Rust crates on the same minor version

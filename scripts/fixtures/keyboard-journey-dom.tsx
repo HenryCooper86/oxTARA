@@ -157,11 +157,29 @@ async function run() {
   await navigate("Home");
   const removeName = "Move Keyboard assessment to Trash";
   const message = 'Move project "Keyboard assessment" to Trash? You can restore it from Trash on Home.';
-  await send("/__dialog", { message, accept: false });
+  // The in-app confirmation dialog (not a native one): labelled by its title, described by the
+  // message, initial focus on the safe choice, Tab trapped, Escape cancels and focus returns.
+  const confirmDialog = () => {
+    const value = dialog();
+    const title = document.getElementById(value.getAttribute("aria-labelledby") ?? "");
+    const body = document.getElementById(value.getAttribute("aria-describedby") ?? "");
+    assert(value.getAttribute("aria-modal") === "true" && title?.textContent === "Move project to Trash?", "Confirmation dialog is not labelled by its title");
+    assert(body?.textContent === message, "Confirmation dialog lost the explanatory message");
+    return value;
+  };
   await activate(button(removeName));
+  await waitFor(() => document.querySelector('[role="dialog"]'), "Move to Trash did not open the confirmation dialog");
+  assert(document.activeElement === button("Cancel", confirmDialog()), "Confirmation did not start on its safe choice (Cancel)");
+  await key("Tab"); assert(document.activeElement === button("Move to Trash", confirmDialog()), "Tab from Cancel did not reach the confirm button");
+  for (let i = 0; i < 3; i++) { await key("Tab"); assert(confirmDialog().contains(document.activeElement), "Confirmation Tab escaped its dialog"); }
+  await key("Escape");
+  await waitFor(() => !document.querySelector('[role="dialog"]'), "Escape did not close the confirmation");
   assert(stored().some(project => project.id === projectId) && document.activeElement === button(removeName), "Canceling Trash changed the project or lost focus");
   checks.push("cancel-trash");
-  await send("/__dialog", { message, accept: true });
+  await key("Enter");
+  await waitFor(() => document.querySelector('[role="dialog"]'), "Move to Trash did not reopen the confirmation dialog");
+  assert(document.activeElement === button("Cancel", confirmDialog()), "Reopened confirmation did not start on Cancel");
+  await key("Tab"); assert(document.activeElement === button("Move to Trash", confirmDialog()), "Tab from Cancel did not reach the confirm button");
   await key("Enter");
   await waitFor(() => stored().length === 0 && document.activeElement === button("Open Trash"), "Moving to Trash did not preserve a usable focus target");
   await key("Enter");

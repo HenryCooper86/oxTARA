@@ -50,6 +50,9 @@ Advanced workspaces, which assume vocabulary the UI never explains.
 | 11 | Report Studio | Report approval accepted the person who prepared the report as its reviewer | Approval is blocked until a different reviewer is named; reports approved earlier stay approved with a warning |
 | 12 | Product assurance | A resolved monitor finding came back as a new open finding on the next run, beside the resolved one | A resolution carries over while the condition persists unchanged; it is raised again only if the condition clears and returns, becomes more severe, or (for a vulnerability) the set of exposed components changes |
 | 13 | Reports | Claim IDs (C-001…) marked the studio sheet but the .md and .docx exports had none, so a reader could not trace a statement to its sources | Both exports end with a claim trace: each claim ID, its statement, its basis and its sources by record reference |
+| 14 | Learnability | HARA, FTTI, safe state, QM, S/E/C, ASIL, VEX, attack potential and CAL were never explained | Each term shows a one-line definition on hover or keyboard focus where an engineer first meets it, from one glossary |
+| 15 | Deleting | Deletes were immediate and the only undo path was a shortcut named in a toast; other destructive actions used the browser's native confirm | Delete toasts carry an Undo button (refused if other changes followed); destructive actions use an in-app confirmation that starts on Cancel |
+| 16 | Canvas | Placing a stencil needed a pointer | Enter or Space on a stencil places it at the centre of the view, clear of other elements, then selects, focuses and announces it |
 
 ## Documentation corrected
 
@@ -115,16 +118,6 @@ learning-curve cost they impose.
    Governance and Product assurance sit under "Advanced" with no pointer from Analysis or the guided
    steps. Proposal: contextual links (e.g. "this damage scenario has safety impact → Functional
    safety").
-7. **Unexplained domain vocabulary.** HARA, FTTI, safe state, QM, S/E/C, VEX, attack potential.
-   Proposal: one-line definitions on first use (tooltips or field hints), drawn from the built-in
-   guidance text.
-8. **Deletes are immediate.** Deleting damage scenarios, threats or attack paths has no
-   confirmation; undo works and the toast now says how, but an engineer who misses the toast will
-   not know. The toast system has no action buttons yet; an Undo button in the toast would close this.
-   Control deletion and other destructive actions still use the browser's native confirm dialog.
-9. **Keyboard-only canvas.** Elements can be moved and selected from the keyboard, but placing a
-   stencil needs a pointer.
-
 
 ## Not verified
 

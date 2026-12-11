@@ -8,7 +8,7 @@
 import React, { useEffect, useId, useRef } from "react";
 import { IconX } from "../icons";
 import { IconBtn } from "./button";
-import { isVisible, useFocusTrap } from "./focus-trap";
+import { isTopFocusTrap, isVisible, useFocusTrap } from "./focus-trap";
 
 /** Keep the original ancestor elements, not selectors: a form submission may
  * replace the opener while retaining its editor or the main workspace. */
@@ -20,9 +20,11 @@ function focusAncestors(element: HTMLElement | null): HTMLElement[] {
   return ancestors;
 }
 
-export function Modal({ open, title, onClose, children, footer, width = 560, restoreFocusOnClose = true }: {
+export function Modal({ open, title, onClose, children, footer, width = 560, restoreFocusOnClose = true, describedBy }: {
   open: boolean; title: React.ReactNode; onClose: () => void; children: React.ReactNode;
   footer?: React.ReactNode; width?: number; restoreFocusOnClose?: boolean | (() => boolean);
+  /** id of the element holding the dialog's explanatory text (aria-describedby); optional. */
+  describedBy?: string;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
@@ -141,6 +143,9 @@ export function Modal({ open, title, onClose, children, footer, width = 560, res
     if (!open) return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
+      // Only the innermost dialog answers: a confirmation opened from inside another
+      // Modal (e.g. "Delete permanently" in Trash) must close alone, not take its parent with it.
+      if (!isTopFocusTrap(containerRef)) return;
       event.preventDefault();
       onClose();
     }
@@ -166,6 +171,7 @@ export function Modal({ open, title, onClose, children, footer, width = 560, res
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-describedby={describedBy}
         style={{ width }}
       >
         <div className="modal-head">

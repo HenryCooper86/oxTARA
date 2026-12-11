@@ -13,6 +13,7 @@ import { IconPlus, IconSearch } from "../icons";
 import { ControlEvidenceButton } from "../assurance/TestEvidenceList";
 import { TestEvidenceForm } from "../assurance/TestEvidenceForm";
 import { evidenceModalProps } from "./controls-register-helpers";
+import { confirmAction } from "../../lib/confirm";
 
 function NewControlDialog({ project, onClose, onOpen }: {
   project: Project; onClose: () => void; onOpen: (control: Control) => void;
@@ -120,10 +121,10 @@ export function ControlsRegister({ project, method, onOpen, focus }: {
     (link || row || searchRef.current)?.focus();
     focusAfterEdit.current = null;
   }, [rows, mergeSourceId, linkControlId]);
-  const remove = (row: ControlsRow) => {
+  const remove = async (row: ControlsRow) => {
     const sealed = evidenceForControl(project, row.id).length;
     const confirmText = deleteControlConfirmText(row, sealed);
-    if (confirmText && !window.confirm(confirmText)) return;
+    if (confirmText && !await confirmAction({ title: "Delete control?", message: confirmText, confirmLabel: "Delete control" })) return;
     app.mutateProject((p) => { deleteControl(p, row.id); }, "Delete control");
   };
 

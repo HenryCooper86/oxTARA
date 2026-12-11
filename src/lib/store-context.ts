@@ -36,7 +36,10 @@ export type ToastKind = "info" | "success" | "error";
 // is active.
 export type OverlayId = "palette" | "search" | "shortcuts";
 
-export interface Toast { id: number; kind: ToastKind; msg: string }
+/** An optional button on a toast (e.g. "Undo"). Activating it runs `run` and dismisses the toast. */
+export interface ToastAction { label: string; run: () => void }
+export interface ToastOptions { action?: ToastAction }
+export interface Toast { id: number; kind: ToastKind; msg: string; action?: ToastAction }
 
 /**
  * The three record kinds that render as rows *inside* `AssetEditor` --
@@ -123,6 +126,9 @@ export interface AppCtx {
   // for why (spec §4.2's toast).
   undo: () => string | undefined;
   redo: () => string | undefined;
+  /** Identifies the entry on top of the undo stack (undefined when empty). A caller that wants
+   * "undo exactly my change, or nothing" records it right after mutating and compares before undoing. */
+  undoMark: () => number | undefined;
   canUndo: boolean;
   canRedo: boolean;
   saveNow: () => Promise<void>;
@@ -149,7 +155,9 @@ export interface AppCtx {
   density: DensityPreference;
   setDensity: (d: DensityPreference) => void;
   toasts: Toast[];
-  toast: (msg: string, kind?: ToastKind) => void;
+  toast: (msg: string, kind?: ToastKind, options?: ToastOptions) => void;
+  /** Removes a toast now. Plain toasts expire on a store timer; toasts with an action are timed by ToastHost. */
+  dismissToast: (id: number) => void;
   assistantOpen: boolean;
   setAssistantOpen: (b: boolean) => void;
   overlay: OverlayId | null;

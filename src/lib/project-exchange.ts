@@ -8,19 +8,25 @@ import { persistenceErrorMessage } from "./store-helpers";
 import { safetyDamageTrace } from "./safety";
 import type { AppContext } from "./commands";
 import type { Project } from "./types";
+import { confirmAction } from "./confirm";
 
 export type ImportOutcome = "imported" | "replaced" | "cancelled" | "invalid" | "failed";
 
 interface ImportDeps {
   pick?: typeof pickTextFile;
-  confirm?: (message: string) => boolean;
+  confirm?: (message: string) => boolean | Promise<boolean>;
 }
 
 interface ExportDeps {
   save?: typeof saveTextFile;
 }
 
-const defaultConfirm = (message: string) => (typeof window === "undefined" ? false : window.confirm(message));
+// The in-app dialog (ConfirmHost), not window.confirm; it declines when no host is mounted.
+const defaultConfirm = (message: string) => confirmAction({
+  title: "Replace project?",
+  message,
+  confirmLabel: "Replace project",
+});
 
 export async function importProjectFlow(app: AppContext, deps: ImportDeps = {}): Promise<ImportOutcome> {
   const pick = deps.pick ?? pickTextFile;
@@ -45,7 +51,7 @@ export async function importProjectFlow(app: AppContext, deps: ImportDeps = {}):
   const repairNote = invalidLinkCount
     ? `Functional safety has ${invalidLinkCount} missing damage link${invalidLinkCount === 1 ? "" : "s"}. Open Event reference integrity to review.`
     : "";
-  if (replacing && !confirm(`Replace ${destination}? Its current contents will be overwritten.${repairNote ? "\n\n" + repairNote : ""}`)) {
+  if (replacing && !await confirm(`Replace ${destination}? Its current contents will be overwritten.${repairNote ? "\n\n" + repairNote : ""}`)) {
     app.toast("Import cancelled", "info");
     return "cancelled";
   }
