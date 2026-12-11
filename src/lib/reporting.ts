@@ -745,6 +745,32 @@ export function selfReviewBlocks(studio: Pick<ReportStudioState, "owner" | "revi
   return reviewerIsOwner(studio) && studio.status !== "approved";
 }
 
+/** The "What's left before approval" checklist: blocking first, then advisory, passed collapsed. */
+export interface ReportChecklist {
+  blocking: ReportReadinessCheck[];
+  advisory: ReportReadinessCheck[];
+  done: ReportReadinessCheck[];
+  /** Text form of the progress, e.g. "4 of 9 checks pass · 2 blocking · 3 advisory". */
+  progress: string;
+  /** Why Approve baseline is disabled; null when no blocker remains. */
+  approveBlockedReason: string | null;
+}
+
+/** Pure presentation grouping of `reportReadiness`; it never changes what counts as blocking. */
+export function reportChecklist(readiness: Pick<ReportReadiness, "checks">): ReportChecklist {
+  const blocking = readiness.checks.filter((check) => check.state === "blocking");
+  const advisory = readiness.checks.filter((check) => check.state === "warning");
+  const done = readiness.checks.filter((check) => check.state === "passed");
+  const parts = [`${done.length} of ${readiness.checks.length} checks pass`];
+  if (blocking.length) parts.push(`${blocking.length} blocking`);
+  if (advisory.length) parts.push(`${advisory.length} advisory`);
+  return {
+    blocking, advisory, done,
+    progress: parts.join(" · "),
+    approveBlockedReason: blocking.length ? `${blocking.length} blocking check${blocking.length === 1 ? "" : "s"} left — see What's left before approval.` : null,
+  };
+}
+
 export function reportReadiness(project: Project, method: FeasibilityMethod): ReportReadiness {
   const effectiveMethod = feasibilityMethodOf(project, method);
   const model = riskModelOf(project);

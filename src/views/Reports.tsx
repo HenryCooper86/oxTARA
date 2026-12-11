@@ -36,6 +36,7 @@ import {
   reportFingerprint,
   reportPublicationState,
   reportReadiness,
+  reportChecklist,
   reportTreatmentRows,
   reportStudioState,
   reportMarkdown,
@@ -179,6 +180,7 @@ export function Reports({ returnTrace, onTracePosition }: {
   const summary = useMemo(() => project ? summarizeProject(project, app.feasibilityMethod) : null, [project, app.feasibilityMethod]);
   const studio = useMemo(() => project ? reportStudioState(project) : null, [project]);
   const readiness = useMemo(() => project ? reportReadiness(project, app.feasibilityMethod) : null, [project, app.feasibilityMethod]);
+  const checklist = useMemo(() => readiness ? reportChecklist(readiness) : null, [readiness]);
   const claims = useMemo(() => project ? reportClaims(project, app.feasibilityMethod) : [], [project, app.feasibilityMethod]);
   const risks = useMemo(() => project ? priorityRisks(project, app.feasibilityMethod) : [], [project, app.feasibilityMethod]);
   const fingerprint = useMemo(
@@ -266,7 +268,7 @@ export function Reports({ returnTrace, onTracePosition }: {
     };
   }, []);
 
-  if (!project || !summary || !studio || !readiness) {
+  if (!project || !summary || !studio || !readiness || !checklist) {
     return (
       <EmptyState
         icon={<IconFile size={24} />}
@@ -703,7 +705,8 @@ export function Reports({ returnTrace, onTracePosition }: {
               <label className="field"><span className="field-label">Approval note</span><textarea className="input textarea" disabled={reportLocked} value={studio.approvalNote ?? ""} placeholder="Decision and conditions" onChange={(event) => updateStudio({ approvalNote: event.target.value }, "Edit report approval note")} /></label>
               <div className="report-workflow-actions" ref={reviewControlsRef}>
                 {studio.status === "draft" && <Button size="sm" variant="subtle" onClick={() => setWorkflowStatus("inReview")}>Send to review</Button>}
-                {studio.status === "inReview" && <Button size="sm" variant="primary" icon={<IconCheck size={13} />} onClick={() => setWorkflowStatus("approved")}>Approve baseline</Button>}
+                {studio.status === "inReview" && <Button size="sm" variant="primary" icon={<IconCheck size={13} />} disabled={Boolean(checklist.approveBlockedReason)} title={checklist.approveBlockedReason ?? undefined} ariaDescribedBy={checklist.approveBlockedReason ? "report-approve-reason" : undefined} onClick={() => setWorkflowStatus("approved")}>Approve baseline</Button>}
+                {studio.status === "inReview" && checklist.approveBlockedReason && <p id="report-approve-reason" className="report-check-help">{checklist.approveBlockedReason}</p>}
                 {studio.status === "approved" && <Button size="sm" variant="subtle" icon={<IconRefresh size={13} />} onClick={createRevision}>Create next revision</Button>}
                 {studio.status !== "draft" && <Button size="sm" variant="ghost" onClick={() => setWorkflowStatus("draft")}>Return to draft</Button>}
               </div>
