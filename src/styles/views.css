@@ -1595,3 +1595,8 @@
 .annex-g-adaptation summary { cursor: pointer; color: var(--text-primary); }
 .annex-g-adaptation table { margin-top: var(--space-2); }
 .annex-g-adaptation caption { text-align: left; font-weight: 600; padding-block: var(--space-1); }
+/* "Go further" pointer to the Advanced workspaces, shown once the core steps are recorded. */
+.go-further { padding: 12px 14px; border-radius: var(--radius-sm); background: var(--surface-raised); }
+.go-further h2 { margin: 0 0 6px; font-size: var(--text-md-size); }
+.go-further-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.go-further-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }

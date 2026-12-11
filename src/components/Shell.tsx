@@ -50,6 +50,9 @@ function readSidebarCollapsed(): boolean {
   }
 }
 
+// Short description of the Advanced group, read by screen readers and shown as a tooltip.
+const ADVANCED_HINT = "Deeper workspaces: canvas, safety, assurance, governance, product assurance";
+
 function readAdvancedNavExpanded(): boolean {
   if (typeof window === "undefined") return false;
   try {
@@ -188,13 +191,15 @@ export function SidebarNav({
           aria-expanded={effectiveAdvancedExpanded}
           aria-controls="advanced-workspaces"
           onClick={onToggleAdvanced}
-          title={collapsed ? "Advanced" : undefined}
+          aria-describedby="advanced-workspaces-hint"
+          title={collapsed ? "Advanced" : ADVANCED_HINT}
         >
           <span className="nav-item-icon">
             {effectiveAdvancedExpanded ? <IconChevronDown size={18} /> : <IconChevronRight size={18} />}
           </span>
           <span className={collapsed ? "sr-only" : "nav-item-label"}>Advanced</span>
         </button>
+        <span id="advanced-workspaces-hint" className="sr-only">{ADVANCED_HINT}</span>
         <div id="advanced-workspaces" className="nav-advanced" hidden={!effectiveAdvancedExpanded}>
           {advancedItems.map(renderDestination)}
         </div>

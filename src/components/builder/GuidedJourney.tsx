@@ -4,6 +4,7 @@ import type { GuidedNextTask } from "../../lib/guided-next-task";
 import { StepHelp } from "../StepHelp";
 import { Button } from "../ui";
 import { IconLibrary, IconPlus } from "../icons";
+import { ADVANCED_WORKSPACE_LINKS, type AdvancedWorkspaceLink } from "../../lib/advanced-links";
 
 export interface FirstRunChecklistProps {
   selectedExampleId: BoundaryExampleId | null;
@@ -129,6 +130,23 @@ export function GuidedStageBanner({ journey, nextTask, onContinue, focusedStage 
         )}
       </div>
       <StepHelp topic={activeStage.id} />
+    </section>
+  );
+}
+
+/** Compact pointer to the Advanced workspaces; the caller mounts it only once the core steps are recorded. */
+export function GoFurtherPanel({ onOpen }: { onOpen: (view: AdvancedWorkspaceLink["view"]) => void }) {
+  return (
+    <section className="go-further" aria-labelledby="go-further-heading">
+      <h2 id="go-further-heading">Go further</h2>
+      <ul className="go-further-list">
+        {ADVANCED_WORKSPACE_LINKS.map((link) => (
+          <li key={link.view}>
+            <Button variant="ghost" size="sm" ariaLabel={`Open ${link.label}: ${link.hint}`} onClick={() => onOpen(link.view)}>{link.label}</Button>
+            <span className="muted small">{link.hint}</span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

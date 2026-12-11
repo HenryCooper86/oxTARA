@@ -12,7 +12,8 @@ import { ItemEditor } from "../components/builder/ItemEditor";
 import { ReviewResponseWorkspace } from "../components/builder/ReviewResponsePanel";
 import { RiskRegister, type RegisterFocus } from "../components/builder/RiskRegister";
 import { AssetEditor } from "../components/builder/AssetEditor";
-import { FirstRunChecklist, GuidedStageBanner } from "../components/builder/GuidedJourney";
+import { coreStepsRecorded } from "../lib/advanced-links";
+import { FirstRunChecklist, GoFurtherPanel, GuidedStageBanner } from "../components/builder/GuidedJourney";
 import { TreatmentPanel } from "../components/assurance/TreatmentPanel";
 import { Assistant, type AssistantContext } from "../components/Assistant";
 import { StepHelp } from "../components/StepHelp";
@@ -449,6 +450,7 @@ export function TARAView({ reportRecord }: { reportRecord?: Pick<ReportSourceRef
               <div><Button variant="subtle" size="sm" onClick={toggleRegister}>Back to risk register</Button></div>
             )}
             {journey && nextTask && <GuidedStageBanner journey={journey} nextTask={activeTreatment ? undefined : nextTask} focusedStage={activeTreatment ? "treatment" : undefined} onContinue={activeTreatment ? undefined : continueAnalysis} />}
+            {!activeTreatment && coreStepsRecorded(readiness) && <GoFurtherPanel onOpen={(view) => app.setView(view)} />}
             {activeTreatment ? (
               <section className="analysis-treatment" aria-label="Record risk treatment">
                 <div className="analysis-treatment-toolbar">
