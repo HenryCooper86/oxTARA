@@ -146,6 +146,7 @@ import { draftAssetsFromArchitecture } from "../lib/architecture-drafts";
 import type { DiagramDraft } from "../lib/architecture-drafts";
 import { linkAssetIntoArchitecture } from "../lib/platform-catalog";
 import type { CanvasCommandExecution, CanvasCommandPlan, CanvasCommandSelection, SystemCanvasCommand } from "../lib/tara-canvas-commands";
+import { isKeyboardActivation, planKeyboardStencilPlacement, stencilPlacedAnnouncement } from "../lib/canvas-placement";
 import { encodeSystemCanvasStencil, SYSTEM_CANVAS_STENCIL_MIME, type SystemCanvasStencil } from "../lib/tara-canvas-stencil";
 import {
   activateRouteSelection,
@@ -266,7 +267,8 @@ function canvasObjectKey(ref: CanvasRouteObjectRef): string {
 
 function StencilPalette({ architecture, onChoose }: {
   architecture: ArchitectureModel;
-  onChoose: (name: string, kind: ElementKind) => void;
+  /** `viaKeyboard` is true for Enter/Space and assistive-technology activation. */
+  onChoose: (name: string, kind: ElementKind, viaKeyboard: boolean) => void;
 }) {
   const [query, setQuery] = useState("");
   const normalized = query.trim().toLowerCase();
@@ -278,7 +280,7 @@ function StencilPalette({ architecture, onChoose }: {
   return (
     <aside className="architecture-stencils" aria-label="Automotive stencil palette">
       <div className="architecture-panel-head">
-        <div><b>Automotive stencils</b><span>Drag-ready building blocks</span></div>
+        <div><b>Automotive stencils</b><span>Drag, click, or press Enter to place at the centre of the view</span></div>
       </div>
       <label className="architecture-search">
         <IconSearch size={14} />
@@ -289,7 +291,10 @@ function StencilPalette({ architecture, onChoose }: {
           <button
             type="button"
             key={`${suggestion.kind}-${suggestion.name}`}
-            onClick={() => onChoose(suggestion.name, suggestion.kind)}
+            onClick={(event) => {
+              if (existingNames.has(suggestion.name.toLowerCase())) return;
+              onChoose(suggestion.name, suggestion.kind, isKeyboardActivation(event.detail));
+            }}
             draggable={!existingNames.has(suggestion.name.toLowerCase())}
             onDragStart={(event) => {
               if (suggestion.kind === "trustBoundary") return;
@@ -298,7 +303,10 @@ function StencilPalette({ architecture, onChoose }: {
               event.dataTransfer.effectAllowed = "copy";
             }}
             className="architecture-stencil"
-            disabled={existingNames.has(suggestion.name.toLowerCase())}
+            // aria-disabled, not disabled: a disabled button drops out of the Tab
+            // order, so a keyboard user could not reach it to learn why it is
+            // unavailable. The title carries the reason.
+            aria-disabled={existingNames.has(suggestion.name.toLowerCase()) || undefined}
             title={existingNames.has(suggestion.name.toLowerCase()) ? "Already on this diagram" : `Add ${suggestion.name}`}
           >
             <span><ArchitectureElementIcon name={suggestion.name} kind={suggestion.kind} size={15} /></span>
@@ -790,7 +798,7 @@ export function ArchitectureDesignCanvas(props: ArchitectureDesignCanvasProps) {
   return (
     <section className="architecture-design-center tara-canvas-system-content">
       <div className="architecture-panel-head architecture-canvas-panel-head">
-        <div><b>System model · {props.architecture.diagramName || "Vehicle architecture"}</b><span id="architecture-canvas-hint">Tab in, then Arrow keys move between elements and flows, Enter selects, and Alt+Arrow repositions the focused element (hold Shift for a larger step).</span></div>
+        <div><b>System model · {props.architecture.diagramName || "Vehicle architecture"}</b><span id="architecture-canvas-hint">Tab in, then Arrow keys move between elements and flows, Enter selects, and Alt+Arrow repositions the focused element (hold Shift for a larger step). To add an element without a pointer, Tab to a stencil in the Add panel and press Enter or Space: it is placed at the centre of the view and focused. To connect two elements, press Shift+F10 on one and choose Connect to, or use the Data flow button.</span></div>
       </div>
       <ArchitectureCanvas
         key={`${props.projectId}-system-design`}
@@ -1019,6 +1027,8 @@ export function ArchitectureRoute({ app, composition }: {
   ));
   const [editing, setEditing] = useState<ArchitectureEditingState | null>(null);
   const [placement, setPlacement] = useState<ArchitecturePlacement | null>(null);
+  const [pendingFocusElementId, setPendingFocusElementId] = useState<string | null>(null);
+  const [placementAnnouncement, setPlacementAnnouncement] = useState("");
   const [connectDraft, setConnectDraft] = useState<{ sourceId: string } | null>(null);
   const [contextMenu, setContextMenu] = useState<Extract<CanvasUiRequest, { kind: "context" }> | null>(() => (
     composition?.initialContextMenu ?? null
@@ -1174,6 +1184,19 @@ export function ArchitectureRoute({ app, composition }: {
     }, 200);
     return () => window.clearTimeout(timer);
   }, [projectId, canvasPreferences]);
+
+  // Move focus to a node placed from the keyboard once it has rendered. Cleared
+  // whether or not the node was found (e.g. the read-only Analyze canvas does
+  // not draw it) so a later mode switch cannot steal focus.
+  useEffect(() => {
+    if (!pendingFocusElementId) return;
+    if (typeof document !== "undefined") {
+      document.querySelector<HTMLElement>(
+        `[data-canvas-selection-kind="element"][data-canvas-selection-id="${pendingFocusElementId.replace(/"/g, "")}"]`,
+      )?.focus();
+    }
+    setPendingFocusElementId(null);
+  }, [pendingFocusElementId]);
 
   useEffect(() => {
     if (!placement || typeof document === "undefined") return;
@@ -1331,8 +1354,7 @@ export function ArchitectureRoute({ app, composition }: {
 
   const saveFlow = (flow: DataFlow): boolean => runCanvasCommand({ kind: "flow.upsert", flow }).status === "applied";
 
-  const addStencilAt = (name: string, kind: ElementKind, position: CanvasPosition) => {
-    const id = uid("elm");
+  const addStencilAt = (name: string, kind: ElementKind, position: CanvasPosition, id: string = uid("elm")) => {
     return runCanvasCommand({
       kind: "element.upsert",
       element: {
@@ -1345,6 +1367,21 @@ export function ArchitectureRoute({ app, composition }: {
         security: { safetyCritical: /brak|steer|adas|airbag|bms|powertrain/i.test(name) },
       },
     });
+  };
+
+  // Keyboard/switch placement: same `addStencilAt` command as a drop, at the
+  // centre of the visible canvas nudged clear of existing elements. The new
+  // element is selected and focused (see the effect below) so the canvas's own
+  // keyboard move/delete controls apply at once.
+  const placeStencilWithoutPointer = (name: string, kind: ElementKind) => {
+    setPlacement(null);
+    const position = planKeyboardStencilPlacement(architecture, canvasPreferences.viewport, canvasFrameSize);
+    const id = uid("elm");
+    const result = addStencilAt(name, kind, position, id);
+    if (result.status !== "applied") return;
+    setSelection({ kind: "element", id });
+    setPendingFocusElementId(id);
+    setPlacementAnnouncement(stencilPlacedAnnouncement(name));
   };
 
   const removeCanvasObjects = (objects: CanvasRouteObjectRef[]): CanvasCommandExecution | undefined => {
@@ -1971,7 +2008,13 @@ export function ArchitectureRoute({ app, composition }: {
         <Button variant="subtle" size="sm" icon={<IconPlus size={14} />} onClick={() => { setPlacement(null); setEditing({ mode: "element" }); }}>Custom object</Button>
         <Button variant="subtle" size="sm" icon={<IconShield size={14} />} onClick={() => { setPlacement(null); addBoundary(); }}>Trust zone</Button>
       </div>
-      <StencilPalette architecture={architecture} onChoose={(name, kind) => setPlacement({ name, kind })} />
+      <StencilPalette
+        architecture={architecture}
+        onChoose={(name, kind, viaKeyboard) => {
+          if (viaKeyboard) placeStencilWithoutPointer(name, kind);
+          else setPlacement({ name, kind });
+        }}
+      />
     </div>
   ) : canvasPreferences.railTab === "outline" ? (
     <div className="tara-canvas-outline">
@@ -2273,6 +2316,7 @@ export function ArchitectureRoute({ app, composition }: {
         }}
       />
 
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{placementAnnouncement}</span>
       <ElementModal open={editing?.mode === "element"} initial={editing?.mode === "element" ? editing.initial as ArchElement | undefined : undefined} onClose={() => setEditing(null)} onSave={saveElement} allAssets={project.items.flatMap((item) => item.assets.map((asset) => ({ itemName: item.name, assetId: asset.id, assetName: asset.name })))} position={editing?.position ?? initialPosition(architecture.elements.length)} />
       <FlowModal open={editing?.mode === "flow"} initial={editing?.mode === "flow" ? editing.initial as DataFlow | undefined : undefined} onClose={() => setEditing(null)} onSave={saveFlow} elements={architecture.elements} />
       <RouteCommandSurfaces

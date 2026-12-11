@@ -602,8 +602,8 @@
 .architecture-search input::placeholder { color: var(--text-tertiary); }
 .architecture-stencil-list { flex: 1; overflow: auto; padding: 0 8px 10px; }
 .architecture-stencil { width: 100%; display: grid; grid-template-columns: 27px minmax(0,1fr) auto; align-items: center; gap: 7px; padding: 8px; color: var(--text-secondary); text-align: left; background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); }
-.architecture-stencil:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-overlay); border-color: var(--border-default); }
-.architecture-stencil:disabled { opacity: .34; cursor: default; }
+.architecture-stencil:hover:not(:disabled):not([aria-disabled="true"]) { color: var(--text-primary); background: var(--surface-overlay); border-color: var(--border-default); }
+.architecture-stencil:disabled, .architecture-stencil[aria-disabled="true"] { opacity: .34; cursor: default; }
 .architecture-stencil > span:first-child { width: 27px; height: 27px; display: grid; place-items: center; color: var(--accent-text); background: var(--accent-subtle); border: 1px solid var(--accent-border); border-radius: var(--radius-md); }
 .architecture-stencil > span:nth-child(2) { min-width: 0; display: flex; flex-direction: column; }
 .architecture-stencil b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-2xs-size); font-weight: 600; }
