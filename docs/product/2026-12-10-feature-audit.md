@@ -53,6 +53,12 @@ Advanced workspaces, which assume vocabulary the UI never explains.
 | 14 | Learnability | HARA, FTTI, safe state, QM, S/E/C, ASIL, VEX, attack potential and CAL were never explained | Each term shows a one-line definition on hover or keyboard focus where an engineer first meets it, from one glossary |
 | 15 | Deleting | Deletes were immediate and the only undo path was a shortcut named in a toast; other destructive actions used the browser's native confirm | Delete toasts carry an Undo button (refused if other changes followed); destructive actions use an in-app confirmation that starts on Cancel |
 | 16 | Canvas | Placing a stencil needed a pointer | Enter or Space on a stencil places it at the centre of the view, clear of other elements, then selects, focuses and announces it |
+| 17 | Reports | Clearing the report's blockers took ~25 actions; "Approve baseline" was clickable but only failed with a toast | A "What's left before approval" checklist (progress as text, blocking first, Fix/Open on each); Approve baseline is disabled with the reason until blockers clear |
+| 18 | Change review | Comparing against a baseline needed a trip to Governance behind an "Irreversible action" warning; baseline, checkpoint, snapshot and immutable meant the same thing | Seal a baseline from the Changes tab in one step (it also records you as owner on first use); plain description; "baseline" used throughout for this concept |
+| 19 | Methodology | New analyses averaged the five metrics, which is not one of ISO/SAE 21434's own rules | New analyses default to Annex G attack potential. Existing analyses, and old files that state no method, keep their numbers |
+| 20 | Methodology | The 5-level Annex G adaptation was only named | The exact level-to-points and sum-to-rating mapping, generated from the calculation's own constants, appears in Settings and in both exports' methodology section |
+| 21 | Product assurance | Three tab levels deep, empty on the training project, undefined terms, paste-only import | A "When to use this" line on every tab, a 3-step "Start here", BOM/VEX/sealed-record definitions, an example BOM with one linked vulnerability in new training projects, and "Choose file…" for JSON imports |
+| 22 | Navigation | Advanced workspaces had no pointer from the everyday flow | Contextual links (safety-relevant damage → Functional safety; uncovered threat → Assurance case), a "Go further" panel once the core steps are recorded, and a described Advanced group |
 
 ## Documentation corrected
 
@@ -87,37 +93,12 @@ the project package, not a report JSON; change review needs a sealed baseline fr
   ISO/SAE 21434 item; internal `hev_`/`sg_` ids no longer appear in Functional safety; safety goal
   titles read naturally ("Avoid: …"); the Annex G method label says it is a 5-level adaptation.
 
-## Open items — need a product decision
+## Product decisions taken
 
-These are larger than a quick fix or change behaviour engineers may rely on. Ordered by the
-learning-curve cost they impose.
-
-1. **Path to an approvable report.** Clearing the training example's report blockers took about 25
-   actions across Functional safety, Assurance case and Reports; the blocker count barely moves and
-   "Approve baseline" is clickable but only fails with a toast. Each blocker does link to the right
-   place. Proposal: a single "what's left" checklist in Reports with progress, and disable approval
-   with the reason until blockers clear.
-2. **Change review needs Governance first.** Comparing against a baseline requires adding a local
-   owner and sealing a baseline in Governance, behind an "irreversible action" warning; the
-   register's Changes tab never explains this. The terms baseline, checkpoint, snapshot, sealed and
-   immutable are used interchangeably. Proposal: seal a baseline from the Changes empty state with
-   one name field, and settle on "baseline" everywhere.
-3. **Default feasibility method.** New analyses average the five metrics; the training example uses
-   maximum. The code chose average deliberately (it preserves the Annex G ordering, where maximum
-   saturates and rates about a third of template paths 5), but averaging is not one of the standard's
-   own aggregation rules, so an assessor may ask about it. The method is now shown where attack
-   paths are rated; whether to change the default, or document the rationale for assessors, is a
-   methodology decision.
-4. **Annex G attack potential is a 5-level adaptation.** The weights interpolate the standard's
-   4-level tables and split its "High" band. The label now says so; whether to offer the
-   standard's exact 4-level tables is a methodology decision.
-5. **Product assurance onboarding.** Three tab levels deep, empty on the training project, and full
-   of undefined terms (VEX, sealed, state-bound events). Advisory/BOM import is paste-only. Proposal:
-   a short "when to use this" panel, an example BOM in the training project, and a file picker.
-6. **Advanced workspaces are hard to discover.** Canvas, Functional safety, Assurance case,
-   Governance and Product assurance sit under "Advanced" with no pointer from Analysis or the guided
-   steps. Proposal: contextual links (e.g. "this damage scenario has safety impact → Functional
-   safety").
+All six items the first pass left open were decided and built (fixes 17–22 above). The two
+methodology questions were decided by the product owner: new analyses default to the Annex G
+attack-potential method, and the 5-level adaptation is kept and documented rather than replaced
+by the standard's exact 4-level tables.
 
 ## Not verified
 
